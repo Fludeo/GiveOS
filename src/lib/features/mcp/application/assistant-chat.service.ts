@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { getAiProvider } from '#lib/features/ai/application/ai-provider-factory';
+import { getAiProvider, type AiProviderType } from '#lib/features/ai/application/ai-provider-factory';
 import type { AiMessage } from '#lib/features/ai/domain/ai-provider.interface';
 import { getAllDraftEntityJsonSchemas } from '#lib/features/drafts/domain/draft-schema-registry';
 import type { DraftSummaryStatus } from '#lib/features/drafts/domain/draft.entity';
@@ -13,6 +13,7 @@ export interface AssistantChatInput {
 	sessionId?: string | null;
 	messageText: string;
 	chatHistory: Array<{ role: 'user' | 'assistant'; text: string }>;
+	providerOverride?: AiProviderType;
 }
 
 export interface ExecutedToolLog {
@@ -29,7 +30,7 @@ export interface AssistantChatOutput {
 
 export class AssistantChatService {
 	async processMessage(input: AssistantChatInput): Promise<AssistantChatOutput> {
-		const aiProvider = getAiProvider();
+		const aiProvider = getAiProvider(input.providerOverride);
 		const mcpRegistry = getMcpRegistry();
 		const { draftService } = getServices();
 		const db = getDb();

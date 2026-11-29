@@ -1,5 +1,7 @@
+import { dev } from '$app/env';
 import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
+import { getDefaultAiProviderType } from '#lib/features/ai/application/ai-provider-factory';
 import { getAllDraftEntityJsonSchemas } from '#lib/features/drafts/domain/draft-schema-registry';
 import { getMcpRegistry } from '#lib/features/mcp/application/mcp-registry.service';
 import { getBusinessMcpKeyStatus } from '#lib/features/mcp/application/mcp-tenant-auth';
@@ -32,6 +34,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		initialDraftSummary,
 		mcpKeyStatus,
 		mcpTools: mcpRegistry.getMcpProtocolToolsList(),
-		entitySchemas: getAllDraftEntityJsonSchemas()
+		entitySchemas: getAllDraftEntityJsonSchemas(),
+		isDev: dev,
+		defaultAiProvider: getDefaultAiProviderType()
 	};
 };

@@ -58,6 +58,21 @@
 	let showMcpInfo = $state(false);
 	let showRawJson = $state(false);
 	let chatContainer = $state<HTMLDivElement | null>(null);
+	let localAiProviderOverride = $state<'ollama' | 'gemini' | null>(
+		typeof window !== 'undefined'
+			? (localStorage.getItem('giveos_local_ai_provider') as 'ollama' | 'gemini' | null)
+			: null
+	);
+	const selectedAiProvider = $derived<'ollama' | 'gemini'>(
+		localAiProviderOverride ?? data.defaultAiProvider
+	);
+
+	function setLocalAiProvider(provider: 'ollama' | 'gemini') {
+		localAiProviderOverride = provider;
+		if (typeof window !== 'undefined') {
+			localStorage.setItem('giveos_local_ai_provider', provider);
+		}
+	}
 
 	$effect(() => {
 		if (data.initialDraftSummary) {
@@ -193,7 +208,8 @@
 				body: JSON.stringify({
 					businessId: data.activeBusiness.id,
 					messageText: text,
-					chatHistory: historyForApi
+					chatHistory: historyForApi,
+					...(data.isDev ? { aiProvider: selectedAiProvider } : {})
 				})
 			});
 
@@ -361,6 +377,31 @@
 >
 	{#snippet headerActions()}
 		<div class="flex items-center gap-2">
+			{#if data.isDev}
+				<div
+					class="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 text-xs"
+					title="Selector de proveedor IA (solo entorno local)"
+				>
+					<button
+						type="button"
+						onclick={() => setLocalAiProvider('ollama')}
+						class="rounded-md px-2.5 py-1 font-medium transition-colors {selectedAiProvider === 'ollama'
+							? 'bg-background text-foreground shadow-xs'
+							: 'text-muted-foreground hover:text-foreground'}"
+					>
+						Ollama
+					</button>
+					<button
+						type="button"
+						onclick={() => setLocalAiProvider('gemini')}
+						class="rounded-md px-2.5 py-1 font-medium transition-colors {selectedAiProvider === 'gemini'
+							? 'bg-background text-foreground shadow-xs'
+							: 'text-muted-foreground hover:text-foreground'}"
+					>
+						Gemini
+					</button>
+				</div>
+			{/if}
 			<Button
 				variant="outline"
 				size="sm"
