@@ -71,3 +71,22 @@ variable "force_domain_override" {
   description = "Forzar sobreescritura de dominio en caso de conflicto"
   default     = false
 }
+
+variable "ai_provider" {
+  type        = string
+  description = "Proveedor de IA para el asistente (gemini u ollama)"
+  default     = "gemini"
+}
+
+variable "gemini_api_key" {
+  type        = string
+  description = "API key de Google Gemini"
+  sensitive   = true
+  default     = ""
+}
+
+variable "gemini_model" {
+  type        = string
+  description = "Modelo de Gemini a utilizar"
+  default     = "gemini-2.5-flash"
+}

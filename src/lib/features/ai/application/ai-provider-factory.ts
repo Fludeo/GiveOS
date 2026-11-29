@@ -2,8 +2,15 @@ import type { AiProvider } from '../domain/ai-provider.interface';
 import { OllamaAiProvider } from '../infrastructure/ollama-ai-provider';
 import { GeminiAiProvider } from '../infrastructure/gemini-ai-provider';
 
-export function getAiProvider(): AiProvider {
-	const providerType = (process.env.AI_PROVIDER || 'ollama').toLowerCase().trim();
+export type AiProviderType = 'ollama' | 'gemini';
+
+export function getDefaultAiProviderType(): AiProviderType {
+	const raw = (process.env.AI_PROVIDER || 'ollama').toLowerCase().trim();
+	return raw === 'gemini' ? 'gemini' : 'ollama';
+}
+
+export function getAiProvider(overrideProvider?: AiProviderType): AiProvider {
+	const providerType = overrideProvider || getDefaultAiProviderType();
 
 	switch (providerType) {
 		case 'gemini':

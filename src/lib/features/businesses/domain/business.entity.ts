@@ -33,6 +33,13 @@ export interface BusinessSettings {
 			systemPrompt?: string;
 			updatedAt?: string;
 		};
+		mcp?: {
+			enabled: boolean;
+			keyHash?: string | null;
+			keyHint?: string | null;
+			createdAt?: string | null;
+			expiresAt?: string | null;
+		};
 	};
 }
 
