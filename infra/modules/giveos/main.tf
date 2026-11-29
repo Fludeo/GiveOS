@@ -46,12 +46,17 @@ resource "coolify_application_github_app" "web" {
 resource "coolify_envs_bulk" "envs" {
   resource_type = "application"
   resource_uuid = coolify_application_github_app.web.uuid
-  variables = {
-    NODE_ENV           = var.environment_name == "staging" ? "staging" : "production"
-    PORT               = var.ports_exposes
-    DATABASE_URL       = var.database_url
-    BETTER_AUTH_SECRET = random_password.better_auth_secret.result
-    ORIGIN             = local.domain_url
-    BETTER_AUTH_URL    = local.domain_url
-  }
+  variables = merge(
+    {
+      NODE_ENV           = var.environment_name == "staging" ? "staging" : "production"
+      PORT               = var.ports_exposes
+      DATABASE_URL       = var.database_url
+      BETTER_AUTH_SECRET = random_password.better_auth_secret.result
+      ORIGIN             = local.domain_url
+      BETTER_AUTH_URL    = local.domain_url
+      AI_PROVIDER        = var.ai_provider
+      GEMINI_MODEL       = var.gemini_model
+    },
+    var.gemini_api_key != "" ? { GEMINI_API_KEY = var.gemini_api_key } : {}
+  )
 }

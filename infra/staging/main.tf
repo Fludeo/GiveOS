@@ -16,4 +16,8 @@ module "staging_app" {
   database_url          = "postgres://${var.shared_db_user}:${var.shared_db_password}@${var.shared_db_host}:5432/${var.shared_db_name}"
   instant_deploy        = true
   force_domain_override = false
+
+  ai_provider    = var.ai_provider
+  gemini_api_key = var.gemini_api_key
+  gemini_model   = var.gemini_model
 }
