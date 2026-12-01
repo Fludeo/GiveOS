@@ -1,5 +1,5 @@
 import { and, asc, eq } from 'drizzle-orm';
-import type { AppDb } from '#lib/server/db/index';
+import { getActiveDb, type AppDb } from '#lib/server/db/index';
 import * as schema from '#lib/server/db/schema';
 import {
 	calculateRecipeOperationalSummary,
@@ -12,7 +12,11 @@ import {
 import type { IItemRepository } from '../domain/item.repository';
 
 export class DrizzleItemRepository implements IItemRepository {
-	constructor(private readonly db: AppDb) {}
+	constructor(private readonly rootDb: AppDb) {}
+
+	private get db(): AppDb {
+		return getActiveDb(this.rootDb);
+	}
 
 	private mapRow(row: typeof schema.items.$inferSelect): Item {
 		const opSummary = calculateRecipeOperationalSummary(

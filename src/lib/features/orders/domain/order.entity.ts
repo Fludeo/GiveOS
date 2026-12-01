@@ -61,8 +61,36 @@ export type ForecastHorizon =
 	| '7d'
 	| 'all';
 
+export const DEFAULT_BUSINESS_TIMEZONE = 'America/Argentina/Buenos_Aires';
+
 /**
- * Determina si una orden con cierta fecha de entrega corresponde al día/horizonte seleccionado:
+ * Convierte una fecha a un índice entero de día calendario en la zona horaria IANA indicada
+ * (independiente de la zona horaria del servidor/contenedor Docker).
+ */
+function getCalendarDayIndexInTimeZone(date: Date, timeZone: string): number {
+	try {
+		const parts = new Intl.DateTimeFormat('en-US', {
+			timeZone,
+			year: 'numeric',
+			month: '2-digit',
+			day: '2-digit'
+		}).formatToParts(date);
+
+		const year = Number(parts.find((p) => p.type === 'year')?.value);
+		const month = Number(parts.find((p) => p.type === 'month')?.value);
+		const day = Number(parts.find((p) => p.type === 'day')?.value);
+		if (Number.isFinite(year) && Number.isFinite(month) && Number.isFinite(day)) {
+			return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000);
+		}
+	} catch {
+		// Fallback seguro si el entorno no reconoce la zona horaria
+	}
+	return Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000);
+}
+
+/**
+ * Determina si una orden con cierta fecha de entrega corresponde al día/horizonte seleccionado,
+ * evaluado siempre en la zona horaria del negocio (evita corrimientos en servidores UTC):
  * - 'all': incluye todas las órdenes activas.
  * - 'today' / '1d': órdenes para hoy (o vencidas/sin fecha asignada).
  * - '2d'..'7d': órdenes programadas específicamente para ese día (hoy + (N - 1) días).
@@ -70,33 +98,29 @@ export type ForecastHorizon =
 export function doesOrderMatchHorizon(
 	deliveryDate: Date | string | null | undefined,
 	horizon: ForecastHorizon,
-	referenceDate: Date = new Date()
+	referenceDate: Date = new Date(),
+	timeZone: string = DEFAULT_BUSINESS_TIMEZONE
 ): boolean {
 	if (horizon === 'all') return true;
 
-	const year = referenceDate.getFullYear();
-	const month = referenceDate.getMonth();
-	const day = referenceDate.getDate();
+	const todayIndex = getCalendarDayIndexInTimeZone(referenceDate, timeZone);
 
 	if (horizon === 'today' || horizon === '1d') {
 		if (!deliveryDate) return true;
-		const deliveryMs = new Date(deliveryDate).getTime();
-		if (Number.isNaN(deliveryMs)) return true;
-		const endOfTodayMs = new Date(year, month, day, 23, 59, 59, 999).getTime();
-		return deliveryMs <= endOfTodayMs;
+		const parsed = new Date(deliveryDate);
+		if (Number.isNaN(parsed.getTime())) return true;
+		const deliveryIndex = getCalendarDayIndexInTimeZone(parsed, timeZone);
+		return deliveryIndex <= todayIndex;
 	}
 
 	if (typeof horizon === 'string' && horizon.endsWith('d')) {
 		const days = parseInt(horizon, 10);
 		if (!Number.isNaN(days) && days > 1) {
 			if (!deliveryDate) return false;
-			const deliveryMs = new Date(deliveryDate).getTime();
-			if (Number.isNaN(deliveryMs)) return false;
-
-			const offsetDays = days - 1;
-			const startOfDayMs = new Date(year, month, day + offsetDays, 0, 0, 0, 0).getTime();
-			const endOfDayMs = new Date(year, month, day + offsetDays, 23, 59, 59, 999).getTime();
-			return deliveryMs >= startOfDayMs && deliveryMs <= endOfDayMs;
+			const parsed = new Date(deliveryDate);
+			if (Number.isNaN(parsed.getTime())) return false;
+			const deliveryIndex = getCalendarDayIndexInTimeZone(parsed, timeZone);
+			return deliveryIndex - todayIndex === days - 1;
 		}
 	}
 

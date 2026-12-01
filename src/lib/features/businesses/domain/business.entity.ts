@@ -20,6 +20,8 @@ export interface OperationalCostResource {
 export interface BusinessSettings {
 	operationalCosts?: OperationalCostResource[];
 	currencySymbol?: string;
+	/** Zona horaria IANA del negocio (ej. "America/Argentina/Buenos_Aires") */
+	timezone?: string;
 	integrations?: {
 		whatsapp?: {
 			status: 'connected' | 'disconnected';

@@ -1,3 +1,4 @@
+import { runInTransaction } from '#lib/server/db/index';
 import {
 	applyStockConsumption,
 	applyStockRestoration,
@@ -242,6 +243,7 @@ export class OrderService {
 			throw new Error('La orden debe contener al menos un producto.');
 		}
 
+		return runInTransaction(async () => {
 		const [existingOrders, salesProducts, allItems] = await Promise.all([
 			this.orderRepo.findOrdersByBusiness(input.businessId),
 			this.listSalesProducts(input.businessId),
@@ -365,6 +367,7 @@ export class OrderService {
 			},
 			preparedLines
 		);
+		});
 	}
 
 	/**
@@ -502,6 +505,7 @@ export class OrderService {
 		lineId: string,
 		useDisplayStock: boolean = false
 	): Promise<OrderWithItems> {
+		return runInTransaction(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
 		if (!order) {
 			throw new Error('Orden no encontrada.');
@@ -522,6 +526,7 @@ export class OrderService {
 		await this.orderRepo.updateOrderItemStatus(line.id, 'ready');
 
 		return (await this.orderRepo.findOrderById(order.id, businessId))!;
+		});
 	}
 
 	/**
@@ -533,6 +538,7 @@ export class OrderService {
 		orderIds: string[],
 		useDisplayStock: boolean = false
 	): Promise<{ processedOrdersCount: number; processedLinesCount: number }> {
+		return runInTransaction(async () => {
 		let processedOrdersCount = 0;
 		let processedLinesCount = 0;
 
@@ -553,6 +559,7 @@ export class OrderService {
 		}
 
 		return { processedOrdersCount, processedLinesCount };
+		});
 	}
 
 	/**
@@ -566,6 +573,7 @@ export class OrderService {
 		lineId: string,
 		useDisplayStock: boolean = false
 	): Promise<OrderWithItems> {
+		return runInTransaction(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
 		if (!order) {
 			throw new Error('Orden no encontrada.');
@@ -602,6 +610,7 @@ export class OrderService {
 		});
 
 		return (await this.orderRepo.findOrderById(order.id, businessId))!;
+		});
 	}
 
 	/**
@@ -612,6 +621,7 @@ export class OrderService {
 		orderId: string,
 		useDisplayStock: boolean = false
 	): Promise<OrderWithItems> {
+		return runInTransaction(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
 		if (!order) {
 			throw new Error('Orden no encontrada.');
@@ -634,6 +644,7 @@ export class OrderService {
 		});
 
 		return (await this.orderRepo.findOrderById(orderId, businessId))!;
+		});
 	}
 
 	async updateOrderPayment(
@@ -678,6 +689,7 @@ export class OrderService {
 			transactionId?: string | null;
 		}
 	): Promise<OrderWithItems> {
+		return runInTransaction(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
 		if (!order) {
 			throw new Error('Orden no encontrada.');
@@ -715,9 +727,11 @@ export class OrderService {
 		});
 
 		return (await this.orderRepo.findOrderById(orderId, businessId))!;
+		});
 	}
 
 	async cancelOrder(businessId: string, orderId: string): Promise<OrderWithItems> {
+		return runInTransaction(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
 		if (!order) {
 			throw new Error('Orden no encontrada.');
@@ -738,6 +752,12 @@ export class OrderService {
 					if (restoreQty <= 0) continue;
 					const targetItem = await this.itemRepo.findById(comp.itemId, businessId);
 					if (!targetItem) continue;
+
+					// Los ítems Make-to-Order (JIT a pedido) no llevan stock físico de mostrador:
+					// reponerlos en `currentStock` crearía stock fantasma que nunca se consume.
+					const isMakeToOrder =
+						targetItem.type === 'prepared' && Boolean(targetItem.recipeConfig?.isMakeToOrder);
+					if (isMakeToOrder) continue;
 
 					const nextStock = Number((targetItem.currentStock + restoreQty).toFixed(4));
 					let newBatches = targetItem.batches;
@@ -770,6 +790,7 @@ export class OrderService {
 		});
 
 		return (await this.orderRepo.findOrderById(orderId, businessId))!;
+		});
 	}
 
 	/**

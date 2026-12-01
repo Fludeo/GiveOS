@@ -1,4 +1,5 @@
 import { v7 as uuidv7 } from 'uuid';
+import { runInTransaction } from '#lib/server/db/index';
 import {
 	applyStockConsumption,
 	applyStockRestoration,
@@ -316,6 +317,7 @@ export class RecipeService {
 			throw new Error('La cantidad a producir debe ser mayor a 0.');
 		}
 
+		return runInTransaction(async () => {
 		const [allItems, allLines] = await Promise.all([
 			this.itemRepo.findAllByBusiness(businessId),
 			this.recipeRepo.findAllLinesByBusiness(businessId)
@@ -503,6 +505,7 @@ export class RecipeService {
 			parent: updatedParent ?? parent,
 			consumedComponents
 		};
+		});
 	}
 
 	/**
@@ -520,6 +523,7 @@ export class RecipeService {
 		restoredComponents: Array<{ item: Item; restoredQty: number }>;
 		removedBatch: ItemStockBatch;
 	}> {
+		return runInTransaction(async () => {
 		const [allItems, allLines] = await Promise.all([
 			this.itemRepo.findAllByBusiness(businessId),
 			this.recipeRepo.findAllLinesByBusiness(businessId)
@@ -683,6 +687,7 @@ export class RecipeService {
 			restoredComponents,
 			removedBatch: batchToDelete
 		};
+		});
 	}
 
 	private wouldCreateCycle(

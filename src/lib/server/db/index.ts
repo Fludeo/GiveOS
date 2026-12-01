@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { drizzle as drizzlePostgres } from 'drizzle-orm/postgres-js';
 import { drizzle as drizzlePglite } from 'drizzle-orm/pglite';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
@@ -12,7 +13,33 @@ export type AppDb = PgDatabase<any, typeof schema, any>;
 const globalForDb = globalThis as unknown as {
 	_db?: AppDb;
 	_pgliteClient?: PGlite;
+	_txStorage?: AsyncLocalStorage<AppDb>;
 };
+
+const txStorage = (globalForDb._txStorage ??= new AsyncLocalStorage<AppDb>());
+
+/**
+ * Devuelve la transacción SQL activa si estamos dentro de `runInTransaction()`,
+ * o la instancia base de DB en caso contrario.
+ */
+export function getActiveDb(fallbackDb?: AppDb): AppDb {
+	return txStorage.getStore() ?? fallbackDb ?? getDb();
+}
+
+/**
+ * Ejecuta `fn` dentro de una transacción SQL atómica.
+ * Si ya hay una transacción activa en el mismo flujo async (ej: `createOrder` -> `produceItemBatch`),
+ * la reutiliza automáticamente para que toda la operación haga commit o rollback junta.
+ */
+export async function runInTransaction<T>(fn: () => Promise<T>): Promise<T> {
+	if (txStorage.getStore()) {
+		return fn();
+	}
+	const db = getDb();
+	return db.transaction(async (tx) => {
+		return txStorage.run(tx as unknown as AppDb, fn);
+	});
+}
 
 export function getPgliteClient(): PGlite | null {
 	return globalForDb._pgliteClient ?? null;
