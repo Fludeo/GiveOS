@@ -41,6 +41,10 @@ resource "coolify_application_github_app" "web" {
   force_domain_override = var.force_domain_override
 
   depends_on = [coolify_environment.custom_env]
+
+  lifecycle {
+    ignore_changes = [health_check_response_text]
+  }
 }
 
 resource "coolify_envs_bulk" "envs" {

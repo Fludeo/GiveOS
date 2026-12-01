@@ -11,6 +11,12 @@
 		DRAFT_ENTITY_LABELS,
 		type DraftSummaryStatus
 	} from '#lib/features/drafts/domain/draft.entity';
+	import {
+		formatDraftEntryFields,
+		getDraftFieldLabel,
+		getOptionalDraftHints
+	} from '#lib/features/drafts/domain/draft-display';
+	import { renderSimpleMarkdown } from '#lib/utils/simple-markdown';
 	import type { McpKeyStatus } from '#lib/features/mcp/application/mcp-tenant-auth';
 	import Bot from '@lucide/svelte/icons/bot';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
@@ -43,14 +49,7 @@
 	let selectedDurationDays = $state<number>(7);
 	const draftSummary = $derived<DraftSummaryStatus>(localDraftOverride ?? data.initialDraftSummary);
 	const mcpKeyStatus = $derived<McpKeyStatus>(localMcpStatusOverride ?? data.mcpKeyStatus);
-	let messages = $state<ChatMessage[]>([
-		{
-			id: 'welcome',
-			role: 'assistant',
-			content:
-				'¡Hola! Soy el Asistente Copiloto conectado al **MCP de GiveOS** y al **Motor de Borradores (JSONB + Zod)**. Contame qué insumos, recetas, productos o pedidos querés ir armando: los voy a anotar en el borrador y te voy a ir preguntando ordenadamente los datos que falten antes de confirmarlos.'
-		}
-	]);
+	let messages = $state<ChatMessage[]>([]);
 
 	let inputText = $state('');
 	let isThinking = $state(false);
@@ -58,6 +57,12 @@
 	let showMcpInfo = $state(false);
 	let showRawJson = $state(false);
 	let chatContainer = $state<HTMLDivElement | null>(null);
+	let sessionTokens = $state({
+		inputTokens: 0,
+		outputTokens: 0,
+		cachedTokens: 0,
+		totalTokens: 0
+	});
 	let localAiProviderOverride = $state<'ollama' | 'gemini' | null>(
 		typeof window !== 'undefined'
 			? (localStorage.getItem('giveos_local_ai_provider') as 'ollama' | 'gemini' | null)
@@ -222,6 +227,15 @@
 				localDraftOverride = result.output.draftSummary;
 			}
 
+			if (result.output?.tokenUsage) {
+				sessionTokens = {
+					inputTokens: sessionTokens.inputTokens + (result.output.tokenUsage.inputTokens || 0),
+					outputTokens: sessionTokens.outputTokens + (result.output.tokenUsage.outputTokens || 0),
+					cachedTokens: sessionTokens.cachedTokens + (result.output.tokenUsage.cachedTokens || 0),
+					totalTokens: sessionTokens.totalTokens + (result.output.tokenUsage.totalTokens || 0)
+				};
+			}
+
 			const botMsg: ChatMessage = {
 				id: `bot-${Date.now()}`,
 				role: 'assistant',
@@ -233,13 +247,14 @@
 
 			messages = [...messages, botMsg];
 		} catch (err: any) {
-			toast.error(err.message || 'Error comunicándose con el proveedor de IA');
+			toast.error(err.message || 'No se pudo procesar tu mensaje');
 			messages = [
 				...messages,
 				{
 					id: `err-${Date.now()}`,
 					role: 'assistant',
-					content: `⚠️ No pude completar la consulta con el modelo de IA (${err.message}). Aun así, puedes usar los botones rápidos del borrador o conectar cualquier agente externo por MCP en \`/api/mcp\`.`
+					content:
+						'No pude procesar tu mensaje en este momento. Intentá de nuevo en unos segundos.'
 				}
 			];
 		} finally {
@@ -372,8 +387,8 @@
 	activeBusiness={data.activeBusiness}
 	businesses={data.businesses}
 	currentSection="assistant"
-	title="Asistente IA & Borrador MCP"
-	description="Conversa con el asistente o conecta cualquier agente externo vía MCP usando el Borrador Dinámico (JSONB + Zod)."
+	title="Asistente"
+	description="Cargá insumos, recetas, productos y pedidos conversando."
 >
 	{#snippet headerActions()}
 		<div class="flex items-center gap-2">
@@ -549,19 +564,40 @@
 								<div>
 									<CardTitle class="text-sm font-semibold">Chat Copiloto GiveOS</CardTitle>
 									<p class="text-xs text-muted-foreground">
-										Inferencia guiada por Schemas de Zod con <code>.describe()</code>
+										Cargá insumos, recetas, productos y pedidos conversando
 									</p>
 								</div>
 							</div>
-							<Button
-								variant="outline"
-								size="sm"
-								onclick={handleSeedInitialPastryDraft}
-								disabled={isMutatingDraft}
-								class="text-xs"
-							>
-								+ Pre-cargar 4 insumos pastelería
-							</Button>
+
+							{#if data.isDev && sessionTokens.totalTokens > 0}
+								<div
+									class="flex items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] text-muted-foreground"
+									title="Tokens acumulados en esta sesión (solo entorno local)"
+								>
+									<span>In: <strong class="text-foreground">{sessionTokens.inputTokens.toLocaleString('es-AR')}</strong></span>
+									<span>Out: <strong class="text-foreground">{sessionTokens.outputTokens.toLocaleString('es-AR')}</strong></span>
+									{#if sessionTokens.cachedTokens > 0}
+										<span>Cache: <strong class="text-emerald-600 dark:text-emerald-400">{sessionTokens.cachedTokens.toLocaleString('es-AR')}</strong></span>
+									{/if}
+									<span class="border-l border-border pl-2">
+										Total: <strong class="text-foreground">{sessionTokens.totalTokens.toLocaleString('es-AR')}</strong>
+									</span>
+									<button
+										type="button"
+										onclick={() =>
+											(sessionTokens = {
+												inputTokens: 0,
+												outputTokens: 0,
+												cachedTokens: 0,
+												totalTokens: 0
+											})}
+										class="ml-0.5 rounded p-0.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+										title="Reiniciar contador de tokens"
+									>
+										<RefreshCw class="size-3" />
+									</button>
+								</div>
+							{/if}
 						</div>
 					</CardHeader>
 
@@ -579,9 +615,15 @@
 										? 'bg-primary text-primary-foreground'
 										: 'border border-border bg-card text-card-foreground'}"
 								>
-									<div class="whitespace-pre-wrap leading-relaxed">{msg.content}</div>
+									{#if msg.role === 'assistant'}
+										<div class="leading-relaxed">
+											{@html renderSimpleMarkdown(msg.content)}
+										</div>
+									{:else}
+										<div class="whitespace-pre-wrap leading-relaxed">{msg.content}</div>
+									{/if}
 
-									{#if msg.toolsExecuted && msg.toolsExecuted.length > 0}
+									{#if data.isDev && msg.toolsExecuted && msg.toolsExecuted.length > 0}
 										<div class="mt-2.5 border-t border-border/60 pt-2">
 											<button
 												type="button"
@@ -590,7 +632,7 @@
 											>
 												<Wrench class="size-3.5" />
 												<span>
-													{msg.toolsExecuted.length} tool(s) MCP ejecutadas ({msg.toolsExecuted
+													{msg.toolsExecuted.length} acción(es) internas ({msg.toolsExecuted
 														.map((t) => t.name)
 														.join(', ')})
 												</span>
@@ -622,7 +664,7 @@
 						{#if isThinking}
 							<div class="flex items-center gap-2 text-xs text-muted-foreground">
 								<RefreshCw class="size-3.5 animate-spin" />
-								<span>Analizando schemas de Zod y actualizando el borrador...</span>
+								<span>Pensando y actualizando el borrador...</span>
 							</div>
 						{/if}
 					</div>
@@ -633,30 +675,33 @@
 							<button
 								type="button"
 								onclick={() =>
-									handleSendMessage(
-										'Quiero empezar con pastelería: agregá al borrador harina, azúcar, huevos y esencia de vainilla'
-									)}
+									handleSendMessage('Quiero agregar nuevos insumos a mi inventario')}
 								class="rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground transition hover:bg-muted hover:text-foreground"
 							>
-								🥐 Cargar harina, azúcar, huevos y vainilla
+								📦 Agregar insumos
 							</button>
 							<button
 								type="button"
 								onclick={() =>
-									handleSendMessage('¿Qué datos faltan completar en el borrador actual?')}
+									handleSendMessage('Quiero crear una nueva receta o elaboración')}
+								class="rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground transition hover:bg-muted hover:text-foreground"
+							>
+								📝 Crear una receta
+							</button>
+							<button
+								type="button"
+								onclick={() =>
+									handleSendMessage('Quiero agregar un nuevo producto de venta al catálogo')}
+								class="rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground transition hover:bg-muted hover:text-foreground"
+							>
+								🛍️ Nuevo producto
+							</button>
+							<button
+								type="button"
+								onclick={() => handleSendMessage('¿Qué datos faltan completar?')}
 								class="rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground transition hover:bg-muted hover:text-foreground"
 							>
 								❓ ¿Qué falta completar?
-							</button>
-							<button
-								type="button"
-								onclick={() =>
-									handleSendMessage(
-										'Agregá la elaboración Bizcochuelo de Vainilla que lleva 250g de harina, 200g de azúcar, 4 huevos y 10ml de esencia de vainilla'
-									)}
-								class="rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground transition hover:bg-muted hover:text-foreground"
-							>
-								🎂 Agregar receta Bizcochuelo
 							</button>
 						</div>
 
@@ -701,15 +746,17 @@
 							</div>
 
 							<div class="flex items-center gap-1.5">
-								<Button
-									variant="ghost"
-									size="sm"
-									onclick={() => (showRawJson = !showRawJson)}
-									class="h-8 gap-1 px-2 text-xs"
-								>
-									<FileJson class="size-3.5" />
-									<span>{showRawJson ? 'Tarjetas' : 'JSONB'}</span>
-								</Button>
+								{#if data.isDev}
+									<Button
+										variant="ghost"
+										size="sm"
+										onclick={() => (showRawJson = !showRawJson)}
+										class="h-8 gap-1 px-2 text-xs"
+									>
+										<FileJson class="size-3.5" />
+										<span>{showRawJson ? 'Tarjetas' : 'Ver JSON'}</span>
+									</Button>
+								{/if}
 								{#if draftSummary.totalEntries > 0}
 									<Button
 										variant="ghost"
@@ -734,11 +781,10 @@
 								<Bot class="mb-2 size-8 opacity-40" />
 								<p class="text-sm font-medium text-foreground">El borrador está vacío</p>
 								<p class="mt-1 text-xs">
-									Pídele al asistente por chat (o desde un agente MCP externo) que agregue insumos,
-									recetas o pedidos.
+									Pedile al asistente por chat que agregue insumos, recetas, productos o pedidos.
 								</p>
 							</div>
-						{:else if showRawJson}
+						{:else if showRawJson && data.isDev}
 							<pre
 								class="overflow-auto rounded-xl border border-border bg-muted/50 p-3 font-mono text-xs text-foreground">{JSON.stringify(
 									draftSummary.draft.payload,
@@ -747,31 +793,31 @@
 								)}</pre>
 						{:else}
 							{#each draftSummary.draft.payload.entries as entry (entry.entryId)}
+								{@const formattedFields = formatDraftEntryFields(
+									entry,
+									data.activeBusiness.settings?.currencySymbol || '$'
+								)}
+								{@const optionalHints = getOptionalDraftHints(entry)}
 								<div
-									class="rounded-xl border p-3 transition {entry.isValid
+									class="rounded-xl border p-3.5 transition {entry.isValid
 										? 'border-emerald-500/40 bg-emerald-500/5'
 										: 'border-amber-500/50 bg-amber-500/5'}"
 								>
 									<div class="flex items-start justify-between gap-2">
-										<div class="space-y-1">
-											<div class="flex flex-wrap items-center gap-1.5">
-												{#if entry.isValid}
-													<CheckCircle2 class="size-4 text-emerald-600 dark:text-emerald-400" />
-												{:else}
-													<AlertCircle class="size-4 text-amber-600 dark:text-amber-400" />
-												{/if}
-												<span class="text-sm font-semibold text-foreground">
-													{entry.data?.name || entry.data?.customerName || entry.entryId}
-												</span>
-												<Badge variant="outline" class="text-[10px]">
-													{DRAFT_ACTION_LABELS[entry.action]} • {DRAFT_ENTITY_LABELS[
-														entry.entityType
-													]}
-												</Badge>
-											</div>
-											<p class="font-mono text-[11px] text-muted-foreground">
-												ID en borrador: {entry.entryId}
-											</p>
+										<div class="flex flex-wrap items-center gap-1.5">
+											{#if entry.isValid}
+												<CheckCircle2 class="size-4 text-emerald-600 dark:text-emerald-400" />
+											{:else}
+												<AlertCircle class="size-4 text-amber-600 dark:text-amber-400" />
+											{/if}
+											<span class="text-sm font-semibold text-foreground">
+												{entry.data?.name || entry.data?.customerName || 'Sin título'}
+											</span>
+											<Badge variant="outline" class="text-[10px]">
+												{DRAFT_ACTION_LABELS[entry.action]} • {DRAFT_ENTITY_LABELS[
+													entry.entityType
+												]}
+											</Badge>
 										</div>
 
 										<button
@@ -784,41 +830,75 @@
 										</button>
 									</div>
 
-									<!-- Datos cargados hasta el momento -->
-									<div class="mt-2 flex flex-wrap gap-1.5">
-										{#each Object.entries(entry.data || {}) as [k, v] (k)}
-											{#if v !== undefined && v !== null && v !== ''}
-												<span
-													class="rounded-md border border-border bg-background px-2 py-0.5 font-mono text-[11px]"
-												>
-													<strong class="text-muted-foreground">{k}:</strong>
-													{typeof v === 'object' ? JSON.stringify(v) : String(v)}
-												</span>
-											{/if}
-										{/each}
-									</div>
+									<!-- Datos cargados hasta el momento en formato legible -->
+									{#if formattedFields.length > 0}
+										<div class="mt-2.5 space-y-2">
+											{#each formattedFields.filter((f) => f.kind === 'list') as field (field.key)}
+												<div class="rounded-lg border border-border/70 bg-background/80 p-2 text-xs">
+													<p class="mb-1 text-[11px] font-medium text-muted-foreground">
+														{field.label}
+													</p>
+													<ul class="space-y-1">
+														{#each field.items ?? [] as item, idx (idx)}
+															<li>
+																<span class="font-medium text-foreground">{item.primary}</span>
+																{#if item.secondary}
+																	<p class="text-[11px] text-muted-foreground">{item.secondary}</p>
+																{/if}
+															</li>
+														{/each}
+													</ul>
+												</div>
+											{/each}
 
-									<!-- Campos faltantes inferidos desde el Schema de Zod -->
+											{#if formattedFields.some((f) => f.kind === 'badge')}
+												<div class="flex flex-wrap gap-1.5">
+													{#each formattedFields.filter((f) => f.kind === 'badge') as field (field.key)}
+														<span
+															class="rounded-md border border-border bg-background px-2 py-0.5 text-xs"
+														>
+															<span class="text-muted-foreground">{field.label}:</span>
+															<span class="ml-1 font-medium text-foreground">{field.text}</span>
+														</span>
+													{/each}
+												</div>
+											{/if}
+
+											{#each formattedFields.filter((f) => f.kind === 'text') as field (field.key)}
+												<p
+													class="rounded-lg border border-border/60 bg-background/60 px-2.5 py-1.5 text-xs text-foreground"
+												>
+													<span class="font-medium text-muted-foreground">{field.label}:</span>
+													{field.text}
+												</p>
+											{/each}
+										</div>
+									{/if}
+
+									<!-- Campos faltantes en lenguaje claro -->
 									{#if !entry.isValid && entry.missingOrInvalidFields.length > 0}
 										<div
-											class="mt-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-xs"
+											class="mt-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs"
 										>
 											<p class="font-semibold text-amber-800 dark:text-amber-300">
-												Falta definir (según schema de Zod):
+												Falta completar:
 											</p>
-											<ul class="mt-1 list-inside list-disc space-y-0.5 text-[11px]">
+											<ul class="mt-1 list-inside list-disc space-y-0.5 text-xs">
 												{#each entry.missingOrInvalidFields as issue (issue.field)}
 													<li>
-														<code class="font-bold">{issue.field}</code>: {issue.message}
-														{#if issue.description}
-															<span class="text-muted-foreground">
-																— {issue.description}
-															</span>
-														{/if}
+														<strong class="font-medium">{getDraftFieldLabel(issue.field)}:</strong>
+														{issue.message}
 													</li>
 												{/each}
 											</ul>
 										</div>
+									{/if}
+
+									{#if optionalHints.length > 0}
+										<p class="mt-2 text-[11px] text-muted-foreground">
+											<span class="font-medium">Opcionales:</span>
+											{optionalHints.join(' · ')}
+										</p>
 									{/if}
 								</div>
 							{/each}
@@ -835,10 +915,10 @@
 							<CheckCircle2 class="size-4" />
 							<span>
 								{draftSummary.readyToCommit
-									? `Confirmar e Impactar Borrador (${draftSummary.totalEntries})`
+									? `Confirmar y Guardar (${draftSummary.totalEntries})`
 									: draftSummary.totalEntries === 0
-										? 'Agrega datos al borrador para confirmar'
-										: `Completa los ${draftSummary.invalidEntriesCount} ítem(s) pendientes para confirmar`}
+										? 'Agregá datos al borrador para confirmar'
+										: `Completá los ${draftSummary.invalidEntriesCount} pendiente(s) para confirmar`}
 							</span>
 						</Button>
 					</div>

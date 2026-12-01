@@ -21,6 +21,30 @@ interface CachedContentEntry {
 // Registro en memoria de recursos cacheados para reutilizar entre peticiones y reducir consumo de tokens
 const geminiCacheRegistry = new Map<string, CachedContentEntry>();
 
+const UNSUPPORTED_GEMINI_SCHEMA_KEYS = new Set([
+	'propertyNames',
+	'additionalProperties',
+	'$schema',
+	'$id',
+	'default',
+	'examples'
+]);
+
+function sanitizeSchemaForGemini(schema: any): any {
+	if (Array.isArray(schema)) {
+		return schema.map(sanitizeSchemaForGemini);
+	}
+	if (schema && typeof schema === 'object') {
+		const cleaned: Record<string, any> = {};
+		for (const [key, value] of Object.entries(schema)) {
+			if (UNSUPPORTED_GEMINI_SCHEMA_KEYS.has(key)) continue;
+			cleaned[key] = sanitizeSchemaForGemini(value);
+		}
+		return cleaned;
+	}
+	return schema;
+}
+
 export class GeminiAiProvider implements AiProvider {
 	readonly id = 'gemini';
 	readonly model: string;
@@ -29,7 +53,7 @@ export class GeminiAiProvider implements AiProvider {
 
 	constructor(options?: GeminiProviderOptions) {
 		this.apiKey = options?.apiKey || process.env.GEMINI_API_KEY || '';
-		this.model = options?.model || process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+		this.model = options?.model || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 		this.enableCache = options?.enableCache ?? (process.env.GEMINI_ENABLE_CACHE !== 'false');
 	}
 
@@ -139,7 +163,7 @@ export class GeminiAiProvider implements AiProvider {
 							functionDeclarations: request.tools.map((t) => ({
 								name: t.name,
 								description: t.description,
-								parameters: t.parameters
+								parameters: sanitizeSchemaForGemini(t.parameters)
 							}))
 						}
 				  ]
@@ -229,9 +253,23 @@ export class GeminiAiProvider implements AiProvider {
 			}
 		}
 
+		const meta = data.usageMetadata;
+		const usage = meta
+			? {
+					inputTokens: Number(meta.promptTokenCount ?? 0),
+					outputTokens: Number(meta.candidatesTokenCount ?? 0),
+					cachedTokens: Number(meta.cachedContentTokenCount ?? 0),
+					totalTokens: Number(
+						meta.totalTokenCount ??
+							Number(meta.promptTokenCount ?? 0) + Number(meta.candidatesTokenCount ?? 0)
+					)
+				}
+			: undefined;
+
 		return {
 			content,
-			toolCalls
+			toolCalls,
+			usage
 		};
 	}
 }

@@ -120,9 +120,14 @@ export const draftItemUpdateSchema = z
 		minStock: z.number().min(0).optional().describe('Nuevo stock mínimo de alerta'),
 		prepTimeMinutes: z.number().min(0).optional().describe('Minutos de trabajo activo'),
 		passiveTimeMinutes: z.number().min(0).optional().describe('Minutos de tiempo pasivo/horno'),
-		notes: z.string().optional().nullable().describe('Notas actualizadas')
+		notes: z.string().optional().nullable().describe('Notas actualizadas'),
+		ingredients: z
+			.array(draftInlineIngredientSchema)
+			.optional()
+			.describe('Ingredientes a agregar a la receta de esta elaboración')
 	})
-	.describe('Esquema para actualizar campos de un ítem existente');
+	.refine((val) => Object.keys(val).length > 0, 'Debes indicar al menos un campo para actualizar')
+	.describe('Esquema para actualizar campos o ingredientes de un ítem existente');
 
 export const draftRecipeLineCreateSchema = z
 	.object({
@@ -195,11 +200,12 @@ export const draftSalesProductCreateSchema = z
 			.default(false)
 			.describe('Si aparece como botón rápido en el mostrador de pedidos'),
 		components: z
-			.array(draftSalesProductComponentSchema, {
-				error: 'Debes vincular al menos un ítem de inventario o receta al producto comercial'
-			})
-			.min(1, 'El producto comercial debe tener al menos un ítem de inventario vinculado')
-			.describe('Lista de ítems/elaboraciones del inventario que componen este producto de venta')
+			.array(draftSalesProductComponentSchema)
+			.optional()
+			.default([])
+			.describe(
+				'Opcional: lista de ítems o elaboraciones del inventario vinculados a este producto de venta para descontar stock y calcular costos (BOM). Puede quedar vacío si el producto se vende sin control de stock'
+			)
 	})
 	.describe('Esquema para crear un Producto de Venta en el catálogo comercial');
 
@@ -217,6 +223,12 @@ export const draftSalesProductUpdateSchema = z
 			.describe('Nueva composición de ítems del producto comercial')
 	})
 	.describe('Esquema para actualizar un Producto de Venta existente');
+
+const ISO_DATETIME_REGEX = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/;
+
+function isValidDeliveryDateTime(val: string): boolean {
+	return ISO_DATETIME_REGEX.test(val) && !isNaN(new Date(val.replace(' ', 'T')).getTime());
+}
 
 export const draftOrderLineSchema = z
 	.object({
@@ -237,7 +249,7 @@ export const draftOrderLineSchema = z
 			.enum(['immediate', 'preorder'])
 			.default('preorder')
 			.describe(
-				'Modalidad de entrega: "immediate" (entrega en el momento descontando stock actual) o "preorder" (encargo / pedido programado)'
+				'Modalidad de entrega de esta línea: "immediate" (venta directa / entrega en el momento descontando stock) o "preorder" (encargo para otra fecha). Un pedido puede combinar líneas "immediate" y "preorder"'
 			),
 		notes: z.string().optional().nullable().describe('Aclaraciones sobre este producto (ej: decoración, sabor)')
 	})
@@ -257,9 +269,12 @@ export const draftOrderCreateSchema = z
 			.describe('Lista de productos y cantidades que componen el pedido'),
 		deliveryDate: z
 			.string()
+			.trim()
 			.optional()
 			.nullable()
-			.describe('Fecha y hora estimada de entrega o retiro (ej: "2026-11-20 16:00"). Preguntar si es un encargo'),
+			.describe(
+				'Fecha y hora exacta de entrega o retiro en formato "YYYY-MM-DD HH:mm" (ej: "2026-12-02 12:30"). OBLIGATORIO si al menos una línea tiene fulfillmentType "preorder" (encargo o pedido combinado); OPCIONAL si todas las líneas son "immediate" (venta directa en el momento). Si el usuario da una fecha relativa o franja horaria, convertirla usando la fecha actual y los horarios del local'
+			),
 		paymentStatus: z
 			.enum(PAYMENT_STATUSES)
 			.default('pending')
@@ -279,13 +294,43 @@ export const draftOrderCreateSchema = z
 			.nullable()
 			.describe('Notas generales del pedido, teléfono o detalles de entrega')
 	})
-	.describe('Esquema para tomar un Pedido / Orden en borrador (por chat o asistente)');
+	.superRefine((val, ctx) => {
+		const hasPreorderLine = val.lines.some((line) => (line.fulfillmentType ?? 'preorder') === 'preorder');
+		const rawDate = val.deliveryDate?.trim() ?? '';
+
+		if (hasPreorderLine && !rawDate) {
+			ctx.addIssue({
+				code: 'custom',
+				path: ['deliveryDate'],
+				message: 'Falta la fecha y hora de entrega para los productos por encargo (día y hora).'
+			});
+			return;
+		}
+
+		if (rawDate && !isValidDeliveryDateTime(rawDate)) {
+			ctx.addIssue({
+				code: 'custom',
+				path: ['deliveryDate'],
+				message: 'Debe incluir día y hora exacta en formato YYYY-MM-DD HH:mm (ej: "2026-12-02 12:30").'
+			});
+		}
+	})
+	.describe('Esquema para tomar un Pedido / Orden o Venta Directa en borrador (por chat o asistente)');
 
 export const draftOrderUpdateSchema = z
 	.object({
 		customerName: z.string().min(1).optional().describe('Nombre actualizado del cliente'),
 		lines: z.array(draftOrderLineSchema).min(1).optional().describe('Líneas actualizadas del pedido'),
-		deliveryDate: z.string().optional().nullable().describe('Nueva fecha de entrega'),
+		deliveryDate: z
+			.string()
+			.trim()
+			.refine(
+				(val) => !val || isValidDeliveryDateTime(val),
+				'Debe incluir día y hora exacta en formato YYYY-MM-DD HH:mm'
+			)
+			.optional()
+			.nullable()
+			.describe('Nueva fecha y hora de entrega en formato "YYYY-MM-DD HH:mm"'),
 		paymentStatus: z.enum(PAYMENT_STATUSES).optional().describe('Nuevo estado de pago'),
 		paidAmount: z.number().min(0).optional().describe('Nuevo monto abonado'),
 		notes: z.string().optional().nullable().describe('Notas actualizadas')

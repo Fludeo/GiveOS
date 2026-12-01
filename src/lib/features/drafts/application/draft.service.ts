@@ -475,9 +475,29 @@ export class DraftService {
 				}
 			} else if (entry.action === 'update' && entry.targetId) {
 				const target = resolveItem(entry.targetId);
-				const updated = await this.itemService.updateItem(target.id, businessId, entry.data);
-				registerItemRef(updated, entry.entryId);
-				result.updatedItems.push({ id: updated.id, code: updated.code, name: updated.name });
+				const { ingredients, ...itemFields } = entry.data || {};
+				let currentItem = target;
+				if (Object.keys(itemFields).length > 0) {
+					currentItem = await this.itemService.updateItem(target.id, businessId, itemFields);
+				}
+				registerItemRef(currentItem, entry.entryId);
+				result.updatedItems.push({
+					id: currentItem.id,
+					code: currentItem.code,
+					name: currentItem.name
+				});
+
+				if (Array.isArray(ingredients)) {
+					for (const ing of ingredients) {
+						inlineRecipeQueue.push({
+							parentItemId: currentItem.id,
+							componentRef: ing.componentRef,
+							quantity: Number(ing.quantity),
+							unit: ing.unit as UnitOfMeasure,
+							notes: ing.notes ?? null
+						});
+					}
+				}
 			}
 		}
 
@@ -587,7 +607,9 @@ export class DraftService {
 
 			let parsedDeliveryDate: Date | null = null;
 			if (d.deliveryDate) {
-				const candidate = new Date(d.deliveryDate);
+				const normalized =
+					typeof d.deliveryDate === 'string' ? d.deliveryDate.trim().replace(' ', 'T') : d.deliveryDate;
+				const candidate = new Date(normalized);
 				if (!isNaN(candidate.getTime())) {
 					parsedDeliveryDate = candidate;
 				}

@@ -107,7 +107,7 @@ export class OrderService {
 		components: SalesProductComponentInput[]
 	): Promise<SalesProductComponentInput[]> {
 		if (!components || components.length === 0) {
-			throw new Error('Debes vincular al menos un Producto Final del inventario/recetas.');
+			return [];
 		}
 
 		const mergedMap = new Map<string, number>();

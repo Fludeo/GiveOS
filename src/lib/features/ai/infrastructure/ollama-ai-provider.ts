@@ -67,9 +67,20 @@ export class OllamaAiProvider implements AiProvider {
 		}
 
 		const data = await res.json();
+		const inputTokens = Number(data.prompt_eval_count ?? 0);
+		const outputTokens = Number(data.eval_count ?? 0);
 		return {
 			content: data.message?.content || '',
-			toolCalls: []
+			toolCalls: [],
+			usage:
+				inputTokens > 0 || outputTokens > 0
+					? {
+							inputTokens,
+							outputTokens,
+							cachedTokens: 0,
+							totalTokens: inputTokens + outputTokens
+						}
+					: undefined
 		};
 	}
 
@@ -126,9 +137,20 @@ export class OllamaAiProvider implements AiProvider {
 				}
 			}
 
+			const inputTokens = Number(data.prompt_eval_count ?? 0);
+			const outputTokens = Number(data.eval_count ?? 0);
 			return {
 				content: data.message?.content || '',
-				toolCalls
+				toolCalls,
+				usage:
+					inputTokens > 0 || outputTokens > 0
+						? {
+								inputTokens,
+								outputTokens,
+								cachedTokens: 0,
+								totalTokens: inputTokens + outputTokens
+							}
+						: undefined
 			};
 		} catch (err) {
 			return null;

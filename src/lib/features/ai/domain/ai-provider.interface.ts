@@ -41,9 +41,17 @@ export interface AiChatRequest {
 	temperature?: number;
 }
 
+export interface AiTokenUsage {
+	inputTokens: number;
+	outputTokens: number;
+	cachedTokens: number;
+	totalTokens: number;
+}
+
 export interface AiChatResponse {
 	content: string;
 	toolCalls?: AiToolCall[];
+	usage?: AiTokenUsage;
 }
 
 export interface AiProvider {

@@ -1,0 +1,323 @@
+import type { DraftEntry } from './draft.entity';
+
+const FIELD_LABELS: Record<string, string> = {
+	// Pedido / Orden
+	customerName: 'Cliente',
+	lines: 'Productos',
+	deliveryDate: 'Fecha y hora de entrega',
+	paymentStatus: 'Estado de pago',
+	paidAmount: 'Seña / Abonado',
+	status: 'Estado',
+	notes: 'Notas',
+
+	// Ítem / Insumo / Receta
+	name: 'Nombre',
+	type: 'Tipo',
+	baseUnit: 'Unidad',
+	referenceCost: 'Costo de referencia',
+	purchaseQuantity: 'Cantidad de compra',
+	yieldQuantity: 'Rendimiento',
+	currentStock: 'Stock inicial',
+	minStock: 'Stock mínimo',
+	prepTimeMinutes: 'Preparación (min)',
+	passiveTimeMinutes: 'Cocción / reposo (min)',
+	ingredients: 'Ingredientes',
+
+	// Línea de receta
+	parentRef: 'Elaboración',
+	componentRef: 'Ingrediente',
+	quantity: 'Cantidad',
+	unit: 'Unidad',
+
+	// Producto de venta
+	salePrice: 'Precio de venta',
+	description: 'Descripción',
+	isShortcut: 'Acceso rápido',
+	isActive: 'Activo',
+	components: 'Composición',
+
+	// Eliminación / Otros
+	reason: 'Motivo',
+	targetId: 'Registro a modificar',
+	productRef: 'Producto',
+	unitPrice: 'Precio unitario',
+	fulfillmentType: 'Modalidad',
+	itemRef: 'Insumo / Receta'
+};
+
+const PAYMENT_STATUS_LABELS: Record<string, string> = {
+	pending: 'Pendiente de pago',
+	partially_paid: 'Pago parcial (seña)',
+	paid: 'Pagado'
+};
+
+const ORDER_STATUS_LABELS: Record<string, string> = {
+	unconfirmed: 'Sin confirmar',
+	pending: 'Pendiente',
+	in_progress: 'En preparación',
+	completed: 'Completado',
+	delivered: 'Entregado',
+	cancelled: 'Cancelado'
+};
+
+const ITEM_TYPE_LABELS: Record<string, string> = {
+	raw_material: 'Insumo',
+	prepared: 'Elaboración / Receta'
+};
+
+const UNIT_LABELS: Record<string, string> = {
+	g: 'g',
+	kg: 'kg',
+	ml: 'ml',
+	l: 'l',
+	unit: 'unidad(es)'
+};
+
+const FULFILLMENT_LABELS: Record<string, string> = {
+	immediate: 'Entrega inmediata',
+	preorder: 'Encargo'
+};
+
+export function getDraftFieldLabel(fieldPath: string): string {
+	if (FIELD_LABELS[fieldPath]) return FIELD_LABELS[fieldPath];
+
+	// Rutas anidadas como "lines.0.productRef" o "ingredients.1.quantity"
+	const parts = fieldPath.split('.').filter((p) => !/^\d+$/.test(p));
+	if (parts.length > 0) {
+		const mapped = parts.map((p) => FIELD_LABELS[p] ?? p);
+		return mapped.join(' → ');
+	}
+
+	return fieldPath;
+}
+
+function formatMoney(value: unknown, currencySymbol: string): string {
+	const num = Number(value);
+	if (!Number.isFinite(num)) return String(value);
+	return `${currencySymbol}${num.toLocaleString('es-AR')}`;
+}
+
+function formatDeliveryDate(value: unknown): string {
+	if (typeof value !== 'string' || !value.trim()) return String(value ?? '');
+	const normalized = value.trim().replace(' ', 'T');
+	const parsed = new Date(normalized);
+	if (isNaN(parsed.getTime())) return value;
+
+	return new Intl.DateTimeFormat('es-AR', {
+		weekday: 'short',
+		day: 'numeric',
+		month: 'short',
+		hour: '2-digit',
+		minute: '2-digit',
+		hour12: false
+	}).format(parsed);
+}
+
+export interface FormattedDraftField {
+	key: string;
+	label: string;
+	kind: 'badge' | 'list' | 'text';
+	text?: string;
+	items?: Array<{ primary: string; secondary?: string }>;
+}
+
+export function formatDraftEntryFields(
+	entry: DraftEntry,
+	currencySymbol = '$'
+): FormattedDraftField[] {
+	const data = entry.data || {};
+	const results: FormattedDraftField[] = [];
+
+	// Evitamos repetir el título principal (name / customerName) si ya aparece en el encabezado de la tarjeta
+	const titleAlreadyShown = Boolean(data.name || data.customerName);
+
+	for (const [key, value] of Object.entries(data)) {
+		if (value === undefined || value === null || value === '') continue;
+		if (titleAlreadyShown && (key === 'name' || key === 'customerName')) continue;
+
+		const label = getDraftFieldLabel(key);
+
+		if (key === 'lines' && Array.isArray(value)) {
+			results.push({
+				key,
+				label,
+				kind: 'list',
+				items: value.map((line: any) => {
+					const qty = line.quantity ?? 1;
+					const product = line.productRef || 'Producto';
+					const fulfillment = line.fulfillmentType
+						? FULFILLMENT_LABELS[line.fulfillmentType] || line.fulfillmentType
+						: null;
+					const price =
+						line.unitPrice !== undefined && line.unitPrice !== null
+							? ` · ${formatMoney(line.unitPrice, currencySymbol)} c/u`
+							: '';
+					const primary = `${qty}× ${product}${price}${fulfillment ? ` (${fulfillment})` : ''}`;
+					return {
+						primary,
+						secondary: line.notes ? String(line.notes) : undefined
+					};
+				})
+			});
+			continue;
+		}
+
+		if (key === 'ingredients' && Array.isArray(value)) {
+			results.push({
+				key,
+				label,
+				kind: 'list',
+				items: value.map((ing: any) => ({
+					primary: `${ing.quantity ?? '?'} ${UNIT_LABELS[ing.unit] || ing.unit || ''} de ${ing.componentRef || 'ingrediente'}`,
+					secondary: ing.notes ? String(ing.notes) : undefined
+				}))
+			});
+			continue;
+		}
+
+		if (key === 'components' && Array.isArray(value)) {
+			results.push({
+				key,
+				label,
+				kind: 'list',
+				items: value.map((comp: any) => ({
+					primary: `${comp.quantity ?? 1}× ${comp.itemRef || 'ítem'}`
+				}))
+			});
+			continue;
+		}
+
+		if (key === 'deliveryDate') {
+			results.push({ key, label, kind: 'badge', text: formatDeliveryDate(value) });
+			continue;
+		}
+
+		if (key === 'paymentStatus') {
+			results.push({
+				key,
+				label,
+				kind: 'badge',
+				text: PAYMENT_STATUS_LABELS[String(value)] || String(value)
+			});
+			continue;
+		}
+
+		if (key === 'status') {
+			results.push({
+				key,
+				label,
+				kind: 'badge',
+				text: ORDER_STATUS_LABELS[String(value)] || String(value)
+			});
+			continue;
+		}
+
+		if (key === 'type') {
+			results.push({
+				key,
+				label,
+				kind: 'badge',
+				text: ITEM_TYPE_LABELS[String(value)] || String(value)
+			});
+			continue;
+		}
+
+		if (key === 'baseUnit' || key === 'unit') {
+			results.push({
+				key,
+				label,
+				kind: 'badge',
+				text: UNIT_LABELS[String(value)] || String(value)
+			});
+			continue;
+		}
+
+		if (key === 'paidAmount' || key === 'referenceCost' || key === 'salePrice') {
+			results.push({
+				key,
+				label,
+				kind: 'badge',
+				text: formatMoney(value, currencySymbol)
+			});
+			continue;
+		}
+
+		if (key === 'notes' || key === 'description') {
+			results.push({
+				key,
+				label,
+				kind: 'text',
+				text: String(value)
+			});
+			continue;
+		}
+
+		if (typeof value === 'boolean') {
+			results.push({
+				key,
+				label,
+				kind: 'badge',
+				text: value ? 'Sí' : 'No'
+			});
+			continue;
+		}
+
+		results.push({
+			key,
+			label,
+			kind: 'badge',
+			text: typeof value === 'object' ? JSON.stringify(value) : String(value)
+		});
+	}
+
+	return results;
+}
+
+const OPTIONAL_HINTS_BY_ENTITY: Record<
+	string,
+	Array<{ key: string; label: string }>
+> = {
+	'item:raw_material': [
+		{ key: 'currentStock', label: 'Stock inicial' },
+		{ key: 'minStock', label: 'Stock mínimo' },
+		{ key: 'notes', label: 'Notas' }
+	],
+	'item:prepared': [
+		{ key: 'ingredients', label: 'Ingredientes' },
+		{ key: 'prepTimeMinutes', label: 'Tiempo activo' },
+		{ key: 'passiveTimeMinutes', label: 'Tiempo pasivo / horno' },
+		{ key: 'currentStock', label: 'Stock inicial' },
+		{ key: 'notes', label: 'Notas' }
+	],
+	sales_product: [
+		{ key: 'components', label: 'Vincular a receta/stock' },
+		{ key: 'description', label: 'Descripción' },
+		{ key: 'isShortcut', label: 'Acceso rápido' }
+	],
+	order: [
+		{ key: 'paidAmount', label: 'Seña / pago' },
+		{ key: 'notes', label: 'Notas' }
+	]
+};
+
+export function getOptionalDraftHints(entry: DraftEntry): string[] {
+	if (entry.action !== 'create') return [];
+	const data = entry.data || {};
+	const lookupKey =
+		entry.entityType === 'item'
+			? `item:${data.type === 'prepared' ? 'prepared' : 'raw_material'}`
+			: entry.entityType;
+
+	const candidates = OPTIONAL_HINTS_BY_ENTITY[lookupKey];
+	if (!candidates) return [];
+
+	return candidates
+		.filter(({ key }) => {
+			const val = data[key];
+			if (val === undefined || val === null || val === '' || val === false) return true;
+			if (Array.isArray(val) && val.length === 0) return true;
+			if (typeof val === 'number' && val === 0) return true;
+			return false;
+		})
+		.map(({ label }) => label);
+}

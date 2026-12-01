@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { getAiProvider, type AiProviderType } from '#lib/features/ai/application/ai-provider-factory';
-import type { AiMessage } from '#lib/features/ai/domain/ai-provider.interface';
+import type { AiMessage, AiTokenUsage } from '#lib/features/ai/domain/ai-provider.interface';
+import { formatWeeklyScheduleSummary } from '#lib/features/businesses/domain/business.entity';
 import { getAllDraftEntityJsonSchemas } from '#lib/features/drafts/domain/draft-schema-registry';
 import type { DraftSummaryStatus } from '#lib/features/drafts/domain/draft.entity';
 import { getServices } from '#lib/server/container';
@@ -26,6 +27,7 @@ export interface AssistantChatOutput {
 	replyText: string;
 	toolsExecuted: ExecutedToolLog[];
 	draftSummary: DraftSummaryStatus;
+	tokenUsage: AiTokenUsage;
 }
 
 export class AssistantChatService {
@@ -40,6 +42,9 @@ export class AssistantChatService {
 		});
 		const businessName = business?.name || 'Negocio';
 		const currency = business?.settings?.currencySymbol || '$';
+		const openingHoursSummary = business?.openingHours
+			? formatWeeklyScheduleSummary(business.openingHours)
+			: 'No configurado';
 
 		const initialDraftSummary = await draftService.getOrCreateActiveDraft(
 			input.businessId,
@@ -47,19 +52,47 @@ export class AssistantChatService {
 		);
 
 		const schemasOverview = getAllDraftEntityJsonSchemas();
+		const now = new Date();
+		const localIsoDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+		const localTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+		const readableNow = new Intl.DateTimeFormat('es-AR', {
+			weekday: 'long',
+			year: 'numeric',
+			month: 'long',
+			day: 'numeric',
+			hour: '2-digit',
+			minute: '2-digit',
+			hour12: false
+		}).format(now);
 
 		const systemPrompt = `Eres el Asistente Copiloto de GiveOS para el negocio "${businessName}" (Moneda: ${currency}).
+Fecha y hora actual: ${readableNow} (ISO local: ${localIsoDate} ${localTime}).
+Horarios de atención del local: ${openingHoursSummary}.
 Tu función es ayudar al usuario a cargar y modificar insumos, recetas (elaboraciones), productos de venta del catálogo y pedidos utilizando SIEMPRE el sistema de **Borrador Dinámico (Draft JSONB)**.
 
 ### REGLAS DE ORO DEL BORRADOR:
 1. **Guarda primero en el Borrador, aunque falten datos**:
    Si el usuario menciona insumos, recetas, productos o pedidos (incluso si solo dice los nombres, ej: "quiero agregar harina, azúcar y huevos"), llama INMEDIATAMENTE a la herramienta \`upsert_draft_entry\` (puedes usar el arreglo \`entries\` para cargar varios a la vez) con los datos que tengas hasta el momento.
-2. **Déjate guiar por la validación automática de Zod**:
-   Al llamar a \`upsert_draft_entry\`, el motor validará cada entrada contra su schema de Zod y te devolverá \`pendingQuestionsForUser\` con los campos exactos que faltan y su descripción. Usa esa lista para preguntarle al usuario de forma ordenada y amigable lo que falta.
-3. **Referencias simbólicas entre ítems y recetas**:
+2. **Déjate guiar por los Schemas de Zod (única fuente de verdad)**:
+   Los campos obligatorios, opcionales y sus formatos están definidos en los Schemas de Zod de abajo. Al llamar a \`upsert_draft_entry\`, el motor validará cada entrada y te devolverá \`pendingQuestionsForUser\` con los campos exactos que faltan. Usa esa lista para preguntarle al usuario ordenadamente.
+3. **Fechas y horarios en lenguaje natural**:
+   Cuando un campo requiera fecha y hora y el usuario hable en lenguaje natural (ej: "mañana al mediodía", "el miércoles a la tarde"), resuélvelo usando la fecha actual (${localIsoDate}) y los horarios de atención del local (${openingHoursSummary}). Si menciona una franja amplia ("al mediodía", "a la tarde"), asigna un horario coherente dentro del horario abierto de ese día y confírmaselo al usuario; si el local está cerrado ese día o en esa franja, avísale.
+4. **Referencias simbólicas entre ítems y recetas**:
    En una receta (\`type: "prepared"\` con \`ingredients\`, o en \`recipe_line\`), puedes referenciar los insumos por su \`entryId\` (ej: \`"item:harina"\`), código o nombre exacto, incluso si todavía están en el borrador y aún no fueron confirmados en la base de datos.
-4. **Confirmación (\`commit_draft\`)**:
+5. **Confirmación (\`commit_draft\`)**:
    Cuando \`readyToCommit\` sea \`true\` y el usuario te pida confirmar o aplicar los cambios, ejecuta \`commit_draft\`.
+
+### CÓMO FUNCIONA EL NEGOCIO (BOM):
+- **Insumos** → materias primas que comprás (harina, azúcar, huevos).
+- **Elaboraciones / Recetas** → preparaciones hechas a partir de insumos u otras elaboraciones.
+- **Productos de venta** → lo que ofrecés al cliente en el catálogo. Pueden vincularse **opcionalmente** a uno o más insumos/elaboraciones para descontar stock y calcular costos, o existir solos sin control de stock.
+
+### ESTILO DE COMUNICACIÓN (MUY IMPORTANTE):
+- Habla siempre en español natural, cercano y claro, pensando en una persona no técnica que gestiona su negocio.
+- **NUNCA** menciones términos técnicos, tecnologías, arquitectura interna ni nombres de herramientas o campos internos: no menciones MCP, Zod, JSON, JSONB, schemas, validaciones de esquema, \`upsert_draft_entry\`, \`commit_draft\`, \`entryId\`, \`pendingQuestionsForUser\`, \`readyToCommit\`, \`type: "prepared"\`, base de datos ni nada técnico.
+- Cuando necesites pedir datos faltantes, traducí las preguntas a lenguaje cotidiano (ej: "precio por kilo", "cantidad en stock", "ingredientes de la receta") sin mostrar estructuras ni nombres de campos técnicos.
+- Cuando una carga nueva ya tenga todos sus datos obligatorios, podés mencionar brevemente en una línea qué datos opcionales útiles podría agregar si quiere (ej: vincular a una receta para descontar stock, tiempos de preparación/horno, stock mínimo o notas), sin exigirlos ni abrumar.
+- Sé conciso y directo: responde solo lo necesario para ayudar al usuario a avanzar.
 
 ### SCHEMAS DE ZOD DE LAS ENTIDADES (Fuente de verdad):
 ${JSON.stringify(schemasOverview, null, 2)}
@@ -88,6 +121,12 @@ ${JSON.stringify(
 
 		const tools = mcpRegistry.getAiTools();
 		const toolsExecuted: ExecutedToolLog[] = [];
+		const tokenUsage: AiTokenUsage = {
+			inputTokens: 0,
+			outputTokens: 0,
+			cachedTokens: 0,
+			totalTokens: 0
+		};
 		let finalReply = '';
 
 		// Permitir hasta 3 rondas de ejecución de herramientas por turno
@@ -97,6 +136,13 @@ ${JSON.stringify(
 				tools,
 				temperature: 0.2
 			});
+
+			if (response.usage) {
+				tokenUsage.inputTokens += response.usage.inputTokens;
+				tokenUsage.outputTokens += response.usage.outputTokens;
+				tokenUsage.cachedTokens += response.usage.cachedTokens;
+				tokenUsage.totalTokens += response.usage.totalTokens;
+			}
 
 			if (!response.toolCalls || response.toolCalls.length === 0) {
 				finalReply = response.content?.trim() || '';
@@ -157,21 +203,22 @@ ${JSON.stringify(
 				const pendingList = updatedDraftSummary.pendingQuestionsSummary
 					.map(
 						(p) =>
-							`- **${p.label}**: ${p.issues.map((i) => `${i.field} (${i.description || i.message})`).join('; ')}`
+							`- **${p.label}**: ${p.issues.map((i) => i.message).join('; ')}`
 					)
 					.join('\n');
-				finalReply = `Actualicé el borrador. Para completar las entidades nos falta definir:\n\n${pendingList}`;
+				finalReply = `Actualicé el borrador. Para completarlo nos falta definir:\n\n${pendingList}`;
 			} else if (updatedDraftSummary.readyToCommit) {
-				finalReply = `¡El borrador está completo y validado (${updatedDraftSummary.totalEntries} entradas)! Puedes confirmarlo con el botón "Confirmar Borrador" o pedirme que lo confirme.`;
+				finalReply = `¡El borrador está completo y listo (${updatedDraftSummary.totalEntries} ${updatedDraftSummary.totalEntries === 1 ? 'registro' : 'registros'})! Podés confirmarlo con el botón de abajo o pedirme que lo confirme.`;
 			} else {
-				finalReply = 'Operación procesada.';
+				finalReply = 'Listo, ya procesé tu pedido.';
 			}
 		}
 
 		return {
 			replyText: finalReply,
 			toolsExecuted,
-			draftSummary: updatedDraftSummary
+			draftSummary: updatedDraftSummary,
+			tokenUsage
 		};
 	}
 }
