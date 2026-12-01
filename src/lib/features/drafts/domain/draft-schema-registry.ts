@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { ITEM_TYPES, UNITS_OF_MEASURE } from '#lib/features/items/domain/item.entity';
+import {
+	ITEM_TYPES,
+	RECIPE_BATCH_MODES,
+	UNITS_OF_MEASURE
+} from '#lib/features/items/domain/item.entity';
 import { PAYMENT_STATUSES } from '#lib/features/orders/domain/order.entity';
 import type { DraftAction, DraftEntityType, DraftFieldIssue } from './draft.entity';
 
@@ -89,6 +93,18 @@ export const draftItemCreateSchema = z
 			.min(0)
 			.default(0)
 			.describe('Minutos de cocción/horneado o reposo pasivo (para elaboraciones)'),
+		batchMode: z
+			.enum(RECIPE_BATCH_MODES)
+			.optional()
+			.describe(
+				'Opcional (para elaboraciones): "fixed_batch" (tanda fija completa, ej: molde entero de horno) o "divisible" (se puede preparar de a 1 unidad suelta)'
+			),
+		isMakeToOrder: z
+			.boolean()
+			.optional()
+			.describe(
+				'Opcional (para elaboraciones): true si se elabora solo a pedido (Make-to-Order / sin stock en mostrador), false si lleva stock'
+			),
 		notes: z.string().optional().nullable().describe('Notas o instrucciones adicionales'),
 		ingredients: z
 			.array(draftInlineIngredientSchema)
@@ -120,6 +136,14 @@ export const draftItemUpdateSchema = z
 		minStock: z.number().min(0).optional().describe('Nuevo stock mínimo de alerta'),
 		prepTimeMinutes: z.number().min(0).optional().describe('Minutos de trabajo activo'),
 		passiveTimeMinutes: z.number().min(0).optional().describe('Minutos de tiempo pasivo/horno'),
+		batchMode: z
+			.enum(RECIPE_BATCH_MODES)
+			.optional()
+			.describe('Modalidad de lote: "fixed_batch" (tanda fija) o "divisible" (proporcional por unidad)'),
+		isMakeToOrder: z
+			.boolean()
+			.optional()
+			.describe('Si se elabora solo a pedido (true) o lleva stock físico (false)'),
 		notes: z.string().optional().nullable().describe('Notas actualizadas'),
 		ingredients: z
 			.array(draftInlineIngredientSchema)

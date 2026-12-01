@@ -20,6 +20,12 @@ export async function createItemAction({ request, locals, url }: RequestEvent) {
 	const { itemService } = getServices();
 
 	try {
+		const isPrepared = form.data.type === 'prepared';
+		const yieldQty = form.data.yieldQuantity > 0 ? form.data.yieldQuantity : 1;
+		const activeMinutes = Math.max(0, Math.round(form.data.prepTimeMinutes || 0));
+		const passiveMinutes = Math.max(0, Math.round(form.data.passiveTimeMinutes || 0));
+		const batchMode = form.data.isPrepTimeScalable ? ('divisible' as const) : ('fixed_batch' as const);
+
 		const created = await itemService.createItem({
 			businessId: activeBusiness.id,
 			name: form.data.name.trim(),
@@ -27,12 +33,24 @@ export async function createItemAction({ request, locals, url }: RequestEvent) {
 			baseUnit: form.data.baseUnit as any,
 			referenceCost: form.data.referenceCost,
 			purchaseQuantity: form.data.purchaseQuantity,
-			yieldQuantity: form.data.yieldQuantity,
-			prepTimeMinutes: Math.round(form.data.prepTimeMinutes),
-			passiveTimeMinutes: Math.round(form.data.passiveTimeMinutes),
-			isPrepTimeScalable: form.data.isPrepTimeScalable,
+			yieldQuantity: yieldQty,
+			prepTimeMinutes: activeMinutes,
+			passiveTimeMinutes: passiveMinutes,
+			isPrepTimeScalable: batchMode === 'divisible',
 			currentStock: form.data.currentStock,
 			minStock: form.data.minStock,
+			recipeConfig: isPrepared
+				? {
+						yieldQuantity: yieldQty,
+						activeTimeMinutes: activeMinutes,
+						passiveTimeMinutes: passiveMinutes,
+						batchMode,
+						isScalable: batchMode === 'divisible',
+						isMakeToOrder: false,
+						operationalCosts: [],
+						notes: form.data.notes?.trim() || null
+					}
+				: null,
 			notes: form.data.notes?.trim() || null
 		});
 

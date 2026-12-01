@@ -21,6 +21,8 @@ const FIELD_LABELS: Record<string, string> = {
 	minStock: 'Stock mínimo',
 	prepTimeMinutes: 'Preparación (min)',
 	passiveTimeMinutes: 'Cocción / reposo (min)',
+	batchMode: 'Modalidad de lote',
+	isMakeToOrder: 'Producción a pedido',
 	ingredients: 'Ingredientes',
 
 	// Línea de receta
@@ -76,6 +78,11 @@ const UNIT_LABELS: Record<string, string> = {
 const FULFILLMENT_LABELS: Record<string, string> = {
 	immediate: 'Entrega inmediata',
 	preorder: 'Encargo'
+};
+
+const BATCH_MODE_LABELS: Record<string, string> = {
+	fixed_batch: 'Por tanda fija',
+	divisible: 'Divisible por unidad'
 };
 
 export function getDraftFieldLabel(fieldPath: string): string {
@@ -222,6 +229,26 @@ export function formatDraftEntryFields(
 			continue;
 		}
 
+		if (key === 'batchMode') {
+			results.push({
+				key,
+				label,
+				kind: 'badge',
+				text: BATCH_MODE_LABELS[String(value)] || String(value)
+			});
+			continue;
+		}
+
+		if (key === 'isMakeToOrder') {
+			results.push({
+				key,
+				label,
+				kind: 'badge',
+				text: value ? 'Solo a pedido (sin stock)' : 'Lleva stock'
+			});
+			continue;
+		}
+
 		if (key === 'baseUnit' || key === 'unit') {
 			results.push({
 				key,
@@ -284,6 +311,8 @@ const OPTIONAL_HINTS_BY_ENTITY: Record<
 	],
 	'item:prepared': [
 		{ key: 'ingredients', label: 'Ingredientes' },
+		{ key: 'batchMode', label: 'Tanda fija o divisible' },
+		{ key: 'isMakeToOrder', label: 'A pedido (sin stock)' },
 		{ key: 'prepTimeMinutes', label: 'Tiempo activo' },
 		{ key: 'passiveTimeMinutes', label: 'Tiempo pasivo / horno' },
 		{ key: 'currentStock', label: 'Stock inicial' },

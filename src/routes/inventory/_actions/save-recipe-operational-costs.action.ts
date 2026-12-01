@@ -57,17 +57,22 @@ export async function saveRecipeOperationalCostsAction({ request, locals, url }:
 		yieldQuantity: item.yieldQuantity > 0 ? item.yieldQuantity : 1,
 		activeTimeMinutes: activeMinutes,
 		passiveTimeMinutes: passiveMinutes,
+		batchMode: 'fixed_batch' as const,
 		notes: item.notes
 	};
+
+	// Preservar la modalidad física del lote (`batchMode`) sin que los tiempos escalables
+	// de costos operativos la sobrescriban silenciosamente.
+	const preservedBatchMode =
+		currentRecipeConfig.batchMode ??
+		(currentRecipeConfig.isScalable ? ('divisible' as const) : ('fixed_batch' as const));
 
 	const updatedConfig = {
 		...currentRecipeConfig,
 		activeTimeMinutes: activeMinutes,
 		passiveTimeMinutes: passiveMinutes,
-		isScalable:
-			normalizedCosts.length > 0
-				? normalizedCosts.every((c) => Boolean(c.isScalable))
-				: Boolean(currentRecipeConfig.isScalable),
+		batchMode: preservedBatchMode,
+		isScalable: preservedBatchMode === 'divisible',
 		operationalCosts: normalizedCosts
 	};
 

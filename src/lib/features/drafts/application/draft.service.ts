@@ -439,6 +439,12 @@ export class DraftService {
 						}
 					}
 				} else {
+					const yieldQty = Number(d.yieldQuantity ?? 1) > 0 ? Number(d.yieldQuantity ?? 1) : 1;
+					const activeMins = Math.max(0, Number(d.prepTimeMinutes ?? 0));
+					const passiveMins = Math.max(0, Number(d.passiveTimeMinutes ?? 0));
+					const batchMode = d.batchMode === 'divisible' ? ('divisible' as const) : ('fixed_batch' as const);
+					const isMakeToOrder = Boolean(d.isMakeToOrder);
+
 					const created = await this.itemService.createItem({
 						businessId,
 						name: d.name,
@@ -446,11 +452,25 @@ export class DraftService {
 						baseUnit: d.baseUnit,
 						referenceCost: Number(d.referenceCost ?? 0),
 						purchaseQuantity: Number(d.purchaseQuantity ?? 1),
-						yieldQuantity: Number(d.yieldQuantity ?? 1),
+						yieldQuantity: yieldQty,
 						currentStock: Number(d.currentStock ?? 0),
 						minStock: Number(d.minStock ?? 0),
-						prepTimeMinutes: Number(d.prepTimeMinutes ?? 0),
-						passiveTimeMinutes: Number(d.passiveTimeMinutes ?? 0),
+						prepTimeMinutes: activeMins,
+						passiveTimeMinutes: passiveMins,
+						isPrepTimeScalable: batchMode === 'divisible',
+						recipeConfig:
+							d.type === 'prepared'
+								? {
+										yieldQuantity: yieldQty,
+										activeTimeMinutes: activeMins,
+										passiveTimeMinutes: passiveMins,
+										batchMode,
+										isScalable: batchMode === 'divisible',
+										isMakeToOrder,
+										operationalCosts: [],
+										notes: d.notes ?? null
+									}
+								: null,
 						notes: d.notes ?? null
 					});
 					registerItemRef(created, entry.entryId);
@@ -475,10 +495,53 @@ export class DraftService {
 				}
 			} else if (entry.action === 'update' && entry.targetId) {
 				const target = resolveItem(entry.targetId);
-				const { ingredients, ...itemFields } = entry.data || {};
+				const { ingredients, batchMode, isMakeToOrder, prepTimeMinutes, passiveTimeMinutes, ...itemFields } =
+					entry.data || {};
+
+				const hasRecipeConfigUpdate =
+					batchMode !== undefined ||
+					isMakeToOrder !== undefined ||
+					prepTimeMinutes !== undefined ||
+					passiveTimeMinutes !== undefined ||
+					itemFields.yieldQuantity !== undefined;
+
+				const updatePayload: Record<string, any> = { ...itemFields };
+				if (hasRecipeConfigUpdate && target.type === 'prepared') {
+					const nextYield =
+						itemFields.yieldQuantity !== undefined && Number(itemFields.yieldQuantity) > 0
+							? Number(itemFields.yieldQuantity)
+							: target.yieldQuantity > 0
+								? target.yieldQuantity
+								: 1;
+					const nextBatchMode =
+						batchMode === 'divisible' || batchMode === 'fixed_batch'
+							? batchMode
+							: target.recipeConfig?.batchMode ??
+								(target.recipeConfig?.isScalable ? 'divisible' : 'fixed_batch');
+					updatePayload.recipeConfig = {
+						yieldQuantity: nextYield,
+						activeTimeMinutes:
+							prepTimeMinutes !== undefined
+								? Math.max(0, Number(prepTimeMinutes))
+								: target.recipeConfig?.activeTimeMinutes ?? target.prepTimeMinutes ?? 0,
+						passiveTimeMinutes:
+							passiveTimeMinutes !== undefined
+								? Math.max(0, Number(passiveTimeMinutes))
+								: target.recipeConfig?.passiveTimeMinutes ?? target.passiveTimeMinutes ?? 0,
+						batchMode: nextBatchMode,
+						isScalable: nextBatchMode === 'divisible',
+						isMakeToOrder:
+							isMakeToOrder !== undefined
+								? Boolean(isMakeToOrder)
+								: Boolean(target.recipeConfig?.isMakeToOrder),
+						operationalCosts: target.recipeConfig?.operationalCosts ?? [],
+						notes: itemFields.notes !== undefined ? itemFields.notes : target.notes
+					};
+				}
+
 				let currentItem = target;
-				if (Object.keys(itemFields).length > 0) {
-					currentItem = await this.itemService.updateItem(target.id, businessId, itemFields);
+				if (Object.keys(updatePayload).length > 0) {
+					currentItem = await this.itemService.updateItem(target.id, businessId, updatePayload);
 				}
 				registerItemRef(currentItem, entry.entryId);
 				result.updatedItems.push({

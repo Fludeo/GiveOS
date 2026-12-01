@@ -41,16 +41,20 @@ export async function updateItemAction({ request, locals, url }: RequestEvent) {
 		form.data.isPrepTimeScalable !== undefined
 	) {
 		const isMakeToOrder = form.data.isMakeToOrder ?? Boolean(existing.recipeConfig?.isMakeToOrder);
-		const isScalable =
+		const isDivisible =
 			form.data.isPrepTimeScalable !== undefined
 				? Boolean(form.data.isPrepTimeScalable)
-				: Boolean(existing.recipeConfig?.isScalable ?? existing.isPrepTimeScalable);
+				: existing.recipeConfig?.batchMode
+					? existing.recipeConfig.batchMode === 'divisible'
+					: Boolean(existing.recipeConfig?.isScalable ?? existing.isPrepTimeScalable);
+		const batchMode = isDivisible ? ('divisible' as const) : ('fixed_batch' as const);
 
 		recipeConfig = {
 			yieldQuantity: Number.isFinite(yieldQuantity) && yieldQuantity > 0 ? yieldQuantity : 1,
 			activeTimeMinutes: existing.recipeConfig?.activeTimeMinutes ?? 0,
 			passiveTimeMinutes: existing.recipeConfig?.passiveTimeMinutes ?? 0,
-			isScalable,
+			batchMode,
+			isScalable: isDivisible,
 			isMakeToOrder,
 			operationalCosts: existing.recipeConfig?.operationalCosts ?? [],
 			notes

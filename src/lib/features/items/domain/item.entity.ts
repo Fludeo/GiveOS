@@ -74,11 +74,17 @@ export interface RecipeOperationalCost {
 	notes?: string | null;
 }
 
+export const RECIPE_BATCH_MODES = ['fixed_batch', 'divisible'] as const;
+export type RecipeBatchMode = (typeof RECIPE_BATCH_MODES)[number];
+
 /** Configuración de producción de la receta encapsulada en JSONB (agnóstica de la industria) */
 export interface ItemRecipeConfig {
 	yieldQuantity: number;
 	activeTimeMinutes: number;
 	passiveTimeMinutes?: number;
+	/** Modalidad física de producción: 'fixed_batch' (tanda fija entera) o 'divisible' (proporcional por unidad) */
+	batchMode?: RecipeBatchMode;
+	/** @deprecated Usar `batchMode` para divisibilidad del lote; mantenido por compatibilidad con registros antiguos */
 	isScalable?: boolean;
 	/** Si se elabora únicamente a demanda (Make-to-Order / JIT) sin stock permanente */
 	isMakeToOrder?: boolean;
@@ -509,18 +515,28 @@ export function calculateRecipeOperationalSummary(
 }
 
 /**
+ * Resuelve la modalidad física de producción de una receta ('divisible' vs 'fixed_batch').
+ * Prioriza el campo explícito `recipeConfig.batchMode` (desacoplado de los tiempos escalables
+ * de `operationalCosts`) y mantiene compatibilidad con registros legados que solo tenían `isScalable`.
+ */
+export function getRecipeBatchMode(
+	item: Pick<Item, 'isPrepTimeScalable' | 'recipeConfig'>
+): RecipeBatchMode {
+	if (item.recipeConfig?.batchMode === 'divisible' || item.recipeConfig?.batchMode === 'fixed_batch') {
+		return item.recipeConfig.batchMode;
+	}
+	if (Boolean(item.recipeConfig?.isScalable) || Boolean(item.isPrepTimeScalable)) {
+		return 'divisible';
+	}
+	return 'fixed_batch';
+}
+
+/**
  * Determina si una elaboración permite producirse de forma divisible/proporcional (ej. 1 unidad suelta de un lote de 9)
  * o si debe fabricarse obligatoriamente en múltiplos enteros de su rendimiento `yieldQuantity` (Tanda Fija de horno/batidora).
  */
 export function isRecipeDivisible(
 	item: Pick<Item, 'isPrepTimeScalable' | 'recipeConfig'>
 ): boolean {
-	if (Boolean(item.recipeConfig?.isScalable) || Boolean(item.isPrepTimeScalable)) {
-		return true;
-	}
-	const costs = item.recipeConfig?.operationalCosts;
-	if (costs && costs.length > 0 && costs.every((c) => Boolean(c.isScalable))) {
-		return true;
-	}
-	return false;
+	return getRecipeBatchMode(item) === 'divisible';
 }
