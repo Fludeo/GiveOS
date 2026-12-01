@@ -40,7 +40,16 @@ export async function updateStockAndCostAction({ request, locals, url }: Request
 			Number.isFinite(referenceCost) && referenceCost >= 0 ? referenceCost : existing.referenceCost;
 
 		if (formData.has('currentStock') && stockDelta < 0 && existing.batches && existing.batches.length > 0) {
-			const res = applyStockConsumption(existing.batches, Math.abs(stockDelta), nextRefCost);
+			const effectivePurchaseQty =
+				Number.isFinite(purchaseQuantity) && purchaseQuantity > 0
+					? purchaseQuantity
+					: existing.purchaseQuantity;
+			const res = applyStockConsumption(
+				existing.batches,
+				Math.abs(stockDelta),
+				nextRefCost,
+				effectivePurchaseQty
+			);
 			nextBatches = res.batches;
 			if (!formData.has('referenceCost')) {
 				nextRefCost = res.newReferenceCost;

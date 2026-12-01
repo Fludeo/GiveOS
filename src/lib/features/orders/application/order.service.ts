@@ -16,6 +16,7 @@ import {
 	generateNextOrderNumber,
 	generateNextSalesProductCode,
 	getProductAvailableStock,
+	hasProductStockTracking,
 	type ForecastHorizon,
 	type PriceTier,
 	type CreateOrderInput,
@@ -264,6 +265,7 @@ export class OrderService {
 		}> = [];
 
 		let totalAmount = 0;
+		const immediateComponentUsage = new Map<string, { item: Item; requiredQty: number }>();
 
 		for (const line of input.lines) {
 			if (line.quantity <= 0) {
@@ -272,11 +274,6 @@ export class OrderService {
 			const salesProduct = productsById.get(line.salesProductId);
 			if (!salesProduct) {
 				throw new Error('Uno de los productos seleccionados no existe en el catálogo de venta.');
-			}
-			if (salesProduct.components.length === 0) {
-				throw new Error(
-					`El producto "${salesProduct.name}" no tiene ningún ítem de inventario vinculado en su configuración.`
-				);
 			}
 
 			const unitPrice =
@@ -290,12 +287,26 @@ export class OrderService {
 				line.fulfillmentType === 'preorder' ? 'preorder' : 'immediate';
 			const status = fulfillmentType === 'preorder' ? 'pending_delivery' : 'delivered';
 
-			if (fulfillmentType === 'immediate') {
+			if (fulfillmentType === 'immediate' && hasProductStockTracking(salesProduct)) {
 				const availableStock = getProductAvailableStock(salesProduct);
 				if (availableStock < line.quantity) {
 					throw new Error(
 						`Stock insuficiente para venta de "${salesProduct.name}". Disponible en mostrador: ${availableStock} u, solicitado: ${line.quantity} u. Debe registrarse como orden por encargo o producirse stock primero.`
 					);
+				}
+
+				// Acumular demanda de componentes compartidos entre varias líneas inmediatas de la misma orden
+				for (const comp of salesProduct.components) {
+					if (!comp.item || comp.quantity <= 0) continue;
+					const existingUsage = immediateComponentUsage.get(comp.itemId);
+					const addedQty = Number((line.quantity * comp.quantity).toFixed(4));
+					const nextQty = Number(((existingUsage?.requiredQty ?? 0) + addedQty).toFixed(4));
+					if (nextQty > comp.item.currentStock + 1e-4) {
+						throw new Error(
+							`Stock insuficiente de "${comp.item.name}" al combinar los productos de esta orden. Disponible: ${comp.item.currentStock}, solicitado en total: ${nextQty}.`
+						);
+					}
+					immediateComponentUsage.set(comp.itemId, { item: comp.item, requiredQty: nextQty });
 				}
 			}
 
@@ -397,7 +408,8 @@ export class OrderService {
 					const res = applyStockConsumption(
 						targetItem.batches,
 						fromStockQty,
-						targetItem.referenceCost
+						targetItem.referenceCost,
+						targetItem.purchaseQuantity
 					);
 					newBatches = res.batches;
 					newRefCost = res.newReferenceCost;
@@ -463,7 +475,8 @@ export class OrderService {
 							const res = applyStockConsumption(
 								currentRaw.batches,
 								toProduceQty,
-								currentRaw.referenceCost
+								currentRaw.referenceCost,
+								currentRaw.purchaseQuantity
 							);
 							newBatches = res.batches;
 							newRefCost = res.newReferenceCost;
@@ -733,7 +746,8 @@ export class OrderService {
 						const res = applyStockRestoration(
 							newBatches,
 							restoreQty,
-							targetItem.referenceCost
+							targetItem.referenceCost,
+							targetItem.purchaseQuantity
 						);
 						newBatches = res.batches;
 						newRefCost = res.newReferenceCost;
@@ -847,10 +861,22 @@ export class OrderService {
 		};
 
 		const calcLaborForItem = (item: Item, qty: number) => {
+			if (qty <= 0) {
+				return {
+					laborMinutes: 0,
+					activeMinutes: 0,
+					passiveMinutes: 0,
+					batchesNeeded: 0,
+					laborCost: 0
+				};
+			}
 			const opCosts = item.recipeConfig?.operationalCosts;
 			if (opCosts && opCosts.length > 0) {
 				const yieldQty = item.yieldQuantity > 0 ? item.yieldQuantity : 1;
-				const batches = Math.ceil(qty / yieldQty);
+				const divisible = isRecipeDivisible(item);
+				const batches = divisible
+					? Number((qty / yieldQty).toFixed(2))
+					: Math.ceil((qty - 1e-9) / yieldQty);
 				let activeMinutes = 0;
 				let passiveMinutes = 0;
 				let totalLaborCost = 0;
@@ -984,6 +1010,9 @@ export class OrderService {
 		const subAssemblyForecast: PreorderForecastLine[] = [];
 		const subAssemblyTotalDemandMap = new Map<string, number>();
 		const subAssemblyRemainingStock = new Map<string, number>();
+		// Sobrantes generados por tandas fijas dentro de esta misma corrida de producción
+		// (se reutilizan entre pedidos del lote incluso con preserveDisplayStock activo, sin tocar el mostrador).
+		const subAssemblyBatchSurplus = new Map<string, number>();
 		const subAssemblyTotalDeficitMap = new Map<string, number>();
 		const totalRawRequiredMap = new Map<string, number>(directRawRequiredMap);
 
@@ -1011,29 +1040,40 @@ export class OrderService {
 			);
 
 			// Si es un producto Make-to-Order (a demanda, sin stock almacenable) o si preserveDisplayStock es true,
-			// se produce siempre el 100% requerido sin consumir stock físico de mostrador.
+			// no consumimos el stock físico previo del mostrador, pero SÍ reutilizamos el sobrante de tandas fijas
+			// generadas dentro de este mismo lote de pedidos.
 			const isMakeToOrder = Boolean(subItem.recipeConfig?.isMakeToOrder);
 			const isEffectiveMTO = isMakeToOrder || preserveDisplayStock;
 
+			let remainingNeed = reqQty;
+
+			// 1) Reutilizar primero sobrante de tanda fija ya planificada en esta misma corrida
+			const existingSurplus = subAssemblyBatchSurplus.get(itemId) ?? 0;
+			if (existingSurplus > 0) {
+				const usedSurplus = Math.min(existingSurplus, remainingNeed);
+				subAssemblyBatchSurplus.set(itemId, Math.max(0, existingSurplus - usedSurplus));
+				remainingNeed = Math.max(0, remainingNeed - usedSurplus);
+			}
+
+			// 2) Si no es MTO / Mantener vidriera, consumir del stock existente de mostrador
 			let deficitPortion = 0;
 			if (isEffectiveMTO) {
-				deficitPortion = reqQty;
-			} else {
-				// Consultar stock remanente para ver cuánto cubre este requerimiento
+				deficitPortion = remainingNeed;
+			} else if (remainingNeed > 0) {
 				const availableStock = subAssemblyRemainingStock.has(itemId)
 					? subAssemblyRemainingStock.get(itemId)!
 					: subItem.currentStock;
 
-				if (availableStock >= reqQty) {
-					subAssemblyRemainingStock.set(itemId, availableStock - reqQty);
+				if (availableStock >= remainingNeed) {
+					subAssemblyRemainingStock.set(itemId, availableStock - remainingNeed);
 				} else {
-					deficitPortion = reqQty - availableStock;
+					deficitPortion = remainingNeed - availableStock;
 					subAssemblyRemainingStock.set(itemId, 0);
 				}
 			}
 
 			// Si hay déficit, necesitamos fabricar esta porción y por tanto explotar su receta
-			if (deficitPortion > 0) {
+			if (deficitPortion > 1e-6) {
 				subAssemblyTotalDeficitMap.set(
 					itemId,
 					(subAssemblyTotalDeficitMap.get(itemId) ?? 0) + deficitPortion
@@ -1048,10 +1088,10 @@ export class OrderService {
 					: Math.ceil((deficitPortion - 1e-9) / subYield);
 				const autoProducedSub = batchesForDeficit * subYield;
 				const surplusSub = Math.max(0, autoProducedSub - deficitPortion);
-				if (!isEffectiveMTO && surplusSub > 0) {
-					subAssemblyRemainingStock.set(
+				if (surplusSub > 1e-6) {
+					subAssemblyBatchSurplus.set(
 						itemId,
-						(subAssemblyRemainingStock.get(itemId) ?? 0) + surplusSub
+						(subAssemblyBatchSurplus.get(itemId) ?? 0) + surplusSub
 					);
 				}
 

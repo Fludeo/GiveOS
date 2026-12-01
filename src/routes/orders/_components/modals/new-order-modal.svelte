@@ -6,6 +6,7 @@
 	import {
 		calculateEffectiveUnitPrice,
 		getProductAvailableStock,
+		hasProductStockTracking,
 		type OrderItemFulfillmentType,
 		type PaymentStatus,
 		type SalesProductWithItems
@@ -157,11 +158,15 @@
 		);
 	});
 
+	const configuringProductTracksStock = $derived(
+		configuringProduct ? hasProductStockTracking(configuringProduct) : true
+	);
 	const configuringProductStock = $derived(
 		configuringProduct ? getProductAvailableStock(configuringProduct) : 0
 	);
 	const hasInsufficientStockForImmediate = $derived(
-		configuringProductStock <= 0 || itemConfigQuantity > configuringProductStock
+		configuringProductTracksStock &&
+			(configuringProductStock <= 0 || itemConfigQuantity > configuringProductStock)
 	);
 
 	function syncModalDeliveryDateTime() {

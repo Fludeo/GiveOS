@@ -161,7 +161,8 @@ export class ItemService {
 		const { batches: newBatches, consumedCost, newReferenceCost } = applyStockConsumption(
 			currentBatches,
 			quantityToConsume,
-			existing.referenceCost
+			existing.referenceCost,
+			existing.purchaseQuantity
 		);
 
 		const newStock = Math.max(0, existing.currentStock - quantityToConsume);
@@ -194,7 +195,8 @@ export class ItemService {
 			currentBatches,
 			batchId,
 			existing.currentStock,
-			existing.referenceCost
+			existing.referenceCost,
+			existing.purchaseQuantity
 		);
 
 		if (!removedBatch) {

@@ -16,6 +16,7 @@
 	import {
 		calculateEffectiveUnitPrice,
 		getProductAvailableStock,
+		hasProductStockTracking,
 		type OrderItemFulfillmentType,
 		type SalesProductWithItems
 	} from '#lib/features/orders/domain/order.entity';
@@ -98,9 +99,10 @@
 
 	const effectiveConfigUnitPrice = $derived(autoPriceCalculation.unitPrice);
 
+	const tracksStock = $derived(hasProductStockTracking(product));
 	const availableStock = $derived(getProductAvailableStock(product));
 	const hasInsufficientStockForSale = $derived(
-		availableStock <= 0 || itemConfigQuantity > availableStock
+		tracksStock && (availableStock <= 0 || itemConfigQuantity > availableStock)
 	);
 
 	function changeConfigQuantity(delta: number) {

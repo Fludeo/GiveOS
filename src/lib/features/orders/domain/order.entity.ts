@@ -188,6 +188,16 @@ export interface SalesProductWithItems extends Omit<SalesProduct, 'pricingTiers'
 }
 
 /**
+ * Indica si el producto comercial controla stock mediante componentes de inventario/BOM.
+ * Si no tiene componentes vinculados, se vende libremente sin descuento ni bloqueo de stock.
+ */
+export function hasProductStockTracking(
+	product: SalesProductWithItems | null | undefined
+): boolean {
+	return Boolean(product?.components && product.components.length > 0);
+}
+
+/**
  * Calcula el stock comercial disponible para un producto (simple o combo),
  * evaluando el inventario actual de sus componentes divididos por la cantidad requerida (cuello de botella).
  */

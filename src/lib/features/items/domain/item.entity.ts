@@ -302,11 +302,13 @@ export function applyStockIntake(
 
 /**
  * Consume stock según la regla First-In, First-Out (FIFO) descontando de las capas más antiguas primero.
+ * Devuelve `newReferenceCost` escalado a `purchaseQuantity` (mismo criterio que `Item.referenceCost`).
  */
 export function applyStockConsumption(
 	batches: ItemStockBatch[] = [],
 	quantityToConsume: number,
-	currentReferenceCost: number = 0
+	currentReferenceCost: number = 0,
+	purchaseQuantity: number = 1
 ): { batches: ItemStockBatch[]; consumedCost: number; newReferenceCost: number } {
 	let remainingToDeduct = Math.max(0, quantityToConsume);
 	let consumedCost = 0;
@@ -329,7 +331,10 @@ export function applyStockConsumption(
 		};
 	});
 
-	const newReferenceCost = calculateWeightedUnitCost(updated, currentReferenceCost);
+	const safePurchaseQty = purchaseQuantity > 0 ? purchaseQuantity : 1;
+	const fallbackUnitCost = currentReferenceCost / safePurchaseQty;
+	const newUnitCost = calculateWeightedUnitCost(updated, fallbackUnitCost);
+	const newReferenceCost = Math.round(newUnitCost * safePurchaseQty * 10000) / 10000;
 
 	return {
 		batches: updated,
@@ -340,11 +345,13 @@ export function applyStockConsumption(
 
 /**
  * Revierte un consumo de stock sobre los lotes en orden LIFO inverso (reponiendo a los lotes que tenían capacidad consumida).
+ * Devuelve `newReferenceCost` escalado a `purchaseQuantity`.
  */
 export function applyStockRestoration(
 	batches: ItemStockBatch[] = [],
 	quantityToRestore: number,
-	currentReferenceCost: number = 0
+	currentReferenceCost: number = 0,
+	purchaseQuantity: number = 1
 ): { batches: ItemStockBatch[]; newReferenceCost: number } {
 	let remainingToRestore = Math.max(0, quantityToRestore);
 	if (remainingToRestore <= 0 || batches.length === 0) {
@@ -377,7 +384,10 @@ export function applyStockRestoration(
 		};
 	}
 
-	const newReferenceCost = calculateWeightedUnitCost(updated, currentReferenceCost);
+	const safePurchaseQty = purchaseQuantity > 0 ? purchaseQuantity : 1;
+	const fallbackUnitCost = currentReferenceCost / safePurchaseQty;
+	const newUnitCost = calculateWeightedUnitCost(updated, fallbackUnitCost);
+	const newReferenceCost = Math.round(newUnitCost * safePurchaseQty * 10000) / 10000;
 
 	return {
 		batches: updated,
@@ -387,12 +397,14 @@ export function applyStockRestoration(
 
 /**
  * Elimina una carga de stock (lote) existente, ajustando el stock actual y recalculando el costo de referencia.
+ * Devuelve `newReferenceCost` escalado a `purchaseQuantity`.
  */
 export function removeStockBatch(
 	batches: ItemStockBatch[] = [],
 	batchId: string,
 	currentStock: number,
-	fallbackCost: number = 0
+	fallbackCost: number = 0,
+	purchaseQuantity: number = 1
 ): {
 	batches: ItemStockBatch[];
 	newStock: number;
@@ -412,7 +424,10 @@ export function removeStockBatch(
 	const removedBatch = batches[targetIndex];
 	const updatedBatches = batches.filter((b) => b.id !== batchId);
 	const newStock = Math.max(0, currentStock - removedBatch.remainingQuantity);
-	const newReferenceCost = calculateWeightedUnitCost(updatedBatches, fallbackCost);
+	const safePurchaseQty = purchaseQuantity > 0 ? purchaseQuantity : 1;
+	const fallbackUnitCost = fallbackCost / safePurchaseQty;
+	const newUnitCost = calculateWeightedUnitCost(updatedBatches, fallbackUnitCost);
+	const newReferenceCost = Math.round(newUnitCost * safePurchaseQty * 10000) / 10000;
 
 	return {
 		batches: updatedBatches,

@@ -351,6 +351,7 @@ export class RecipeService {
 		const consumedComponents: Array<{ item: Item; consumedQty: number }> = [];
 		const productionLedger: ProductionLedgerEntry[] = [];
 		let totalConsumedIngredientsCost = 0;
+		let surplusInventoryCredit = 0;
 
 		// 1. Procesar sub-elaborados intermedios (consumo de stock existente y/o alta de excedentes de tanda fija)
 		for (const sub of simulation.subAssemblies) {
@@ -362,7 +363,12 @@ export class RecipeService {
 
 			if (sub.usedFromStockQty > 0) {
 				if (newBatches.length > 0) {
-					const res = applyStockConsumption(newBatches, sub.usedFromStockQty, newRefCost);
+					const res = applyStockConsumption(
+						newBatches,
+						sub.usedFromStockQty,
+						newRefCost,
+						comp.purchaseQuantity
+					);
 					newBatches = res.batches;
 					newRefCost = res.newReferenceCost;
 					totalConsumedIngredientsCost += res.consumedCost;
@@ -377,6 +383,7 @@ export class RecipeService {
 			if (sub.surplusToStockQty > 0) {
 				const subTree = this.buildRecipeTreeFromMaps(comp.id, itemsById, linesByParent);
 				const subUnitCost = subTree?.estimatedUnitCost ?? getDirectUnitCost(comp);
+				surplusInventoryCredit += sub.surplusToStockQty * subUnitCost;
 				surplusBatchId = uuidv7();
 				const surplusBatch: ItemStockBatch = {
 					id: surplusBatchId,
@@ -417,7 +424,12 @@ export class RecipeService {
 			let newBatches = comp.batches ?? [];
 			let newRefCost = comp.referenceCost;
 			if (newBatches.length > 0) {
-				const res = applyStockConsumption(newBatches, raw.requiredQty, comp.referenceCost);
+				const res = applyStockConsumption(
+					newBatches,
+					raw.requiredQty,
+					comp.referenceCost,
+					comp.purchaseQuantity
+				);
 				newBatches = res.batches;
 				newRefCost = res.newReferenceCost;
 				totalConsumedIngredientsCost += res.consumedCost;
@@ -448,19 +460,23 @@ export class RecipeService {
 			Boolean(parent.isPrepTimeScalable),
 			parent.yieldQuantity
 		);
-		const parentTree = this.buildRecipeTreeFromMaps(parent.id, itemsById, linesByParent);
-		const estimatedBatchCost =
-			parentTree && parentTree.estimatedUnitCost > 0
-				? Math.round(parentTree.estimatedUnitCost * producedQty * 100) / 100
-				: Math.round(
-						(totalConsumedIngredientsCost + parentOpSummary.operationalUnitCost * producedQty) * 100
-					) / 100;
+		// Priorizar el costo real FIFO consumido de los lotes (descontando excedentes que quedaron en stock
+		// y sumando costos operativos); usar la estimación del árbol solo como respaldo si el consumo real fue 0.
+		const netConsumedIngredientsCost = Math.max(0, totalConsumedIngredientsCost - surplusInventoryCredit);
+		const actualFifoBatchCost =
+			Math.round(
+				(netConsumedIngredientsCost + parentOpSummary.operationalUnitCost * producedQty) * 100
+			) / 100;
+		const parentTree =
+			actualFifoBatchCost <= 0
+				? this.buildRecipeTreeFromMaps(parent.id, itemsById, linesByParent)
+				: null;
 		const batchTotalCost =
-			estimatedBatchCost > 0
-				? estimatedBatchCost
-				: Math.round(
-						(totalConsumedIngredientsCost + parentOpSummary.operationalUnitCost * producedQty) * 100
-					) / 100;
+			actualFifoBatchCost > 0
+				? actualFifoBatchCost
+				: parentTree && parentTree.estimatedUnitCost > 0
+					? Math.round(parentTree.estimatedUnitCost * producedQty * 100) / 100
+					: 0;
 		const batchUnitCost =
 			producedQty > 0 ? Math.round((batchTotalCost / producedQty) * 10000) / 10000 : 0;
 
@@ -548,7 +564,8 @@ export class RecipeService {
 						const res = applyStockRestoration(
 							newBatches,
 							entry.consumedFromStockQty,
-							newRefCost
+							newRefCost,
+							comp.purchaseQuantity
 						);
 						newBatches = res.batches;
 						newRefCost = res.newReferenceCost;
@@ -626,7 +643,12 @@ export class RecipeService {
 				let newRefCost = comp.referenceCost;
 
 				if (newBatches && newBatches.length > 0) {
-					const res = applyStockRestoration(newBatches, qtyToRestore, comp.referenceCost);
+					const res = applyStockRestoration(
+						newBatches,
+						qtyToRestore,
+						comp.referenceCost,
+						comp.purchaseQuantity
+					);
 					newBatches = res.batches;
 					newRefCost = res.newReferenceCost;
 				}
