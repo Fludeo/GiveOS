@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { superForm } from 'sveltekit-superforms';
 	import type { SuperValidated, Infer } from 'sveltekit-superforms';
 	import type { AddRecipeLineSchema } from '#lib/schemas/recipe-line.schema';
@@ -57,22 +58,31 @@
 	);
 
 	$effect(() => {
-		if (open && parentItem) {
-			$form.businessId = businessId;
-			$form.parentItemId = parentItem.id;
-			if (availableComponents.length > 0) {
-				if (!$form.componentItemId || !availableComponents.some((c) => c.id === $form.componentItemId)) {
-					$form.componentItemId = availableComponents[0].id;
-					$form.unit = availableComponents[0].baseUnit;
+		if (!open || !parentItem) return;
+		const currentBusinessId = businessId;
+		const currentParentId = parentItem.id;
+		const components = availableComponents;
+
+		untrack(() => {
+			$form.businessId = currentBusinessId;
+			$form.parentItemId = currentParentId;
+			if (components.length > 0) {
+				if (!$form.componentItemId || !components.some((c) => c.id === $form.componentItemId)) {
+					$form.componentItemId = components[0].id;
+					$form.unit = components[0].baseUnit;
 				}
 			}
-		}
+		});
 	});
 
 	$effect(() => {
-		if (selectedComponent && !areUnitsCompatible($form.unit as UnitOfMeasure, selectedComponent.baseUnit)) {
-			$form.unit = selectedComponent.baseUnit;
-		}
+		const comp = selectedComponent;
+		if (!comp) return;
+		untrack(() => {
+			if (!areUnitsCompatible($form.unit as UnitOfMeasure, comp.baseUnit)) {
+				$form.unit = comp.baseUnit;
+			}
+		});
 	});
 
 	function handleClose() {

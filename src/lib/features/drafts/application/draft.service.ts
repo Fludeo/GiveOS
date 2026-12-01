@@ -908,7 +908,7 @@ export class DraftService {
 
 			const createdOrder = await this.orderService.createOrder({
 				businessId,
-				customerName: d.customerName,
+				customerName: d.customerName?.trim() || 'Cliente Mostrador',
 				paymentStatus: d.paymentStatus ?? 'pending',
 				paidAmount: Number(d.paidAmount ?? 0),
 				deliveryDate: parsedDeliveryDate,

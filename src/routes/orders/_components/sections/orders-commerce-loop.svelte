@@ -11,9 +11,11 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Badge } from '#lib/components/ui/badge';
 	import Repeat from '@lucide/svelte/icons/repeat';
-	import Wheat from '@lucide/svelte/icons/wheat';
-	import ChefHat from '@lucide/svelte/icons/chef-hat';
-	import Package from '@lucide/svelte/icons/package';
+	import Boxes from '@lucide/svelte/icons/boxes';
+	import Wrench from '@lucide/svelte/icons/wrench';
+	import ClipboardList from '@lucide/svelte/icons/clipboard-list';
+	import Truck from '@lucide/svelte/icons/truck';
+	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import PackagePlus from '@lucide/svelte/icons/package-plus';
 	import PackageCheck from '@lucide/svelte/icons/package-check';
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
@@ -22,7 +24,6 @@
 	import Shield from '@lucide/svelte/icons/shield';
 	import Eye from '@lucide/svelte/icons/eye';
 	import Clock from '@lucide/svelte/icons/clock';
-	import Crosshair from '@lucide/svelte/icons/crosshair';
 	import Layers from '@lucide/svelte/icons/layers';
 	import { formatCurrency } from '../utils';
 
@@ -313,21 +314,21 @@
 				{/each}
 			</div>
 
-			<!-- Botón Icono: Conservación de Stock (Escudo + Caja) -->
+			<!-- Botón: Proteger Stock Disponible -->
 			<button
 				type="button"
 				onclick={togglePreserveDisplay}
-				class="inline-flex size-8 items-center justify-center rounded-xl border transition-colors cursor-pointer shrink-0 {preserveDisplayStock
-					? 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-400 shadow-2xs ring-1 ring-amber-500/30'
+				class="inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors cursor-pointer shrink-0 {preserveDisplayStock
+					? 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300 shadow-2xs ring-1 ring-amber-500/30'
 					: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
 				title={preserveDisplayStock
-					? 'Conservación de stock: ACTIVA (no descuenta tu stock disponible en mostrador)'
-					: 'Conservación de stock: INACTIVA (usa tu stock disponible)'}
-				aria-label="Conservación de stock"
+					? 'Protección de stock ACTIVA: calcula producción desde cero sin descontar tu stock actual'
+					: 'Protección de stock INACTIVA: usa primero tu stock actual disponible'}
+				aria-label="Proteger stock actual"
 			>
-				<span class="relative inline-flex size-4.5 items-center justify-center">
-					<Shield class="size-4.5" />
-					<Package class="absolute size-2 text-current" />
+				<Shield class="size-3.5 shrink-0" />
+				<span class="hidden sm:inline">
+					{preserveDisplayStock ? 'Stock protegido' : 'Proteger stock'}
 				</span>
 			</button>
 		</div>
@@ -336,7 +337,7 @@
 	<!-- Las 3 Columnas del Loop (En mobile se muestra la sección activa seleccionada abajo a la derecha) -->
 	<div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
 		<!-- ========================================================= -->
-		<!-- SECCIÓN 1: INSUMOS (ABASTECER)                            -->
+		<!-- SECCIÓN 1: MATERIALES (ANTES → DESPUÉS)                   -->
 		<!-- ========================================================= -->
 		<div
 			class="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3 overflow-hidden {mobileStep === 1
@@ -348,21 +349,22 @@
 					<span class="flex size-6 items-center justify-center rounded-lg bg-amber-500/15 font-mono text-xs font-bold text-amber-600 dark:text-amber-400">
 						1
 					</span>
-					<Wheat class="size-4 text-amber-500" />
-					<h3 class="text-sm font-bold text-foreground">Insumos</h3>
+					<Boxes class="size-4 text-amber-600 dark:text-amber-400" />
+					<h3 class="text-sm font-bold text-foreground">Materiales</h3>
 				</div>
 
 				{#if missingRawCount === 0}
 					<span
-						class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-xs font-bold text-emerald-600 dark:text-success/90"
-						title="Todos los insumos cubiertos"
+						class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400"
+						title="Todos los materiales cubiertos"
 					>
 						<CheckCircle2 class="size-3.5" />
+						<span>OK</span>
 					</span>
 				{:else}
 					<span
 						class="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 font-mono text-xs font-bold text-red-600 dark:text-red-400"
-						title="{missingRawCount} insumos en falta"
+						title="{missingRawCount} materiales con faltante o stock bajo"
 					>
 						<AlertTriangle class="size-3.5" />
 						{missingRawCount}
@@ -376,18 +378,20 @@
 					<span class="text-xs font-bold text-foreground">Stock cubierto</span>
 				</div>
 			{:else}
-				<div class="space-y-2 max-h-[420px] overflow-y-auto pr-0.5">
+				<div class="space-y-2 max-h-[460px] overflow-y-auto pr-0.5">
 					{#each rawMaterialLines as raw (raw.itemId)}
 						{@const isShort = (raw.deficitQuantity ?? 0) > 0}
 						{@const isLow = !isShort && raw.isBelowMinStock}
+						{@const afterStock = Number(((raw.currentStock ?? 0) - (raw.requiredQuantity ?? 0)).toFixed(2))}
+						{@const unit = formatUnit(raw.baseUnit)}
 						<div
-							class="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition-colors overflow-hidden {isShort
-								? 'border-red-500/30 bg-red-500/5'
+							class="flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-xs transition-colors overflow-hidden {isShort
+								? 'border-red-500/35 bg-red-500/5'
 								: isLow
-									? 'border-amber-500/30 bg-amber-500/5'
+									? 'border-amber-500/35 bg-amber-500/5'
 									: 'border-border bg-background'}"
 						>
-							<div class="min-w-0 flex-1 space-y-1">
+							<div class="min-w-0 flex-1 space-y-1.5">
 								<div class="flex items-center gap-1.5 min-w-0">
 									<span
 										class="size-2 shrink-0 rounded-full {isShort
@@ -401,22 +405,28 @@
 									</span>
 								</div>
 
-								<!-- Indicadores por Iconos (Stock · Demanda · Falta) -->
-								<div class="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-									<span class="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 font-semibold" title="Stock disponible">
-										<Package class="size-3" />
-										{formatNum(raw.currentStock)} {formatUnit(raw.baseUnit)}
+								<!-- Antes → Después claro -->
+								<div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+									<span class="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-foreground">
+										{formatNum(raw.currentStock)} {unit}
 									</span>
-									<span class="inline-flex items-center gap-1 text-muted-foreground" title="Demanda requerida">
-										<Crosshair class="size-3" />
-										{formatNum(raw.requiredQuantity)} {formatUnit(raw.baseUnit)}
-									</span>
+									<ArrowRight class="size-3 text-muted-foreground shrink-0" />
 									{#if isShort}
-										<span class="inline-flex items-center gap-0.5 text-red-600 dark:text-red-400 font-bold" title="Cantidad faltante">
-											<AlertTriangle class="size-3" />
-											-{formatNum(raw.deficitQuantity)}
+										<span class="inline-flex items-center gap-1 rounded bg-red-500/15 px-1.5 py-0.5 font-mono font-bold text-red-700 dark:text-red-400">
+											Faltan {formatNum(raw.deficitQuantity)} {unit}
+										</span>
+									{:else}
+										<span
+											class="rounded px-1.5 py-0.5 font-mono font-semibold {isLow
+												? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+												: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'}"
+										>
+											{formatNum(afterStock)} {unit}
 										</span>
 									{/if}
+									<span class="text-[10px] text-muted-foreground">
+										(usa {formatNum(raw.requiredQuantity)} {unit})
+									</span>
 								</div>
 							</div>
 
@@ -424,8 +434,8 @@
 								type="button"
 								size="sm"
 								variant={isShort ? 'default' : 'outline'}
-								class="h-7 px-2 sm:px-2.5 gap-1 text-xs font-semibold shrink-0 cursor-pointer"
-								title="Cargar lote de compra en esta pantalla"
+								class="h-7 px-2.5 gap-1 text-xs font-semibold shrink-0 cursor-pointer"
+								title="Cargar compra / stock de este material"
 								onclick={() =>
 									handleOpenRawStockModal(
 										raw.itemId,
@@ -434,7 +444,7 @@
 									)}
 							>
 								<PackagePlus class="size-3.5" />
-								<span>Lote</span>
+								<span>Cargar</span>
 							</Button>
 						</div>
 					{/each}
@@ -443,7 +453,7 @@
 		</div>
 
 		<!-- ========================================================= -->
-		<!-- SECCIÓN 2: PRODUCCIÓN (MÚLTIPLOS DE RECETA + MODAL)       -->
+		<!-- SECCIÓN 2: PRODUCCIÓN (ANTES → DESPUÉS + TANDAS)          -->
 		<!-- ========================================================= -->
 		<div
 			class="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3 overflow-hidden {mobileStep === 2
@@ -455,7 +465,7 @@
 					<span class="flex size-6 items-center justify-center rounded-lg bg-secondary/15 font-mono text-xs font-bold text-secondary">
 						2
 					</span>
-					<ChefHat class="size-4 text-secondary" />
+					<Wrench class="size-4 text-secondary" />
 					<h3 class="text-sm font-bold text-foreground">Producción</h3>
 				</div>
 
@@ -464,15 +474,16 @@
 						class="inline-flex items-center gap-1 rounded-full bg-secondary/15 px-2 py-0.5 font-mono text-xs font-bold text-secondary"
 						title="Pedidos pendientes de producir"
 					>
-						<ChefHat class="size-3.5" />
+						<ClipboardList class="size-3.5" />
 						{producibleOrders.length}
 					</span>
 				{:else}
 					<span
-						class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-xs font-bold text-emerald-600 dark:text-success/90"
+						class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400"
 						title="Producción al día"
 					>
 						<CheckCircle2 class="size-3.5" />
+						<span>OK</span>
 					</span>
 				{/if}
 			</div>
@@ -488,7 +499,7 @@
 					title="Abrir Hoja de Producción para marcar pedidos como Listos"
 				>
 					<span class="inline-flex items-center gap-1.5">
-						<ChefHat class="size-4" />
+						<ClipboardList class="size-4" />
 						<span>Hoja de Producción</span>
 					</span>
 					<span class="rounded-md bg-secondary-foreground/20 px-2 py-0.5 font-mono text-xs font-bold text-secondary-foreground">
@@ -497,70 +508,88 @@
 				</Button>
 			{/if}
 
-			<!-- Lista de Elaboraciones con Stepper por Múltiplos de Receta y Modal de Carga -->
+			<!-- Lista de Elaboraciones con Antes → Después en tiempo real -->
 			{#if fabricableItems.length === 0 && producibleOrders.length === 0}
 				<div class="flex items-center justify-center gap-2 rounded-xl border border-dashed border-border py-6 px-3 text-muted-foreground">
 					<CheckCircle2 class="size-5 text-emerald-500 shrink-0" />
 					<span class="text-xs font-bold text-foreground">Sin pendientes</span>
 				</div>
 			{:else if fabricableItems.length > 0}
-				<div class="space-y-2 max-h-[380px] overflow-y-auto pr-0.5">
+				<div class="space-y-2 max-h-[420px] overflow-y-auto pr-0.5">
 					{#each fabricableItems as item (item.id)}
 						{@const batches = getBatches(item.id, item.defaultBatches)}
 						{@const totalProduceQty = Number((batches * item.yieldQty).toFixed(2))}
 						{@const isShort = item.deficitQty > 0}
+						{@const unit = formatUnit(item.baseUnit)}
+						{@const projectedAfterProduce = Number(
+							(item.currentStock + totalProduceQty - item.requiredQty).toFixed(2)
+						)}
 
 						<div
-							class="rounded-xl border p-2.5 space-y-2 text-xs transition-colors overflow-hidden {isShort
-								? 'border-red-500/30 bg-red-500/5'
-								: 'border-border bg-background'}"
+							class="rounded-xl border p-3 space-y-2.5 text-xs transition-colors overflow-hidden {isShort && !preserveDisplayStock
+								? 'border-red-500/35 bg-red-500/5'
+								: isShort && preserveDisplayStock
+									? 'border-amber-500/35 bg-amber-500/5'
+									: 'border-border bg-background'}"
 						>
 							<div class="flex items-center justify-between gap-2">
 								<div class="flex items-center gap-1.5 min-w-0">
 									<span
-										class="size-2 shrink-0 rounded-full {isShort
+										class="size-2 shrink-0 rounded-full {isShort && !preserveDisplayStock
 											? 'bg-red-500 animate-pulse'
-											: 'bg-emerald-500'}"
+											: isShort && preserveDisplayStock
+												? 'bg-amber-500'
+												: 'bg-emerald-500'}"
 									></span>
 									<span class="font-bold text-foreground truncate" title={item.name}>
 										{item.name}
 									</span>
 								</div>
 
-								<!-- Badge de capacidad de receta (1 tanda = yieldQty) -->
 								<span
 									class="inline-flex items-center gap-1 rounded-md bg-secondary/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-secondary shrink-0"
-									title="Capacidad por receta (1 tanda = {formatNum(item.yieldQty)} {formatUnit(item.baseUnit)})"
+									title="1 tanda = {formatNum(item.yieldQty)} {unit}"
 								>
 									<Layers class="size-2.5" />
-									1x = {formatNum(item.yieldQty)} {formatUnit(item.baseUnit)}
+									1 tanda = {formatNum(item.yieldQty)} {unit}
 								</span>
 							</div>
 
-							<div class="flex items-center justify-between gap-2 pt-1 border-t border-border/40">
-								<!-- Estado en Iconos: Stock · Demanda · Falta -->
-								<div class="flex items-center gap-2 font-mono text-[11px] shrink-0">
-									<span class="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 font-semibold" title="Stock actual">
-										<Package class="size-3" />
-										{formatNum(item.currentStock)}
-									</span>
-									<span class="inline-flex items-center gap-1 text-muted-foreground" title="Demanda del período">
-										<Crosshair class="size-3" />
-										{formatNum(item.requiredQty)}
-									</span>
-									{#if isShort}
-										<span class="inline-flex items-center gap-0.5 text-red-600 dark:text-red-400 font-bold" title="Faltante">
-											<AlertTriangle class="size-3" />
-											-{formatNum(item.deficitQty)}
-										</span>
-									{/if}
-								</div>
+							<!-- Antes → Después claro -->
+							<div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+								<span class="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-foreground" title="Stock actual">
+									Stock: {formatNum(item.currentStock)}
+								</span>
+								<ArrowRight class="size-3 text-muted-foreground shrink-0" />
+								<span
+									class="rounded px-1.5 py-0.5 font-mono font-semibold {projectedAfterProduce >= 0
+										? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+										: 'bg-red-500/15 text-red-700 dark:text-red-400'}"
+									title="Stock proyectado después de producir {formatNum(totalProduceQty)} y entregar los pedidos ({formatNum(item.requiredQty)})"
+								>
+									Queda: {formatNum(projectedAfterProduce)}
+								</span>
+								<span class="text-[10px] text-muted-foreground">
+									(piden {formatNum(item.requiredQty)}{#if preserveDisplayStock} · sin tocar stock{/if})
+								</span>
+							</div>
 
-								<!-- Selector de Múltiplos de Receta + Botón que abre el Modal de Carga -->
+							<div class="flex items-center justify-between gap-2 pt-2 border-t border-border/40">
+								<span class="text-[11px] font-medium text-muted-foreground">
+									{#if preserveDisplayStock}
+										A fabricar: <strong class="font-mono text-foreground">{formatNum(item.deficitQty)}</strong>
+									{:else if isShort}
+										Faltan: <strong class="font-mono text-red-600 dark:text-red-400">{formatNum(item.deficitQty)}</strong>
+									{:else}
+										<span class="text-emerald-700 dark:text-emerald-400 font-semibold">Cubierto con stock</span>
+									{/if}
+								</span>
+
+								<!-- Selector de Tandas + Botón Producir -->
 								<div class="flex items-center gap-1.5 shrink-0">
 									<div
 										class="inline-flex items-center rounded-lg border border-border bg-card"
-										title="Cambiar entre múltiplos de la receta ({batches} {batches === 1 ? 'tanda' : 'tandas'} = {totalProduceQty} {formatUnit(item.baseUnit)})"
+										title="Elegir cantidad de tandas ({batches}x = {totalProduceQty} {unit})"
 									>
 										<button
 											type="button"
@@ -570,8 +599,8 @@
 										>
 											-
 										</button>
-										<span class="px-1 py-1 font-mono text-[11px] font-bold text-foreground min-w-[2.8rem] text-center">
-											{totalProduceQty}
+										<span class="px-1.5 py-1 font-mono text-[11px] font-bold text-foreground min-w-[3rem] text-center">
+											+{totalProduceQty}
 											<span class="text-[9px] font-normal text-muted-foreground">({batches}x)</span>
 										</span>
 										<button
@@ -587,12 +616,12 @@
 										type="button"
 										variant="secondary"
 										size="sm"
-										class="h-7 px-2 sm:px-2.5 gap-1 text-xs font-semibold cursor-pointer shrink-0 shadow-2xs"
-										title="Abrir modal de producción con {totalProduceQty} {formatUnit(item.baseUnit)} ({batches}x receta)"
+										class="h-7 px-2.5 gap-1 text-xs font-semibold cursor-pointer shrink-0 shadow-2xs"
+										title="Registrar producción de {totalProduceQty} {unit}"
 										onclick={() => handleOpenPreparedStockModal(item.id, totalProduceQty)}
 									>
-										<ChefHat class="size-3.5" />
-										<span class="hidden sm:inline">Producir</span>
+										<Wrench class="size-3.5" />
+										<span>Producir</span>
 									</Button>
 								</div>
 							</div>
@@ -603,7 +632,7 @@
 		</div>
 
 		<!-- ========================================================= -->
-		<!-- SECCIÓN 3: ENTREGAS (AL ENTREGAR SE ASUME PAGADA)         -->
+		<!-- SECCIÓN 3: ENTREGAS                                       -->
 		<!-- ========================================================= -->
 		<div
 			class="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3 overflow-hidden {mobileStep === 3
@@ -612,19 +641,19 @@
 		>
 			<div class="flex items-center justify-between gap-2 border-b border-border/60 pb-2.5">
 				<div class="flex items-center gap-2">
-					<span class="flex size-6 items-center justify-center rounded-lg bg-emerald-500/15 font-mono text-xs font-bold text-emerald-600 dark:text-success/90">
+					<span class="flex size-6 items-center justify-center rounded-lg bg-emerald-500/15 font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">
 						3
 					</span>
-					<PackageCheck class="size-4 text-emerald-500" />
+					<Truck class="size-4 text-emerald-600 dark:text-emerald-400" />
 					<h3 class="text-sm font-bold text-foreground">Entregas</h3>
 				</div>
 
 				<span
-					class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-xs font-bold text-emerald-600 dark:text-success/90"
+					class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400"
 					title="{readyOrders.length} listos de {ordersInHorizon.length} pedidos"
 				>
 					<PackageCheck class="size-3.5" />
-					{readyOrders.length}/{ordersInHorizon.length}
+					{readyOrders.length}/{ordersInHorizon.length} listos
 				</span>
 			</div>
 
@@ -634,31 +663,30 @@
 					<span class="text-xs font-bold text-foreground">Sin entregas pendientes</span>
 				</div>
 			{:else}
-				<div class="space-y-2 max-h-[420px] overflow-y-auto pr-0.5">
+				<div class="space-y-2 max-h-[460px] overflow-y-auto pr-0.5">
 					{#each ordersInHorizon as order (order.id)}
 						{@const isReady = isOrderReadyToDeliver(order)}
 						{@const canProduceSingle =
 							order.status === 'pending' && order.items.some((i) => i.status === 'pending_delivery')}
 
 						<div
-							class="rounded-xl border p-2.5 sm:p-3 space-y-2 transition-all overflow-hidden {isReady
+							class="rounded-xl border p-3 space-y-2 transition-all overflow-hidden {isReady
 								? 'border-emerald-500/40 bg-emerald-500/5'
 								: 'border-border bg-background'}"
 						>
 							<div class="flex items-center justify-between gap-2">
 								<div class="flex items-center gap-1.5 min-w-0">
-									<!-- Icono de Estado -->
 									{#if isReady}
 										<span
-											class="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-600 dark:text-success/90"
-											title="Listo para retirar"
+											class="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
+											title="Listo para entregar"
 										>
 											<PackageCheck class="size-3.5" />
 										</span>
 									{:else}
 										<span
 											class="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400"
-											title="En preparación"
+											title="En producción"
 										>
 											<Clock class="size-3" />
 										</span>
@@ -691,7 +719,7 @@
 								</div>
 							</div>
 
-							<div class="flex items-center justify-between gap-2 pt-1 border-t border-border/50">
+							<div class="flex items-center justify-between gap-2 pt-1.5 border-t border-border/50">
 								<div class="flex items-center gap-1.5 text-[11px] text-muted-foreground min-w-0 truncate">
 									<Clock class="size-3 shrink-0" />
 									<span class="font-mono shrink-0">{formatDeliveryShort(order.deliveryDate)}</span>
@@ -701,17 +729,17 @@
 									</span>
 								</div>
 
-								<div class="flex items-center gap-1 shrink-0">
+								<div class="flex items-center gap-1.5 shrink-0">
 									{#if order.status === 'unconfirmed'}
 										<Button
 											type="button"
 											size="sm"
 											variant="secondary"
-											class="h-7 px-2 sm:px-2.5 text-xs font-semibold cursor-pointer gap-1"
+											class="h-7 px-2.5 text-xs font-semibold cursor-pointer gap-1"
 											onclick={() => onConfirmOrder(order)}
 										>
 											<Check class="size-3.5" />
-											<span class="hidden sm:inline">Confirmar</span>
+											<span>Confirmar</span>
 										</Button>
 									{:else}
 										{#if canProduceSingle}
@@ -719,22 +747,23 @@
 												type="button"
 												size="sm"
 												variant="outline"
-												class="h-7 px-2 text-xs border-secondary/40 text-secondary hover:bg-secondary/10 cursor-pointer"
+												class="h-7 px-2 text-xs font-semibold gap-1 border-secondary/40 text-secondary hover:bg-secondary/10 cursor-pointer"
 												onclick={() => onProduceOrders([order], order.orderNumber)}
-												title="Producir este pedido ahora"
+												title="Marcar este pedido como Listo y descontar materiales"
 											>
-												<ChefHat class="size-3.5" />
+												<CheckCircle2 class="size-3.5" />
+												<span>Listo</span>
 											</Button>
 										{/if}
 										<Button
 											type="button"
 											size="sm"
 											variant="default"
-											class="h-7 px-2 sm:px-2.5 text-xs font-semibold gap-1 cursor-pointer shrink-0"
+											class="h-7 px-2.5 text-xs font-semibold gap-1 cursor-pointer shrink-0"
 											onclick={() => onDeliverOrder(order)}
-											title="Entregar orden (se registra entregada y cobrada)"
+											title="Entregar pedido al cliente"
 										>
-											<Check class="size-3.5" />
+											<Truck class="size-3.5" />
 											<span>Entregar</span>
 										</Button>
 									{/if}
@@ -758,9 +787,9 @@
 			1
 				? 'bg-primary text-primary-foreground shadow-xs'
 				: 'text-muted-foreground hover:text-foreground'}"
-			title="1. Insumos"
+			title="1. Materiales"
 		>
-			<Wheat class="size-4" />
+			<Boxes class="size-4" />
 			<span>1</span>
 			{#if missingRawCount > 0}
 				<span class="size-2 rounded-full bg-red-500"></span>
@@ -776,7 +805,7 @@
 				: 'text-muted-foreground hover:text-foreground'}"
 			title="2. Producción"
 		>
-			<ChefHat class="size-4 {mobileStep === 2 ? 'text-secondary-foreground' : 'text-secondary'}" />
+			<Wrench class="size-4 {mobileStep === 2 ? 'text-secondary-foreground' : 'text-secondary'}" />
 			<span>2</span>
 			{#if producibleOrders.length > 0}
 				<span class="size-2 rounded-full bg-secondary"></span>
@@ -792,7 +821,7 @@
 				: 'text-muted-foreground hover:text-foreground'}"
 			title="3. Entregas"
 		>
-			<PackageCheck class="size-4" />
+			<Truck class="size-4" />
 			<span>3</span>
 			{#if ordersInHorizon.length > 0}
 				<span class="font-mono text-[10px] opacity-85">({ordersInHorizon.length})</span>

@@ -33,7 +33,7 @@ const singleEntryInputSchema = z.object({
 	entityType: z
 		.enum(DRAFT_ENTITY_TYPES)
 		.describe(
-			'Tipo de entidad a modificar en el borrador: "item" (insumo o elaboración), "recipe_line" (ingrediente de receta), "sales_product" (producto de venta en catálogo) u "order" (pedido de cliente)'
+			'Tipo de entidad a modificar en el borrador: "item" (insumo o elaboración), "recipe_line" (ingrediente de receta), "sales_product" (producto de venta en catálogo) u "order" (pedido por encargo o venta directa en mostrador)'
 		),
 	action: z
 		.enum(DRAFT_ACTIONS)

@@ -282,15 +282,19 @@ export const draftOrderLineSchema = z
 export const draftOrderCreateSchema = z
 	.object({
 		customerName: z
-			.string({ error: 'Falta el nombre del cliente para el pedido' })
-			.min(1, 'El nombre del cliente es obligatorio')
-			.describe('Nombre del cliente que realiza el pedido. Preguntar al cliente si aún no lo dijo'),
+			.string()
+			.trim()
+			.optional()
+			.nullable()
+			.describe(
+				'Nombre del cliente. OBLIGATORIO si al menos una línea es por encargo ("preorder"); OPCIONAL si todas las líneas son venta directa ("immediate"), en cuyo caso se registra como "Cliente Mostrador" si se omite'
+			),
 		lines: z
 			.array(draftOrderLineSchema, {
-				error: 'Falta agregar los productos que desea encargar el cliente'
+				error: 'Falta agregar los productos que desea llevar o encargar el cliente'
 			})
-			.min(1, 'El pedido debe tener al menos un producto')
-			.describe('Lista de productos y cantidades que componen el pedido'),
+			.min(1, 'El pedido o venta debe tener al menos un producto')
+			.describe('Lista de productos y cantidades que componen la venta o pedido'),
 		deliveryDate: z
 			.string()
 			.trim()
@@ -302,7 +306,7 @@ export const draftOrderCreateSchema = z
 		paymentStatus: z
 			.enum(PAYMENT_STATUSES)
 			.default('pending')
-			.describe('Estado de pago inicial: "pending", "partially_paid" o "paid"'),
+			.describe('Estado de pago inicial: "pending", "partially_paid" o "paid" (en ventas directas suele ser "paid" si ya pagó)'),
 		paidAmount: z
 			.number()
 			.min(0)
@@ -320,7 +324,16 @@ export const draftOrderCreateSchema = z
 	})
 	.superRefine((val, ctx) => {
 		const hasPreorderLine = val.lines.some((line) => (line.fulfillmentType ?? 'preorder') === 'preorder');
+		const rawCustomer = val.customerName?.trim() ?? '';
 		const rawDate = val.deliveryDate?.trim() ?? '';
+
+		if (hasPreorderLine && !rawCustomer) {
+			ctx.addIssue({
+				code: 'custom',
+				path: ['customerName'],
+				message: 'Falta el nombre del cliente para el pedido por encargo.'
+			});
+		}
 
 		if (hasPreorderLine && !rawDate) {
 			ctx.addIssue({

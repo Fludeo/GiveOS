@@ -11,9 +11,21 @@ import {
 export function getDraftEntryTitle(entry: DraftEntry): string {
 	const actionLabel = DRAFT_ACTION_LABELS[entry.action] || entry.action;
 	const data = entry.data || {};
+	let orderSubject: string | null = null;
+	if (entry.entityType === 'order') {
+		const lines = Array.isArray(data.lines) ? data.lines : [];
+		const isDirectSale =
+			lines.length > 0 && lines.every((l: any) => l?.fulfillmentType === 'immediate');
+		const customer = typeof data.customerName === 'string' ? data.customerName.trim() : '';
+		if (isDirectSale) {
+			orderSubject = customer ? `Venta directa — ${customer}` : 'Venta directa (Mostrador)';
+		} else if (customer) {
+			orderSubject = `Pedido de ${customer}`;
+		}
+	}
 	const subject =
 		data.name ||
-		(entry.entityType === 'order' && data.customerName ? `Pedido de ${data.customerName}` : null) ||
+		orderSubject ||
 		data.customerName ||
 		data.parentRef ||
 		entry.targetId ||

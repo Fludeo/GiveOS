@@ -3,6 +3,7 @@
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
+	import VoiceHoldButton from '#lib/components/ui/voice-hold-button.svelte';
 	import { Badge } from '#lib/components/ui/badge';
 	import { Card, CardHeader, CardTitle, CardContent } from '#lib/components/ui/card';
 	import { toast } from '#lib/components/ui/toast';
@@ -715,10 +716,11 @@
 						>
 							<Input
 								bind:value={inputText}
-								placeholder="Escribe insumos, costos, recetas o pedidos para armar en el borrador..."
+								placeholder="Escribí o mantené apretado el micrófono para dictar..."
 								disabled={isThinking}
 								class="flex-1"
 							/>
+							<VoiceHoldButton bind:value={inputText} disabled={isThinking} />
 							<Button type="submit" disabled={isThinking || !inputText.trim()} class="gap-1.5">
 								<Send class="size-4" />
 								<span>Enviar</span>
