@@ -1,14 +1,16 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import {
+		hasOrderPendingBalance,
 		isOrderReadyToDeliver,
 		type OrderWithItems
 	} from '#lib/features/orders/domain/order.entity';
 	import { Button } from '#lib/components/ui/button';
 	import Check from '@lucide/svelte/icons/check';
-	import Store from '@lucide/svelte/icons/store';
+	import DollarSign from '@lucide/svelte/icons/dollar-sign';
 	import PackageCheck from '@lucide/svelte/icons/package-check';
 	import { toast } from '#lib/components/ui/toast';
+	import { formatCurrency } from '../utils';
 
 	interface Props {
 		order: OrderWithItems | null;
@@ -18,17 +20,21 @@
 
 	let { order, businessId, onClose }: Props = $props();
 
-	let useDisplayStock = $state(false);
+	let markAsPaid = $state(true);
 	let isSubmitting = $state(false);
 
 	$effect(() => {
 		if (order) {
-			useDisplayStock = false;
+			markAsPaid = true;
 			isSubmitting = false;
 		}
 	});
 
 	const alreadyReady = $derived(order ? isOrderReadyToDeliver(order) : false);
+	const hasBalance = $derived(order ? hasOrderPendingBalance(order) : false);
+	const remainingBalance = $derived(
+		order ? Math.max(0, Number((order.totalAmount - order.paidAmount).toFixed(2))) : 0
+	);
 </script>
 
 {#if order}
@@ -44,41 +50,47 @@
 				<div
 					class="flex size-11 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600"
 				>
-					<Check class="size-5" />
+					<PackageCheck class="size-5" />
 				</div>
-				<div class="space-y-1.5">
+				<div class="space-y-2">
 					<h2 class="text-lg font-bold text-foreground">
-						¿Confirmar entrega de la orden {order.orderNumber}?
+						¿Confirmar entrega de {order.orderNumber}?
 					</h2>
+
 					{#if alreadyReady}
-						<div class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-800 dark:text-emerald-300 flex items-start gap-2">
-							<PackageCheck class="size-4 shrink-0 mt-0.5 text-emerald-600" />
-							<span>
-								Este pedido ya figura como <strong>Listo para entregar</strong> (los insumos ya fueron descontados al producirlo). Al confirmar se cerrará la entrega y el cobro para <strong>{order.customerName}</strong>.
-							</span>
-						</div>
+						<p class="text-sm text-muted-foreground">
+							El pedido de <strong>{order.customerName}</strong> ya está <strong>Listo</strong>
+							(materiales descontados). Al confirmar se registra la entrega.
+						</p>
 					{:else}
 						<p class="text-sm text-muted-foreground">
-							Se registrará la entrega para <strong>{order.customerName}</strong>, se
-							descontarán los insumos de las líneas aún pendientes y la orden pasará a estar{' '}
-							<strong>Finalizada</strong>.
+							Se registrará la entrega para <strong>{order.customerName}</strong> y se descontará
+							automáticamente el stock o los materiales de los ítems pendientes.
 						</p>
+					{/if}
 
+					{#if hasBalance}
 						<label
-							class="mt-3 flex items-start gap-2.5 rounded-xl border border-border bg-muted/20 p-3 text-xs cursor-pointer hover:bg-muted/30 transition-colors"
+							class="mt-3 flex items-start gap-2.5 rounded-xl border p-3 text-xs cursor-pointer transition-colors {markAsPaid
+								? 'border-emerald-500/40 bg-emerald-500/10'
+								: 'border-amber-500/40 bg-amber-500/10'}"
 						>
 							<input
 								type="checkbox"
-								bind:checked={useDisplayStock}
-								class="mt-0.5 size-4 rounded border-border text-primary focus:ring-primary cursor-pointer"
+								bind:checked={markAsPaid}
+								class="mt-0.5 size-4 rounded border-border accent-primary cursor-pointer"
 							/>
 							<div class="space-y-0.5">
-								<div class="flex items-center gap-1.5 font-semibold text-foreground">
-									<Store class="size-3.5 text-secondary" />
-									<span>Tomar del stock de Vidriera / Estantería</span>
+								<div class="flex items-center gap-1 font-semibold text-foreground">
+									<DollarSign class="size-3.5 text-emerald-600" />
+									<span>Registrar cobro del saldo pendiente ({formatCurrency(remainingBalance)})</span>
 								</div>
 								<p class="text-[11px] text-muted-foreground">
-									Actívalo si estás entregando unidades que ya tenías cargadas en tu stock de mostrador.
+									{#if markAsPaid}
+										La orden quedará entregada y pagada al 100%.
+									{:else}
+										Se entregará ahora y quedará visible en el filtro <strong>Con saldo</strong> hasta cobrarse.
+									{/if}
 								</p>
 							</div>
 						</label>
@@ -111,19 +123,37 @@
 							if (result.type === 'success') {
 								toast.success(
 									`Orden ${order.orderNumber} entregada`,
-									'La entrega y el estado de la orden fueron actualizados.'
+									hasBalance && !markAsPaid
+										? `Quedó con saldo pendiente de ${formatCurrency(remainingBalance)}.`
+										: 'La entrega y el estado de la orden fueron actualizados.'
 								);
 								onClose();
+							} else if (result.type === 'failure') {
+								const err =
+									(result.data as { error?: string })?.error ??
+									'No se pudo registrar la entrega.';
+								toast.error('Error al entregar', err);
 							}
 						};
 					}}
 				>
 					<input type="hidden" name="businessId" value={businessId} />
 					<input type="hidden" name="orderId" value={order.id} />
-					<input type="hidden" name="useDisplayStock" value={useDisplayStock ? 'true' : 'false'} />
-					<Button type="submit" size="sm" class="gap-1.5" disabled={isSubmitting}>
+					<input type="hidden" name="useDisplayStock" value="true" />
+					<input type="hidden" name="markAsPaid" value={hasBalance && !markAsPaid ? 'false' : 'true'} />
+					<Button type="submit" size="sm" class="gap-1.5 font-semibold" disabled={isSubmitting}>
 						<Check class="size-3.5" />
-						<span>{isSubmitting ? 'Entregando...' : 'Sí, entregar orden'}</span>
+						<span>
+							{#if isSubmitting}
+								Entregando...
+							{:else if hasBalance && markAsPaid}
+								Cobrar y entregar
+							{:else if hasBalance && !markAsPaid}
+								Entregar con saldo
+							{:else}
+								Confirmar entrega
+							{/if}
+						</span>
 					</Button>
 				</form>
 			</div>

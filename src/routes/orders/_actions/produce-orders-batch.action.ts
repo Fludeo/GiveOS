@@ -13,8 +13,7 @@ export async function produceOrdersBatchAction({ request, locals, url }: Request
 	const singleOrderId = String(formData.get('orderId') ?? '').trim();
 	const orderIdsJson = String(formData.get('orderIdsJson') ?? '[]');
 	const extraStockJson = String(formData.get('extraStockJson') ?? '{}');
-	const useDisplayStock =
-		formData.get('useDisplayStock') === 'true' || formData.get('useDisplayStock') === 'on';
+	const useDisplayStock = formData.get('useDisplayStock') !== 'false';
 
 	let orderIds: string[] = [];
 	if (singleOrderId) {

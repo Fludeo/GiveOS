@@ -4,9 +4,9 @@ export const ORDER_STATUSES = ['unconfirmed', 'pending', 'completed', 'cancelled
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
-	unconfirmed: 'Por Confirmar',
-	pending: 'Confirmada (Con encargos)',
-	completed: 'Completada',
+	unconfirmed: 'Por confirmar',
+	pending: 'En producción',
+	completed: 'Entregada',
 	cancelled: 'Cancelada'
 };
 
@@ -59,6 +59,7 @@ export type ForecastHorizon =
 	| '5d'
 	| '6d'
 	| '7d'
+	| 'week'
 	| 'all';
 
 export const DEFAULT_BUSINESS_TIMEZONE = 'America/Argentina/Buenos_Aires';
@@ -111,6 +112,14 @@ export function doesOrderMatchHorizon(
 		if (Number.isNaN(parsed.getTime())) return true;
 		const deliveryIndex = getCalendarDayIndexInTimeZone(parsed, timeZone);
 		return deliveryIndex <= todayIndex;
+	}
+
+	if (horizon === 'week') {
+		if (!deliveryDate) return true;
+		const parsed = new Date(deliveryDate);
+		if (Number.isNaN(parsed.getTime())) return true;
+		const deliveryIndex = getCalendarDayIndexInTimeZone(parsed, timeZone);
+		return deliveryIndex - todayIndex <= 6;
 	}
 
 	if (typeof horizon === 'string' && horizon.endsWith('d')) {
@@ -448,6 +457,20 @@ export function isOrderReadyToDeliver(order: {
 		activeItems.every((i) => i.status === 'ready' || i.status === 'delivered') &&
 		activeItems.some((i) => i.status === 'ready')
 	);
+}
+
+/**
+ * Indica si una orden activa o entregada todavía tiene saldo pendiente de cobro.
+ */
+export function hasOrderPendingBalance(order: {
+	status: OrderStatus;
+	paymentStatus: PaymentStatus;
+	totalAmount: number;
+	paidAmount: number;
+}): boolean {
+	if (order.status === 'cancelled') return false;
+	if (order.paymentStatus === 'paid') return false;
+	return order.totalAmount - order.paidAmount > 0.01;
 }
 
 export function computePaymentStatus(

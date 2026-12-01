@@ -11,18 +11,21 @@ export async function completeOrderAction({ request, locals, url }: RequestEvent
 
 	const { orderService } = getServices();
 	const orderId = String(formData.get('orderId') ?? '');
-	const useDisplayStock =
-		formData.get('useDisplayStock') === 'true' || formData.get('useDisplayStock') === 'on';
+	const useDisplayStock = formData.get('useDisplayStock') !== 'false';
+	const markAsPaid = formData.get('markAsPaid') !== 'false';
 
 	try {
 		const updated = await orderService.completeOrderJustInTime(
 			activeBusiness.id,
 			orderId,
-			useDisplayStock
+			useDisplayStock,
+			markAsPaid
 		);
 		return {
 			success: true,
-			message: `Orden ${updated.orderNumber} completada Just-In-Time (sub-ensambles e insumos descontados).`
+			message: markAsPaid
+				? `Orden ${updated.orderNumber} entregada y cobrada.`
+				: `Orden ${updated.orderNumber} entregada con saldo pendiente.`
 		};
 	} catch (e) {
 		return fail(400, {

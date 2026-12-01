@@ -12,16 +12,20 @@ export async function deliverOrderItemAction({ request, locals, url }: RequestEv
 	const { orderService } = getServices();
 	const orderId = String(formData.get('orderId') ?? '');
 	const lineId = String(formData.get('lineId') ?? '');
+	const useDisplayStock = formData.get('useDisplayStock') !== 'false';
+	const markAsPaid = formData.get('markAsPaid') !== 'false';
 
 	try {
 		const updated = await orderService.deliverOrderItemJustInTime(
 			activeBusiness.id,
 			orderId,
-			lineId
+			lineId,
+			useDisplayStock,
+			markAsPaid
 		);
 		return {
 			success: true,
-			message: `Ítem entregado Just-In-Time (+1 producido con consumo de su Receta y -1 entregado) en ${updated.orderNumber}.`
+			message: `Ítem entregado en ${updated.orderNumber}.`
 		};
 	} catch (e) {
 		return fail(400, {

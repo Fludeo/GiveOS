@@ -57,7 +57,7 @@ export class OllamaAiProvider implements AiProvider {
 				})),
 				stream: false,
 				keep_alive: '60m',
-				options: { temperature, num_ctx: 4096 }
+				options: { temperature, num_ctx: 8192 }
 			})
 		});
 
@@ -108,7 +108,7 @@ export class OllamaAiProvider implements AiProvider {
 					})),
 					stream: false,
 					keep_alive: '60m',
-					options: { temperature: request.temperature ?? 0.1, num_ctx: 4096 }
+					options: { temperature: request.temperature ?? 0.1, num_ctx: 8192 }
 				})
 			});
 

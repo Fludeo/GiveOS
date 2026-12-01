@@ -33,6 +33,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		'5d',
 		'6d',
 		'7d',
+		'week',
 		'all'
 	];
 	const forecastHorizon: ForecastHorizon = validHorizons.includes(horizonParam as ForecastHorizon)
@@ -48,10 +49,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	]);
 
 	const requestedTab = url.searchParams.get('tab');
-	const initialTab: 'orders' | 'upcoming' | 'forecast' | 'loop' =
-		requestedTab === 'upcoming' || requestedTab === 'forecast' || requestedTab === 'loop'
-			? requestedTab
-			: 'orders';
+	const initialTab: 'orders' | 'forecast' | 'loop' =
+		requestedTab === 'forecast' || requestedTab === 'loop' ? requestedTab : 'orders';
 
 	const newOrderForm = await superValidate(
 		{

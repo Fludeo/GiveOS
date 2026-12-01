@@ -1,4 +1,26 @@
-import type { DraftEntry } from './draft.entity';
+import {
+	DRAFT_ACTION_LABELS,
+	DRAFT_ENTITY_LABELS,
+	type DraftEntry
+} from './draft.entity';
+
+/**
+ * Genera un título legible para la tarjeta del borrador a partir de la acción y el nombre/objetivo,
+ * sin gastar tokens pidiéndoselo al modelo de IA.
+ */
+export function getDraftEntryTitle(entry: DraftEntry): string {
+	const actionLabel = DRAFT_ACTION_LABELS[entry.action] || entry.action;
+	const data = entry.data || {};
+	const subject =
+		data.name ||
+		(entry.entityType === 'order' && data.customerName ? `Pedido de ${data.customerName}` : null) ||
+		data.customerName ||
+		data.parentRef ||
+		entry.targetId ||
+		DRAFT_ENTITY_LABELS[entry.entityType];
+
+	return `${actionLabel}: ${subject}`;
+}
 
 const FIELD_LABELS: Record<string, string> = {
 	// Pedido / Orden

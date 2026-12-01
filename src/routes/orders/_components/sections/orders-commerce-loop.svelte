@@ -62,12 +62,8 @@
 
 	const HORIZON_OPTIONS: Array<{ id: ForecastHorizon; label: string }> = [
 		{ id: 'today', label: 'Hoy' },
-		{ id: '2d', label: '2d' },
-		{ id: '3d', label: '3d' },
-		{ id: '4d', label: '4d' },
-		{ id: '5d', label: '5d' },
-		{ id: '6d', label: '6d' },
-		{ id: '7d', label: '7d' },
+		{ id: '2d', label: 'Mañana' },
+		{ id: 'week', label: '7 días' },
 		{ id: 'all', label: 'Todo' }
 	];
 

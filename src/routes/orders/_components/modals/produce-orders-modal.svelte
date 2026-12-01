@@ -29,14 +29,14 @@
 	}: Props = $props();
 
 	let selectedIds = $state<string[]>([]);
-	let useDisplayStock = $state(false);
+	let useDisplayStock = $state(true);
 	let isSubmitting = $state(false);
 	let customProducedByProduct = $state<Record<string, number>>({});
 
 	$effect(() => {
 		if (orders && orders.length > 0) {
 			selectedIds = orders.map((o) => o.id);
-			useDisplayStock = false;
+			useDisplayStock = true;
 			isSubmitting = false;
 			customProducedByProduct = {};
 		}
@@ -93,10 +93,12 @@
 					if (sp && sp.components.length === 1 && sp.components[0].item) {
 						const comp = sp.components[0];
 						const compItem = comp.item!;
+						const isMto =
+							compItem.type === 'prepared' && Boolean(compItem.recipeConfig?.isMakeToOrder);
 						componentMultiplier = comp.quantity || 1;
-						displayStock = Math.floor(
-							(compItem.currentStock ?? 0) / componentMultiplier
-						);
+						displayStock = isMto
+							? 0
+							: Math.floor((compItem.currentStock ?? 0) / componentMultiplier);
 						if (compItem.type === 'prepared') {
 							itemId = compItem.id;
 							const rawYield =
@@ -301,13 +303,13 @@
 						<div class="space-y-0.5">
 							<div class="flex items-center gap-1.5 font-semibold text-foreground">
 								<Store class="size-3.5 text-primary" />
-								<span>Usar unidades ya listas en Vidriera / Stock disponible</span>
+								<span>Usar stock disponible antes de producir</span>
 							</div>
 							<p class="text-[11px] text-muted-foreground leading-relaxed">
 								{#if useDisplayStock}
-									Se descontarán primero las unidades que ya tienes en stock y solo se producirá en cocina lo que falte.
+									Se usan primero las unidades disponibles en stock y se fabrica solo lo que falte (los ítems a pedido siempre se fabrican desde cero).
 								{:else}
-									Desactivado: no toca el stock de tu vidriera y descuenta los ingredientes de cocina para producir el pedido desde cero.
+									No toca el stock disponible: fabrica el 100% del pedido descontando materiales.
 								{/if}
 							</p>
 						</div>
@@ -346,22 +348,22 @@
 												</span>
 												{#if prod.availableDisplayStock !== null && prod.availableDisplayStock > 0}
 													<span>
-														En vidriera: <strong class="font-mono text-foreground">{prod.availableDisplayStock} u.</strong>
+														En stock: <strong class="font-mono text-foreground">{prod.availableDisplayStock} u.</strong>
 													</span>
 												{/if}
 												{#if prod.recipeStep > 1}
 													<span>
-														1 tanda de receta = <strong class="font-mono text-foreground">{prod.recipeStep} u.</strong>
+														1 tanda = <strong class="font-mono text-foreground">{prod.recipeStep} u.</strong>
 													</span>
 												{/if}
 											</div>
 										</div>
 
-										<!-- Control de cantidad a elaborar en cocina -->
+										<!-- Control de cantidad a producir -->
 										{#if prod.itemId}
 											<div class="flex flex-col items-end gap-1 shrink-0">
 												<span class="text-[10px] font-medium text-muted-foreground">
-													Elaborar en cocina:
+													A producir:
 												</span>
 												<div class="inline-flex items-center rounded-lg border border-border bg-background">
 													<button
@@ -406,16 +408,16 @@
 										<div class="space-y-0.5">
 											{#if takenFromDisplay > 0}
 												<p class="text-foreground">
-													• Se separan <strong class="font-mono">{takenFromDisplay} u.</strong> de tu vidriera (quedarán <strong class="font-mono">{(prod.availableDisplayStock ?? 0) - takenFromDisplay} u.</strong> disponibles).
+													• Se separan <strong class="font-mono">{takenFromDisplay} u.</strong> del stock disponible (quedarán <strong class="font-mono">{(prod.availableDisplayStock ?? 0) - takenFromDisplay} u.</strong> libres).
 												</p>
 											{/if}
 											{#if actualQty > 0}
 												<p class="text-foreground">
-													• Se elaboran <strong class="font-mono">{actualQty} u.</strong> en cocina ({minKitchenQty} u. para el pedido{#if extraQty > 0} + <strong class="font-mono text-emerald-600 dark:text-emerald-400">{extraQty} u. sobrantes que se guardan en stock</strong>{/if}).
+													• Se producen <strong class="font-mono">{actualQty} u.</strong> ({minKitchenQty} u. para el pedido{#if extraQty > 0} + <strong class="font-mono text-emerald-600 dark:text-emerald-400">{extraQty} u. sobrantes a stock</strong>{/if}).
 												</p>
 											{:else if takenFromDisplay >= prod.totalQty}
 												<p class="text-emerald-700 dark:text-emerald-400 font-medium">
-													✓ Pedido cubierto 100% con el stock de vidriera (no requiere producir en cocina).
+													✓ Pedido cubierto 100% con stock disponible (no requiere producción).
 												</p>
 											{/if}
 										</div>

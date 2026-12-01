@@ -7,7 +7,6 @@
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import ShoppingBag from '@lucide/svelte/icons/shopping-bag';
-	import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 	import Boxes from '@lucide/svelte/icons/boxes';
 	import { toast } from '#lib/components/ui/toast';
 	import { draftOrderStore } from '#lib/features/orders/ui/draft-order.svelte';
@@ -15,7 +14,6 @@
 	// Componentes modulares
 	import OrdersSummaryCards from './_components/sections/orders-summary-cards.svelte';
 	import OrdersListSection from './_components/sections/orders-list-section.svelte';
-	import OrdersDeliveriesWidget from './_components/sections/orders-deliveries-widget.svelte';
 	import OrdersForecastSection from './_components/sections/orders-forecast-section.svelte';
 	import OrdersCommerceLoop from './_components/sections/orders-commerce-loop.svelte';
 	import NewOrderModal from './_components/modals/new-order-modal.svelte';
@@ -29,8 +27,8 @@
 
 	let { data }: PageProps = $props();
 
-	type TabType = 'orders' | 'upcoming' | 'forecast' | 'loop';
-	// Pestaña activa: 'orders' | 'upcoming' | 'forecast' | 'loop'
+	type TabType = 'orders' | 'forecast' | 'loop';
+	// Pestaña activa: 'orders' | 'forecast' | 'loop'
 	let activeTab = $state<TabType | null>(null);
 
 	let lastUrlTab = $state<string | null>(null);
@@ -38,7 +36,7 @@
 		const currentUrlTab = page.url.searchParams.get('tab');
 		if (currentUrlTab !== lastUrlTab) {
 			lastUrlTab = currentUrlTab;
-			if (currentUrlTab && ['orders', 'upcoming', 'forecast', 'loop'].includes(currentUrlTab)) {
+			if (currentUrlTab && ['orders', 'forecast', 'loop'].includes(currentUrlTab)) {
 				activeTab = currentUrlTab as TabType;
 			}
 		}
@@ -116,7 +114,7 @@
 </script>
 
 <svelte:head>
-	<title>Órdenes de Compra — {data.activeBusiness.name}</title>
+	<title>Pedidos y Ventas — {data.activeBusiness.name}</title>
 </svelte:head>
 
 <AppShell
@@ -124,41 +122,27 @@
 	activeBusiness={data.activeBusiness}
 	businesses={data.businesses}
 	currentSection="orders"
-	title="Órdenes de Compra"
-	description="Gestión de pedidos de mostrador, agenda de próximas entregas y previsión de demanda de insumos"
+	title="Pedidos y Ventas"
+	description="Gestión de pedidos, producción, entregas y demanda de materiales"
 	hideMobileDock={currentTab === 'loop'}
 >
 	{#if currentTab !== 'loop'}
-		<!-- Barra de Pestañas Unificada de Órdenes (Segmented Control 3 columnas en mobile) -->
-		<div class="sticky top-2 z-20 grid grid-cols-3 gap-1 rounded-2xl border border-border bg-card/95 p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
+		<!-- Barra de 2 Pestañas Unificadas: Pedidos y Demanda -->
+		<div class="sticky top-2 z-20 grid grid-cols-2 gap-1 rounded-2xl border border-border bg-card/95 p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
 			<button
 				type="button"
 				onclick={() => switchTab('orders')}
-				class="inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
+				class="inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs sm:px-4 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
 				'orders'
 					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
 				<ShoppingBag class="size-3.5 sm:size-4 shrink-0" />
-				<span class="truncate sm:hidden">Pedidos</span>
-				<span class="hidden sm:inline">Órdenes de Compra</span>
-			</button>
-
-			<button
-				type="button"
-				onclick={() => switchTab('upcoming')}
-				class="inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
-				'upcoming'
-					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
-					: 'text-muted-foreground hover:text-foreground'}"
-			>
-				<CalendarClock class="size-3.5 sm:size-4 shrink-0" />
-				<span class="truncate sm:hidden">Agenda</span>
-				<span class="hidden sm:inline">Próximos Pedidos</span>
+				<span>Pedidos</span>
 				{#if data.preorderForecast.pendingOrdersCount > 0}
 					<span
 						class="rounded-full px-1.5 py-0.2 text-[10px] font-bold shrink-0 {currentTab ===
-						'upcoming'
+						'orders'
 							? 'bg-primary-foreground/20 text-primary-foreground'
 							: 'bg-amber-500/15 text-amber-700 dark:text-amber-400'}"
 					>
@@ -170,18 +154,18 @@
 			<button
 				type="button"
 				onclick={() => switchTab('forecast')}
-				class="inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
+				class="inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs sm:px-4 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
 				'forecast'
 					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
 				<Boxes class="size-3.5 sm:size-4 shrink-0" />
 				<span class="truncate sm:hidden">Demanda</span>
-				<span class="hidden sm:inline">Demanda de Insumos & Ensambles</span>
+				<span class="hidden sm:inline">Demanda y Materiales</span>
 				{#if data.preorderForecast.subAssemblyForecast.some((i) => i.isShortage) || data.preorderForecast.rawMaterialForecast.some((i) => i.isShortage)}
 					<span
 						class="size-2 rounded-full bg-red-500 shrink-0 sm:hidden"
-						title="Hay faltantes de insumos o ensambles"
+						title="Hay faltantes de materiales o ensambles"
 					></span>
 					<span
 						class="hidden sm:inline ml-1 rounded-full px-1.5 py-0.2 text-[10px] font-bold {currentTab ===
@@ -227,19 +211,6 @@
 			onPayOrder={(order: OrderWithItems) => (payingOrderId = order.id)}
 			onDeliverOrder={(order: OrderWithItems) => (deliveringOrderId = order.id)}
 			onCancelOrder={(order: OrderWithItems) => (cancellingOrderId = order.id)}
-			onConfirmOrder={(order: OrderWithItems) => (confirmingOrderId = order.id)}
-			onProduceOrders={(ordersToProduce: OrderWithItems[], periodLabel: string) => {
-				producingOrders = ordersToProduce;
-				producingPeriodLabel = periodLabel;
-			}}
-		/>
-	{:else if currentTab === 'upcoming'}
-		<!-- Agenda Completa de Próximos Pedidos con pestañas de 7 Días, +7 Días y Todos -->
-		<OrdersDeliveriesWidget
-			orders={data.orders}
-			onViewOrder={(order: OrderWithItems) => (viewingOrderId = order.id)}
-			onPayOrder={(order: OrderWithItems) => (payingOrderId = order.id)}
-			onDeliverOrder={(order: OrderWithItems) => (deliveringOrderId = order.id)}
 			onConfirmOrder={(order: OrderWithItems) => (confirmingOrderId = order.id)}
 			onProduceOrders={(ordersToProduce: OrderWithItems[], periodLabel: string) => {
 				producingOrders = ordersToProduce;

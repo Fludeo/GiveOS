@@ -13,6 +13,7 @@
 	} from '#lib/features/drafts/domain/draft.entity';
 	import {
 		formatDraftEntryFields,
+		getDraftEntryTitle,
 		getDraftFieldLabel,
 		getOptionalDraftHints
 	} from '#lib/features/drafts/domain/draft-display';
@@ -811,12 +812,10 @@
 												<AlertCircle class="size-4 text-amber-600 dark:text-amber-400" />
 											{/if}
 											<span class="text-sm font-semibold text-foreground">
-												{entry.data?.name || entry.data?.customerName || 'Sin título'}
+												{getDraftEntryTitle(entry)}
 											</span>
 											<Badge variant="outline" class="text-[10px]">
-												{DRAFT_ACTION_LABELS[entry.action]} • {DRAFT_ENTITY_LABELS[
-													entry.entityType
-												]}
+												{DRAFT_ENTITY_LABELS[entry.entityType]}
 											</Badge>
 										</div>
 

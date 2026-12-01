@@ -214,9 +214,30 @@ export class OrderService {
 	}
 
 	async deleteSalesProduct(id: string, businessId: string): Promise<void> {
-		const ok = await this.orderRepo.deleteSalesProduct(id, businessId);
-		if (!ok) {
-			throw new Error('No se pudo eliminar el producto de venta.');
+		try {
+			const ok = await this.orderRepo.deleteSalesProduct(id, businessId);
+			if (!ok) {
+				throw new Error('No se pudo eliminar el producto de venta.');
+			}
+		} catch (err: any) {
+			const code = err?.code ?? err?.cause?.code;
+			const msg = String(err?.message ?? '');
+			const isFkViolation =
+				code === '23503' ||
+				msg.includes('foreign key') ||
+				msg.includes('order_items') ||
+				msg.includes('Failed query: delete from "sales_products"');
+
+			if (isFkViolation) {
+				// Si el producto ya tiene órdenes históricas asociadas, lo desactivamos (soft-delete)
+				// para quitarlo del catálogo activo sin romper el historial de pedidos.
+				const archived = await this.orderRepo.updateSalesProduct(id, businessId, {
+					isActive: false,
+					isShortcut: false
+				});
+				if (archived) return;
+			}
+			throw err;
 		}
 	}
 
@@ -503,7 +524,7 @@ export class OrderService {
 		businessId: string,
 		orderId: string,
 		lineId: string,
-		useDisplayStock: boolean = false
+		useDisplayStock: boolean = true
 	): Promise<OrderWithItems> {
 		return runInTransaction(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
@@ -536,7 +557,7 @@ export class OrderService {
 	async produceOrdersBatch(
 		businessId: string,
 		orderIds: string[],
-		useDisplayStock: boolean = false
+		useDisplayStock: boolean = true
 	): Promise<{ processedOrdersCount: number; processedLinesCount: number }> {
 		return runInTransaction(async () => {
 		let processedOrdersCount = 0;
@@ -571,7 +592,8 @@ export class OrderService {
 		businessId: string,
 		orderId: string,
 		lineId: string,
-		useDisplayStock: boolean = false
+		useDisplayStock: boolean = true,
+		markAsPaid: boolean = true
 	): Promise<OrderWithItems> {
 		return runInTransaction(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
@@ -604,7 +626,7 @@ export class OrderService {
 
 		await this.orderRepo.updateOrder(order.id, businessId, {
 			status: nextOrderStatus,
-			...(nextOrderStatus === 'completed'
+			...(nextOrderStatus === 'completed' && markAsPaid
 				? { paymentStatus: 'paid', paidAmount: order.totalAmount }
 				: {})
 		});
@@ -615,11 +637,14 @@ export class OrderService {
 
 	/**
 	 * Completa todas las líneas pendientes o listas de una orden.
+	 * @param markAsPaid Si es true (default), registra el cobro del saldo pendiente al entregar;
+	 *                   si es false, permite entregar dejando el saldo pendiente (cuenta corriente).
 	 */
 	async completeOrderJustInTime(
 		businessId: string,
 		orderId: string,
-		useDisplayStock: boolean = false
+		useDisplayStock: boolean = true,
+		markAsPaid: boolean = true
 	): Promise<OrderWithItems> {
 		return runInTransaction(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
@@ -634,13 +659,18 @@ export class OrderService {
 			(i) => i.status === 'pending_delivery' || i.status === 'ready'
 		);
 		for (const line of remainingLines) {
-			await this.deliverOrderItemJustInTime(businessId, orderId, line.id, useDisplayStock);
+			await this.deliverOrderItemJustInTime(
+				businessId,
+				orderId,
+				line.id,
+				useDisplayStock,
+				markAsPaid
+			);
 		}
 
 		await this.orderRepo.updateOrder(orderId, businessId, {
 			status: 'completed',
-			paymentStatus: 'paid',
-			paidAmount: order.totalAmount
+			...(markAsPaid ? { paymentStatus: 'paid', paidAmount: order.totalAmount } : {})
 		});
 
 		return (await this.orderRepo.findOrderById(orderId, businessId))!;
