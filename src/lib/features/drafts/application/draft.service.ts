@@ -5,6 +5,11 @@ import type { SalesProductWithItems } from '#lib/features/orders/domain/order.en
 import type { RecipeService } from '#lib/features/recipes/application/recipe.service';
 import { validateDraftEntryData } from '../domain/draft-schema-registry';
 import {
+	normalizeSearchText,
+	searchCandidatesBulk,
+	type SearchCandidate
+} from '#lib/features/mcp/domain/entity-search';
+import {
 	DRAFT_ENTITY_LABELS,
 	type Draft,
 	type DraftAction,
@@ -192,10 +197,19 @@ export class DraftService {
 			nextEntries.push(updatedEntry);
 		}
 
+		// Red de seguridad: verificar que las referencias (productos, insumos, recetas, targetId)
+		// existan en el negocio o en el mismo borrador; si no, adjuntar sugerencias parecidas.
+		const validatedEntries = await this.validateReferencesForDraftEntries(
+			input.businessId,
+			nextEntries
+		);
+		const finalEntry =
+			validatedEntries.find((e) => e.entryId === updatedEntry.entryId) ?? updatedEntry;
+
 		const updatedDraft = await this.draftRepo.update(draft.id, input.businessId, {
 			payload: {
 				...draft.payload,
-				entries: nextEntries
+				entries: validatedEntries
 			}
 		});
 
@@ -204,9 +218,223 @@ export class DraftService {
 		}
 
 		return {
-			entry: updatedEntry,
+			entry: finalEntry,
 			summary: this.buildSummary(updatedDraft)
 		};
+	}
+
+	/**
+	 * Revalida contra la DB + entradas de creación del propio borrador todas las referencias simbólicas
+	 * (`productRef`, `componentRef`, `parentRef`, `itemRef`, `targetId`) para evitar que un borrador
+	 * figure "listo para confirmar" con nombres inexistentes o ambiguos.
+	 */
+	private async validateReferencesForDraftEntries(
+		businessId: string,
+		entries: DraftEntry[]
+	): Promise<DraftEntry[]> {
+		const needsItems = entries.some(
+			(e) =>
+				(e.entityType === 'item' && (e.action === 'update' || e.action === 'delete')) ||
+				(e.entityType === 'item' && Array.isArray(e.data?.ingredients) && e.data.ingredients.length > 0) ||
+				e.entityType === 'recipe_line' ||
+				(e.entityType === 'sales_product' &&
+					Array.isArray(e.data?.components) &&
+					e.data.components.length > 0)
+		);
+		const needsProducts = entries.some(
+			(e) =>
+				(e.entityType === 'sales_product' && (e.action === 'update' || e.action === 'delete')) ||
+				(e.entityType === 'order' && Array.isArray(e.data?.lines) && e.data.lines.length > 0)
+		);
+
+		if (!needsItems && !needsProducts) {
+			return entries;
+		}
+
+		const [dbItems, dbProducts] = await Promise.all([
+			needsItems ? this.itemService.listItems(businessId) : Promise.resolve([]),
+			needsProducts ? this.orderService.listSalesProducts(businessId) : Promise.resolve([])
+		]);
+
+		// Construir candidatos (DB + creaciones dentro del mismo borrador)
+		const itemCandidates: SearchCandidate[] = dbItems.map((i) => ({
+			id: i.id,
+			entityType: 'item',
+			code: i.code,
+			name: i.name
+		}));
+		const draftItemKeys = new Set<string>();
+		for (const e of entries) {
+			if (e.entityType === 'item' && e.action === 'create') {
+				draftItemKeys.add(normalizeSearchText(e.entryId));
+				if (e.data?.name) {
+					draftItemKeys.add(normalizeSearchText(String(e.data.name)));
+					itemCandidates.push({
+						id: e.entryId,
+						entityType: 'item',
+						code: e.entryId,
+						name: String(e.data.name)
+					});
+				}
+			}
+		}
+
+		const activeDbProducts = dbProducts.filter((p) => p.isActive);
+		const productCandidates: SearchCandidate[] = activeDbProducts.map((p) => ({
+			id: p.id,
+			entityType: 'sales_product',
+			code: p.code,
+			name: p.name
+		}));
+		const draftProductKeys = new Set<string>();
+		for (const e of entries) {
+			if (e.entityType === 'sales_product' && e.action === 'create') {
+				draftProductKeys.add(normalizeSearchText(e.entryId));
+				if (e.data?.name) {
+					draftProductKeys.add(normalizeSearchText(String(e.data.name)));
+					productCandidates.push({
+						id: e.entryId,
+						entityType: 'sales_product',
+						code: e.entryId,
+						name: String(e.data.name)
+					});
+				}
+			}
+		}
+
+		const matchesExact = (
+			rawRef: string,
+			candidates: SearchCandidate[],
+			draftKeys: Set<string>,
+			allowDraftKeys: boolean
+		): boolean => {
+			const trimmed = rawRef.trim();
+			if (!trimmed) return false;
+			const lower = trimmed.toLowerCase();
+			const norm = normalizeSearchText(trimmed);
+			if (allowDraftKeys && (draftKeys.has(norm) || draftKeys.has(lower))) return true;
+			return candidates.some(
+				(c) =>
+					c.id.toLowerCase() === lower ||
+					c.code.toLowerCase() === lower ||
+					normalizeSearchText(c.name) === norm
+			);
+		};
+
+		const buildNotFoundMessage = (
+			ref: string,
+			kindLabel: string,
+			candidates: SearchCandidate[]
+		): string => {
+			const [res] = searchCandidatesBulk([ref], candidates, 3);
+			if (res && res.matches.length > 0) {
+				const suggestions = res.matches
+					.map((m) => `"${m.name}" (${m.code})`)
+					.join(', ');
+				return `No encontré ${kindLabel} exacto "${ref}". Coincidencias parecidas: ${suggestions}.`;
+			}
+			return `No encontré ${kindLabel} "${ref}" en el sistema ni en el borrador. Verificá el nombre o crealo primero.`;
+		};
+
+		return entries.map((entry) => {
+			// Partimos de la validación de esquema base para no acumular errores de referencias viejos
+			const schemaValidation = validateDraftEntryData(
+				entry.entityType,
+				entry.action,
+				entry.targetId,
+				entry.data
+			);
+			const issues = [...schemaValidation.issues];
+
+			const dbItemCandidatesOnly = itemCandidates.filter((c) => dbItems.some((i) => i.id === c.id));
+			const dbProdCandidatesOnly = productCandidates.filter((c) =>
+				activeDbProducts.some((p) => p.id === c.id)
+			);
+
+			if ((entry.action === 'update' || entry.action === 'delete') && entry.targetId?.trim()) {
+				if (
+					entry.entityType === 'item' &&
+					!matchesExact(entry.targetId, dbItemCandidatesOnly, new Set(), false)
+				) {
+					issues.push({
+						field: 'targetId',
+						message: buildNotFoundMessage(entry.targetId, 'el ítem', dbItemCandidatesOnly)
+					});
+				} else if (
+					entry.entityType === 'sales_product' &&
+					!matchesExact(entry.targetId, dbProdCandidatesOnly, new Set(), false)
+				) {
+					issues.push({
+						field: 'targetId',
+						message: buildNotFoundMessage(
+							entry.targetId,
+							'el producto de venta',
+							dbProdCandidatesOnly
+						)
+					});
+				}
+			}
+
+			if (entry.entityType === 'order' && Array.isArray(entry.data?.lines)) {
+				entry.data.lines.forEach((line: any, idx: number) => {
+					const ref = String(line?.productRef ?? '').trim();
+					if (ref && !matchesExact(ref, productCandidates, draftProductKeys, true)) {
+						issues.push({
+							field: `lines.${idx}.productRef`,
+							message: buildNotFoundMessage(ref, 'el producto', productCandidates)
+						});
+					}
+				});
+			}
+
+			if (entry.entityType === 'item' && Array.isArray(entry.data?.ingredients)) {
+				entry.data.ingredients.forEach((ing: any, idx: number) => {
+					const ref = String(ing?.componentRef ?? '').trim();
+					if (ref && !matchesExact(ref, itemCandidates, draftItemKeys, true)) {
+						issues.push({
+							field: `ingredients.${idx}.componentRef`,
+							message: buildNotFoundMessage(ref, 'el ingrediente', itemCandidates)
+						});
+					}
+				});
+			}
+
+			if (entry.entityType === 'recipe_line' && entry.action === 'create') {
+				const parentRef = String(entry.data?.parentRef ?? '').trim();
+				if (parentRef && !matchesExact(parentRef, itemCandidates, draftItemKeys, true)) {
+					issues.push({
+						field: 'parentRef',
+						message: buildNotFoundMessage(parentRef, 'la elaboración', itemCandidates)
+					});
+				}
+				const compRef = String(entry.data?.componentRef ?? '').trim();
+				if (compRef && !matchesExact(compRef, itemCandidates, draftItemKeys, true)) {
+					issues.push({
+						field: 'componentRef',
+						message: buildNotFoundMessage(compRef, 'el ingrediente', itemCandidates)
+					});
+				}
+			}
+
+			if (entry.entityType === 'sales_product' && Array.isArray(entry.data?.components)) {
+				entry.data.components.forEach((comp: any, idx: number) => {
+					const ref = String(comp?.itemRef ?? '').trim();
+					if (ref && !matchesExact(ref, itemCandidates, draftItemKeys, true)) {
+						issues.push({
+							field: `components.${idx}.itemRef`,
+							message: buildNotFoundMessage(ref, 'el ítem vinculado', itemCandidates)
+						});
+					}
+				});
+			}
+
+			return {
+				...entry,
+				data: schemaValidation.normalizedData,
+				isValid: issues.length === 0,
+				missingOrInvalidFields: issues
+			};
+		});
 	}
 
 	async removeEntry(

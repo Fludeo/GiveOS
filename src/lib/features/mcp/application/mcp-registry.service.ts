@@ -17,6 +17,11 @@ import {
 	type McpExecutionContext,
 	type McpToolDefinition
 } from '../domain/mcp-tool.entity';
+import {
+	searchCandidatesBulk,
+	type SearchCandidate,
+	type SearchableEntityType
+} from '../domain/entity-search';
 
 const singleEntryInputSchema = z.object({
 	entryId: z
@@ -92,6 +97,100 @@ export class McpRegistryService {
 					};
 				}
 				return { schemas: allSchemas };
+			}
+		},
+		{
+			name: 'search_entities',
+			description:
+				'Busca en lote (bulk) entidades existentes en el negocio por nombre, código o término parcial con tolerancia a errores de tipeo y tildes. Úsala SIEMPRE antes de crear un pedido, vincular ingredientes/componentes, o actualizar/eliminar cualquier entidad para verificar que exista y obtener su código/nombre exacto.',
+			schema: z.object({
+				queries: z
+					.array(z.string().min(1))
+					.min(1)
+					.max(20)
+					.describe(
+						'Lista de uno o varios nombres/códigos a buscar en una sola llamada (ej: ["torta choco", "harina", "azucar"])'
+					),
+				entityTypes: z
+					.array(z.enum(['item', 'sales_product', 'order']))
+					.optional()
+					.describe(
+						'Tipos donde buscar: "sales_product" (catálogo de venta), "item" (insumos y recetas/elaboraciones), "order" (órdenes/clientes). Si se omite, busca en "sales_product" e "item".'
+					),
+				limitPerQuery: z
+					.number()
+					.int()
+					.min(1)
+					.max(10)
+					.default(5)
+					.describe('Cantidad máxima de coincidencias parecidas a devolver por cada término buscado')
+			}),
+			execute: async (ctx, args) => {
+				const { itemService, orderService } = getServices();
+				const queries: string[] = Array.isArray(args?.queries) ? args.queries : [];
+				const requestedTypes: SearchableEntityType[] =
+					Array.isArray(args?.entityTypes) && args.entityTypes.length > 0
+						? args.entityTypes
+						: ['sales_product', 'item'];
+				const limitPerQuery = Number(args?.limitPerQuery ?? 5);
+
+				const candidates: SearchCandidate[] = [];
+
+				const [items, salesProducts, orders] = await Promise.all([
+					requestedTypes.includes('item') ? itemService.listItems(ctx.businessId) : Promise.resolve([]),
+					requestedTypes.includes('sales_product')
+						? orderService.listSalesProducts(ctx.businessId)
+						: Promise.resolve([]),
+					requestedTypes.includes('order') ? orderService.listOrders(ctx.businessId) : Promise.resolve([])
+				]);
+
+				for (const item of items) {
+					candidates.push({
+						id: item.id,
+						entityType: 'item',
+						code: item.code,
+						name: item.name,
+						meta: {
+							itemType: item.type,
+							baseUnit: item.baseUnit,
+							currentStock: item.currentStock
+						}
+					});
+				}
+
+				for (const prod of salesProducts) {
+					if (!prod.isActive) continue;
+					candidates.push({
+						id: prod.id,
+						entityType: 'sales_product',
+						code: prod.code,
+						name: prod.name,
+						meta: {
+							salePrice: prod.salePrice,
+							hasStockTracking: prod.components.length > 0
+						}
+					});
+				}
+
+				for (const order of orders.slice(0, 50)) {
+					candidates.push({
+						id: order.id,
+						entityType: 'order',
+						code: order.orderNumber,
+						name: `${order.orderNumber} ${order.customerName}`,
+						meta: {
+							customerName: order.customerName,
+							status: order.status,
+							totalAmount: order.totalAmount
+						}
+					});
+				}
+
+				const results = searchCandidatesBulk(queries, candidates, limitPerQuery);
+				return {
+					searchedTypes: requestedTypes,
+					results
+				};
 			}
 		},
 		{
