@@ -14,6 +14,7 @@
 	import ShoppingBag from '@lucide/svelte/icons/shopping-bag';
 	import Calendar from '@lucide/svelte/icons/calendar';
 	import Check from '@lucide/svelte/icons/check';
+	import MessageSquare from '@lucide/svelte/icons/message-square';
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
 	import PackageCheck from '@lucide/svelte/icons/package-check';
 	import Eye from '@lucide/svelte/icons/eye';
@@ -362,6 +363,19 @@
 
 									<td class="px-4 py-3 align-middle text-right whitespace-nowrap">
 										<div class="inline-flex items-center justify-end gap-1.5">
+											{#if order.transactionId}
+												<Button
+													type="button"
+													size="sm"
+													variant="outline"
+													href="/messages?chat={encodeURIComponent(order.transactionId)}"
+													class="h-8 gap-1 text-xs"
+													title="Abrir la conversación que originó este pedido"
+												>
+													<MessageSquare class="size-3.5 text-emerald-600" />
+													<span class="hidden sm:inline">Ver chat</span>
+												</Button>
+											{/if}
 											{#if order.status === 'unconfirmed'}
 												<Button
 													type="button"

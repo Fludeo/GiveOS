@@ -28,8 +28,15 @@
 	import PanelRightOpen from '@lucide/svelte/icons/panel-right-open';
 	import Clock from '@lucide/svelte/icons/clock';
 	import Calendar from '@lucide/svelte/icons/calendar';
+	import FilePenLine from '@lucide/svelte/icons/file-pen-line';
+	import Hand from '@lucide/svelte/icons/hand';
+	import Play from '@lucide/svelte/icons/play';
 	import { Switch } from '#lib/components/ui/switch';
 	import { toast } from '#lib/components/ui/toast';
+	import { renderSimpleMarkdown } from '#lib/utils/simple-markdown';
+	import { formatSmartDateTime, formatRelativeDistance } from '#lib/utils/format-date';
+	import OrderDraftEditorPanel from '#lib/features/drafts/ui/order-draft-editor-panel.svelte';
+	import type { ChatOrderDraftSummary } from '#lib/features/messaging/domain/chat.entity';
 	import { DEFAULT_BOT_PROMPT } from '#lib/features/ai/domain/bot-prompt.constants';
 	import {
 		phonesMatch,
@@ -62,6 +69,10 @@
 	let isSavingBotSettings = $state(false);
 
 	let unconfirmedOrders = $state<any[]>([]);
+	let activeOrderDrafts = $state<ChatOrderDraftSummary[]>([]);
+	let pausedSessionsMap = $state<Record<string, string | null>>({});
+	let conversationFilter = $state<'all' | 'paused' | 'drafts' | 'orders'>('all');
+	let isTogglingBotControl = $state(false);
 	let showOrderPanel = $state(true);
 	let showConfirmOrderModal = $state(false);
 	let selectedOrderToConfirm = $state<any | null>(null);
@@ -109,6 +120,24 @@
 		}
 		if (data.unconfirmedOrders) {
 			unconfirmedOrders = data.unconfirmedOrders;
+		}
+		if (data.activeOrderDrafts) {
+			activeOrderDrafts = data.activeOrderDrafts;
+		}
+		if (data.pausedSessions) {
+			const map: Record<string, string | null> = {};
+			for (const ps of data.pausedSessions) {
+				map[ps.phone] = ps.botPausedAt;
+			}
+			pausedSessionsMap = map;
+		}
+		if (data.initialChatParam && !selectedRecipient) {
+			const target = data.initialChatParam;
+			const matchedMsg = (data.initialWhatsAppSession?.messages || []).find((m) =>
+				phonesMatch(m.from, target)
+			);
+			selectedRecipient = matchedMsg ? matchedMsg.from : target;
+			showOrderPanel = true;
 		}
 
 		const timer = setTimeout(() => {
@@ -205,6 +234,42 @@
 			} catch (_) {}
 		});
 
+		es.addEventListener('whatsapp:draft_updated', (e) => {
+			try {
+				const payload = JSON.parse(e.data);
+				const phoneKey = String(payload.phone || '');
+				if (!phoneKey) return;
+				if (payload.draft) {
+					activeOrderDrafts = [
+						payload.draft as ChatOrderDraftSummary,
+						...activeOrderDrafts.filter((d) => !phonesMatch(d.phone, phoneKey))
+					];
+					if (selectedRecipient && phonesMatch(selectedRecipient, phoneKey)) {
+						showOrderPanel = true;
+					}
+				} else {
+					activeOrderDrafts = activeOrderDrafts.filter((d) => !phonesMatch(d.phone, phoneKey));
+				}
+			} catch (_) {}
+		});
+
+		es.addEventListener('whatsapp:bot_pause_changed', (e) => {
+			try {
+				const payload = JSON.parse(e.data);
+				const phoneKey = String(payload.phone || '');
+				if (!phoneKey) return;
+				const next = { ...pausedSessionsMap };
+				if (payload.botPaused) {
+					next[phoneKey] = payload.botPausedAt || new Date().toISOString();
+				} else {
+					for (const k of Object.keys(next)) {
+						if (phonesMatch(k, phoneKey)) delete next[k];
+					}
+				}
+				pausedSessionsMap = next;
+			} catch (_) {}
+		});
+
 		es.addEventListener('whatsapp:session_read', (e) => {
 			try {
 				const payload = JSON.parse(e.data);
@@ -294,11 +359,44 @@
 		return list;
 	});
 
-	// Filtrar conversaciones por término de búsqueda
+	function isConversationBotPaused(phone: string): boolean {
+		return Object.keys(pausedSessionsMap).some((k) => phonesMatch(k, phone));
+	}
+
+	function getConversationPausedAt(phone: string): string | null {
+		const matchedKey = Object.keys(pausedSessionsMap).find((k) => phonesMatch(k, phone));
+		return matchedKey ? pausedSessionsMap[matchedKey] : null;
+	}
+
+	function getConversationDraft(phone: string): ChatOrderDraftSummary | null {
+		return activeOrderDrafts.find((d) => phonesMatch(d.phone, phone)) ?? null;
+	}
+
+	function formatElapsedSince(iso?: string | null): string {
+		return formatRelativeDistance(iso, '');
+	}
+
+	const pausedCount = $derived(
+		conversations.filter((c) => isConversationBotPaused(c.phone)).length
+	);
+	const draftsCount = $derived(
+		conversations.filter((c) => !!getConversationDraft(c.phone)).length
+	);
+
+	// Filtrar conversaciones por filtro rápido y término de búsqueda
 	const filteredConversations = $derived.by<Conversation[]>(() => {
-		if (!contactSearch.trim()) return conversations;
+		let list = conversations;
+		if (conversationFilter === 'paused') {
+			list = list.filter((c) => isConversationBotPaused(c.phone));
+		} else if (conversationFilter === 'drafts') {
+			list = list.filter((c) => !!getConversationDraft(c.phone));
+		} else if (conversationFilter === 'orders') {
+			list = list.filter((c) => !!getConversationAttention(c));
+		}
+
+		if (!contactSearch.trim()) return list;
 		const term = contactSearch.toLowerCase().trim();
-		return conversations.filter(
+		return list.filter(
 			(c) =>
 				c.contactName.toLowerCase().includes(term) ||
 				c.phone.includes(term) ||
@@ -314,22 +412,71 @@
 	// Pedido pendiente de confirmación correspondiente al chat activo
 	const activeUnconfirmedOrder = $derived.by<any | null>(() => {
 		if (!activeConversation) return null;
-		const cleanActive = activeConversation.phone.replace(/\D/g, '');
 		return (
-			unconfirmedOrders.find((ord: any) => {
-				const ordPhone = (ord.transactionId || '').replace(/\D/g, '');
-				return ordPhone && (cleanActive.endsWith(ordPhone) || ordPhone.endsWith(cleanActive));
-			}) ?? null
+			unconfirmedOrders.find((ord: any) =>
+				phonesMatch(ord.transactionId, activeConversation.phone)
+			) ?? null
 		);
 	});
 
+	// Borrador de pedido activo correspondiente al chat activo
+	const activeDraft = $derived<ChatOrderDraftSummary | null>(
+		activeConversation ? getConversationDraft(activeConversation.phone) : null
+	);
+
+	const isActiveChatBotPaused = $derived<boolean>(
+		activeConversation ? isConversationBotPaused(activeConversation.phone) : false
+	);
+
+	async function handleToggleBotControl() {
+		if (!activeConversation || isTogglingBotControl) return;
+		const nextPaused = !isActiveChatBotPaused;
+		isTogglingBotControl = true;
+		try {
+			const res = await fetch('/api/integrations/whatsapp/chat/bot-control', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					businessId: data.activeBusiness.id,
+					contactId: activeConversation.phone,
+					channel: activeConversation.channel || 'whatsapp',
+					paused: nextPaused
+				})
+			});
+			const result = await res.json();
+			if (!res.ok || !result.success) {
+				throw new Error(result.error || 'No se pudo cambiar el control del bot');
+			}
+			const nextMap = { ...pausedSessionsMap };
+			if (nextPaused) {
+				nextMap[activeConversation.phone] = result.botPausedAt || new Date().toISOString();
+				toast.info(
+					'Control humano activado',
+					`El bot quedó pausado en el chat de ${activeConversation.contactName}.`
+				);
+			} else {
+				for (const k of Object.keys(nextMap)) {
+					if (phonesMatch(k, activeConversation.phone)) delete nextMap[k];
+				}
+				toast.success(
+					'Bot reanudado',
+					`El asistente volvió a atender el chat de ${activeConversation.contactName}.`
+				);
+			}
+			pausedSessionsMap = nextMap;
+		} catch (e: any) {
+			toast.error('Error', e.message || 'No se pudo actualizar el estado del bot.');
+		} finally {
+			isTogglingBotControl = false;
+		}
+	}
+
 	// Determina si una conversación tiene un pedido pendiente o comprobante enviado
 	function getConversationAttention(conv: Conversation) {
-		const clean = conv.phone.replace(/\D/g, '');
-		const order = unconfirmedOrders.find((ord: any) => {
-			const ordPhone = (ord.transactionId || '').replace(/\D/g, '');
-			return ordPhone && (clean.endsWith(ordPhone) || ordPhone.endsWith(clean));
-		});
+		const clean = conv.phone.replace(/\D/g, '') || conv.phone;
+		const order = unconfirmedOrders.find((ord: any) =>
+			phonesMatch(ord.transactionId, conv.phone)
+		);
 
 		if (!order) return null;
 
@@ -821,9 +968,56 @@
 							</div>
 						</div>
 					{/if}
+					{#if pausedCount > 0 || draftsCount > 0 || unconfirmedCount > 0}
+						<div class="flex items-center gap-1 flex-wrap pt-1">
+							<button
+								type="button"
+								onclick={() => (conversationFilter = 'all')}
+								class="px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer {conversationFilter === 'all'
+									? 'bg-foreground text-background'
+									: 'bg-muted text-muted-foreground hover:text-foreground'}"
+							>
+								Todos
+							</button>
+							{#if pausedCount > 0}
+								<button
+									type="button"
+									onclick={() => (conversationFilter = conversationFilter === 'paused' ? 'all' : 'paused')}
+									class="px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1 {conversationFilter === 'paused'
+										? 'bg-indigo-600 text-white'
+										: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/25'}"
+								>
+									<Hand class="size-2.5" />
+									<span>Pausados ({pausedCount})</span>
+								</button>
+							{/if}
+							{#if draftsCount > 0}
+								<button
+									type="button"
+									onclick={() => (conversationFilter = conversationFilter === 'drafts' ? 'all' : 'drafts')}
+									class="px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1 {conversationFilter === 'drafts'
+										? 'bg-primary text-primary-foreground'
+										: 'bg-primary/15 text-primary hover:bg-primary/25'}"
+								>
+									<FilePenLine class="size-2.5" />
+									<span>Borradores ({draftsCount})</span>
+								</button>
+							{/if}
+							{#if unconfirmedCount > 0}
+								<button
+									type="button"
+									onclick={() => (conversationFilter = conversationFilter === 'orders' ? 'all' : 'orders')}
+									class="px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1 {conversationFilter === 'orders'
+										? 'bg-amber-600 text-white'
+										: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25'}"
+								>
+									<ReceiptText class="size-2.5" />
+									<span>Por confirmar ({unconfirmedCount})</span>
+								</button>
+							{/if}
+						</div>
+					{/if}
 				</div>
-
-				<!-- Lista de Contactos con Scroll Independiente -->
 				<div class="flex-1 min-h-0 overflow-y-auto divide-y divide-border/40">
 					{#if filteredConversations.length === 0}
 						<div class="p-8 text-center text-xs text-muted-foreground space-y-1">
@@ -834,6 +1028,9 @@
 						{#each filteredConversations as conv (conv.phone)}
 							{@const isSelected = activeConversation?.phone === conv.phone}
 							{@const attention = getConversationAttention(conv)}
+							{@const convDraft = getConversationDraft(conv.phone)}
+							{@const convBotPaused = isConversationBotPaused(conv.phone)}
+							{@const convPausedAt = getConversationPausedAt(conv.phone)}
 							<button
 								type="button"
 								onclick={() => {
@@ -867,6 +1064,20 @@
 											title="Pedido pendiente de confirmación"
 										>
 											<Clock class="size-2" />
+										</span>
+									{:else if convBotPaused}
+										<span
+											class="absolute -bottom-1 -right-1 flex size-3.5 items-center justify-center rounded-full bg-indigo-600 text-white shadow-xs"
+											title="Bot pausado · Control humano ({formatElapsedSince(convPausedAt)})"
+										>
+											<Hand class="size-2" />
+										</span>
+									{:else if convDraft}
+										<span
+											class="absolute -bottom-1 -right-1 flex size-3.5 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-xs"
+											title="Borrador de pedido en curso"
+										>
+											<FilePenLine class="size-2" />
 										</span>
 									{/if}
 								</div>
@@ -974,6 +1185,31 @@
 							</div>
 
 							<div class="flex items-center gap-2 shrink-0">
+								<!-- Botón de Control Humano (pausar / reanudar bot solo en este chat) -->
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									disabled={isTogglingBotControl}
+									onclick={handleToggleBotControl}
+									class="h-7.5 text-xs gap-1.5 font-semibold cursor-pointer {isActiveChatBotPaused
+										? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/25'
+										: 'border-border text-muted-foreground hover:text-foreground'}"
+									title={isActiveChatBotPaused
+										? 'El bot está pausado en este chat. Haz clic para reanudarlo.'
+										: 'Pausar el bot solo en esta conversación y responder manualmente.'}
+								>
+									{#if isActiveChatBotPaused}
+										<Play class="size-3.5" />
+										<span class="hidden md:inline">
+											Reanudar bot ({formatElapsedSince(getConversationPausedAt(activeConversation.phone))})
+										</span>
+									{:else}
+										<Hand class="size-3.5" />
+										<span class="hidden md:inline">Tomar control</span>
+									{/if}
+								</Button>
+
 								{#if activeUnconfirmedOrder}
 									<Button
 										type="button"
@@ -987,6 +1223,25 @@
 									>
 										<ReceiptText class="size-3.5 text-amber-600" />
 										<span class="hidden sm:inline">Pedido #{activeUnconfirmedOrder.orderNumber}</span>
+										{#if showOrderPanel}
+											<PanelRightClose class="size-3.5 opacity-70" />
+										{:else}
+											<PanelRightOpen class="size-3.5 opacity-70" />
+										{/if}
+									</Button>
+								{:else if activeDraft}
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										class="h-7.5 text-xs gap-1.5 font-semibold {showOrderPanel
+											? 'bg-primary/15 border-primary/40 text-primary'
+											: 'border-primary/30 text-primary hover:bg-primary/10'} cursor-pointer"
+										onclick={() => (showOrderPanel = !showOrderPanel)}
+										title={showOrderPanel ? 'Ocultar borrador' : 'Ver y editar borrador'}
+									>
+										<FilePenLine class="size-3.5" />
+										<span class="hidden sm:inline">Borrador ({activeDraft.items.length})</span>
 										{#if showOrderPanel}
 											<PanelRightClose class="size-3.5 opacity-70" />
 										{:else}
@@ -1088,9 +1343,9 @@
 											</div>
 										{/if}
 
-										<p class="whitespace-pre-line leading-relaxed select-text">
-											{msg.text}
-										</p>
+										<div class="leading-relaxed select-text break-words [&_strong]:font-bold [&_ul]:my-1 [&_ol]:my-1 [&_p]:mb-1.5 [&_p:last-child]:mb-0">
+											{@html renderSimpleMarkdown(msg.text)}
+										</div>
 
 										<div
 											class="flex items-center justify-end gap-1.5 text-[10px] {msg.fromMe
@@ -1115,6 +1370,91 @@
 									</div>
 								</div>
 							{/each}
+
+							<!-- Tarjeta inline en el hilo: Pedido sin confirmar o Borrador activo -->
+							{#if activeUnconfirmedOrder}
+								<div class="pt-2 flex justify-center">
+									<div class="w-full max-w-md rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs space-y-2 shadow-xs">
+										<div class="flex items-center justify-between gap-2">
+											<div class="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-200">
+												<ReceiptText class="size-4 text-amber-600 shrink-0" />
+												<span>Pedido #{activeUnconfirmedOrder.orderNumber} · Sin confirmar</span>
+											</div>
+											<span class="font-mono font-bold text-foreground">
+												${activeUnconfirmedOrder.totalAmount.toLocaleString('es-AR')}
+											</span>
+										</div>
+										{#if activeUnconfirmedOrder.items?.length}
+											<div class="text-[11px] text-foreground/90 space-y-0.5">
+												{#each activeUnconfirmedOrder.items as item}
+													<div>· {item.quantity}× {item.productName}</div>
+												{/each}
+											</div>
+										{/if}
+										<div class="flex items-center justify-end gap-1.5 pt-1">
+											<Button
+												type="button"
+												size="sm"
+												variant="outline"
+												class="h-7 text-[11px] cursor-pointer"
+												onclick={() => (showOrderPanel = true)}
+											>
+												Ver detalle
+											</Button>
+											<Button
+												type="button"
+												size="sm"
+												class="h-7 text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1 cursor-pointer"
+												onclick={() => openConfirmOrderModal(activeUnconfirmedOrder)}
+											>
+												<Check class="size-3" />
+												<span>Confirmar pago</span>
+											</Button>
+										</div>
+									</div>
+								</div>
+							{:else if activeDraft}
+								<div class="pt-2 flex justify-center">
+									<div class="w-full max-w-md rounded-2xl border border-primary/30 bg-primary/5 p-3.5 text-xs space-y-2 shadow-xs">
+										<div class="flex items-center justify-between gap-2">
+											<div class="flex items-center gap-2 font-bold text-foreground">
+												<FilePenLine class="size-4 text-primary shrink-0" />
+												<span>Borrador de pedido en curso</span>
+											</div>
+											<span class="font-mono font-bold text-foreground">
+												${activeDraft.estimatedTotal.toLocaleString('es-AR')}
+											</span>
+										</div>
+										{#if activeDraft.items.length > 0}
+											<div class="text-[11px] text-foreground/90 space-y-0.5">
+												{#each activeDraft.items as item}
+													<div>· {item.quantity}× {item.productName}</div>
+												{/each}
+											</div>
+										{/if}
+										{#if activeDraft.missingFields.length > 0}
+											<p class="text-[11px] text-amber-700 dark:text-amber-300">
+												Falta: {activeDraft.missingFields.join(', ')}
+											</p>
+										{:else}
+											<p class="text-[11px] text-emerald-700 dark:text-emerald-400">
+												Datos completos · esperando comprobante o confirmación manual
+											</p>
+										{/if}
+										<div class="flex items-center justify-end gap-1.5 pt-1">
+											<Button
+												type="button"
+												size="sm"
+												variant="outline"
+												class="h-7 text-[11px] cursor-pointer"
+												onclick={() => (showOrderPanel = true)}
+											>
+												Editar borrador
+											</Button>
+										</div>
+									</div>
+								</div>
+							{/if}
 						</div>
 
 						<!-- Barra Inferior de Composición y Respuestas Rápidas (shrink-0) -->
@@ -1173,7 +1513,7 @@
 						</div>
 					</div>
 
-					<!-- PANEL DERECHO: DETALLES DE PEDIDO NO CONFIRMADO -->
+					<!-- PANEL DERECHO: DETALLES DE PEDIDO NO CONFIRMADO O BORRADOR EDITABLE -->
 					{#if activeUnconfirmedOrder && showOrderPanel}
 						<div
 							class="w-80 lg:w-96 shrink-0 border-l border-border bg-card flex flex-col h-full overflow-hidden animate-in slide-in-from-right duration-150 shadow-xs"
@@ -1240,7 +1580,7 @@
 											<div class="flex items-center justify-between">
 												<span class="text-muted-foreground">Fecha solicitada:</span>
 												<span class="font-semibold text-foreground">
-													{new Date(activeUnconfirmedOrder.deliveryDate).toLocaleDateString([], { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+													{formatSmartDateTime(activeUnconfirmedOrder.deliveryDate)}
 												</span>
 											</div>
 										{/if}
@@ -1316,6 +1656,36 @@
 								</div>
 							</div>
 						</div>
+					{:else if activeDraft && showOrderPanel}
+						<OrderDraftEditorPanel
+							businessId={data.activeBusiness.id}
+							draft={activeDraft}
+							catalogProducts={data.catalogProducts}
+							currencySymbol={data.activeBusiness.settings?.currencySymbol || '$'}
+							onClose={() => (showOrderPanel = false)}
+							onUpdated={(updated) => {
+								activeOrderDrafts = [
+									updated,
+									...activeOrderDrafts.filter((d) => !phonesMatch(d.phone, updated.phone))
+								];
+							}}
+							onConverted={(order) => {
+								activeOrderDrafts = activeOrderDrafts.filter(
+									(d) => !phonesMatch(d.phone, activeDraft.phone)
+								);
+								if (order) {
+									unconfirmedOrders = [
+										order,
+										...unconfirmedOrders.filter((o: any) => o.id !== order.id)
+									];
+								}
+							}}
+							onDiscarded={() => {
+								activeOrderDrafts = activeOrderDrafts.filter(
+									(d) => !phonesMatch(d.phone, activeDraft.phone)
+								);
+							}}
+						/>
 					{/if}
 				{/if}
 			</div>

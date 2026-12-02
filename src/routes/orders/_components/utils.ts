@@ -1,4 +1,5 @@
 import type { OrderItemFulfillmentType } from '#lib/features/orders/domain/order.entity';
+import { formatSmartDateTime } from '#lib/utils/format-date';
 
 export interface DraftOrderLine {
 	key: string;
@@ -21,16 +22,7 @@ export function formatCurrency(val: number): string {
 }
 
 export function formatDateTime(date: Date | string | null): string {
-	if (!date) return 'Sin horario pactado';
-	const d = typeof date === 'string' ? new Date(date) : date;
-	if (Number.isNaN(d.getTime())) return 'Sin horario pactado';
-	return new Intl.DateTimeFormat('es-AR', {
-		day: '2-digit',
-		month: '2-digit',
-		year: 'numeric',
-		hour: '2-digit',
-		minute: '2-digit'
-	}).format(d);
+	return formatSmartDateTime(date, { fallback: 'Sin horario pactado' });
 }
 
 export function roundToNext15Minutes(date: Date = new Date()): Date {

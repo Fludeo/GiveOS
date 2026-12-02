@@ -6,6 +6,7 @@ import { getDb } from '#lib/server/db/index';
 import { orders, orderItems } from '#lib/server/db/schema';
 import { eq, and, desc } from 'drizzle-orm';
 import { DEFAULT_BOT_CONFIG, type BotSettingsConfig } from '#lib/features/ai/domain/bot-config.entity';
+import { getEcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
 
 export const load: PageServerLoad = async ({ url, locals }) => {
 	if (!locals.user) {
@@ -18,7 +19,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		requestedBusinessId
 	);
 
-	const { whatsappProvider, zernioWhatsAppAdapter, whatsAppSessionManager, chatService } =
+	const { whatsappProvider, zernioWhatsAppAdapter, whatsAppSessionManager, chatService, orderService } =
 		getServices();
 	const initialWhatsAppSession =
 		whatsappProvider === 'baileys' && whatsAppSessionManager
@@ -77,6 +78,23 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		...savedBot
 	};
 
+	// Cargar drafts de pedidos activos, sesiones con bot pausado y catálogo activo para edición de drafts
+	const botService = getEcommerceBotService();
+	const [activeOrderDrafts, pausedSessions, allCatalogProducts] = await Promise.all([
+		botService.listActiveOrderDrafts(activeBusiness.id),
+		chatService.getPausedSessions(activeBusiness.id),
+		orderService.listSalesProducts(activeBusiness.id)
+	]);
+
+	const catalogProducts = allCatalogProducts
+		.filter((p) => p.isActive)
+		.map((p) => ({
+			id: p.id,
+			code: p.code,
+			name: p.name,
+			salePrice: p.salePrice
+		}));
+
 	return {
 		user: locals.user,
 		activeBusiness,
@@ -84,6 +102,10 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		initialWhatsAppSession,
 		hasConfiguredSession,
 		unconfirmedOrders,
+		activeOrderDrafts,
+		pausedSessions,
+		catalogProducts,
+		initialChatParam: url.searchParams.get('chat') || '',
 		botSettings
 	};
 };

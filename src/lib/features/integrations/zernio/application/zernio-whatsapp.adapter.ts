@@ -686,16 +686,14 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 			const exact = allBusinesses.find(
 				(b) => b.settings?.integrations?.whatsapp?.zernioAccountId === accountId
 			);
-			if (exact) return exact.id;
+			return exact ? exact.id : null;
 		}
 
-		// Fallback: primer negocio en modo sandbox de Zernio
+		// Solo usar fallback si el webhook no trajo accountId
 		const sandboxBiz = allBusinesses.find(
 			(b) => b.settings?.integrations?.whatsapp?.zernioMode === 'sandbox'
 		);
-		if (sandboxBiz) return sandboxBiz.id;
-
-		return null;
+		return sandboxBiz ? sandboxBiz.id : null;
 	}
 
 	async markSessionAsRead(

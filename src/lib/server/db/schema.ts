@@ -334,6 +334,8 @@ export const chatSessions = pgTable(
 			.notNull()
 			.$defaultFn(() => new Date()),
 		unreadCount: integer('unread_count').notNull().default(0),
+		botPaused: boolean('bot_paused').notNull().default(false),
+		botPausedAt: timestamp('bot_paused_at', { mode: 'date' }),
 		createdAt: timestamp('created_at', { mode: 'date' })
 			.notNull()
 			.$defaultFn(() => new Date()),

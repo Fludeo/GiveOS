@@ -1,6 +1,6 @@
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
-import { businesses, orders, orderItems } from '#lib/server/db/schema';
+import { businesses, orders, orderItems, chatSessions } from '#lib/server/db/schema';
 import {
 	getEcommerceBotService,
 	isPaymentProofMessage
@@ -99,6 +99,23 @@ export class ChatService {
 				const botConfig = biz?.settings?.integrations?.bot;
 
 				if (!botConfig?.enabled) return;
+
+				// Verificar si un humano tomó control (pausó el bot) en esta conversación puntual
+				const cleanContact =
+					channel === 'whatsapp' ? customerPhone.replace(/\D/g, '') || customerPhone : customerPhone;
+				const chatSession = await db.query.chatSessions.findFirst({
+					where: and(
+						eq(chatSessions.businessId, businessId),
+						eq(chatSessions.customerPhone, cleanContact),
+						eq(chatSessions.channel, channel)
+					)
+				});
+				if (chatSession?.botPaused) {
+					console.log(
+						`[ChatService] Bot pausado por control humano en ${channel} (${cleanContact}). Omitiendo respuesta automática.`
+					);
+					return;
+				}
 
 				const timerKey = `${businessId}:${channel}:${customerPhone}`;
 				const existingTimer = this.botDebounceTimers.get(timerKey);
@@ -361,6 +378,66 @@ export class ChatService {
 		channel?: MessagingChannelId
 	): Promise<void> {
 		await this.chatRepository.updateContactName(businessId, contactId, newName, channel);
+	}
+
+	async setSessionBotPaused(
+		businessId: string,
+		contactId: string,
+		paused: boolean,
+		channel: MessagingChannelId = 'whatsapp'
+	): Promise<{ botPaused: boolean; botPausedAt: string | null }> {
+		const db = getDb();
+		const cleanContact =
+			channel === 'whatsapp' ? contactId.replace(/\D/g, '') || contactId : contactId.trim();
+
+		if (paused) {
+			this.cancelPendingBotResponse(businessId, contactId, channel);
+			this.cancelPendingBotResponse(businessId, cleanContact, channel);
+		}
+
+		// Asegurar que la sesión exista en BD antes de actualizar el flag
+		const sessionId = await this.chatRepository.getOrCreateSession(
+			businessId,
+			cleanContact,
+			undefined,
+			channel
+		);
+
+		const pausedAt = paused ? new Date() : null;
+		await db
+			.update(chatSessions)
+			.set({
+				botPaused: paused,
+				botPausedAt: pausedAt,
+				updatedAt: new Date()
+			})
+			.where(eq(chatSessions.id, sessionId));
+
+		const pausedAtIso = pausedAt ? pausedAt.toISOString() : null;
+		this.broadcast(businessId, {
+			type: 'whatsapp:bot_pause_changed',
+			businessId,
+			channel,
+			phone: cleanContact,
+			botPaused: paused,
+			botPausedAt: pausedAtIso
+		});
+
+		return { botPaused: paused, botPausedAt: pausedAtIso };
+	}
+
+	async getPausedSessions(
+		businessId: string
+	): Promise<Array<{ phone: string; channel: string; botPausedAt: string | null }>> {
+		const db = getDb();
+		const rows = await db.query.chatSessions.findMany({
+			where: and(eq(chatSessions.businessId, businessId), eq(chatSessions.botPaused, true))
+		});
+		return rows.map((r) => ({
+			phone: r.customerPhone,
+			channel: r.channel,
+			botPausedAt: r.botPausedAt ? r.botPausedAt.toISOString() : null
+		}));
 	}
 
 	async clearChatHistory(

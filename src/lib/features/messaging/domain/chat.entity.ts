@@ -35,6 +35,29 @@ export interface ChannelSessionInfo {
 	messages: ChatMessage[];
 }
 
+export interface ChatOrderDraftItem {
+	salesProductId: string;
+	productName: string;
+	unitPrice: number;
+	quantity: number;
+	fulfillmentType?: 'preorder' | 'immediate';
+}
+
+export interface ChatOrderDraftSummary {
+	draftId: string;
+	sessionId: string;
+	phone: string;
+	channel: MessagingChannelId;
+	customerName: string;
+	deliveryDate: string;
+	notes: string;
+	items: ChatOrderDraftItem[];
+	estimatedTotal: number;
+	missingFields: string[];
+	readyForPayment: boolean;
+	updatedAt: string;
+}
+
 export type RealtimeChatEvent =
 	| {
 			type: 'chat:message' | 'whatsapp:message';
@@ -78,6 +101,21 @@ export type RealtimeChatEvent =
 			status: ChannelSessionStatus;
 			phone?: string | null;
 			pushName?: string | null;
+	  }
+	| {
+			type: 'whatsapp:draft_updated';
+			businessId: string;
+			channel?: MessagingChannelId;
+			phone: string;
+			draft: ChatOrderDraftSummary | null;
+	  }
+	| {
+			type: 'whatsapp:bot_pause_changed';
+			businessId: string;
+			channel?: MessagingChannelId;
+			phone: string;
+			botPaused: boolean;
+			botPausedAt?: string | null;
 	  };
 
 /**

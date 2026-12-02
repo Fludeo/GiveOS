@@ -17,6 +17,7 @@
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import ChevronUp from '@lucide/svelte/icons/chevron-up';
 	import { toast } from '#lib/components/ui/toast';
+	import { renderSimpleMarkdown } from '#lib/utils/simple-markdown';
 	import { DEFAULT_BOT_PROMPT } from '#lib/features/ai/domain/bot-prompt.constants';
 
 	let { data }: PageProps = $props();
@@ -440,9 +441,9 @@
 								{/if}
 
 								<!-- Contenido del Mensaje -->
-								<p class="whitespace-pre-line leading-relaxed font-normal">
-									{msg.content}
-								</p>
+								<div class="leading-relaxed font-normal break-words [&_strong]:font-bold [&_ul]:my-1 [&_ol]:my-1 [&_p]:mb-1.5 [&_p:last-child]:mb-0">
+									{@html renderSimpleMarkdown(msg.content)}
+								</div>
 							</div>
 						</div>
 					{/each}
