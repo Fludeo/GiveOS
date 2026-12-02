@@ -1,0 +1,731 @@
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { getDb } from '#lib/server/db/index';
+import { businesses } from '#lib/server/db/schema';
+import type { BusinessSettings } from '#lib/features/businesses/domain/business.entity';
+import { getChatService } from '#lib/features/messaging/application/chat.service';
+import {
+	contactsMatch,
+	type ChannelSessionInfo,
+	type ChatMessage,
+	type ChatMessageKey
+} from '#lib/features/messaging/domain/chat.entity';
+import type { MessagingChannelPort } from '#lib/features/messaging/domain/messaging-channel.port';
+import { DrizzleChatRepository } from '#lib/features/messaging/infrastructure/drizzle-chat.repository';
+import { getZernioClient, isZernioConfigured } from '../infrastructure/zernio-client';
+
+export interface ZernioSandboxStartResult {
+	sandboxNumber: string | null;
+	accountId: string;
+	phone: string;
+	templateName: string | null;
+	templateLanguage: string | null;
+	status: 'pending' | 'active';
+}
+
+export interface ZernioSandboxStatusResult {
+	active: boolean;
+	status: string;
+	phoneE164?: string | null;
+	accountId?: string | null;
+	sandboxNumber?: string | null;
+}
+
+export class ZernioWhatsAppAdapter implements MessagingChannelPort {
+	readonly channelId = 'whatsapp' as const;
+	private readonly chatRepository = new DrizzleChatRepository();
+	private sessionCache = new Map<string, ChannelSessionInfo>();
+
+	private buildSessionInfo(
+		businessId: string,
+		wa?: NonNullable<BusinessSettings['integrations']>['whatsapp']
+	): ChannelSessionInfo {
+		const isConnected = wa?.status === 'connected' && Boolean(wa?.zernioAccountId);
+		const phone = wa?.phone || wa?.zernioSandboxPhone || wa?.zernioSandboxNumber || null;
+
+		return {
+			businessId,
+			channel: 'whatsapp',
+			status: isConnected ? 'connected' : 'disconnected',
+			phone,
+			pushName:
+				wa?.pushName ||
+				(wa?.zernioMode === 'sandbox' ? 'Zernio WhatsApp Sandbox' : 'Zernio WhatsApp'),
+			qr: null,
+			connectedAt: wa?.connectedAt || null,
+			messages: []
+		};
+	}
+
+	getSessionInfo(businessId: string): ChannelSessionInfo {
+		const cached = this.sessionCache.get(businessId);
+		if (cached) return cached;
+
+		return {
+			businessId,
+			channel: 'whatsapp',
+			status: 'disconnected',
+			phone: null,
+			pushName: null,
+			qr: null,
+			connectedAt: null,
+			messages: []
+		};
+	}
+
+	async getSessionInfoAsync(businessId: string): Promise<ChannelSessionInfo> {
+		const db = getDb();
+		const biz = await db.query.businesses.findFirst({
+			where: eq(businesses.id, businessId)
+		});
+
+		const info = this.buildSessionInfo(businessId, biz?.settings?.integrations?.whatsapp);
+		this.sessionCache.set(businessId, info);
+		return info;
+	}
+
+	private async updateBusinessWhatsAppSettings(
+		businessId: string,
+		patch: Partial<NonNullable<NonNullable<BusinessSettings['integrations']>['whatsapp']>>
+	): Promise<NonNullable<NonNullable<BusinessSettings['integrations']>['whatsapp']>> {
+		const db = getDb();
+		const biz = await db.query.businesses.findFirst({
+			where: eq(businesses.id, businessId)
+		});
+
+		const currentSettings: BusinessSettings = (biz?.settings as BusinessSettings) || {};
+		const currentWa = currentSettings.integrations?.whatsapp || { status: 'disconnected' as const };
+		const nextWa = {
+			...currentWa,
+			...patch,
+			provider: 'zernio' as const
+		};
+
+		const nextSettings: BusinessSettings = {
+			...currentSettings,
+			integrations: {
+				...currentSettings.integrations,
+				whatsapp: nextWa
+			}
+		};
+
+		await db.update(businesses).set({ settings: nextSettings }).where(eq(businesses.id, businessId));
+
+		const info = this.buildSessionInfo(businessId, nextWa);
+		this.sessionCache.set(businessId, info);
+
+		getChatService().broadcast(businessId, {
+			type: 'whatsapp:status',
+			businessId,
+			status: info.status,
+			phone: info.phone,
+			pushName: info.pushName
+		});
+
+		return nextWa;
+	}
+
+	/**
+	 * Inicia la activación del Sandbox compartido de Zernio para un número en formato E.164 (ej. +54911...).
+	 */
+	async startSandboxSession(businessId: string, phoneE164: string): Promise<ZernioSandboxStartResult> {
+		const cleaned = phoneE164.trim();
+		if (!/^\+\d{8,15}$/.test(cleaned)) {
+			throw new Error('Ingresa un número de teléfono válido en formato E.164 (ej. +5491123456789).');
+		}
+
+		const zernio = getZernioClient();
+
+		// 1. Obtener sandbox accountId y template
+		const numbersRes: any = await zernio.phonenumbers.listPhoneNumbers();
+		if (numbersRes?.error) {
+			throw new Error(
+				numbersRes.error?.error || numbersRes.error?.message || 'Error consultando números en Zernio.'
+			);
+		}
+		const sandbox = numbersRes?.data?.sandbox;
+		if (!sandbox?.accountId) {
+			throw new Error('El sandbox de WhatsApp no está habilitado en tu cuenta de Zernio.');
+		}
+
+		// 2. Iniciar sesión sandbox (Zernio envía el template sandbox_start al teléfono)
+		const startedRes: any = await zernio.whatsappsandbox.createWhatsAppSandboxSession({
+			body: { phone: cleaned } as any
+		});
+		if (startedRes?.error) {
+			throw new Error(
+				startedRes.error?.error ||
+					startedRes.error?.message ||
+					'No se pudo iniciar la sesión sandbox en Zernio.'
+			);
+		}
+
+		const started = startedRes?.data || {};
+		const sandboxNumber: string | null = started.sandboxNumber || sandbox.phoneNumber || null;
+		const templateName: string | null = sandbox.template?.name || null;
+		const templateLanguage: string | null = sandbox.template?.language || 'en';
+
+		await this.updateBusinessWhatsAppSettings(businessId, {
+			status: 'disconnected',
+			zernioMode: 'sandbox',
+			zernioAccountId: sandbox.accountId,
+			zernioSandboxPhone: cleaned,
+			zernioSandboxNumber: sandboxNumber,
+			zernioTemplateName: templateName,
+			zernioTemplateLanguage: templateLanguage,
+			phone: cleaned.replace(/\D/g, ''),
+			pushName: 'Zernio WhatsApp Sandbox'
+		});
+
+		return {
+			sandboxNumber,
+			accountId: sandbox.accountId,
+			phone: cleaned,
+			templateName,
+			templateLanguage,
+			status: started.status === 'active' ? 'active' : 'pending'
+		};
+	}
+
+	/**
+	 * Verifica si el usuario ya respondió el mensaje del Sandbox para marcar la sesión como activa.
+	 */
+	async checkSandboxSession(businessId: string): Promise<ZernioSandboxStatusResult> {
+		const db = getDb();
+		const biz = await db.query.businesses.findFirst({
+			where: eq(businesses.id, businessId)
+		});
+		const wa = biz?.settings?.integrations?.whatsapp;
+
+		const zernio = getZernioClient();
+		const sessionsRes: any = await zernio.whatsappsandbox.listWhatsAppSandboxSessions();
+		if (sessionsRes?.error) {
+			throw new Error(
+				sessionsRes.error?.error ||
+					sessionsRes.error?.message ||
+					'Error consultando sesiones sandbox en Zernio.'
+			);
+		}
+
+		const sessions: any[] = sessionsRes?.data?.sessions || [];
+		const matched =
+			sessions.find((s) => wa?.zernioSandboxPhone && contactsMatch(s.phoneE164, wa.zernioSandboxPhone)) ||
+			sessions[0];
+
+		if (!matched) {
+			return {
+				active: false,
+				status: 'not_found',
+				accountId: wa?.zernioAccountId || null,
+				sandboxNumber: wa?.zernioSandboxNumber || null
+			};
+		}
+
+		const isActive = matched.status === 'active';
+		if (isActive) {
+			// Asegurar que tenemos accountId y template del sandbox
+			let accountId = wa?.zernioAccountId || null;
+			let templateName = wa?.zernioTemplateName || null;
+			let templateLanguage = wa?.zernioTemplateLanguage || null;
+
+			if (!accountId) {
+				const numbersRes: any = await zernio.phonenumbers.listPhoneNumbers();
+				const sandbox = numbersRes?.data?.sandbox;
+				if (sandbox?.accountId) {
+					accountId = sandbox.accountId;
+					templateName = sandbox.template?.name || templateName;
+					templateLanguage = sandbox.template?.language || templateLanguage;
+				}
+			}
+
+			await this.updateBusinessWhatsAppSettings(businessId, {
+				status: 'connected',
+				zernioMode: 'sandbox',
+				zernioAccountId: accountId,
+				zernioSandboxPhone: matched.phoneE164 || wa?.zernioSandboxPhone || null,
+				zernioTemplateName: templateName,
+				zernioTemplateLanguage: templateLanguage,
+				phone: (matched.phoneE164 || wa?.zernioSandboxPhone || '').replace(/\D/g, ''),
+				pushName: 'Zernio WhatsApp Sandbox',
+				connectedAt: new Date().toISOString()
+			});
+		}
+
+		return {
+			active: isActive,
+			status: matched.status || 'pending',
+			phoneE164: matched.phoneE164 || wa?.zernioSandboxPhone || null,
+			accountId: wa?.zernioAccountId || null,
+			sandboxNumber: wa?.zernioSandboxNumber || null
+		};
+	}
+
+	async disconnect(businessId: string): Promise<void> {
+		await this.updateBusinessWhatsAppSettings(businessId, {
+			status: 'disconnected',
+			disconnectedAt: new Date().toISOString()
+		});
+	}
+
+	/**
+	 * Inicia el flujo Hosted Embedded Signup de Zernio para conectar el WhatsApp Business del cliente.
+	 * - `onboarding: 'business_app'` (default): Coexistencia con QR en la app WhatsApp Business.
+	 * - `onboarding: 'api'`: Solo Cloud API (sin app en el teléfono).
+	 */
+	async startHostedConnect(params: {
+		businessId: string;
+		redirectUrl: string;
+		onboarding?: 'business_app' | 'api';
+		brandName?: string;
+		primaryColor?: string;
+	}): Promise<{ authUrl: string; profileId: string; state?: string }> {
+		const {
+			businessId,
+			redirectUrl,
+			onboarding = 'business_app',
+			brandName = 'GiveOS',
+			primaryColor = '#16A34A'
+		} = params;
+
+		const db = getDb();
+		const biz = await db.query.businesses.findFirst({
+			where: eq(businesses.id, businessId)
+		});
+		if (!biz) {
+			throw new Error('Negocio no encontrado.');
+		}
+
+		const zernio = getZernioClient();
+		let profileId = biz.settings?.integrations?.whatsapp?.zernioProfileId || null;
+
+		if (!profileId) {
+			const createdRes: any = await zernio.profiles.createProfile({
+				body: { name: biz.name || `Negocio ${businessId}` } as any
+			});
+			if (createdRes?.error || !createdRes?.data?.profile?._id) {
+				throw new Error(
+					createdRes?.error?.error ||
+						createdRes?.error?.message ||
+						'No se pudo crear el perfil en Zernio.'
+				);
+			}
+			profileId = createdRes.data.profile._id as string;
+
+			await this.updateBusinessWhatsAppSettings(businessId, {
+				zernioProfileId: profileId
+			});
+		}
+
+		const cleanBrand = brandName.trim().slice(0, 60) || 'GiveOS';
+		const connectRes: any = await zernio.connect.getConnectUrl({
+			path: { platform: 'whatsapp' },
+			query: {
+				profileId,
+				redirect_url: redirectUrl,
+				onboarding,
+				signup: 'hosted',
+				language: 'es',
+				brandName: cleanBrand,
+				primaryColor
+			} as any
+		});
+
+		if (connectRes?.error || !connectRes?.data?.authUrl) {
+			throw new Error(
+				connectRes?.error?.error ||
+					connectRes?.error?.message ||
+					'No se pudo generar el enlace de conexión de WhatsApp en Zernio.'
+			);
+		}
+
+		return {
+			authUrl: connectRes.data.authUrl as string,
+			profileId,
+			state: connectRes.data.state as string | undefined
+		};
+	}
+
+	/**
+	 * Guarda la cuenta de WhatsApp conectada al volver del callback de Zernio Hosted Embedded Signup.
+	 */
+	async completeHostedConnect(params: {
+		businessId: string;
+		profileId?: string | null;
+		accountId: string;
+		username?: string | null;
+	}): Promise<void> {
+		const cleanPhone = (params.username || '').replace(/\D/g, '') || null;
+
+		await this.updateBusinessWhatsAppSettings(params.businessId, {
+			status: 'connected',
+			zernioMode: 'production',
+			zernioProfileId: params.profileId || undefined,
+			zernioAccountId: params.accountId,
+			phone: cleanPhone,
+			pushName: params.username || 'WhatsApp Business (Zernio)',
+			connectedAt: new Date().toISOString()
+		});
+	}
+
+	/**
+	 * Busca el conversationId de Zernio para un contacto en BD (rawKey) o consultando el inbox de Zernio.
+	 */
+	private async resolveZernioConversationId(
+		businessId: string,
+		accountId: string,
+		toContact: string
+	): Promise<string | null> {
+		// 1. Buscar en mensajes recientes guardados en PostgreSQL
+		const recentMsgs = await this.chatRepository.getConversationsWithMessages(businessId, 'whatsapp');
+		for (const msg of recentMsgs) {
+			if (contactsMatch(msg.from, toContact) && typeof msg.key?.zernioConversationId === 'string') {
+				return msg.key.zernioConversationId;
+			}
+		}
+
+		// 2. Fallback: consultar conversaciones activas en el inbox de Zernio
+		try {
+			const zernio = getZernioClient();
+			const convRes: any = await zernio.messages.listInboxConversations({
+				query: { status: 'active', limit: 50 } as any
+			});
+			const list: any[] = convRes?.data?.data || [];
+			const found = list.find(
+				(c) =>
+					(!accountId || c.accountId === accountId) &&
+					(contactsMatch(c.participantId, toContact) ||
+						contactsMatch(c.participantPhone, toContact) ||
+						contactsMatch(c.participantName, toContact))
+			);
+			if (found?.id) {
+				return found.id;
+			}
+		} catch (err) {
+			console.warn('[ZernioWhatsAppAdapter] No se pudo listar conversaciones activas:', err);
+		}
+
+		return null;
+	}
+
+	async sendMessage(
+		businessId: string,
+		toContact: string,
+		text: string,
+		isBot = false
+	): Promise<ChatMessage> {
+		if (!isZernioConfigured()) {
+			throw new Error('ZERNIO_API_KEY no está configurada en el servidor.');
+		}
+
+		const db = getDb();
+		const biz = await db.query.businesses.findFirst({
+			where: eq(businesses.id, businessId)
+		});
+		const wa = biz?.settings?.integrations?.whatsapp;
+
+		if (!wa?.zernioAccountId || wa.status !== 'connected') {
+			throw new Error(
+				'WhatsApp (Zernio) no está conectado para este negocio. Activa el Sandbox o conecta tu número en Configuración.'
+			);
+		}
+
+		const zernio = getZernioClient();
+		const accountId = wa.zernioAccountId;
+		const cleanPhone = toContact.replace(/\D/g, '');
+		let conversationId = await this.resolveZernioConversationId(businessId, accountId, toContact);
+		let zernioMessageId: string | undefined;
+
+		if (conversationId) {
+			// Intentar envío de texto libre dentro de la ventana de 24h
+			const sentRes: any = await zernio.messages.sendInboxMessage({
+				path: { conversationId },
+				headers: { 'Idempotency-Key': randomUUID() } as any,
+				body: {
+					accountId,
+					message: text
+				} as any
+			});
+
+			if (!sentRes?.error) {
+				zernioMessageId = sentRes?.data?.data?.messageId || sentRes?.data?.messageId;
+			} else {
+				const errMsg = sentRes.error?.error || sentRes.error?.message || 'Error enviando mensaje en Zernio';
+				console.warn('[ZernioWhatsAppAdapter] sendInboxMessage falló:', errMsg);
+
+				// Si falló por ventana cerrada / conversación inexistente y hay template, intentar abrir con template
+				if (wa.zernioTemplateName) {
+					const opened = await this.openConversationWithTemplate(
+						accountId,
+						toContact,
+						wa.zernioTemplateName,
+						wa.zernioTemplateLanguage || 'en'
+					);
+					conversationId = opened.conversationId;
+					zernioMessageId = opened.messageId;
+				} else {
+					throw new Error(errMsg);
+				}
+			}
+		} else {
+			// No hay conversación activa previa: abrir conversación con template (requerido por WhatsApp Cloud API)
+			if (!wa.zernioTemplateName) {
+				throw new Error(
+					'No existe una conversación activa con este contacto (ventana de 24h cerrada) y no hay un template configurado en Zernio.'
+				);
+			}
+			const opened = await this.openConversationWithTemplate(
+				accountId,
+				toContact,
+				wa.zernioTemplateName,
+				wa.zernioTemplateLanguage || 'en'
+			);
+			conversationId = opened.conversationId;
+			zernioMessageId = opened.messageId;
+		}
+
+		const msgObj = await this.chatRepository.saveOutgoingMessage({
+			businessId,
+			channel: 'whatsapp',
+			toPhone: cleanPhone || toContact,
+			text,
+			isBot,
+			messageId: zernioMessageId,
+			rawKey: {
+				zernioConversationId: conversationId,
+				zernioAccountId: accountId,
+				zernioMessageId: zernioMessageId || null,
+				fromMe: true
+			}
+		});
+
+		getChatService().broadcast(businessId, {
+			type: 'whatsapp:message',
+			businessId,
+			channel: 'whatsapp',
+			message: msgObj
+		});
+
+		return msgObj;
+	}
+
+	private async openConversationWithTemplate(
+		accountId: string,
+		toContact: string,
+		templateName: string,
+		templateLanguage: string
+	): Promise<{ conversationId: string | null; messageId?: string }> {
+		const zernio = getZernioClient();
+		const participantId = toContact.startsWith('+') ? toContact : toContact.replace(/\D/g, '');
+
+		const openedRes: any = await zernio.messages.createInboxConversation({
+			body: {
+				accountId,
+				participantId,
+				templateName,
+				templateLanguage,
+				templateParams: []
+			} as any
+		});
+
+		if (openedRes?.error) {
+			throw new Error(
+				openedRes.error?.error ||
+					openedRes.error?.message ||
+					'No se pudo iniciar la conversación en Zernio con el template.'
+			);
+		}
+
+		return {
+			conversationId: openedRes?.data?.data?.conversationId || openedRes?.data?.conversationId || null,
+			messageId: openedRes?.data?.data?.messageId || openedRes?.data?.messageId
+		};
+	}
+
+	/**
+	 * Procesa un webhook entrante de Zernio (`message.received`) y dispara el flujo agnóstico de ChatService + Bot IA.
+	 */
+	async handleIncomingWebhook(payload: any): Promise<{ handled: boolean; reason?: string }> {
+		const eventType = payload?.event || payload?.type;
+
+		// Manejar desconexión desde el teléfono (Coexistencia -> Desconectar en WhatsApp Business)
+		if (eventType === 'account.disconnected') {
+			const accId =
+				payload?.data?.accountId || payload?.data?.account?._id || payload?.accountId;
+			if (accId) {
+				const bizId = await this.resolveBusinessIdByAccountId(accId);
+				if (bizId) {
+					await this.disconnect(bizId);
+					return { handled: true, reason: 'Cuenta desconectada desde Meta/WhatsApp' };
+				}
+			}
+			return { handled: false, reason: 'account.disconnected sin negocio coincidente' };
+		}
+
+		if (eventType && eventType !== 'message.received') {
+			return { handled: false, reason: `Evento ignorado: ${eventType}` };
+		}
+
+		const data = payload?.data || payload;
+		const message = data?.message || data;
+		const platform = (
+			data?.platform ||
+			message?.platform ||
+			data?.account?.platform ||
+			''
+		).toLowerCase();
+
+		if (platform && platform !== 'whatsapp') {
+			return { handled: false, reason: `Plataforma no-WhatsApp ignorada: ${platform}` };
+		}
+
+		// Ignorar mensajes salientes propios reflejados en webhook
+		const direction = (message?.direction || data?.direction || '').toLowerCase();
+		if (direction === 'outbound' || message?.fromMe === true || message?.isEcho === true) {
+			return { handled: false, reason: 'Mensaje saliente ignorado' };
+		}
+
+		const accountId: string | undefined =
+			data?.accountId || data?.account?._id || data?.account?.id || message?.accountId;
+		const conversationId: string | undefined =
+			data?.conversationId || data?.conversation?.id || message?.conversationId;
+		const rawPhone: string =
+			data?.participantId ||
+			data?.sender?.id ||
+			data?.sender?.phone ||
+			message?.from ||
+			message?.senderId ||
+			'';
+		const senderName: string =
+			data?.participantName ||
+			data?.sender?.name ||
+			message?.senderName ||
+			rawPhone.replace(/\D/g, '') ||
+			'Cliente';
+		const text: string =
+			(typeof message?.text === 'string' ? message.text : '') ||
+			(typeof message?.body === 'string' ? message.body : '') ||
+			(typeof message?.content === 'string' ? message.content : '') ||
+			'';
+		const messageId: string | undefined = message?.id || message?._id || data?.messageId;
+
+		if (!rawPhone || !text.trim()) {
+			return { handled: false, reason: 'Payload sin remitente o sin texto' };
+		}
+
+		const businessId = await this.resolveBusinessIdByAccountId(accountId);
+		if (!businessId) {
+			console.warn(
+				`[ZernioWhatsAppAdapter] Webhook recibido para accountId=${accountId}, pero ningún negocio coincide.`
+			);
+			return { handled: false, reason: 'Negocio no encontrado para este accountId' };
+		}
+
+		const cleanPhone = rawPhone.replace(/\D/g, '') || rawPhone;
+		const timestamp = message?.timestamp ? new Date(message.timestamp).getTime() : Date.now();
+
+		const savedMsg = await this.chatRepository.saveIncomingMessage({
+			businessId,
+			channel: 'whatsapp',
+			customerPhone: cleanPhone,
+			senderName,
+			text: text.trim(),
+			timestamp: Number.isFinite(timestamp) ? timestamp : Date.now(),
+			messageId,
+			rawKey: {
+				zernioConversationId: conversationId || null,
+				zernioAccountId: accountId || null,
+				zernioMessageId: messageId || null,
+				fromMe: false
+			}
+		});
+
+		const chatService = getChatService();
+		chatService.broadcast(businessId, {
+			type: 'whatsapp:message',
+			businessId,
+			channel: 'whatsapp',
+			message: savedMsg
+		});
+
+		// Delegar al Bot de IA agnóstico al canal
+		chatService.scheduleBotResponse({
+			businessId,
+			channel: 'whatsapp',
+			customerPhone: cleanPhone,
+			customerName: senderName
+		});
+
+		return { handled: true };
+	}
+
+	private async resolveBusinessIdByAccountId(accountId?: string): Promise<string | null> {
+		const db = getDb();
+		const allBusinesses = await db.query.businesses.findMany();
+
+		if (accountId) {
+			const exact = allBusinesses.find(
+				(b) => b.settings?.integrations?.whatsapp?.zernioAccountId === accountId
+			);
+			if (exact) return exact.id;
+		}
+
+		// Fallback: primer negocio en modo sandbox de Zernio
+		const sandboxBiz = allBusinesses.find(
+			(b) => b.settings?.integrations?.whatsapp?.zernioMode === 'sandbox'
+		);
+		if (sandboxBiz) return sandboxBiz.id;
+
+		return null;
+	}
+
+	async markSessionAsRead(
+		businessId: string,
+		contactId: string,
+		messageIds?: string[]
+	): Promise<boolean> {
+		const cleanPhone = contactId.replace(/\D/g, '') || contactId;
+		await this.chatRepository.markSessionAsRead(businessId, cleanPhone, messageIds, 'whatsapp');
+		getChatService().broadcast(businessId, {
+			type: 'whatsapp:session_read',
+			businessId,
+			channel: 'whatsapp',
+			phone: cleanPhone
+		});
+		return true;
+	}
+
+	async markAsRead(
+		businessId: string,
+		_messageKey?: ChatMessageKey,
+		messageId?: string
+	): Promise<boolean> {
+		if (messageId) {
+			await this.chatRepository.markMessageAsRead(businessId, messageId);
+		}
+		return true;
+	}
+
+	async clearChatHistory(businessId: string, contactId: string): Promise<void> {
+		const cleanPhone = contactId.replace(/\D/g, '') || contactId;
+		await this.chatRepository.clearChatHistory(businessId, cleanPhone, 'whatsapp');
+		getChatService().broadcast(businessId, {
+			type: 'whatsapp:message_cleared',
+			businessId,
+			channel: 'whatsapp',
+			phone: cleanPhone
+		});
+	}
+}
+
+const globalForZernio = globalThis as unknown as {
+	_zernioWhatsAppAdapter?: ZernioWhatsAppAdapter;
+};
+
+export function getZernioWhatsAppAdapter(): ZernioWhatsAppAdapter {
+	if (!globalForZernio._zernioWhatsAppAdapter) {
+		globalForZernio._zernioWhatsAppAdapter = new ZernioWhatsAppAdapter();
+	} else {
+		Object.setPrototypeOf(globalForZernio._zernioWhatsAppAdapter, ZernioWhatsAppAdapter.prototype);
+	}
+	return globalForZernio._zernioWhatsAppAdapter;
+}

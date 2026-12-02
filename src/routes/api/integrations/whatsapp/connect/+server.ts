@@ -17,7 +17,17 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 	await resolveBusinessOrRedirect(locals.user.id, businessId);
 
-	const { whatsAppSessionManager } = getServices();
+	const { whatsappProvider, whatsAppSessionManager } = getServices();
+
+	if (whatsappProvider !== 'baileys' || !whatsAppSessionManager) {
+		return json(
+			{
+				error:
+					'El proveedor activo es Zernio. Usa /api/integrations/zernio/sandbox/start para activar WhatsApp.'
+			},
+			{ status: 400 }
+		);
+	}
 
 	if (forceNew) {
 		await whatsAppSessionManager.disconnect(businessId, true);

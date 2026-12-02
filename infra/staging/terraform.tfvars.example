@@ -8,3 +8,7 @@ build_pack       = "dockerfile"
 ai_provider      = "gemini"
 gemini_model     = "gemini-2.5-flash"
 gemini_api_key   = "tu-gemini-api-key"
+whatsapp_provider     = "zernio"
+zernio_api_key        = "tu-zernio-api-key"
+zernio_webhook_secret = "tu-zernio-webhook-secret"
+enable_chat_test      = true

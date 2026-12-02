@@ -95,3 +95,29 @@ variable "gemini_model" {
   description = "Modelo de Gemini a utilizar"
   default     = "gemini-2.5-flash"
 }
+
+variable "whatsapp_provider" {
+  type        = string
+  description = "Proveedor de WhatsApp en staging (zernio o baileys)"
+  default     = "zernio"
+}
+
+variable "zernio_api_key" {
+  type        = string
+  description = "API key de Zernio para staging"
+  sensitive   = true
+  default     = ""
+}
+
+variable "zernio_webhook_secret" {
+  type        = string
+  description = "Secret HMAC-SHA256 del webhook de Zernio en staging"
+  sensitive   = true
+  default     = ""
+}
+
+variable "enable_chat_test" {
+  type        = bool
+  description = "Habilitar /chat-test en staging"
+  default     = true
+}

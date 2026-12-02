@@ -20,4 +20,9 @@ module "staging_app" {
   ai_provider    = var.ai_provider
   gemini_api_key = var.gemini_api_key
   gemini_model   = var.gemini_model
+
+  whatsapp_provider     = var.whatsapp_provider
+  zernio_api_key        = var.zernio_api_key
+  zernio_webhook_secret = var.zernio_webhook_secret
+  enable_chat_test      = var.enable_chat_test
 }

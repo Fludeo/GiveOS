@@ -1,10 +1,14 @@
 import { json, error, type RequestHandler } from '@sveltejs/kit';
+import { ENABLE_CHAT_TEST } from '$app/env/private';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { getServices } from '#lib/server/container';
 import { getEcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
 	// Solo disponible en ambiente local/desarrollo o si está explícitamente habilitado
-	const isEnabled = process.env.NODE_ENV !== 'production' || process.env.ENABLE_CHAT_TEST === 'true';
+	const isEnabled =
+		process.env.NODE_ENV !== 'production' ||
+		(ENABLE_CHAT_TEST || process.env.ENABLE_CHAT_TEST) === 'true';
 	if (!isEnabled) {
 		throw error(404, 'Ruta de prueba de chat no disponible en producción');
 	}
@@ -14,7 +18,15 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	const body = await request.json().catch(() => ({}));
-	const { businessId, messageText, chatHistory = [], customSystemPrompt } = body;
+	const {
+		businessId,
+		messageText,
+		chatHistory = [],
+		customSystemPrompt,
+		sessionContactId = 'web-chat-test',
+		customerName = 'Tester Web',
+		persistToInbox = true
+	} = body;
 
 	if (!businessId || !messageText?.trim()) {
 		return json({ error: 'businessId y messageText son requeridos' }, { status: 400 });
@@ -22,18 +34,39 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 	await resolveBusinessOrRedirect(locals.user.id, businessId);
 
+	const { webChatAdapter } = getServices();
 	const botService = getEcommerceBotService();
 	const startTime = Date.now();
+	const cleanText = messageText.trim();
 
 	try {
+		if (persistToInbox) {
+			await webChatAdapter
+				.recordIncomingMessage({
+					businessId,
+					sessionContactId,
+					senderName: customerName,
+					text: cleanText,
+					triggerBot: false
+				})
+				.catch((err) => console.warn('[API Chat Test] No se pudo persistir mensaje entrante:', err));
+		}
+
 		const output = await botService.processMessage({
 			businessId,
-			customerPhone: 'test-local-simulator',
-			customerName: 'Tester Local',
-			messageText: messageText.trim(),
+			channel: 'web',
+			customerPhone: sessionContactId,
+			customerName,
+			messageText: cleanText,
 			chatHistory,
 			customSystemPrompt
 		});
+
+		if (persistToInbox && output.replyText) {
+			await webChatAdapter
+				.sendMessage(businessId, sessionContactId, output.replyText, true)
+				.catch((err) => console.warn('[API Chat Test] No se pudo persistir respuesta del bot:', err));
+		}
 
 		const durationMs = Date.now() - startTime;
 

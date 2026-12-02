@@ -52,15 +52,19 @@ resource "coolify_envs_bulk" "envs" {
   resource_uuid = coolify_application_github_app.web.uuid
   variables = merge(
     {
-      NODE_ENV           = var.environment_name == "staging" ? "staging" : "production"
-      PORT               = var.ports_exposes
-      DATABASE_URL       = var.database_url
+      NODE_ENV          = var.environment_name == "staging" ? "staging" : "production"
+      PORT              = var.ports_exposes
+      DATABASE_URL      = var.database_url
       BETTER_AUTH_SECRET = random_password.better_auth_secret.result
-      ORIGIN             = local.domain_url
-      BETTER_AUTH_URL    = local.domain_url
-      AI_PROVIDER        = var.ai_provider
-      GEMINI_MODEL       = var.gemini_model
+      ORIGIN            = local.domain_url
+      BETTER_AUTH_URL   = local.domain_url
+      AI_PROVIDER       = var.ai_provider
+      GEMINI_MODEL      = var.gemini_model
+      WHATSAPP_PROVIDER = var.whatsapp_provider
+      ENABLE_CHAT_TEST  = var.enable_chat_test ? "true" : "false"
     },
-    var.gemini_api_key != "" ? { GEMINI_API_KEY = var.gemini_api_key } : {}
+    var.gemini_api_key != "" ? { GEMINI_API_KEY = var.gemini_api_key } : {},
+    var.zernio_api_key != "" ? { ZERNIO_API_KEY = var.zernio_api_key } : {},
+    var.zernio_webhook_secret != "" ? { ZERNIO_WEBHOOK_SECRET = var.zernio_webhook_secret } : {}
   )
 }

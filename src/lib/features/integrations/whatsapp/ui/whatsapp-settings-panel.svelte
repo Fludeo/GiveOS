@@ -3,6 +3,7 @@
 	import { Badge } from '#lib/components/ui/badge';
 	import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '#lib/components/ui/card';
 	import { Switch } from '#lib/components/ui/switch';
+	import { Input } from '#lib/components/ui/input';
 	import QrCode from '@lucide/svelte/icons/qr-code';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
@@ -30,6 +31,9 @@
 			openingHours?: string | null;
 			currencySymbol?: string | null;
 		};
+		provider?: 'zernio' | 'baileys';
+		zernioConfigured?: boolean;
+		allowSandbox?: boolean;
 		initialStatus?: WhatsAppSessionStatus;
 		initialPhone?: string | null;
 		initialPushName?: string | null;
@@ -40,12 +44,23 @@
 	let {
 		businessId,
 		business,
+		provider = 'zernio',
+		zernioConfigured = false,
+		allowSandbox = false,
 		initialStatus = 'disconnected',
 		initialPhone = null,
 		initialPushName = null,
 		initialQr = null,
 		initialBotSettings
 	}: Props = $props();
+
+	let sandboxPhoneInput = $state('');
+	let sandboxNumber = $state<string | null>(null);
+	let sandboxPending = $state(false);
+	let isStartingSandbox = $state(false);
+	let isCheckingSandbox = $state(false);
+	let isStartingHostedConnect = $state(false);
+	let showSandboxSection = $state(false);
 
 	let status = $state<WhatsAppSessionStatus>('disconnected');
 	let phone = $state<string | null>(null);
@@ -228,6 +243,115 @@
 		systemPrompt = defaultSystemPrompt;
 		toast.info('Prompt restablecido', 'Se cargó la plantilla recomendada de System Prompt.');
 	}
+
+	// Mostrar toast al volver del callback OAuth de Zernio
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		const params = new URLSearchParams(window.location.search);
+		const zConnected = params.get('zernio_connected');
+		const zError = params.get('zernio_error');
+		if (zConnected === '1') {
+			toast.success(
+				'WhatsApp Business Conectado',
+				'Tu número fue vinculado correctamente a través de Zernio.'
+			);
+			params.delete('zernio_connected');
+			const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+			window.history.replaceState({}, '', nextUrl);
+		} else if (zError) {
+			toast.error('No se pudo conectar WhatsApp', zError);
+			params.delete('zernio_error');
+			const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+			window.history.replaceState({}, '', nextUrl);
+		}
+	});
+
+	async function handleStartZernioHostedConnect(onboarding: 'business_app' | 'api' = 'business_app') {
+		isStartingHostedConnect = true;
+		try {
+			const res = await fetch('/api/integrations/zernio/connect', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ businessId, onboarding })
+			});
+			const result = await res.json();
+			if (res.ok && result.success && result.authUrl) {
+				window.location.href = result.authUrl;
+			} else {
+				toast.error('Error al iniciar conexión', result.error || 'No se pudo generar el enlace de Zernio.');
+				isStartingHostedConnect = false;
+			}
+		} catch (e: any) {
+			toast.error('Error de red', e.message || 'No se pudo conectar con el servidor.');
+			isStartingHostedConnect = false;
+		}
+	}
+
+	async function handleStartZernioSandbox() {
+		const cleaned = sandboxPhoneInput.trim();
+		if (!cleaned) {
+			toast.error('Teléfono requerido', 'Ingresa tu número en formato E.164 (ej. +5491123456789).');
+			return;
+		}
+
+		isStartingSandbox = true;
+		try {
+			const res = await fetch('/api/integrations/zernio/sandbox/start', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ businessId, phone: cleaned })
+			});
+			const result = await res.json();
+			if (res.ok && result.success) {
+				sandboxNumber = result.sandboxNumber || null;
+				sandboxPending = result.status !== 'active';
+				if (result.status === 'active') {
+					status = 'connected';
+					phone = cleaned.replace(/\D/g, '');
+					toast.success('Sandbox activo', 'Tu número ya está conectado al Sandbox de Zernio.');
+				} else {
+					toast.info(
+						'Responde el mensaje de WhatsApp',
+						`Zernio envió un mensaje a ${cleaned}. Respóndelo y luego pulsa "Verificar activación".`
+					);
+				}
+			} else {
+				toast.error('Error al iniciar Sandbox', result.error || 'No se pudo iniciar el sandbox.');
+			}
+		} catch (e: any) {
+			toast.error('Error de red', e.message || 'No se pudo conectar con el servidor.');
+		} finally {
+			isStartingSandbox = false;
+		}
+	}
+
+	async function handleCheckZernioSandbox() {
+		isCheckingSandbox = true;
+		try {
+			const res = await fetch(`/api/integrations/zernio/sandbox/status?businessId=${businessId}`);
+			const result = await res.json();
+			if (res.ok && result.success) {
+				if (result.active) {
+					status = 'connected';
+					phone = (result.phoneE164 || sandboxPhoneInput).replace(/\D/g, '');
+					pushName = 'Zernio WhatsApp Sandbox';
+					sandboxPending = false;
+					toast.success('WhatsApp Sandbox Conectado', 'La sesión quedó activa por 7 días.');
+				} else {
+					toast.info(
+						'Aún pendiente',
+						'Todavía no recibimos tu respuesta en WhatsApp. Responde el mensaje del sandbox y vuelve a verificar.'
+					);
+				}
+			} else {
+				toast.error('Error al verificar', result.error || 'No se pudo consultar el estado.');
+			}
+		} catch (e: any) {
+			toast.error('Error de red', e.message || 'No se pudo conectar con el servidor.');
+		} finally {
+			isCheckingSandbox = false;
+		}
+	}
 </script>
 
 <div class="space-y-6">
@@ -241,7 +365,7 @@
 					</div>
 					<div>
 						<CardTitle class="text-base sm:text-lg flex items-center gap-2">
-							<span>WhatsApp Web & Baileys</span>
+							<span>WhatsApp Business</span>
 							{#if status === 'connected'}
 								<Badge variant="outline" class="border-emerald-500/30 bg-emerald-500/10 text-[#25D366] text-xs gap-1 py-0.5">
 									<span class="size-1.5 rounded-full bg-[#25D366] animate-pulse"></span>
@@ -259,7 +383,7 @@
 							{/if}
 						</CardTitle>
 						<CardDescription class="text-xs mt-0.5">
-							Vincula el número de WhatsApp oficial de tu negocio para chatear con clientes y automatizar pedidos.
+							Vincula el número de WhatsApp Business de tu negocio para chatear con clientes y automatizar pedidos.
 						</CardDescription>
 					</div>
 				</div>
@@ -288,7 +412,7 @@
 							<LogOut class="size-3.5" />
 							<span>Desvincular</span>
 						</Button>
-					{:else}
+					{:else if provider === 'baileys'}
 						<Button
 							type="button"
 							size="sm"
@@ -321,24 +445,141 @@
 								Número Vinculado: <span class="font-mono text-emerald-700 dark:text-success/90 font-bold">+{phone || ''}</span>
 							</p>
 							<p class="text-xs text-muted-foreground">
-								Nombre en WhatsApp: <span class="text-foreground">{pushName || 'Sin nombre registrado'}</span>
+								Cuenta: <span class="text-foreground">{pushName || 'WhatsApp conectado'}</span>
 							</p>
 						</div>
 					</div>
 
-					<div class="flex items-center gap-2">
-						<Button
-							type="button"
-							size="sm"
-							variant="outline"
-							class="text-xs h-8 gap-1.5"
-							onclick={() => handleDisconnect(false)}
-							disabled={isDisconnecting}
-						>
-							<RefreshCw class="size-3.5 {isDisconnecting ? 'animate-spin' : ''}" />
-							<span>Reiniciar Socket</span>
-						</Button>
+					{#if provider === 'baileys'}
+						<div class="flex items-center gap-2">
+							<Button
+								type="button"
+								size="sm"
+								variant="outline"
+								class="text-xs h-8 gap-1.5"
+								onclick={() => handleDisconnect(false)}
+								disabled={isDisconnecting}
+							>
+								<RefreshCw class="size-3.5 {isDisconnecting ? 'animate-spin' : ''}" />
+								<span>Reiniciar Socket</span>
+							</Button>
+						</div>
+					{/if}
+				</div>
+			{:else if provider === 'zernio'}
+				<div class="space-y-4">
+					{#if !zernioConfigured}
+						<div class="p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300">
+							La integración de WhatsApp no está disponible en este momento. Por favor intenta más tarde o contacta a soporte.
+						</div>
+					{/if}
+
+					<!-- Opción principal: Conectar WhatsApp Business con QR -->
+					<div class="p-4 rounded-xl border border-emerald-500/25 bg-emerald-500/5 space-y-3">
+						<div class="space-y-1">
+							<p class="text-xs font-semibold text-foreground flex items-center gap-1.5">
+								<QrCode class="size-3.5 text-emerald-600" />
+								<span>Conectar tu WhatsApp Business</span>
+							</p>
+							<p class="text-xs text-muted-foreground leading-relaxed">
+								Sigue usando tu número normalmente en la app <strong>WhatsApp Business</strong> de tu celular mientras el asistente responde automáticamente. Al continuar, escanea el <strong>código QR</strong> desde <em>WhatsApp Business → Dispositivos vinculados</em>.
+							</p>
+						</div>
+
+						<div class="flex flex-wrap items-center gap-2">
+							<Button
+								type="button"
+								size="sm"
+								class="h-9 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 shadow-xs"
+								disabled={isStartingHostedConnect || !zernioConfigured}
+								onclick={() => handleStartZernioHostedConnect('business_app')}
+							>
+								{#if isStartingHostedConnect}
+									<RefreshCw class="size-3.5 animate-spin" />
+									<span>Abriendo conexión...</span>
+								{:else}
+									<QrCode class="size-3.5" />
+									<span>Conectar con QR</span>
+								{/if}
+							</Button>
+						</div>
+
+						<p class="text-[11px] text-muted-foreground">
+							Requiere tener la app <strong>WhatsApp Business</strong> instalada en tu celular.
+						</p>
 					</div>
+
+					<!-- Opción de pruebas (solo visible en staging / desarrollo) -->
+					{#if allowSandbox}
+						<div class="p-4 rounded-xl border border-border bg-muted/30 space-y-3">
+							<div class="flex items-center justify-between gap-2">
+								<div class="space-y-0.5">
+									<p class="text-xs font-semibold text-foreground">
+										Modo de pruebas (Sandbox)
+									</p>
+									<p class="text-[11px] text-muted-foreground">
+										Prueba el bot desde tu celular sin vincular un número comercial.
+									</p>
+								</div>
+								<Button
+									type="button"
+									size="sm"
+									variant="ghost"
+									class="h-7 text-xs"
+									onclick={() => (showSandboxSection = !showSandboxSection)}
+								>
+									{showSandboxSection ? 'Ocultar' : 'Abrir pruebas'}
+								</Button>
+							</div>
+
+							{#if showSandboxSection}
+								<div class="pt-2 border-t border-border space-y-3">
+									<div class="flex flex-col sm:flex-row gap-2">
+										<Input
+											type="tel"
+											placeholder="+5491123456789"
+											bind:value={sandboxPhoneInput}
+											class="sm:max-w-xs h-9 text-xs font-mono"
+											disabled={isStartingSandbox}
+										/>
+										<Button
+											type="button"
+											size="sm"
+											class="h-9 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5"
+											disabled={isStartingSandbox || !zernioConfigured}
+											onclick={handleStartZernioSandbox}
+										>
+											{#if isStartingSandbox}
+												<RefreshCw class="size-3.5 animate-spin" />
+												<span>Enviando...</span>
+											{:else}
+												<Smartphone class="size-3.5" />
+												<span>Activar prueba</span>
+											{/if}
+										</Button>
+
+										<Button
+											type="button"
+											size="sm"
+											variant="outline"
+											class="h-9 text-xs gap-1.5"
+											disabled={isCheckingSandbox || !zernioConfigured}
+											onclick={handleCheckZernioSandbox}
+										>
+											<RefreshCw class="size-3.5 {isCheckingSandbox ? 'animate-spin' : ''}" />
+											<span>Verificar</span>
+										</Button>
+									</div>
+
+									{#if sandboxPending}
+										<p class="text-xs text-emerald-700 dark:text-emerald-400">
+											Mensaje enviado{sandboxNumber ? ` desde ${sandboxNumber}` : ''}. Respóndelo en tu celular y luego pulsa <strong>"Verificar"</strong>.
+										</p>
+									{/if}
+								</div>
+							{/if}
+						</div>
+					{/if}
 				</div>
 			{:else}
 				<div class="p-4 rounded-xl border border-border bg-muted/30">

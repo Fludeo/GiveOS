@@ -43,6 +43,7 @@
 		"@internationalized/date": "^3.12.4",
 		"@lucide/svelte": "^1.61.0",
 		"@whiskeysockets/baileys": "^7.0.0-rc14",
+		"@zernio/node": "^0.2.1946",
 		"better-auth": "^1.7.10",
 		"bits-ui": "^2.20.0",
 		"clsx": "^2.1.1",

@@ -24,11 +24,20 @@ export interface BusinessSettings {
 	timezone?: string;
 	integrations?: {
 		whatsapp?: {
+			provider?: 'zernio' | 'baileys';
 			status: 'connected' | 'disconnected';
 			phone?: string | null;
 			pushName?: string | null;
 			connectedAt?: string | null;
 			disconnectedAt?: string | null;
+			// Metadatos específicos de Zernio (Sandbox / Producción)
+			zernioMode?: 'sandbox' | 'production';
+			zernioProfileId?: string | null;
+			zernioAccountId?: string | null;
+			zernioSandboxPhone?: string | null;
+			zernioSandboxNumber?: string | null;
+			zernioTemplateName?: string | null;
+			zernioTemplateLanguage?: string | null;
 		};
 		bot?: {
 			enabled: boolean;

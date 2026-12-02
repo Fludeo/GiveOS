@@ -18,16 +18,20 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		requestedBusinessId
 	);
 
-	const { whatsAppSessionManager, chatService } = getServices();
+	const { whatsappProvider, zernioWhatsAppAdapter, whatsAppSessionManager, chatService } =
+		getServices();
 	const initialWhatsAppSession =
-		typeof whatsAppSessionManager.getSessionInfoAsync === 'function'
-			? await whatsAppSessionManager.getSessionInfoAsync(activeBusiness.id)
-			: whatsAppSessionManager.getSessionInfo(activeBusiness.id);
+		whatsappProvider === 'baileys' && whatsAppSessionManager
+			? typeof whatsAppSessionManager.getSessionInfoAsync === 'function'
+				? await whatsAppSessionManager.getSessionInfoAsync(activeBusiness.id)
+				: whatsAppSessionManager.getSessionInfo(activeBusiness.id)
+			: await zernioWhatsAppAdapter.getSessionInfoAsync(activeBusiness.id);
 
 	// Determinar si el negocio tiene credenciales guardadas en DB o configuración activa
 	const hasConfiguredSession = !!(
 		initialWhatsAppSession.phone ||
 		activeBusiness.settings?.integrations?.whatsapp?.phone ||
+		activeBusiness.settings?.integrations?.whatsapp?.zernioAccountId ||
 		activeBusiness.settings?.integrations?.whatsapp?.status === 'connected'
 	);
 
@@ -35,7 +39,11 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const dbMessages = await chatService.getConversationsWithMessages(activeBusiness.id);
 	if (dbMessages.length > 0) {
 		initialWhatsAppSession.messages = dbMessages;
-		if (typeof whatsAppSessionManager.syncHolderMessages === 'function') {
+		if (
+			whatsappProvider === 'baileys' &&
+			whatsAppSessionManager &&
+			typeof whatsAppSessionManager.syncHolderMessages === 'function'
+		) {
 			whatsAppSessionManager.syncHolderMessages(activeBusiness.id, dbMessages);
 		}
 	}

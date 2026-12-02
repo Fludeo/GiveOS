@@ -212,6 +212,7 @@
 	// Agrupar mensajes en conversaciones por número de teléfono
 	interface Conversation {
 		phone: string;
+		channel: string;
 		contactName: string;
 		lastMessage: WhatsAppMessage;
 		unreadCount: number;
@@ -230,6 +231,7 @@
 				const customName = customContactNames[phoneKey];
 				conv = {
 					phone: phoneKey,
+					channel: msg.channel || 'whatsapp',
 					contactName: customName || (msg.fromMe ? phoneKey : msg.senderName || phoneKey),
 					lastMessage: msg,
 					unreadCount: 0,
@@ -479,13 +481,16 @@
 
 		isSending = true;
 		try {
+			const activeChannel =
+				conversations.find((c) => c.phone === target)?.channel || 'whatsapp';
 			const res = await fetch('/api/integrations/whatsapp/send', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					businessId: data.activeBusiness.id,
 					to: target,
-					text
+					text,
+					channel: activeChannel
 				})
 			});
 			const result = await res.json();

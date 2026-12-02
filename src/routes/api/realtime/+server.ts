@@ -20,8 +20,12 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 		return new Response('Acceso no autorizado al negocio', { status: 403 });
 	}
 
-	const { whatsAppSessionManager } = getServices();
-	const sessionInfo = whatsAppSessionManager.getSessionInfo(businessId);
+	const { whatsappProvider, zernioWhatsAppAdapter, whatsAppSessionManager, chatService } =
+		getServices();
+	const sessionInfo =
+		whatsappProvider === 'baileys' && whatsAppSessionManager
+			? whatsAppSessionManager.getSessionInfo(businessId)
+			: await zernioWhatsAppAdapter.getSessionInfoAsync(businessId);
 
 	let keepAliveTimer: NodeJS.Timeout | null = null;
 	let unsubscribe: (() => void) | null = null;
@@ -52,10 +56,16 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 				});
 			}
 
-			// 2. Suscribirse a eventos del manager
-			unsubscribe = whatsAppSessionManager.subscribe(businessId, (event) => {
-				sendEvent(event);
-			});
+			// 2. Suscribirse a eventos en tiempo real (agnóstico al canal)
+			if (whatsappProvider === 'baileys' && whatsAppSessionManager) {
+				unsubscribe = whatsAppSessionManager.subscribe(businessId, (event) => {
+					sendEvent(event);
+				});
+			} else {
+				unsubscribe = chatService.subscribe(businessId, (event) => {
+					sendEvent(event);
+				});
+			}
 
 			// 3. Keep-alive cada 25 segundos para mantener el canal abierto
 			keepAliveTimer = setInterval(() => {

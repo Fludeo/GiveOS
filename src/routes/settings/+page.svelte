@@ -221,6 +221,9 @@
 			<WhatsAppSettingsPanel
 				businessId={data.activeBusiness.id}
 				business={data.activeBusiness}
+				provider={data.whatsappProvider}
+				zernioConfigured={data.zernioConfigured}
+				allowSandbox={data.allowSandbox}
 				initialStatus={data.initialWhatsAppSession?.status}
 				initialPhone={data.initialWhatsAppSession?.phone}
 				initialPushName={data.initialWhatsAppSession?.pushName}

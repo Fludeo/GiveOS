@@ -4,6 +4,8 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 import type { Actions, PageServerLoad } from './$types';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import { getServices } from '#lib/server/container';
+import { ENABLE_CHAT_TEST } from '$app/env/private';
+import { isZernioConfigured } from '#lib/features/integrations/zernio/infrastructure/zernio-client';
 import { DEFAULT_BOT_CONFIG, type BotSettingsConfig } from '#lib/features/ai/domain/bot-config.entity';
 import { updateBusinessSchema } from '#lib/schemas/business.schema';
 import * as settingsActions from './_actions';
@@ -19,11 +21,13 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		requestedBusinessId
 	);
 
-	const { whatsAppSessionManager } = getServices();
+	const { whatsappProvider, zernioWhatsAppAdapter, whatsAppSessionManager } = getServices();
 	const initialWhatsAppSession =
-		typeof whatsAppSessionManager.getSessionInfoAsync === 'function'
-			? await whatsAppSessionManager.getSessionInfoAsync(activeBusiness.id)
-			: whatsAppSessionManager.getSessionInfo(activeBusiness.id);
+		whatsappProvider === 'baileys' && whatsAppSessionManager
+			? typeof whatsAppSessionManager.getSessionInfoAsync === 'function'
+				? await whatsAppSessionManager.getSessionInfoAsync(activeBusiness.id)
+				: whatsAppSessionManager.getSessionInfo(activeBusiness.id)
+			: await zernioWhatsAppAdapter.getSessionInfoAsync(activeBusiness.id);
 
 	const savedBot = activeBusiness.settings?.integrations?.bot || {};
 	const botSettings: BotSettingsConfig = {
@@ -48,6 +52,11 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		activeBusiness,
 		businesses: memberships.map((m) => ({ ...m.business, role: m.role })),
 		initialWhatsAppSession,
+		whatsappProvider,
+		zernioConfigured: isZernioConfigured(),
+		allowSandbox:
+			process.env.NODE_ENV !== 'production' ||
+			(ENABLE_CHAT_TEST || process.env.ENABLE_CHAT_TEST) === 'true',
 		botSettings,
 		form
 	};
