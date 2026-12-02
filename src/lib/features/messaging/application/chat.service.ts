@@ -5,7 +5,6 @@ import {
 	getEcommerceBotService,
 	isPaymentProofMessage
 } from '#lib/features/ai/application/ecommerce-bot.service';
-import { getHumanDelaySeconds } from '#lib/features/ai/domain/human-delay.utils';
 import {
 	contactsMatch,
 	type ChatMessage,
@@ -17,10 +16,15 @@ import type { ChatRepository } from '../domain/chat.repository';
 import type { MessagingChannelPort } from '../domain/messaging-channel.port';
 import { DrizzleChatRepository } from '../infrastructure/drizzle-chat.repository';
 
+const BOT_DEBOUNCE_MS = 10_000;
+
 export class ChatService {
 	private adapters = new Map<MessagingChannelId, MessagingChannelPort>();
 	private listenersByBusiness = new Map<string, Set<(event: RealtimeChatEvent) => void>>();
 	private botDebounceTimers = new Map<string, NodeJS.Timeout>();
+	private debounceGen = new Map<string, number>();
+	private inFlightBotKeys = new Set<string>();
+	private pendingReschedule = new Map<string, Parameters<ChatService['scheduleBotResponse']>[0]>();
 
 	constructor(private readonly chatRepository: ChatRepository = new DrizzleChatRepository()) {}
 
@@ -56,6 +60,16 @@ export class ChatService {
 		}
 	}
 
+	private getTimerKey(
+		businessId: string,
+		contactId: string,
+		channel: MessagingChannelId = 'whatsapp'
+	): string {
+		const cleanContact =
+			channel === 'whatsapp' ? contactId.replace(/\D/g, '') || contactId : contactId.trim();
+		return `${businessId}:${channel}:${cleanContact}`;
+	}
+
 	/**
 	 * Cancela cualquier respuesta programada del bot para un contacto (ej. cuando un humano interviene).
 	 */
@@ -64,7 +78,9 @@ export class ChatService {
 		contactId: string,
 		channel: MessagingChannelId = 'whatsapp'
 	): void {
-		const timerKey = `${businessId}:${channel}:${contactId}`;
+		const timerKey = this.getTimerKey(businessId, contactId, channel);
+		this.debounceGen.set(timerKey, (this.debounceGen.get(timerKey) ?? 0) + 1);
+		this.pendingReschedule.delete(timerKey);
 		const pendingTimer = this.botDebounceTimers.get(timerKey);
 		if (pendingTimer) {
 			clearTimeout(pendingTimer);
@@ -76,7 +92,9 @@ export class ChatService {
 	}
 
 	/**
-	 * Programa la respuesta del bot de IA con debounce humano (7 a 10 segundos) para cualquier canal.
+	 * Programa la respuesta del bot de IA con debounce estandarizado de 10 segundos.
+	 * Agrupa ráfagas de N mensajes consecutivos (ej. 30 mensajes) en UNA sola llamada al LLM,
+	 * con protección contra condiciones de carrera y mensajes recibidos mientras el bot responde.
 	 */
 	scheduleBotResponse(params: {
 		businessId: string;
@@ -89,6 +107,28 @@ export class ChatService {
 		onProofSubmitted?: (phone: string) => void;
 	}): void {
 		const { businessId, channel, customerPhone, customerName } = params;
+		const cleanContact =
+			channel === 'whatsapp' ? customerPhone.replace(/\D/g, '') || customerPhone : customerPhone.trim();
+		const timerKey = this.getTimerKey(businessId, cleanContact, channel);
+
+		// Cancelar sincrónicamente cualquier timer anterior e incrementar generación (evita races en ráfagas)
+		const gen = (this.debounceGen.get(timerKey) ?? 0) + 1;
+		this.debounceGen.set(timerKey, gen);
+
+		const existingTimer = this.botDebounceTimers.get(timerKey);
+		if (existingTimer) {
+			clearTimeout(existingTimer);
+			this.botDebounceTimers.delete(timerKey);
+		}
+
+		// Si ya hay una ejecución del LLM en vuelo para este chat, encolar un único re-análisis al terminar
+		if (this.inFlightBotKeys.has(timerKey)) {
+			this.pendingReschedule.set(timerKey, params);
+			console.log(
+				`[ChatService] Mensaje recibido mientras el bot procesaba (${channel} ${cleanContact}). Se agrupará al finalizar.`
+			);
+			return;
+		}
 
 		(async () => {
 			try {
@@ -101,8 +141,6 @@ export class ChatService {
 				if (!botConfig?.enabled) return;
 
 				// Verificar si un humano tomó control (pausó el bot) en esta conversación puntual
-				const cleanContact =
-					channel === 'whatsapp' ? customerPhone.replace(/\D/g, '') || customerPhone : customerPhone;
 				const chatSession = await db.query.chatSessions.findFirst({
 					where: and(
 						eq(chatSessions.businessId, businessId),
@@ -117,33 +155,38 @@ export class ChatService {
 					return;
 				}
 
-				const timerKey = `${businessId}:${channel}:${customerPhone}`;
-				const existingTimer = this.botDebounceTimers.get(timerKey);
-				if (existingTimer) {
-					clearTimeout(existingTimer);
-					this.botDebounceTimers.delete(timerKey);
-					console.log(
-						`[ChatService] Mensaje adicional en ${channel} de "${customerName}" (${customerPhone}). Reiniciando temporizador humano.`
-					);
+				// Si llegó un mensaje más nuevo mientras consultábamos BD, abortar esta invocación obsoleta
+				if (this.debounceGen.get(timerKey) !== gen) {
+					return;
 				}
 
-				const delaySec = getHumanDelaySeconds(7, 10);
-				const delayMs = Math.round(delaySec * 1000);
 				console.log(
-					`[ChatService] Programando respuesta de bot en ${channel} para "${customerName}" (${customerPhone}) en ${delaySec}s...`
+					`[ChatService] Ventana de agrupación (10s) reiniciada en ${channel} para "${customerName}" (${cleanContact}).`
 				);
 
 				const timer = setTimeout(async () => {
 					this.botDebounceTimers.delete(timerKey);
-					await this.processDebouncedBotResponse({
-						...params,
-						botConfig
-					});
-				}, delayMs);
+					if (this.debounceGen.get(timerKey) !== gen) return;
+
+					this.inFlightBotKeys.add(timerKey);
+					try {
+						await this.processDebouncedBotResponse({
+							...params,
+							botConfig
+						});
+					} finally {
+						this.inFlightBotKeys.delete(timerKey);
+						const queued = this.pendingReschedule.get(timerKey);
+						if (queued) {
+							this.pendingReschedule.delete(timerKey);
+							this.scheduleBotResponse(queued);
+						}
+					}
+				}, BOT_DEBOUNCE_MS);
 
 				this.botDebounceTimers.set(timerKey, timer);
 			} catch (err) {
-				console.error('[ChatService] Error programando bot con delay:', err);
+				console.error('[ChatService] Error programando bot con debounce:', err);
 			}
 		})();
 	}
@@ -199,17 +242,26 @@ export class ChatService {
 
 			if (!combinedText) return;
 
-			// 3. Historial conversacional previo
+			// 3. Historial conversacional previo (agrupando mensajes consecutivos del mismo rol para mantener
+			// exactamente el mismo formato que el turno agrupado previo y preservar el prefix/KV-cache)
 			const historySource = (
 				lastAssistantIndex === -1
 					? []
-					: contactMsgs.slice(lastAssistantIndex, lastAssistantIndex + 10)
+					: contactMsgs.slice(lastAssistantIndex, lastAssistantIndex + 20)
 			).reverse();
 
-			const chatHistory = historySource.map((msg) => ({
-				role: msg.fromMe ? ('assistant' as const) : ('user' as const),
-				text: msg.text
-			}));
+			const chatHistory: Array<{ role: 'user' | 'assistant'; text: string }> = [];
+			for (const msg of historySource) {
+				const role = msg.fromMe ? ('assistant' as const) : ('user' as const);
+				const text = msg.text.trim();
+				if (!text) continue;
+				const prev = chatHistory[chatHistory.length - 1];
+				if (prev && prev.role === role) {
+					prev.text = `${prev.text}\n${text}`;
+				} else {
+					chatHistory.push({ role, text });
+				}
+			}
 
 			// 4. Evaluar aviso de comprobante de pago: finaliza el Draft en orden lista para confirmación humana
 			if (isPaymentProofMessage(combinedText)) {
