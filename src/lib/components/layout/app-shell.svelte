@@ -31,6 +31,7 @@
 	import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
+	import { toast } from '#lib/components/ui/toast';
 	import { draftOrderStore } from '#lib/features/orders/ui/draft-order.svelte';
 
 	let {
@@ -69,6 +70,61 @@
 	let showSignOutModal = $state(false);
 	let isSigningOut = $state(false);
 	let isCollapsed = $state(false);
+	let liveUnconfirmedCount = $state(0);
+
+	$effect(() => {
+		liveUnconfirmedCount = unconfirmedOrdersCount;
+	});
+
+	// Suscripción SSE global para alertas de atención humana (comprobantes / pedidos por confirmar) en CUALQUIER pestaña
+	$effect(() => {
+		if (typeof window === 'undefined' || !activeBusiness?.id) return;
+
+		const es = new EventSource(`/api/realtime?business=${activeBusiness.id}`);
+
+		es.addEventListener('whatsapp:unconfirmed_order_created', () => {
+			liveUnconfirmedCount = liveUnconfirmedCount + 1;
+		});
+
+		es.addEventListener('whatsapp:order_resolved', () => {
+			liveUnconfirmedCount = Math.max(0, liveUnconfirmedCount - 1);
+		});
+
+		es.addEventListener('whatsapp:proof_submitted', (e) => {
+			try {
+				const payload = JSON.parse(e.data);
+				const rawPhone = String(payload.phone || '');
+				// Alerta sonora distintiva de doble tono para atención humana
+				try {
+					const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+					if (AudioCtx) {
+						const ctx = new AudioCtx();
+						[660, 880].forEach((freq, idx) => {
+							const osc = ctx.createOscillator();
+							const gain = ctx.createGain();
+							osc.type = 'sine';
+							osc.frequency.value = freq;
+							gain.gain.value = 0.08;
+							osc.connect(gain);
+							gain.connect(ctx.destination);
+							const start = ctx.currentTime + idx * 0.14;
+							osc.start(start);
+							osc.stop(start + 0.12);
+						});
+					}
+				} catch (_) {}
+
+				toast.warning(
+					'Atención humana requerida · Comprobante recibido',
+					`El cliente ${rawPhone} envió su comprobante. Ve a Mensajes para verificar y confirmar el pedido.`
+				);
+			} catch (_) {}
+		});
+
+		return () => {
+			es.close();
+		};
+	});
 
 	$effect(() => {
 		if (typeof window !== 'undefined') {
@@ -336,7 +392,7 @@
 				>
 					<div class="relative">
 						<Icon class="size-4 shrink-0" />
-						{#if item.id === 'messages' && unconfirmedOrdersCount > 0}
+						{#if item.id === 'messages' && liveUnconfirmedCount > 0}
 							<span
 								class="absolute -top-1.5 -right-1.5 flex size-2.5 rounded-full bg-amber-500 ring-2 ring-background animate-pulse"
 							></span>
@@ -344,12 +400,12 @@
 					</div>
 					{#if !isCollapsed}
 						<span class="truncate flex-1">{item.label}</span>
-						{#if item.id === 'messages' && unconfirmedOrdersCount > 0}
+						{#if item.id === 'messages' && liveUnconfirmedCount > 0}
 							<span
 								class="ml-auto inline-flex items-center justify-center rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold text-[10px] px-1.5 py-0.5"
-								title={`${unconfirmedOrdersCount} pedido${unconfirmedOrdersCount > 1 ? 's' : ''} por confirmar`}
+								title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar`}
 							>
-								{unconfirmedOrdersCount}
+								{liveUnconfirmedCount}
 							</span>
 						{/if}
 					{/if}
@@ -522,7 +578,7 @@
 							: 'group-hover:bg-muted/60'}"
 					>
 						<Icon class="size-4.5 shrink-0" />
-						{#if item.id === 'messages' && unconfirmedOrdersCount > 0}
+						{#if item.id === 'messages' && liveUnconfirmedCount > 0}
 							<span
 								class="absolute top-0.5 right-1.5 flex size-2 rounded-full bg-amber-500 ring-2 ring-background animate-pulse"
 							></span>
@@ -582,7 +638,7 @@
 							: 'group-hover:bg-muted/60'}"
 					>
 						<Icon class="size-4.5 shrink-0" />
-						{#if item.id === 'messages' && unconfirmedOrdersCount > 0}
+						{#if item.id === 'messages' && liveUnconfirmedCount > 0}
 							<span
 								class="absolute top-0.5 right-1.5 flex size-2 rounded-full bg-amber-500 ring-2 ring-background animate-pulse"
 							></span>

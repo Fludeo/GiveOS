@@ -171,11 +171,8 @@
 				const msg = payload.message as WhatsAppMessage;
 				if (!messages.some((m) => m.id === msg.id)) {
 					messages = [msg, ...messages];
-					if (!msg.fromMe) {
-						toast.info(`Nuevo WhatsApp de ${msg.senderName}`, msg.text);
-						if (!selectedRecipient) {
-							selectedRecipient = msg.from;
-						}
+					if (!msg.fromMe && !selectedRecipient) {
+						selectedRecipient = msg.from;
 					}
 				}
 			} catch (_) {}
@@ -208,29 +205,32 @@
 					proofSubmittedPhones = { ...proofSubmittedPhones };
 				}
 				showOrderPanel = true;
-				// Alerta sonora distintiva (doble tono) para diferenciar atención humana de un mensaje normal
-				try {
-					const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-					if (AudioCtx) {
-						const ctx = new AudioCtx();
-						[660, 880].forEach((freq, idx) => {
-							const osc = ctx.createOscillator();
-							const gain = ctx.createGain();
-							osc.type = 'sine';
-							osc.frequency.value = freq;
-							gain.gain.value = 0.08;
-							osc.connect(gain);
-							gain.connect(ctx.destination);
-							const start = ctx.currentTime + idx * 0.14;
-							osc.start(start);
-							osc.stop(start + 0.12);
-						});
+			} catch (_) {}
+		});
+
+		es.addEventListener('whatsapp:order_resolved', (e) => {
+			try {
+				const payload = JSON.parse(e.data);
+				const resolvedOrderId = payload.orderId;
+				if (resolvedOrderId) {
+					unconfirmedOrders = unconfirmedOrders.filter((o: any) => o.id !== resolvedOrderId);
+					if (selectedOrderToConfirm?.id === resolvedOrderId) {
+						showConfirmOrderModal = false;
+						selectedOrderToConfirm = null;
 					}
-				} catch (_) {}
-				toast.warning(
-					'Atención humana requerida · Comprobante recibido',
-					`El cliente ${rawPhone} envió su comprobante. El pedido está listo para verificar y confirmar.`
-				);
+					if (selectedOrderToReject?.id === resolvedOrderId) {
+						showRejectOrderModal = false;
+						selectedOrderToReject = null;
+					}
+				}
+				if (payload.phone) {
+					const rawPhone = String(payload.phone);
+					const clean = rawPhone.replace(/\D/g, '') || rawPhone;
+					if (proofSubmittedPhones[clean]) {
+						delete proofSubmittedPhones[clean];
+						proofSubmittedPhones = { ...proofSubmittedPhones };
+					}
+				}
 			} catch (_) {}
 		});
 

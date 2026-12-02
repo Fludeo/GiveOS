@@ -116,6 +116,13 @@ export type RealtimeChatEvent =
 			phone: string;
 			botPaused: boolean;
 			botPausedAt?: string | null;
+	  }
+	| {
+			type: 'whatsapp:order_resolved';
+			businessId: string;
+			orderId: string;
+			status: 'pending' | 'cancelled';
+			phone?: string | null;
 	  };
 
 /**

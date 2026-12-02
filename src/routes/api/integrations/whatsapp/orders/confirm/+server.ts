@@ -31,8 +31,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const payment = typeof paidAmount === 'number' && paidAmount >= 0 ? paidAmount : order.totalAmount;
 	const paymentStatus = payment >= order.totalAmount ? ('paid' as const) : ('partially_paid' as const);
 
-	// Actualizar pedido a confirmado (status: 'pending' en el Loop Comercial) y registrar pago
-	await db
+	// Actualización atómica e idempotente: solo transiciona si sigue en estado 'unconfirmed'
+	const updatedRows = await db
 		.update(orders)
 		.set({
 			status: 'pending',
@@ -40,12 +40,51 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			paidAmount: payment,
 			updatedAt: new Date()
 		})
-		.where(eq(orders.id, orderId));
+		.where(
+			and(
+				eq(orders.id, orderId),
+				eq(orders.businessId, businessId),
+				eq(orders.status, 'unconfirmed')
+			)
+		)
+		.returning({ id: orders.id });
+
+	const { chatService } = getServices();
+	const customerContact = order.transactionId?.trim();
+
+	if (updatedRows.length === 0) {
+		// Ya fue confirmada o rechazada en otro dispositivo: no reenviar mensaje ni duplicar acción
+		chatService.broadcast(businessId, {
+			type: 'whatsapp:order_resolved',
+			businessId,
+			orderId: order.id,
+			status: order.status === 'cancelled' ? 'cancelled' : 'pending',
+			phone: customerContact || null
+		});
+		return json({
+			success: true,
+			alreadyResolved: true,
+			order: {
+				id: order.id,
+				orderNumber: order.orderNumber,
+				status: order.status,
+				paymentStatus: order.paymentStatus,
+				paidAmount: order.paidAmount
+			}
+		});
+	}
+
+	// Sincronizar todos los dispositivos abiertos inmediatamente
+	chatService.broadcast(businessId, {
+		type: 'whatsapp:order_resolved',
+		businessId,
+		orderId: order.id,
+		status: 'pending',
+		phone: customerContact || null
+	});
 
 	// Notificar al cliente por el canal de mensajería activo si hay un contacto registrado
-	const customerContact = order.transactionId?.trim();
 	if (customerContact && sendWhatsApp) {
-		const { chatService } = getServices();
 		const currency = '$';
 		const msg = `¡Hola ${order.customerName}! 🎉 Confirmamos el pago de ${currency}${payment.toLocaleString('es-AR')} para tu pedido #${order.orderNumber}. Ya está agendado e ingresó al horno/producción. ¡Muchas gracias por tu compra! 🍰`;
 		chatService.sendMessage(businessId, customerContact, msg, channel).catch((err) => {

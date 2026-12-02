@@ -9,7 +9,7 @@ export async function confirmOrderAction({ request, locals, url }: RequestEvent)
 		String(formData.get('businessId') ?? '') || url.searchParams.get('business');
 	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
 
-	const { orderService } = getServices();
+	const { orderService, chatService } = getServices();
 	const orderId = String(formData.get('orderId') ?? '');
 	const paidAmountRaw = formData.get('paidAmount');
 	const paidAmount =
@@ -20,6 +20,13 @@ export async function confirmOrderAction({ request, locals, url }: RequestEvent)
 		const updated = await orderService.confirmOrder(activeBusiness.id, orderId, {
 			paidAmount,
 			transactionId
+		});
+		chatService.broadcast(activeBusiness.id, {
+			type: 'whatsapp:order_resolved',
+			businessId: activeBusiness.id,
+			orderId: updated.id,
+			status: 'pending',
+			phone: updated.transactionId || null
 		});
 		return {
 			success: true,
