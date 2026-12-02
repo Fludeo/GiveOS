@@ -45,6 +45,9 @@ export interface BusinessSettings {
 			catalogMode?: 'all' | 'selected';
 			allowedProductIds?: string[];
 			paymentInstructions?: string;
+			toneLevel?: 1 | 2 | 3 | 4;
+			useEmojis?: boolean;
+			customRules?: string;
 			aiProvider?: 'ollama' | 'gemini';
 			updatedAt?: string;
 		};

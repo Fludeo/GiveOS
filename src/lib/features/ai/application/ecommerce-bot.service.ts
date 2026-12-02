@@ -12,12 +12,15 @@ import type {
 	MessagingChannelId
 } from '#lib/features/messaging/domain/chat.entity';
 
-import type { BotSettingsConfig } from '../domain/bot-config.entity';
+import type { BotSettingsConfig, BotToneLevel } from '../domain/bot-config.entity';
 import {
 	buildBotSystemPrompt,
+	buildBusinessContextBlock,
 	DEFAULT_BOT_CONFIG,
-	DEFAULT_BOT_PROMPT
+	DEFAULT_BOT_PROMPT,
+	GLOBAL_BOT_SYSTEM_PROMPT
 } from '../domain/bot-config.entity';
+import { normalizeBotMarkdown } from '../domain/bot-message-formatter';
 import {
 	isPromptExtractionAttempt,
 	getSafeGuardRefusal,
@@ -469,6 +472,7 @@ export class EcommerceBotService {
 			where: eq(businesses.id, params.businessId)
 		});
 		const currency = business?.settings?.currencySymbol || '$';
+		const useEmojis = business?.settings?.integrations?.bot?.useEmojis === true;
 		const displayName = draftData.customerName || params.customerName || '';
 
 		return {
@@ -478,7 +482,10 @@ export class EcommerceBotService {
 				orderNumber: created.orderNumber,
 				totalAmount: created.totalAmount
 			},
-			replyText: `¡Muchas gracias${displayName ? ` ${displayName}` : ''}! ✨ Recibimos tu comprobante y registramos tu pedido **#${created.orderNumber}** por **${currency}${created.totalAmount.toLocaleString('es-AR')}**. Un encargado humano ya fue notificado para verificar el pago y confirmarlo a la brevedad.`
+			replyText: normalizeBotMarkdown(
+				`¡Muchas gracias${displayName ? ` ${displayName}` : ''}! Recibimos tu comprobante y registramos tu pedido **#${created.orderNumber}** por **${currency}${created.totalAmount.toLocaleString('es-AR')}**. Un encargado verificará el pago para confirmarlo a la brevedad.`,
+				{ useEmojis }
+			)
 		};
 	}
 
@@ -492,6 +499,18 @@ export class EcommerceBotService {
 		});
 
 		const botConfig = business?.settings?.integrations?.bot;
+		const toneLevel: BotToneLevel =
+			botConfig?.toneLevel === 1 ||
+			botConfig?.toneLevel === 2 ||
+			botConfig?.toneLevel === 3 ||
+			botConfig?.toneLevel === 4
+				? botConfig.toneLevel
+				: 2;
+		const useEmojis = botConfig?.useEmojis === true;
+		const temperature = toneLevel >= 3 ? 0.0 : 0.05;
+		const maxOutputTokens = 320;
+		const topP = 0.8;
+
 		const isLocalDev = process.env.NODE_ENV !== 'production';
 		const resolvedProviderOverride: AiProviderType | undefined = isLocalDev
 			? input.aiProvider || botConfig?.aiProvider
@@ -507,7 +526,7 @@ export class EcommerceBotService {
 				`[EcommerceBotService] Intento de extracción de System Prompt bloqueado para ${input.customerPhone}`
 			);
 			return {
-				replyText: getSafeGuardRefusal(businessName)
+				replyText: normalizeBotMarkdown(getSafeGuardRefusal(businessName), { useEmojis })
 			};
 		}
 
@@ -520,28 +539,28 @@ export class EcommerceBotService {
 				customerName: input.customerName
 			});
 			return {
-				replyText: finalized.replyText,
+				replyText: normalizeBotMarkdown(finalized.replyText, { useEmojis }),
 				toolExecuted: finalized.fromDraft ? 'finalize_order_draft' : undefined,
 				orderCreated: finalized.orderCreated
 			};
 		}
 
-		const savedPrompt = botConfig?.systemPrompt?.trim();
 		const paymentInstructions = botConfig?.paymentInstructions?.trim() || '';
-		let systemPrompt =
-			input.customSystemPrompt?.trim() ||
-			savedPrompt ||
-			buildBotSystemPrompt({
-				name: businessName,
-				description: business?.description,
-				openingHours: business?.openingHours,
-				currencySymbol: currency,
-				paymentInstructions
-			});
+		const customRules = botConfig?.customRules?.trim() || '';
 
-		if (paymentInstructions && !systemPrompt.includes(paymentInstructions)) {
-			systemPrompt += `\n\nDATOS DE PAGO / SEÑA DEL NEGOCIO:\n${paymentInstructions}`;
-		}
+		// System prompt GLOBAL 100% estático (reutiliza un único cache global en Gemini y Ollama entre todos los negocios)
+		// Solo se sobreescribe si /chat-test envía explícitamente un customSystemPrompt distinto al global
+		const systemPrompt = input.customSystemPrompt?.trim() || GLOBAL_BOT_SYSTEM_PROMPT;
+		const businessContextBlock = buildBusinessContextBlock({
+			name: businessName,
+			description: business?.description,
+			openingHours: business?.openingHours,
+			currencySymbol: currency,
+			paymentInstructions,
+			toneLevel,
+			useEmojis,
+			customRules
+		});
 
 		// Calcular fecha/hora del mensaje actual (se adjunta solo al último mensaje del usuario para no invalidar el KV-cache del systemPrompt)
 		const tz = business?.settings?.timezone || 'America/Argentina/Buenos_Aires';
@@ -589,6 +608,11 @@ export class EcommerceBotService {
 		const userMessageWithTime = `[Fecha/hora actual: ${humanNow} (${isoToday})]${staleDraftHint}\n${input.messageText}`;
 		const messages: AiMessage[] = [
 			{ role: 'system', content: systemPrompt },
+			{ role: 'user', content: businessContextBlock },
+			{
+				role: 'assistant',
+				content: 'Entendido. Aplicaré el contexto, el tono, las reglas de brevedad y el formato de este negocio.'
+			},
 			...input.chatHistory.map((h) => ({
 				role: (h.role === 'assistant' ? 'assistant' : 'user') as any,
 				content: h.text
@@ -596,11 +620,13 @@ export class EcommerceBotService {
 			{ role: 'user', content: userMessageWithTime }
 		];
 
-		// 3. Ejecutar primera llamada al modelo
+		// 3. Ejecutar primera llamada al modelo (parámetros deterministas y concisos)
 		const response = await aiProvider.chat({
 			messages,
 			tools: this.tools,
-			temperature: 0.1
+			temperature,
+			topP,
+			maxOutputTokens
 		});
 
 		let toolExecuted: string | undefined = undefined;
@@ -837,14 +863,16 @@ export class EcommerceBotService {
 			try {
 				const secondResponse = await aiProvider.chat({
 					messages,
-					temperature: 0.2
+					temperature,
+					topP,
+					maxOutputTokens
 				});
 				finalReply = secondResponse.content?.trim() || '';
 			} catch (secondErr) {
 				console.error('[EcommerceBotService] Error en respuesta de síntesis tras tool call:', secondErr);
 			}
 
-			// Fallback determinista si el modelo no produjo texto o repitió placeholders
+			// Fallback determinista estandarizado si el modelo no produjo texto o repitió placeholders
 			if (
 				!finalReply ||
 				finalReply.includes('[Ejecutando') ||
@@ -857,15 +885,15 @@ export class EcommerceBotService {
 							const list = prods
 								.map(
 									(p) =>
-										`🎂 *${p.nombre}* (${p.codigo}): ${p.precio}${p.descripcion ? ` - ${p.descripcion}` : ''}`
+										`- **${p.nombre}** — ${p.precio}${p.descripcion ? ` (${p.descripcion})` : ''}`
 								)
 								.join('\n');
-							finalReply = `¡Hola! Con mucho gusto, aquí tienes nuestros productos disponibles:\n\n${list}\n\n¿Cuál te gustaría pedir o sobre cuál te gustaría más información? 😊`;
+							finalReply = `**Catálogo disponible:**\n${list}\n\n¿Qué producto te gustaría encargar?`;
 						} else {
-							finalReply = 'Por el momento no tenemos productos activos en el catálogo. ¡Consúltanos más tarde!';
+							finalReply = 'Por el momento no tenemos productos activos en el catálogo.';
 						}
 					} catch {
-						finalReply = 'Aquí tienes nuestro catálogo de productos disponibles. ¿Cuál te gustaría pedir?';
+						finalReply = '¿Qué producto te gustaría consultar o encargar?';
 					}
 				} else if (
 					toolCall.name === 'upsert_order_draft' ||
@@ -874,18 +902,18 @@ export class EcommerceBotService {
 					try {
 						const parsed = JSON.parse(toolResultContent);
 						if (parsed?.readyForPayment) {
-							finalReply = `¡Perfecto! Ya tenemos tu pedido armado por un total estimado de *${parsed.estimatedTotal}*.${parsed.paymentInstructions ? `\n\n${parsed.paymentInstructions}` : ''}\n\nCuando realices el pago, responde *"comprobante"* para que un encargado lo verifique y confirme tu pedido.`;
+							finalReply = `**Resumen de tu pedido:**\n**Total estimado:** ${parsed.estimatedTotal}${parsed.paymentInstructions ? `\n${parsed.paymentInstructions}` : ''}\n\nCuando realices el pago, responde **"comprobante"** para confirmar tu pedido.`;
 						} else if (Array.isArray(parsed?.missingFields) && parsed.missingFields.length > 0) {
-							finalReply = `¡Anotado! Para terminar de armar tu pedido, me faltaría saber: ${parsed.missingFields[0]}.`;
+							finalReply = `Anotado. Para completar tu pedido, ¿me indicas ${parsed.missingFields[0]}?`;
 						}
 					} catch {
-						finalReply = '¡Anotado! Seguimos armando tu pedido.';
+						finalReply = 'Anotado. Seguimos armando tu pedido.';
 					}
 				}
 			}
 
 			return {
-				replyText: sanitizeBotOutput(finalReply, businessName),
+				replyText: normalizeBotMarkdown(sanitizeBotOutput(finalReply, businessName), { useEmojis }),
 				toolExecuted,
 				toolArgs: toolCall.arguments,
 				toolResult: toolResultContent,
@@ -894,7 +922,9 @@ export class EcommerceBotService {
 		}
 
 		return {
-			replyText: sanitizeBotOutput(response.content, businessName),
+			replyText: normalizeBotMarkdown(sanitizeBotOutput(response.content, businessName), {
+				useEmojis
+			}),
 			toolExecuted,
 			orderCreated
 		};

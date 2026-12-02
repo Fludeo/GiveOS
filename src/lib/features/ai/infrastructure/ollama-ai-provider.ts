@@ -28,7 +28,13 @@ export class OllamaAiProvider implements AiProvider {
 
 		// 1. Si no hay herramientas requeridas, ejecutar llamada estándar
 		if (!request.tools || request.tools.length === 0) {
-			return this.executeStandardChat(endpoint, request.messages, request.temperature);
+			return this.executeStandardChat(
+				endpoint,
+				request.messages,
+				request.temperature,
+				request.topP,
+				request.maxOutputTokens
+			);
 		}
 
 		// 2. Si hay herramientas, intentar primero llamada nativa con el flag 'tools'
@@ -44,8 +50,14 @@ export class OllamaAiProvider implements AiProvider {
 	private async executeStandardChat(
 		endpoint: string,
 		messages: AiMessage[],
-		temperature = 0.2
+		temperature = 0.2,
+		topP?: number,
+		maxOutputTokens?: number
 	): Promise<AiChatResponse> {
+		const options: Record<string, any> = { temperature, num_ctx: 8192 };
+		if (typeof topP === 'number') options.top_p = topP;
+		if (typeof maxOutputTokens === 'number') options.num_predict = maxOutputTokens;
+
 		const res = await fetch(endpoint, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
@@ -57,7 +69,7 @@ export class OllamaAiProvider implements AiProvider {
 				})),
 				stream: false,
 				keep_alive: '60m',
-				options: { temperature, num_ctx: 8192 }
+				options
 			})
 		});
 
@@ -108,7 +120,14 @@ export class OllamaAiProvider implements AiProvider {
 					})),
 					stream: false,
 					keep_alive: '60m',
-					options: { temperature: request.temperature ?? 0.1, num_ctx: 8192 }
+					options: {
+						temperature: request.temperature ?? 0.1,
+						num_ctx: 8192,
+						...(typeof request.topP === 'number' ? { top_p: request.topP } : {}),
+						...(typeof request.maxOutputTokens === 'number'
+							? { num_predict: request.maxOutputTokens }
+							: {})
+					}
 				})
 			});
 

@@ -12,6 +12,7 @@ import {
 } from '#lib/features/messaging/domain/chat.entity';
 import type { MessagingChannelPort } from '#lib/features/messaging/domain/messaging-channel.port';
 import { DrizzleChatRepository } from '#lib/features/messaging/infrastructure/drizzle-chat.repository';
+import { formatMarkdownForWhatsApp } from '#lib/features/ai/domain/bot-message-formatter';
 import { getZernioClient, isZernioConfigured } from '../infrastructure/zernio-client';
 
 export interface ZernioSandboxStartResult {
@@ -432,6 +433,7 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 		const zernio = getZernioClient();
 		const accountId = wa.zernioAccountId;
 		const cleanPhone = toContact.replace(/\D/g, '');
+		const whatsappFormattedText = formatMarkdownForWhatsApp(text);
 		let conversationId = await this.resolveZernioConversationId(businessId, accountId, toContact);
 		let zernioMessageId: string | undefined;
 
@@ -442,7 +444,7 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 				headers: { 'Idempotency-Key': randomUUID() } as any,
 				body: {
 					accountId,
-					message: text
+					message: whatsappFormattedText
 				} as any
 			});
 

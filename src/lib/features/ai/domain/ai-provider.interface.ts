@@ -39,6 +39,8 @@ export interface AiChatRequest {
 	messages: AiMessage[];
 	tools?: AiTool[];
 	temperature?: number;
+	topP?: number;
+	maxOutputTokens?: number;
 }
 
 export interface AiTokenUsage {

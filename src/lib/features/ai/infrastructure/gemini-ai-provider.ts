@@ -175,11 +175,19 @@ export class GeminiAiProvider implements AiProvider {
 			cachedContentName = await this.getOrSetCachedContent(systemInstruction, toolsConfig);
 		}
 
+		const generationConfig: Record<string, any> = {
+			temperature: request.temperature ?? 0.2
+		};
+		if (typeof request.topP === 'number') {
+			generationConfig.topP = request.topP;
+		}
+		if (typeof request.maxOutputTokens === 'number') {
+			generationConfig.maxOutputTokens = request.maxOutputTokens;
+		}
+
 		const body: Record<string, any> = {
 			contents,
-			generationConfig: {
-				temperature: request.temperature ?? 0.2
-			}
+			generationConfig
 		};
 
 		if (cachedContentName) {

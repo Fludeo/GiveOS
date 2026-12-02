@@ -19,7 +19,9 @@
 	import { toast } from '#lib/components/ui/toast';
 	import type { WhatsAppSessionStatus } from '../domain/whatsapp.entity';
 	import {
+		BOT_TONE_PRESETS,
 		type BotSettingsConfig,
+		type BotToneLevel,
 		buildBotSystemPrompt
 	} from '#lib/features/ai/domain/bot-config.entity';
 
@@ -94,8 +96,16 @@
 	let allowedProductIds = $state<string[]>([]);
 	let productSearch = $state('');
 	let paymentInstructions = $state('');
+	let toneLevel = $state<BotToneLevel>(2);
+	let useEmojis = $state(false);
+	let customRules = $state('');
 	let aiProvider = $state<'ollama' | 'gemini'>('ollama');
 	let isSavingBotSettings = $state(false);
+
+	const activeTonePreset = $derived(BOT_TONE_PRESETS[toneLevel] ?? BOT_TONE_PRESETS[2]);
+	const tonePreviewText = $derived(
+		useEmojis ? activeTonePreset.previewWithEmojis : activeTonePreset.previewWithoutEmojis
+	);
 
 	const filteredCatalogProducts = $derived.by(() => {
 		const q = productSearch.trim().toLowerCase();
@@ -127,6 +137,15 @@
 				? [...initialBotSettings.allowedProductIds]
 				: [];
 			paymentInstructions = initialBotSettings.paymentInstructions || '';
+			toneLevel =
+				initialBotSettings.toneLevel === 1 ||
+				initialBotSettings.toneLevel === 2 ||
+				initialBotSettings.toneLevel === 3 ||
+				initialBotSettings.toneLevel === 4
+					? initialBotSettings.toneLevel
+					: 2;
+			useEmojis = initialBotSettings.useEmojis === true;
+			customRules = initialBotSettings.customRules || '';
 			aiProvider = initialBotSettings.aiProvider || defaultAiProvider;
 		} else {
 			if (!systemPrompt) systemPrompt = defaultSystemPrompt;
@@ -257,10 +276,12 @@
 				body: JSON.stringify({
 					businessId,
 					enabled: botEnabled,
-					systemPrompt,
 					catalogMode,
 					allowedProductIds,
 					paymentInstructions,
+					toneLevel,
+					useEmojis,
+					customRules,
 					...(isLocalDev ? { aiProvider } : {})
 				})
 			});
@@ -278,8 +299,10 @@
 	}
 
 	function resetToDefaults() {
-		systemPrompt = defaultSystemPrompt;
-		toast.info('Prompt restablecido', 'Se cargó la plantilla recomendada de System Prompt.');
+		toneLevel = 2;
+		useEmojis = false;
+		customRules = '';
+		toast.info('Valores restablecidos', 'Se cargaron los valores recomendados de tono y formato.');
 	}
 
 	// Mostrar toast al volver del callback OAuth de Zernio
@@ -656,7 +679,7 @@
 							{/if}
 						</CardTitle>
 						<CardDescription class="text-xs mt-0.5">
-							Define las instrucciones completas del asistente mediante un único System Prompt.
+							Configura qué productos ofrece el asistente, su tono, uso de emojis y datos de pago.
 						</CardDescription>
 					</div>
 				</div>
@@ -758,21 +781,77 @@
 				{/if}
 			</div>
 
-			<!-- 2. Datos de pago / seña -->
-			<div class="space-y-1.5">
-				<label for="bot-payment-instructions" class="text-xs font-bold text-foreground">
-					Datos de pago o seña (opcional)
-				</label>
-				<Input
-					id="bot-payment-instructions"
-					type="text"
-					bind:value={paymentInstructions}
-					placeholder="Ej: Alias: mi.pasteleria.mp · Seña del 50% por transferencia para confirmar"
-					class="h-9 text-xs"
-				/>
-				<p class="text-[11px] text-muted-foreground">
-					El bot compartirá estos datos automáticamente al resumir el pedido del cliente.
-				</p>
+			<!-- 2. Personalidad: Slider de Tono + Emojis -->
+			<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+				<div class="space-y-3 p-4 rounded-xl border border-border bg-muted/20">
+					<div class="flex items-center justify-between gap-2">
+						<div>
+							<p class="text-xs font-bold text-foreground">Tono de conversación</p>
+							<p class="text-[11px] text-muted-foreground">{activeTonePreset.description}</p>
+						</div>
+						<Badge variant="outline" class="text-[10px] font-semibold shrink-0 border-primary/30 bg-primary/10 text-primary">
+							{activeTonePreset.label}
+						</Badge>
+					</div>
+
+					<div class="space-y-1.5">
+						<input
+							id="bot-tone-slider"
+							type="range"
+							min="1"
+							max="4"
+							step="1"
+							value={toneLevel}
+							oninput={(e) => {
+								const v = Number((e.currentTarget as HTMLInputElement).value);
+								if (v === 1 || v === 2 || v === 3 || v === 4) toneLevel = v;
+							}}
+							class="w-full accent-primary cursor-pointer"
+							aria-label="Nivel de tono del bot"
+						/>
+						<div class="flex justify-between text-[10px] text-muted-foreground font-medium px-0.5">
+							<span>Amigable</span>
+							<span>Natural</span>
+							<span>Neutral</span>
+							<span>Formal</span>
+						</div>
+					</div>
+
+					<div class="rounded-lg border border-border bg-background px-3 py-2 text-[11px] text-foreground/90 italic">
+						"{tonePreviewText}"
+					</div>
+				</div>
+
+				<div class="flex flex-col justify-between gap-3 p-4 rounded-xl border border-border bg-muted/20">
+					<div class="flex items-start justify-between gap-3">
+						<div class="space-y-1">
+							<p class="text-xs font-bold text-foreground">Usar emojis e íconos</p>
+							<p class="text-[11px] text-muted-foreground leading-relaxed">
+								{useEmojis
+									? 'El bot podrá incluir como máximo 1 emoji sutil por mensaje.'
+									: 'El bot responderá únicamente con texto limpio y negritas, sin ningún emoji.'}
+							</p>
+						</div>
+						<Switch
+							checked={useEmojis}
+							onCheckedChange={(checked) => (useEmojis = checked)}
+							aria-label="Activar o desactivar emojis en el bot"
+						/>
+					</div>
+
+					<div class="space-y-1.5 pt-2 border-t border-border">
+						<label for="bot-payment-instructions" class="text-xs font-bold text-foreground">
+							Datos de pago o seña (opcional)
+						</label>
+						<Input
+							id="bot-payment-instructions"
+							type="text"
+							bind:value={paymentInstructions}
+							placeholder="Ej: Alias: mi.pasteleria.mp · Seña del 50%"
+							class="h-8.5 text-xs bg-background"
+						/>
+					</div>
+				</div>
 			</div>
 
 			<!-- 3. Switch de proveedor IA (solo en entorno local) -->
@@ -807,19 +886,22 @@
 				</div>
 			{/if}
 
-			<!-- 4. System Prompt avanzado -->
-			<div class="space-y-2">
-				<label for="bot-system-prompt-input" class="text-xs font-bold text-foreground flex items-center gap-1.5">
+			<!-- 4. Reglas o aclaraciones adicionales cortas (sin romper el cache global del prompt) -->
+			<div class="space-y-1.5">
+				<label for="bot-custom-rules-input" class="text-xs font-bold text-foreground flex items-center gap-1.5">
 					<Sparkles class="size-3.5 text-primary" />
-					<span>Instrucciones del asistente (avanzado)</span>
+					<span>Reglas o aclaraciones adicionales (opcional)</span>
 				</label>
 				<textarea
-					id="bot-system-prompt-input"
-					bind:value={systemPrompt}
-					rows="12"
-					class="w-full rounded-xl border border-input bg-background p-3.5 text-xs font-mono leading-relaxed placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring resize-y"
-					placeholder="Escribe aquí las instrucciones del sistema para el bot..."
+					id="bot-custom-rules-input"
+					bind:value={customRules}
+					rows="3"
+					class="w-full rounded-xl border border-input bg-background p-3 text-xs leading-relaxed placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring resize-y"
+					placeholder="Ej: Pedidos con al menos 24 hs de anticipación. No hacemos envíos los domingos. Venta mayorista mínimo 10 unidades."
 				></textarea>
+				<p class="text-[11px] text-muted-foreground">
+					Agrega condiciones específicas de tu comercio en frases cortas. El flujo de toma de pedidos y el formato de mensajes se mantienen estandarizados automáticamente.
+				</p>
 			</div>
 
 			<!-- BOTONES DE ACCIÓN -->
@@ -832,7 +914,7 @@
 					onclick={resetToDefaults}
 				>
 					<RotateCcw class="size-3.5" />
-					<span>Restablecer prompt por defecto</span>
+					<span>Restablecer valores</span>
 				</Button>
 
 				<div class="flex items-center gap-2 w-full sm:w-auto order-1 sm:order-2">
@@ -848,7 +930,7 @@
 							<span>Guardando...</span>
 						{:else}
 							<Check class="size-3.5" />
-							<span>Guardar System Prompt</span>
+							<span>Guardar configuración</span>
 						{/if}
 					</Button>
 				</div>

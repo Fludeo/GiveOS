@@ -9,10 +9,12 @@ function escapeHtml(text: string): string {
 
 function renderInlineMarkdown(escapedLine: string): string {
 	return escapedLine
+		.replace(/\*{3,}([^*\n]+?)\*{3,}/g, '**$1**')
+		.replace(/(^|\s)\*{2,}(?=\s|$)/g, '$1')
 		.replace(/`([^`]+)`/g, '<code class="rounded bg-muted px-1 py-0.5 font-mono text-[12px]">$1</code>')
 		.replace(/\*\*([^*]+)\*\*/g, '<strong class="font-semibold">$1</strong>')
 		.replace(/__([^_]+)__/g, '<strong class="font-semibold">$1</strong>')
-		.replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<em>$2</em>');
+		.replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<strong class="font-semibold">$2</strong>');
 }
 
 /**

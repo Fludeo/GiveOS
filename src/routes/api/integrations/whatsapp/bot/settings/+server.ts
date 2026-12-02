@@ -3,7 +3,10 @@ import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import { getDb } from '#lib/server/db/index';
 import { businesses } from '#lib/server/db/schema';
 import { eq } from 'drizzle-orm';
-import { buildBotSystemPrompt } from '#lib/features/ai/domain/bot-config.entity';
+import {
+	GLOBAL_BOT_SYSTEM_PROMPT,
+	type BotToneLevel
+} from '#lib/features/ai/domain/bot-config.entity';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!locals.user) {
@@ -18,6 +21,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		catalogMode,
 		allowedProductIds,
 		paymentInstructions,
+		toneLevel,
+		useEmojis,
+		customRules,
 		aiProvider
 	} = body;
 
@@ -45,13 +51,16 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			? paymentInstructions.trim()
 			: existingBot.paymentInstructions || '';
 
-	const defaultPrompt = buildBotSystemPrompt({
-		name: existing.name,
-		description: existing.description,
-		openingHours: existing.openingHours,
-		currencySymbol: currentSettings.currencySymbol || '$',
-		paymentInstructions: nextPaymentInstructions
-	});
+	const nextToneLevel: BotToneLevel =
+		toneLevel === 1 || toneLevel === 2 || toneLevel === 3 || toneLevel === 4
+			? toneLevel
+			: (existingBot.toneLevel ?? 2);
+
+	const nextUseEmojis =
+		typeof useEmojis === 'boolean' ? useEmojis : (existingBot.useEmojis ?? false);
+
+	const nextCustomRules =
+		typeof customRules === 'string' ? customRules.trim() : existingBot.customRules || '';
 
 	const isLocalDev = process.env.NODE_ENV !== 'production';
 	const nextAiProvider =
@@ -64,7 +73,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		systemPrompt:
 			typeof systemPrompt === 'string' && systemPrompt.trim()
 				? systemPrompt.trim()
-				: existingBot.systemPrompt || defaultPrompt,
+				: existingBot.systemPrompt || GLOBAL_BOT_SYSTEM_PROMPT,
 		catalogMode:
 			catalogMode === 'selected' || catalogMode === 'all'
 				? catalogMode
@@ -73,6 +82,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			? allowedProductIds.filter((id): id is string => typeof id === 'string')
 			: existingBot.allowedProductIds || [],
 		paymentInstructions: nextPaymentInstructions,
+		toneLevel: nextToneLevel,
+		useEmojis: nextUseEmojis,
+		customRules: nextCustomRules,
 		...(nextAiProvider ? { aiProvider: nextAiProvider } : {}),
 		updatedAt: new Date().toISOString()
 	};
