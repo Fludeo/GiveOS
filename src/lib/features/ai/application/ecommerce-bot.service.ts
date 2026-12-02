@@ -2,8 +2,9 @@ import { getServices } from '#lib/server/container';
 import { getAiProvider, type AiProviderType } from './ai-provider-factory';
 import type { AiMessage, AiTool } from '../domain/ai-provider.interface';
 import { getDb } from '#lib/server/db/index';
-import { businesses, salesProducts, orders, drafts } from '#lib/server/db/schema';
+import { businesses, salesProducts, orders, orderItems, drafts } from '#lib/server/db/schema';
 import { eq, and, desc } from 'drizzle-orm';
+import { formatSmartDateTime } from '#lib/utils/format-date';
 import { getChatService } from '#lib/features/messaging/application/chat.service';
 import type {
 	ChatOrderDraftItem,
@@ -63,6 +64,16 @@ export function isPaymentProofMessage(text: string): boolean {
 		normalized.includes('ya pague')
 	);
 }
+
+const DRAFT_EXPIRE_MS = 24 * 60 * 60 * 1000; // 24 horas: caduca automáticamente
+const DRAFT_STALE_PROMPT_MS = 4 * 60 * 60 * 1000; // 4 horas: pregunta si desea retomar
+
+const ORDER_STATUS_ES: Record<string, string> = {
+	unconfirmed: 'Pendiente de confirmación de pago (en revisión por un encargado)',
+	pending: 'Confirmado / En producción',
+	completed: 'Completado / Entregado',
+	cancelled: 'Cancelado / Rechazado'
+};
 
 export class EcommerceBotService {
 	private getDraftSessionId(channel: MessagingChannelId, customerPhone: string): string {
@@ -139,15 +150,59 @@ export class EcommerceBotService {
 			orderBy: [desc(drafts.updatedAt)]
 		});
 
+		const nowMs = Date.now();
 		const results: ChatOrderDraftSummary[] = [];
 		for (const d of activeDrafts) {
 			if (!d.sessionId?.startsWith('bot:')) continue;
+			// Expiración automática lazy tras 24h sin actividad
+			const updatedMs = d.updatedAt instanceof Date ? d.updatedAt.getTime() : 0;
+			if (updatedMs > 0 && nowMs - updatedMs > DRAFT_EXPIRE_MS) {
+				await db
+					.update(drafts)
+					.set({ status: 'discarded', updatedAt: new Date() })
+					.where(eq(drafts.id, d.id));
+				continue;
+			}
 			const summary = this.buildDraftSummaryFromRecord(d as any);
 			if (summary && summary.phone) {
 				results.push(summary);
 			}
 		}
 		return results;
+	}
+
+	/**
+	 * Busca el borrador activo del cliente, caducándolo automáticamente si superó 24h sin actividad.
+	 */
+	private async getFreshActiveDraft(
+		businessId: string,
+		sessionId: string
+	): Promise<{ draft: any | null; isStale: boolean; ageHours: number }> {
+		const db = getDb();
+		const active = await db.query.drafts.findFirst({
+			where: and(
+				eq(drafts.businessId, businessId),
+				eq(drafts.sessionId, sessionId),
+				eq(drafts.status, 'active')
+			),
+			orderBy: [desc(drafts.updatedAt)]
+		});
+		if (!active) return { draft: null, isStale: false, ageHours: 0 };
+
+		const ageMs = Date.now() - (active.updatedAt instanceof Date ? active.updatedAt.getTime() : 0);
+		if (ageMs > DRAFT_EXPIRE_MS) {
+			await db
+				.update(drafts)
+				.set({ status: 'discarded', updatedAt: new Date() })
+				.where(eq(drafts.id, active.id));
+			return { draft: null, isStale: false, ageHours: 0 };
+		}
+
+		return {
+			draft: active,
+			isStale: ageMs >= DRAFT_STALE_PROMPT_MS,
+			ageHours: Math.max(1, Math.round(ageMs / (60 * 60 * 1000)))
+		};
 	}
 
 	async updateOrderDraft(params: {
@@ -273,6 +328,16 @@ export class EcommerceBotService {
 			name: 'get_business_info',
 			description:
 				'Devuelve información general sobre el negocio: nombre, descripción, horarios de atención y datos de contacto.',
+			parameters: {
+				type: 'object',
+				properties: {},
+				required: []
+			}
+		},
+		{
+			name: 'get_customer_orders',
+			description:
+				'Consulta los últimos pedidos de este cliente (estado actual, fecha de entrega, productos, monto total, monto pagado y saldo pendiente). Úsala cuando el cliente pregunte por el estado de su pedido, su pago o quiera repetir un pedido anterior.',
 			parameters: {
 				type: 'object',
 				properties: {},
@@ -504,8 +569,24 @@ export class EcommerceBotService {
 				? new Set(botConfig.allowedProductIds)
 				: null;
 
-		// 2. Construir historial de mensajes (prefijo 100% estable; fecha/hora exacta solo en el último mensaje)
-		const userMessageWithTime = `[Fecha/hora actual: ${humanNow} (${isoToday})]\n${input.messageText}`;
+		// 2. Construir historial de mensajes (prefijo 100% estable; fecha/hora exacta + nota de draft tibio solo en el último mensaje)
+		const activeChannel = input.channel || 'whatsapp';
+		const sessionIdForDraft = this.getDraftSessionId(activeChannel, input.customerPhone);
+		const freshDraftInfo = await this.getFreshActiveDraft(input.businessId, sessionIdForDraft);
+		let staleDraftHint = '';
+		if (freshDraftInfo.draft && freshDraftInfo.isStale) {
+			const summary = this.buildDraftSummaryFromRecord(
+				freshDraftInfo.draft,
+				activeChannel,
+				input.customerPhone
+			);
+			if (summary && summary.items.length > 0) {
+				const itemsDesc = summary.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ');
+				staleDraftHint = `\n[Nota interna: el cliente tiene un borrador abierto hace ${freshDraftInfo.ageHours}h con: ${itemsDesc}. Pregúntale amablemente si desea continuar con ese pedido o armar uno nuevo.]`;
+			}
+		}
+
+		const userMessageWithTime = `[Fecha/hora actual: ${humanNow} (${isoToday})]${staleDraftHint}\n${input.messageText}`;
 		const messages: AiMessage[] = [
 			{ role: 'system', content: systemPrompt },
 			...input.chatHistory.map((h) => ({
@@ -561,6 +642,44 @@ export class EcommerceBotService {
 					moneda: currency,
 					...(paymentInstructions ? { datosPago: paymentInstructions } : {})
 				});
+			} else if (toolCall.name === 'get_customer_orders') {
+				const customerOrders = await db.query.orders.findMany({
+					where: and(
+						eq(orders.businessId, input.businessId),
+						eq(orders.transactionId, input.customerPhone)
+					),
+					orderBy: [desc(orders.createdAt)],
+					limit: 5
+				});
+
+				if (customerOrders.length === 0) {
+					toolResultContent = JSON.stringify({
+						pedidos: [],
+						mensaje: 'Este cliente no tiene pedidos registrados todavía.'
+					});
+				} else {
+					const enriched = await Promise.all(
+						customerOrders.map(async (ord) => {
+							const ordItems = await db.query.orderItems.findMany({
+								where: eq(orderItems.orderId, ord.id)
+							});
+							const balance = Math.max(0, (ord.totalAmount || 0) - (ord.paidAmount || 0));
+							return {
+								numero: ord.orderNumber,
+								estado: ORDER_STATUS_ES[ord.status] || ord.status,
+								entrega: formatSmartDateTime(ord.deliveryDate),
+								productos: ordItems.map((i) => `${i.quantity}x ${i.productName}`),
+								total: `${currency}${(ord.totalAmount || 0).toLocaleString('es-AR')}`,
+								pagado: `${currency}${(ord.paidAmount || 0).toLocaleString('es-AR')}`,
+								saldoPendiente:
+									ord.status === 'cancelled'
+										? `${currency}0`
+										: `${currency}${balance.toLocaleString('es-AR')}`
+							};
+						})
+					);
+					toolResultContent = JSON.stringify({ pedidos: enriched });
+				}
 			} else if (
 				toolCall.name === 'upsert_order_draft' ||
 				toolCall.name === 'create_unconfirmed_order'

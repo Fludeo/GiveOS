@@ -121,7 +121,9 @@ export type RealtimeChatEvent =
 			type: 'whatsapp:order_resolved';
 			businessId: string;
 			orderId: string;
-			status: 'pending' | 'cancelled';
+			status: 'pending' | 'cancelled' | 'completed';
+			paidAmount?: number;
+			paymentStatus?: 'pending' | 'partially_paid' | 'paid';
 			phone?: string | null;
 	  };
 

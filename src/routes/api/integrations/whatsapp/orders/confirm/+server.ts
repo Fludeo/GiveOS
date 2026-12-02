@@ -53,25 +53,55 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const customerContact = order.transactionId?.trim();
 
 	if (updatedRows.length === 0) {
-		// Ya fue confirmada o rechazada en otro dispositivo: no reenviar mensaje ni duplicar acción
 		chatService.broadcast(businessId, {
 			type: 'whatsapp:order_resolved',
 			businessId,
 			orderId: order.id,
-			status: order.status === 'cancelled' ? 'cancelled' : 'pending',
+			status:
+				order.status === 'cancelled'
+					? 'cancelled'
+					: order.status === 'completed'
+						? 'completed'
+						: 'pending',
+			paidAmount: order.paidAmount,
+			paymentStatus: order.paymentStatus,
 			phone: customerContact || null
 		});
-		return json({
-			success: true,
-			alreadyResolved: true,
-			order: {
-				id: order.id,
-				orderNumber: order.orderNumber,
-				status: order.status,
-				paymentStatus: order.paymentStatus,
-				paidAmount: order.paidAmount
-			}
-		});
+
+		// Mismo estado y mismo monto => idempotente (200 OK)
+		if (order.status === 'pending' && Math.abs((order.paidAmount ?? 0) - payment) < 0.01) {
+			return json({
+				success: true,
+				alreadyResolved: true,
+				order: {
+					id: order.id,
+					orderNumber: order.orderNumber,
+					status: order.status,
+					paymentStatus: order.paymentStatus,
+					paidAmount: order.paidAmount
+				}
+			});
+		}
+
+		// Estado opuesto o monto distinto => 409 Conflict con detalle real
+		const conflictMsg =
+			order.status === 'cancelled'
+				? `Este pedido (#${order.orderNumber}) ya fue rechazado/cancelado en otro dispositivo.`
+				: `Este pedido (#${order.orderNumber}) ya fue confirmado en otro dispositivo con un pago de $${(order.paidAmount ?? 0).toLocaleString('es-AR')}.`;
+		return json(
+			{
+				error: conflictMsg,
+				conflict: true,
+				order: {
+					id: order.id,
+					orderNumber: order.orderNumber,
+					status: order.status,
+					paymentStatus: order.paymentStatus,
+					paidAmount: order.paidAmount
+				}
+			},
+			{ status: 409 }
+		);
 	}
 
 	// Sincronizar todos los dispositivos abiertos inmediatamente
@@ -80,6 +110,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		businessId,
 		orderId: order.id,
 		status: 'pending',
+		paidAmount: payment,
+		paymentStatus,
 		phone: customerContact || null
 	});
 

@@ -53,16 +53,36 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			type: 'whatsapp:order_resolved',
 			businessId,
 			orderId: order.id,
-			status: order.status === 'cancelled' ? 'cancelled' : 'pending',
+			status:
+				order.status === 'cancelled'
+					? 'cancelled'
+					: order.status === 'completed'
+						? 'completed'
+						: 'pending',
+			paidAmount: order.paidAmount,
+			paymentStatus: order.paymentStatus,
 			phone: customerContact || null
 		});
-		return json({
-			success: true,
-			alreadyResolved: true,
-			orderId: order.id,
-			orderNumber: order.orderNumber,
-			status: order.status
-		});
+
+		if (order.status === 'cancelled') {
+			return json({
+				success: true,
+				alreadyResolved: true,
+				orderId: order.id,
+				orderNumber: order.orderNumber,
+				status: order.status
+			});
+		}
+
+		return json(
+			{
+				error: `No se puede rechazar: el pedido #${order.orderNumber} ya fue confirmado en otro dispositivo.`,
+				conflict: true,
+				orderId: order.id,
+				status: order.status
+			},
+			{ status: 409 }
+		);
 	}
 
 	chatService.broadcast(businessId, {

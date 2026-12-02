@@ -4,7 +4,7 @@ import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import { getServices } from '#lib/server/container';
 import { getDb } from '#lib/server/db/index';
 import { orders, orderItems } from '#lib/server/db/schema';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, isNotNull } from 'drizzle-orm';
 import { DEFAULT_BOT_CONFIG, type BotSettingsConfig } from '#lib/features/ai/domain/bot-config.entity';
 import { getEcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
 
@@ -49,18 +49,16 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		}
 	}
 
-	// Cargar pedidos no confirmados de este negocio junto con sus ítems
+	// Cargar TODOS los pedidos asociados a chats (en cualquier estado: unconfirmed, pending, completed, cancelled)
 	const db = getDb();
-	const rawUnconfirmedOrders = await db.query.orders.findMany({
-		where: and(
-			eq(orders.businessId, activeBusiness.id),
-			eq(orders.status, 'unconfirmed')
-		),
-		orderBy: [desc(orders.createdAt)]
+	const rawChatOrders = await db.query.orders.findMany({
+		where: and(eq(orders.businessId, activeBusiness.id), isNotNull(orders.transactionId)),
+		orderBy: [desc(orders.createdAt)],
+		limit: 200
 	});
 
-	const unconfirmedOrders = await Promise.all(
-		rawUnconfirmedOrders.map(async (ord) => {
+	const chatOrders = await Promise.all(
+		rawChatOrders.map(async (ord) => {
 			const items = await db.query.orderItems.findMany({
 				where: eq(orderItems.orderId, ord.id)
 			});
@@ -70,6 +68,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			};
 		})
 	);
+
+	const unconfirmedOrders = chatOrders.filter((ord: any) => ord.status === 'unconfirmed');
 
 	// Configuración del bot
 	const savedBot = activeBusiness.settings?.integrations?.bot || {};
@@ -102,6 +102,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		initialWhatsAppSession,
 		hasConfiguredSession,
 		unconfirmedOrders,
+		chatOrders,
 		activeOrderDrafts,
 		pausedSessions,
 		catalogProducts,

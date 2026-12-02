@@ -69,6 +69,7 @@
 	let isSavingBotSettings = $state(false);
 
 	let unconfirmedOrders = $state<any[]>([]);
+	let allChatOrders = $state<any[]>([]);
 	let activeOrderDrafts = $state<ChatOrderDraftSummary[]>([]);
 	let pausedSessionsMap = $state<Record<string, string | null>>({});
 	let conversationFilter = $state<'all' | 'paused' | 'drafts' | 'orders'>('all');
@@ -120,6 +121,9 @@
 		}
 		if (data.unconfirmedOrders) {
 			unconfirmedOrders = data.unconfirmedOrders;
+		}
+		if (data.chatOrders) {
+			allChatOrders = data.chatOrders;
 		}
 		if (data.activeOrderDrafts) {
 			activeOrderDrafts = data.activeOrderDrafts;
@@ -186,11 +190,11 @@
 						payload.order,
 						...unconfirmedOrders.filter((o: any) => o.id !== payload.order.id)
 					];
+					allChatOrders = [
+						payload.order,
+						...allChatOrders.filter((o: any) => o.id !== payload.order.id)
+					];
 					showOrderPanel = true;
-					toast.info(
-						'Nuevo Pedido de WhatsApp',
-						`El bot tomó el pedido #${payload.order.orderNumber}. Esperando comprobante de pago.`
-					);
 				}
 			} catch (_) {}
 		});
@@ -214,6 +218,17 @@
 				const resolvedOrderId = payload.orderId;
 				if (resolvedOrderId) {
 					unconfirmedOrders = unconfirmedOrders.filter((o: any) => o.id !== resolvedOrderId);
+					allChatOrders = allChatOrders.map((o: any) =>
+						o.id === resolvedOrderId
+							? {
+									...o,
+									status: payload.status || o.status,
+									paidAmount:
+										typeof payload.paidAmount === 'number' ? payload.paidAmount : o.paidAmount,
+									paymentStatus: payload.paymentStatus || o.paymentStatus
+								}
+							: o
+					);
 					if (selectedOrderToConfirm?.id === resolvedOrderId) {
 						showConfirmOrderModal = false;
 						selectedOrderToConfirm = null;
@@ -418,6 +433,49 @@
 			) ?? null
 		);
 	});
+
+	// Todos los pedidos históricos y activos vinculados a este chat (cualquier estado)
+	const activeChatOrders = $derived.by<any[]>(() => {
+		if (!activeConversation) return [];
+		return allChatOrders.filter((ord: any) =>
+			phonesMatch(ord.transactionId, activeConversation.phone)
+		);
+	});
+
+	// Otros pedidos de este chat (excluyendo el que ya se muestra arriba como principal)
+	const activeChatHistoryOrders = $derived.by<any[]>(() =>
+		activeChatOrders.filter((ord: any) => ord.id !== activeUnconfirmedOrder?.id)
+	);
+
+	function getOrderStatusMeta(orderStatus: string): { label: string; badgeClass: string } {
+		switch (orderStatus) {
+			case 'unconfirmed':
+				return {
+					label: 'Por confirmar',
+					badgeClass: 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+				};
+			case 'pending':
+				return {
+					label: 'En producción',
+					badgeClass: 'border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300'
+				};
+			case 'completed':
+				return {
+					label: 'Completado',
+					badgeClass: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+				};
+			case 'cancelled':
+				return {
+					label: 'Rechazado',
+					badgeClass: 'border-destructive/30 bg-destructive/10 text-destructive'
+				};
+			default:
+				return {
+					label: orderStatus,
+					badgeClass: 'border-border bg-muted text-muted-foreground'
+				};
+		}
+	}
 
 	// Borrador de pedido activo correspondiente al chat activo
 	const activeDraft = $derived<ChatOrderDraftSummary | null>(
@@ -1248,6 +1306,25 @@
 											<PanelRightOpen class="size-3.5 opacity-70" />
 										{/if}
 									</Button>
+								{:else if activeChatOrders.length > 0}
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										class="h-7.5 text-xs gap-1.5 font-semibold {showOrderPanel
+											? 'bg-muted border-border text-foreground'
+											: 'border-border text-muted-foreground hover:text-foreground'} cursor-pointer"
+										onclick={() => (showOrderPanel = !showOrderPanel)}
+										title={showOrderPanel ? 'Ocultar historial de pedidos' : 'Ver historial de pedidos del chat'}
+									>
+										<ShoppingBag class="size-3.5" />
+										<span class="hidden sm:inline">Pedidos ({activeChatOrders.length})</span>
+										{#if showOrderPanel}
+											<PanelRightClose class="size-3.5 opacity-70" />
+										{:else}
+											<PanelRightOpen class="size-3.5 opacity-70" />
+										{/if}
+									</Button>
 								{/if}
 
 								{#if activeConversation && activeConversation.unreadCount > 0}
@@ -1678,6 +1755,10 @@
 										order,
 										...unconfirmedOrders.filter((o: any) => o.id !== order.id)
 									];
+									allChatOrders = [
+										order,
+										...allChatOrders.filter((o: any) => o.id !== order.id)
+									];
 								}
 							}}
 							onDiscarded={() => {
@@ -1686,6 +1767,90 @@
 								);
 							}}
 						/>
+					{:else if activeChatOrders.length > 0 && showOrderPanel}
+						<div class="w-80 lg:w-96 shrink-0 border-l border-border bg-card flex flex-col h-full overflow-hidden shadow-xs">
+							<div class="p-3 sm:px-4 border-b border-border flex items-center justify-between bg-muted/20 shrink-0">
+								<div class="flex items-center gap-2">
+									<div class="flex size-7 items-center justify-center rounded-lg bg-primary/15 text-primary">
+										<ShoppingBag class="size-4" />
+									</div>
+									<div>
+										<h3 class="text-xs font-bold text-foreground">
+											Pedidos de este chat
+										</h3>
+										<span class="text-[10px] text-muted-foreground font-medium">
+											{activeChatOrders.length} {activeChatOrders.length === 1 ? 'pedido registrado' : 'pedidos registrados'}
+										</span>
+									</div>
+								</div>
+								<button
+									type="button"
+									class="p-1 text-muted-foreground hover:text-foreground rounded-md hover:bg-muted cursor-pointer"
+									onclick={() => (showOrderPanel = false)}
+									title="Ocultar panel lateral"
+								>
+									<X class="size-4" />
+								</button>
+							</div>
+
+							<div class="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3 text-xs">
+								{#each activeChatOrders as ord (ord.id)}
+									{@const meta = getOrderStatusMeta(ord.status)}
+									{@const balance = Math.max(0, (ord.totalAmount || 0) - (ord.paidAmount || 0))}
+									<div class="rounded-xl border border-border bg-background p-3 space-y-2 shadow-2xs">
+										<div class="flex items-center justify-between gap-2">
+											<span class="font-mono font-bold text-foreground">#{ord.orderNumber}</span>
+											<Badge variant="outline" class="text-[10px] font-semibold {meta.badgeClass}">
+												{meta.label}
+											</Badge>
+										</div>
+
+										{#if ord.deliveryDate}
+											<div class="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+												<Calendar class="size-3 shrink-0" />
+												<span>{formatSmartDateTime(ord.deliveryDate)}</span>
+											</div>
+										{/if}
+
+										{#if ord.items?.length}
+											<div class="text-[11px] text-foreground/90 space-y-0.5 pt-1 border-t border-border/40">
+												{#each ord.items as item}
+													<div class="flex items-center justify-between gap-2">
+														<span class="truncate">{item.quantity}× {item.productName}</span>
+														<span class="font-mono text-muted-foreground shrink-0">
+															${(item.quantity * item.unitPrice).toLocaleString('es-AR')}
+														</span>
+													</div>
+												{/each}
+											</div>
+										{/if}
+
+										<div class="flex items-center justify-between pt-1.5 border-t border-border/40">
+											<div>
+												<span class="font-mono font-bold text-foreground">
+													${(ord.totalAmount || 0).toLocaleString('es-AR')}
+												</span>
+												{#if ord.status !== 'cancelled'}
+													<span class="ml-1.5 text-[10px] {balance <= 0 ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-amber-700 dark:text-amber-400'}">
+														{balance <= 0 ? 'Pagado' : `Debe $${balance.toLocaleString('es-AR')}`}
+													</span>
+												{/if}
+											</div>
+											{#if ord.status === 'unconfirmed'}
+												<Button
+													type="button"
+													size="sm"
+													class="h-6.5 text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
+													onclick={() => openConfirmOrderModal(ord)}
+												>
+													Confirmar
+												</Button>
+											{/if}
+										</div>
+									</div>
+								{/each}
+							</div>
+						</div>
 					{/if}
 				{/if}
 			</div>
