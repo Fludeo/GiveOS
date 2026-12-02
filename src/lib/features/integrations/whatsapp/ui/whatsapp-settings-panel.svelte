@@ -34,6 +34,9 @@
 		provider?: 'zernio' | 'baileys';
 		zernioConfigured?: boolean;
 		allowSandbox?: boolean;
+		isLocalDev?: boolean;
+		defaultAiProvider?: 'ollama' | 'gemini';
+		catalogProducts?: Array<{ id: string; code: string; name: string; salePrice: number }>;
 		initialStatus?: WhatsAppSessionStatus;
 		initialPhone?: string | null;
 		initialPushName?: string | null;
@@ -47,6 +50,9 @@
 		provider = 'zernio',
 		zernioConfigured = false,
 		allowSandbox = false,
+		isLocalDev = false,
+		defaultAiProvider = 'ollama',
+		catalogProducts = [],
 		initialStatus = 'disconnected',
 		initialPhone = null,
 		initialPushName = null,
@@ -84,7 +90,28 @@
 
 	let botEnabled = $state(false);
 	let systemPrompt = $state('');
+	let catalogMode = $state<'all' | 'selected'>('all');
+	let allowedProductIds = $state<string[]>([]);
+	let productSearch = $state('');
+	let paymentInstructions = $state('');
+	let aiProvider = $state<'ollama' | 'gemini'>('ollama');
 	let isSavingBotSettings = $state(false);
+
+	const filteredCatalogProducts = $derived.by(() => {
+		const q = productSearch.trim().toLowerCase();
+		if (!q) return catalogProducts;
+		return catalogProducts.filter(
+			(p) => p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q)
+		);
+	});
+
+	function toggleAllowedProduct(productId: string) {
+		if (allowedProductIds.includes(productId)) {
+			allowedProductIds = allowedProductIds.filter((id) => id !== productId);
+		} else {
+			allowedProductIds = [...allowedProductIds, productId];
+		}
+	}
 
 	// Sincronizar props iniciales
 	$effect(() => {
@@ -95,8 +122,15 @@
 		if (initialBotSettings) {
 			if (typeof initialBotSettings.enabled === 'boolean') botEnabled = initialBotSettings.enabled;
 			systemPrompt = initialBotSettings.systemPrompt?.trim() || defaultSystemPrompt;
-		} else if (!systemPrompt) {
-			systemPrompt = defaultSystemPrompt;
+			catalogMode = initialBotSettings.catalogMode === 'selected' ? 'selected' : 'all';
+			allowedProductIds = Array.isArray(initialBotSettings.allowedProductIds)
+				? [...initialBotSettings.allowedProductIds]
+				: [];
+			paymentInstructions = initialBotSettings.paymentInstructions || '';
+			aiProvider = initialBotSettings.aiProvider || defaultAiProvider;
+		} else {
+			if (!systemPrompt) systemPrompt = defaultSystemPrompt;
+			aiProvider = defaultAiProvider;
 		}
 	});
 
@@ -223,12 +257,16 @@
 				body: JSON.stringify({
 					businessId,
 					enabled: botEnabled,
-					systemPrompt
+					systemPrompt,
+					catalogMode,
+					allowedProductIds,
+					paymentInstructions,
+					...(isLocalDev ? { aiProvider } : {})
 				})
 			});
 			const result = await res.json();
 			if (result.success) {
-				toast.success('System Prompt guardado', 'Las instrucciones del bot fueron actualizadas con éxito.');
+				toast.success('Configuración guardada', 'Las opciones del bot fueron actualizadas con éxito.');
 			} else {
 				toast.error('Error al guardar', result.error || 'No se pudo guardar.');
 			}
@@ -651,22 +689,137 @@
 			</div>
 		</CardHeader>
 
-		<CardContent class="p-5 sm:p-6 space-y-4">
+		<CardContent class="p-5 sm:p-6 space-y-5">
+			<!-- 1. Catálogo que ofrece el bot -->
+			<div class="space-y-3 p-4 rounded-xl border border-border bg-muted/20">
+				<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+					<div>
+						<p class="text-xs font-bold text-foreground">Productos que puede ofrecer el bot</p>
+						<p class="text-[11px] text-muted-foreground">
+							Limita el catálogo de WhatsApp si solo tomas pedidos de ciertos productos por encargo.
+						</p>
+					</div>
+					<div class="inline-flex rounded-lg border border-border bg-background p-0.5 text-xs">
+						<button
+							type="button"
+							class="px-2.5 py-1 rounded-md font-medium transition-colors {catalogMode === 'all'
+								? 'bg-primary text-primary-foreground'
+								: 'text-muted-foreground hover:text-foreground'}"
+							onclick={() => (catalogMode = 'all')}
+						>
+							Todo el catálogo
+						</button>
+						<button
+							type="button"
+							class="px-2.5 py-1 rounded-md font-medium transition-colors {catalogMode === 'selected'
+								? 'bg-primary text-primary-foreground'
+								: 'text-muted-foreground hover:text-foreground'}"
+							onclick={() => (catalogMode = 'selected')}
+						>
+							Solo seleccionados ({allowedProductIds.length})
+						</button>
+					</div>
+				</div>
+
+				{#if catalogMode === 'selected'}
+					<div class="space-y-2 pt-2 border-t border-border">
+						<Input
+							type="search"
+							placeholder="Buscar producto por nombre o código..."
+							bind:value={productSearch}
+							class="h-8 text-xs"
+						/>
+						{#if catalogProducts.length === 0}
+							<p class="text-xs text-muted-foreground py-2">
+								No tienes productos activos en tu catálogo de ventas todavía.
+							</p>
+						{:else}
+							<div class="max-h-48 overflow-y-auto divide-y divide-border rounded-lg border border-border bg-background">
+								{#each filteredCatalogProducts as prod (prod.id)}
+									<label class="flex items-center justify-between gap-3 px-3 py-2 text-xs hover:bg-muted/40 cursor-pointer">
+										<span class="flex items-center gap-2.5 min-w-0">
+											<input
+												type="checkbox"
+												checked={allowedProductIds.includes(prod.id)}
+												onchange={() => toggleAllowedProduct(prod.id)}
+												class="rounded border-input accent-primary"
+											/>
+											<span class="truncate font-medium text-foreground">{prod.name}</span>
+											<span class="text-[10px] font-mono text-muted-foreground shrink-0">{prod.code}</span>
+										</span>
+										<span class="font-mono text-muted-foreground shrink-0">
+											{business?.currencySymbol || '$'}{prod.salePrice.toLocaleString('es-AR')}
+										</span>
+									</label>
+								{/each}
+							</div>
+						{/if}
+					</div>
+				{/if}
+			</div>
+
+			<!-- 2. Datos de pago / seña -->
+			<div class="space-y-1.5">
+				<label for="bot-payment-instructions" class="text-xs font-bold text-foreground">
+					Datos de pago o seña (opcional)
+				</label>
+				<Input
+					id="bot-payment-instructions"
+					type="text"
+					bind:value={paymentInstructions}
+					placeholder="Ej: Alias: mi.pasteleria.mp · Seña del 50% por transferencia para confirmar"
+					class="h-9 text-xs"
+				/>
+				<p class="text-[11px] text-muted-foreground">
+					El bot compartirá estos datos automáticamente al resumir el pedido del cliente.
+				</p>
+			</div>
+
+			<!-- 3. Switch de proveedor IA (solo en entorno local) -->
+			{#if isLocalDev}
+				<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-xl border border-border bg-muted/20">
+					<div>
+						<p class="text-xs font-bold text-foreground">Motor de IA (solo local)</p>
+						<p class="text-[11px] text-muted-foreground">
+							Alterna entre Ollama local y Gemini para probar el comportamiento del bot.
+						</p>
+					</div>
+					<div class="inline-flex rounded-lg border border-border bg-background p-0.5 text-xs">
+						<button
+							type="button"
+							class="px-3 py-1 rounded-md font-medium transition-colors {aiProvider === 'ollama'
+								? 'bg-primary text-primary-foreground'
+								: 'text-muted-foreground hover:text-foreground'}"
+							onclick={() => (aiProvider = 'ollama')}
+						>
+							Ollama (Local)
+						</button>
+						<button
+							type="button"
+							class="px-3 py-1 rounded-md font-medium transition-colors {aiProvider === 'gemini'
+								? 'bg-primary text-primary-foreground'
+								: 'text-muted-foreground hover:text-foreground'}"
+							onclick={() => (aiProvider = 'gemini')}
+						>
+							Gemini
+						</button>
+					</div>
+				</div>
+			{/if}
+
+			<!-- 4. System Prompt avanzado -->
 			<div class="space-y-2">
 				<label for="bot-system-prompt-input" class="text-xs font-bold text-foreground flex items-center gap-1.5">
 					<Sparkles class="size-3.5 text-primary" />
-					<span>System Prompt del Bot</span>
+					<span>Instrucciones del asistente (avanzado)</span>
 				</label>
 				<textarea
 					id="bot-system-prompt-input"
 					bind:value={systemPrompt}
-					rows="14"
+					rows="12"
 					class="w-full rounded-xl border border-input bg-background p-3.5 text-xs font-mono leading-relaxed placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring resize-y"
 					placeholder="Escribe aquí las instrucciones del sistema para el bot..."
 				></textarea>
-				<p class="text-[11px] text-muted-foreground">
-					Aquí puedes detallar el tono, las reglas de negocio, datos de transferencia (Alias/CBU), políticas de seña y flujo de atención. El bot tiene acceso automático a las herramientas <code class="font-mono text-foreground">get_catalog()</code>, <code class="font-mono text-foreground">get_business_info()</code> y <code class="font-mono text-foreground">create_unconfirmed_order()</code>.
-				</p>
 			</div>
 
 			<!-- BOTONES DE ACCIÓN -->

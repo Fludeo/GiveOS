@@ -580,24 +580,43 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 
 		// Ignorar mensajes salientes propios reflejados en webhook
 		const direction = (message?.direction || data?.direction || '').toLowerCase();
-		if (direction === 'outbound' || message?.fromMe === true || message?.isEcho === true) {
+		if (
+			direction === 'outbound' ||
+			direction === 'outgoing' ||
+			message?.fromMe === true ||
+			message?.isEcho === true
+		) {
 			return { handled: false, reason: 'Mensaje saliente ignorado' };
 		}
 
+		const sender = message?.sender || data?.sender || {};
 		const accountId: string | undefined =
-			data?.accountId || data?.account?._id || data?.account?.id || message?.accountId;
+			data?.accountId ||
+			data?.account?.accountId ||
+			data?.account?.id ||
+			data?.account?._id ||
+			payload?.account?.accountId ||
+			payload?.account?.id ||
+			payload?.account?._id ||
+			message?.accountId;
 		const conversationId: string | undefined =
-			data?.conversationId || data?.conversation?.id || message?.conversationId;
+			message?.conversationId ||
+			data?.conversationId ||
+			data?.conversation?.id ||
+			payload?.conversation?.id;
 		const rawPhone: string =
+			sender?.phoneNumber ||
+			sender?.id ||
+			sender?.phone ||
 			data?.participantId ||
-			data?.sender?.id ||
-			data?.sender?.phone ||
 			message?.from ||
 			message?.senderId ||
 			'';
 		const senderName: string =
+			sender?.name ||
+			sender?.whatsappUsername ||
+			sender?.username ||
 			data?.participantName ||
-			data?.sender?.name ||
 			message?.senderName ||
 			rawPhone.replace(/\D/g, '') ||
 			'Cliente';
@@ -606,7 +625,8 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 			(typeof message?.body === 'string' ? message.body : '') ||
 			(typeof message?.content === 'string' ? message.content : '') ||
 			'';
-		const messageId: string | undefined = message?.id || message?._id || data?.messageId;
+		const messageId: string | undefined =
+			message?.id || message?.platformMessageId || message?._id || data?.messageId || payload?.id;
 
 		if (!rawPhone || !text.trim()) {
 			return { handled: false, reason: 'Payload sin remitente o sin texto' };

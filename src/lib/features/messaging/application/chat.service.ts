@@ -1,7 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
 import { businesses, orders, orderItems } from '#lib/server/db/schema';
-import { getEcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
+import {
+	getEcommerceBotService,
+	isPaymentProofMessage
+} from '#lib/features/ai/application/ecommerce-bot.service';
 import { getHumanDelaySeconds } from '#lib/features/ai/domain/human-delay.utils';
 import {
 	contactsMatch,
@@ -191,17 +194,40 @@ export class ChatService {
 				text: msg.text
 			}));
 
-			// 4. Evaluar aviso de comprobante de pago
-			const normalized = combinedText.toLowerCase();
-			if (
-				normalized.includes('comprobante enviado') ||
-				normalized === 'comprobante' ||
-				normalized === 'ya transferí' ||
-				normalized === 'transferido'
-			) {
-				const reply = `¡Muchas gracias ${customerName}! ✨ Recibimos tu aviso de pago. Un encargado del negocio está verificando la transferencia en la cuenta para confirmar tu pedido a la brevedad.`;
+			// 4. Evaluar aviso de comprobante de pago: finaliza el Draft en orden lista para confirmación humana
+			if (isPaymentProofMessage(combinedText)) {
+				const botService = getEcommerceBotService();
+				const finalized = await botService.finalizeDraftOnPaymentProof({
+					businessId,
+					channel,
+					customerPhone,
+					customerName
+				});
+
 				if (adapter) {
-					await adapter.sendMessage(businessId, customerPhone, reply, true);
+					await adapter.sendMessage(businessId, customerPhone, finalized.replyText, true);
+				}
+
+				if (finalized.orderCreated) {
+					const db = getDb();
+					const fullOrder = await db.query.orders.findFirst({
+						where: eq(orders.id, finalized.orderCreated.orderId)
+					});
+					const items = await db.query.orderItems.findMany({
+						where: eq(orderItems.orderId, finalized.orderCreated.orderId)
+					});
+					const enrichedOrder = {
+						...(fullOrder || finalized.orderCreated),
+						items: items || []
+					};
+					onOrderCreated?.(enrichedOrder);
+					this.broadcast(businessId, {
+						type: 'whatsapp:unconfirmed_order_created',
+						businessId,
+						channel,
+						phone: customerPhone,
+						order: enrichedOrder
+					});
 				}
 
 				onProofSubmitted?.(customerPhone);

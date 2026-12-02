@@ -11,7 +11,15 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	const body = await request.json().catch(() => ({}));
-	const { businessId, enabled, systemPrompt } = body;
+	const {
+		businessId,
+		enabled,
+		systemPrompt,
+		catalogMode,
+		allowedProductIds,
+		paymentInstructions,
+		aiProvider
+	} = body;
 
 	if (!businessId) {
 		return json({ error: 'businessId requerido' }, { status: 400 });
@@ -32,12 +40,24 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const currentIntegrations = currentSettings.integrations || {};
 	const existingBot = currentIntegrations.bot || { enabled: false };
 
+	const nextPaymentInstructions =
+		typeof paymentInstructions === 'string'
+			? paymentInstructions.trim()
+			: existingBot.paymentInstructions || '';
+
 	const defaultPrompt = buildBotSystemPrompt({
 		name: existing.name,
 		description: existing.description,
 		openingHours: existing.openingHours,
-		currencySymbol: currentSettings.currencySymbol || '$'
+		currencySymbol: currentSettings.currencySymbol || '$',
+		paymentInstructions: nextPaymentInstructions
 	});
+
+	const isLocalDev = process.env.NODE_ENV !== 'production';
+	const nextAiProvider =
+		isLocalDev && (aiProvider === 'ollama' || aiProvider === 'gemini')
+			? aiProvider
+			: existingBot.aiProvider;
 
 	const updatedBot = {
 		enabled: typeof enabled === 'boolean' ? enabled : (existingBot.enabled ?? false),
@@ -45,6 +65,15 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			typeof systemPrompt === 'string' && systemPrompt.trim()
 				? systemPrompt.trim()
 				: existingBot.systemPrompt || defaultPrompt,
+		catalogMode:
+			catalogMode === 'selected' || catalogMode === 'all'
+				? catalogMode
+				: existingBot.catalogMode || 'all',
+		allowedProductIds: Array.isArray(allowedProductIds)
+			? allowedProductIds.filter((id): id is string => typeof id === 'string')
+			: existingBot.allowedProductIds || [],
+		paymentInstructions: nextPaymentInstructions,
+		...(nextAiProvider ? { aiProvider: nextAiProvider } : {}),
 		updatedAt: new Date().toISOString()
 	};
 

@@ -224,6 +224,9 @@
 				provider={data.whatsappProvider}
 				zernioConfigured={data.zernioConfigured}
 				allowSandbox={data.allowSandbox}
+				isLocalDev={data.isLocalDev}
+				defaultAiProvider={data.defaultAiProvider}
+				catalogProducts={data.botCatalogProducts}
 				initialStatus={data.initialWhatsAppSession?.status}
 				initialPhone={data.initialWhatsAppSession?.phone}
 				initialPushName={data.initialWhatsAppSession?.pushName}

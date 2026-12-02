@@ -172,15 +172,35 @@
 		es.addEventListener('whatsapp:proof_submitted', (e) => {
 			try {
 				const payload = JSON.parse(e.data);
-				const p = (payload.phone || '').replace(/\D/g, '');
+				const rawPhone = String(payload.phone || '');
+				const p = rawPhone.replace(/\D/g, '') || rawPhone;
 				if (p) {
 					proofSubmittedPhones[p] = true;
 					proofSubmittedPhones = { ...proofSubmittedPhones };
 				}
 				showOrderPanel = true;
+				// Alerta sonora distintiva (doble tono) para diferenciar atención humana de un mensaje normal
+				try {
+					const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+					if (AudioCtx) {
+						const ctx = new AudioCtx();
+						[660, 880].forEach((freq, idx) => {
+							const osc = ctx.createOscillator();
+							const gain = ctx.createGain();
+							osc.type = 'sine';
+							osc.frequency.value = freq;
+							gain.gain.value = 0.08;
+							osc.connect(gain);
+							gain.connect(ctx.destination);
+							const start = ctx.currentTime + idx * 0.14;
+							osc.start(start);
+							osc.stop(start + 0.12);
+						});
+					}
+				} catch (_) {}
 				toast.warning(
-					'Comprobante enviado',
-					`El cliente +${payload.phone} notificó que envió el comprobante. Por favor verifícalo.`
+					'Atención humana requerida · Comprobante recibido',
+					`El cliente ${rawPhone} envió su comprobante. El pedido está listo para verificar y confirmar.`
 				);
 			} catch (_) {}
 		});

@@ -1,8 +1,8 @@
 import { getServices } from '#lib/server/container';
-import { getAiProvider } from './ai-provider-factory';
+import { getAiProvider, type AiProviderType } from './ai-provider-factory';
 import type { AiMessage, AiTool } from '../domain/ai-provider.interface';
 import { getDb } from '#lib/server/db/index';
-import { businesses, salesProducts, orders } from '#lib/server/db/schema';
+import { businesses, salesProducts, orders, drafts } from '#lib/server/db/schema';
 import { eq, and } from 'drizzle-orm';
 import type { MessagingChannelId } from '#lib/features/messaging/domain/chat.entity';
 
@@ -31,6 +31,7 @@ export interface BotProcessInput {
 	messageText: string;
 	chatHistory: Array<{ role: 'user' | 'assistant'; text: string }>;
 	customSystemPrompt?: string;
+	aiProvider?: AiProviderType;
 }
 
 export interface BotProcessOutput {
@@ -45,7 +46,24 @@ export interface BotProcessOutput {
 	};
 }
 
+export function isPaymentProofMessage(text: string): boolean {
+	const normalized = text.trim().toLowerCase();
+	if (!normalized) return false;
+	return (
+		normalized.includes('comprobante') ||
+		normalized.includes('ya transferí') ||
+		normalized.includes('ya transferi') ||
+		normalized === 'transferido' ||
+		normalized.includes('ya pagué') ||
+		normalized.includes('ya pague')
+	);
+}
+
 export class EcommerceBotService {
+	private getDraftSessionId(channel: MessagingChannelId, customerPhone: string): string {
+		return `bot:${channel}:${customerPhone.trim()}`;
+	}
+
 	private readonly tools: AiTool[] = [
 		{
 			name: 'get_catalog',
@@ -68,15 +86,15 @@ export class EcommerceBotService {
 			}
 		},
 		{
-			name: 'create_unconfirmed_order',
+			name: 'upsert_order_draft',
 			description:
-				'Registra un pedido en estado NO CONFIRMADO para que el encargado lo verifique antes de confirmarlo. Úsalo cuando el cliente confirme qué productos o servicios desea encargar.',
+				'Guarda o actualiza progresivamente el borrador del pedido del cliente mientras conversan. Permite enviar datos parciales (productos, cantidades, fecha de entrega, nombre o notas) y devuelve qué datos faltan y el total estimado.',
 			parameters: {
 				type: 'object',
 				properties: {
 					customer_name: {
 						type: 'string',
-						description: 'Nombre del cliente o persona que recibe'
+						description: 'Nombre del cliente o persona que retira/recibe'
 					},
 					items: {
 						type: 'array',
@@ -104,13 +122,90 @@ export class EcommerceBotService {
 						description: 'Notas adicionales, especificaciones o detalles del pedido'
 					}
 				},
-				required: ['customer_name', 'items']
+				required: []
 			}
 		}
 	];
 
+	/**
+	 * Finaliza el borrador activo del cliente cuando envía su comprobante de pago,
+	 * creando la orden en estado 'unconfirmed' lista para confirmación humana.
+	 */
+	async finalizeDraftOnPaymentProof(params: {
+		businessId: string;
+		channel?: MessagingChannelId;
+		customerPhone: string;
+		customerName?: string;
+	}): Promise<{
+		orderCreated?: BotProcessOutput['orderCreated'];
+		replyText: string;
+		fromDraft: boolean;
+	}> {
+		const channel = params.channel || 'whatsapp';
+		const channelLabel = channel.toUpperCase();
+		const sessionId = this.getDraftSessionId(channel, params.customerPhone);
+		const { draftService, orderService } = getServices();
+		const db = getDb();
+
+		const summary = await draftService.getOrCreateActiveDraft(
+			params.businessId,
+			sessionId,
+			`Pedido ${channelLabel} ${params.customerPhone}`
+		);
+
+		const orderEntry = summary.draft.payload.entries.find((e) => e.entityType === 'order');
+		const draftData = orderEntry?.data || {};
+		const draftLines: Array<{
+			salesProductId: string;
+			quantity: number;
+			fulfillmentType: 'preorder' | 'immediate';
+		}> = Array.isArray(draftData.lines) ? draftData.lines : [];
+
+		if (draftLines.length === 0) {
+			const name = params.customerName || 'cliente';
+			return {
+				fromDraft: false,
+				replyText: `¡Muchas gracias ${name}! ✨ Recibimos tu aviso de pago. Un encargado del negocio está verificando la transferencia en la cuenta para confirmar tu pedido a la brevedad.`
+			};
+		}
+
+		const created = await orderService.createOrder({
+			businessId: params.businessId,
+			customerName:
+				draftData.customerName || params.customerName || `Cliente ${channelLabel}`,
+			deliveryDate: draftData.deliveryDate ? new Date(draftData.deliveryDate) : undefined,
+			notes: `[Bot ${channelLabel} ${params.customerPhone}] [Comprobante recibido - Atención humana requerida] ${draftData.notes || ''}`.trim(),
+			lines: draftLines
+		});
+
+		await db
+			.update(orders)
+			.set({ transactionId: params.customerPhone })
+			.where(eq(orders.id, created.id));
+
+		await db
+			.update(drafts)
+			.set({ status: 'committed', updatedAt: new Date() })
+			.where(eq(drafts.id, summary.draft.id));
+
+		const business = await db.query.businesses.findFirst({
+			where: eq(businesses.id, params.businessId)
+		});
+		const currency = business?.settings?.currencySymbol || '$';
+		const displayName = draftData.customerName || params.customerName || '';
+
+		return {
+			fromDraft: true,
+			orderCreated: {
+				orderId: created.id,
+				orderNumber: created.orderNumber,
+				totalAmount: created.totalAmount
+			},
+			replyText: `¡Muchas gracias${displayName ? ` ${displayName}` : ''}! ✨ Recibimos tu comprobante y registramos tu pedido **#${created.orderNumber}** por **${currency}${created.totalAmount.toLocaleString('es-AR')}**. Un encargado humano ya fue notificado para verificar el pago y confirmarlo a la brevedad.`
+		};
+	}
+
 	async processMessage(input: BotProcessInput): Promise<BotProcessOutput> {
-		const aiProvider = getAiProvider();
 		const db = getDb();
 		const channelLabel = (input.channel || 'whatsapp').toUpperCase();
 
@@ -118,6 +213,13 @@ export class EcommerceBotService {
 		const business = await db.query.businesses.findFirst({
 			where: eq(businesses.id, input.businessId)
 		});
+
+		const botConfig = business?.settings?.integrations?.bot;
+		const isLocalDev = process.env.NODE_ENV !== 'production';
+		const resolvedProviderOverride: AiProviderType | undefined = isLocalDev
+			? input.aiProvider || botConfig?.aiProvider
+			: undefined;
+		const aiProvider = getAiProvider(resolvedProviderOverride);
 
 		const businessName = business?.name || 'nuestro negocio';
 		const currency = business?.settings?.currencySymbol || '$';
@@ -132,16 +234,43 @@ export class EcommerceBotService {
 			};
 		}
 
-		const savedPrompt = business?.settings?.integrations?.bot?.systemPrompt?.trim();
-		const systemPrompt =
+		// Si el cliente envió su comprobante, finalizar el borrador activo en orden lista para confirmación humana
+		if (isPaymentProofMessage(input.messageText)) {
+			const finalized = await this.finalizeDraftOnPaymentProof({
+				businessId: input.businessId,
+				channel: input.channel || 'whatsapp',
+				customerPhone: input.customerPhone,
+				customerName: input.customerName
+			});
+			return {
+				replyText: finalized.replyText,
+				toolExecuted: finalized.fromDraft ? 'finalize_order_draft' : undefined,
+				orderCreated: finalized.orderCreated
+			};
+		}
+
+		const savedPrompt = botConfig?.systemPrompt?.trim();
+		const paymentInstructions = botConfig?.paymentInstructions?.trim() || '';
+		let systemPrompt =
 			input.customSystemPrompt?.trim() ||
 			savedPrompt ||
 			buildBotSystemPrompt({
 				name: businessName,
 				description: business?.description,
 				openingHours: business?.openingHours,
-				currencySymbol: currency
+				currencySymbol: currency,
+				paymentInstructions
 			});
+
+		if (paymentInstructions && !systemPrompt.includes(paymentInstructions)) {
+			systemPrompt += `\n\nDATOS DE PAGO / SEÑA DEL NEGOCIO:\n${paymentInstructions}`;
+		}
+
+		const catalogMode = botConfig?.catalogMode || 'all';
+		const allowedProductIds =
+			catalogMode === 'selected' && Array.isArray(botConfig?.allowedProductIds)
+				? new Set(botConfig.allowedProductIds)
+				: null;
 
 		// 2. Construir historial de mensajes
 		const messages: AiMessage[] = [
@@ -171,12 +300,16 @@ export class EcommerceBotService {
 			let toolResultContent = '';
 
 			if (toolCall.name === 'get_catalog') {
-				const products = await db.query.salesProducts.findMany({
+				const allProducts = await db.query.salesProducts.findMany({
 					where: and(
 						eq(salesProducts.businessId, input.businessId),
 						eq(salesProducts.isActive, true)
 					)
 				});
+
+				const products = allowedProductIds
+					? allProducts.filter((p) => allowedProductIds.has(p.id))
+					: allProducts;
 
 				const catalogSummary = products.map((p) => ({
 					codigo: p.code,
@@ -192,70 +325,109 @@ export class EcommerceBotService {
 					descripcion: business?.description || 'Venta de productos y atención al cliente',
 					horarios: business?.openingHours || 'Consultar por mensaje',
 					contacto: business?.whatsapp || '',
-					moneda: currency
+					moneda: currency,
+					...(paymentInstructions ? { datosPago: paymentInstructions } : {})
 				});
-			} else if (toolCall.name === 'create_unconfirmed_order') {
+			} else if (
+				toolCall.name === 'upsert_order_draft' ||
+				toolCall.name === 'create_unconfirmed_order'
+			) {
 				try {
-					const args = toolCall.arguments;
-					const { orderService } = getServices();
-					const catalog = await orderService.listSalesProducts(input.businessId);
+					const args = toolCall.arguments || {};
+					const { draftService, orderService } = getServices();
+					const fullCatalog = await orderService.listSalesProducts(input.businessId);
+					const catalog = allowedProductIds
+						? fullCatalog.filter((p) => allowedProductIds.has(p.id))
+						: fullCatalog;
 
-					const lines: Array<{
+					const channel = input.channel || 'whatsapp';
+					const sessionId = this.getDraftSessionId(channel, input.customerPhone);
+					const currentSummary = await draftService.getOrCreateActiveDraft(
+						input.businessId,
+						sessionId,
+						`Pedido ${channelLabel} ${input.customerPhone}`
+					);
+					const existingEntry = currentSummary.draft.payload.entries.find(
+						(e) => e.entityType === 'order'
+					);
+					const prevData = existingEntry?.data || {};
+
+					const resolvedLines: Array<{
 						salesProductId: string;
+						productName: string;
+						unitPrice: number;
 						quantity: number;
 						fulfillmentType: 'preorder' | 'immediate';
-					}> = [];
+					}> = Array.isArray(prevData.lines) ? [...prevData.lines] : [];
 
-					for (const item of args.items || []) {
-						const search = String(item.product_code_or_name).toLowerCase().trim();
-						const found = catalog.find(
-							(p) =>
-								p.code.toLowerCase() === search ||
-								p.name.toLowerCase().includes(search)
-						);
+					if (Array.isArray(args.items) && args.items.length > 0) {
+						resolvedLines.length = 0;
+						for (const item of args.items) {
+							const search = String(item.product_code_or_name || '').toLowerCase().trim();
+							if (!search) continue;
+							const found = catalog.find(
+								(p) =>
+									p.code.toLowerCase() === search ||
+									p.name.toLowerCase().includes(search) ||
+									search.includes(p.name.toLowerCase())
+							);
 
-						if (found) {
-							lines.push({
-								salesProductId: found.id,
-								quantity: Number(item.quantity) || 1,
-								fulfillmentType: args.delivery_date ? 'preorder' : 'immediate'
-							});
+							if (found) {
+								resolvedLines.push({
+									salesProductId: found.id,
+									productName: found.name,
+									unitPrice: found.salePrice,
+									quantity: Number(item.quantity) || 1,
+									fulfillmentType:
+										args.delivery_date || prevData.deliveryDate ? 'preorder' : 'immediate'
+								});
+							}
 						}
 					}
 
-					if (lines.length > 0) {
-						const created = await orderService.createOrder({
-							businessId: input.businessId,
-							customerName: args.customer_name || input.customerName || `Cliente ${channelLabel}`,
-							deliveryDate: args.delivery_date ? new Date(args.delivery_date) : undefined,
-							notes: `[Bot ${channelLabel} ${input.customerPhone}] ${args.notes || ''}`.trim(),
-							lines
-						});
+					const mergedData = {
+						customerName: args.customer_name || prevData.customerName || '',
+						deliveryDate: args.delivery_date || prevData.deliveryDate || '',
+						notes: args.notes || prevData.notes || '',
+						lines: resolvedLines
+					};
 
-						// Asociar identificador del cliente en transactionId para cruce con el chat
-						await db
-							.update(orders)
-							.set({ transactionId: input.customerPhone })
-							.where(eq(orders.id, created.id));
+					await draftService.upsertEntry({
+						businessId: input.businessId,
+						draftId: currentSummary.draft.id,
+						sessionId,
+						entryId: 'order-1',
+						entityType: 'order',
+						action: 'create',
+						data: mergedData,
+						merge: false
+					});
 
-						orderCreated = {
-							orderId: created.id,
-							orderNumber: created.orderNumber,
-							totalAmount: created.totalAmount
-						};
+					const estimatedTotal = resolvedLines.reduce(
+						(acc, l) => acc + (l.unitPrice || 0) * (l.quantity || 1),
+						0
+					);
 
-						toolResultContent = JSON.stringify({
-							exito: true,
-							numero_orden: created.orderNumber,
-							total: `${currency}${created.totalAmount}`,
-							estado: 'no_confirmado'
-						});
-					} else {
-						toolResultContent = JSON.stringify({
-							exito: false,
-							error: 'No se encontraron los productos indicados en el catálogo.'
-						});
-					}
+					const missingFields: string[] = [];
+					if (resolvedLines.length === 0) missingFields.push('productos y cantidades');
+					if (!mergedData.deliveryDate) missingFields.push('fecha y horario de entrega/retiro');
+					if (!mergedData.customerName) missingFields.push('nombre completo del cliente');
+
+					toolResultContent = JSON.stringify({
+						exito: true,
+						draftId: currentSummary.draft.id,
+						customerName: mergedData.customerName || null,
+						deliveryDate: mergedData.deliveryDate || null,
+						items: resolvedLines.map((l) => ({
+							producto: l.productName,
+							cantidad: l.quantity,
+							subtotal: `${currency}${(l.unitPrice * l.quantity).toLocaleString('es-AR')}`
+						})),
+						estimatedTotal: `${currency}${estimatedTotal.toLocaleString('es-AR')}`,
+						missingFields,
+						readyForPayment: missingFields.length === 0,
+						paymentInstructions: paymentInstructions || null
+					});
 				} catch (err: any) {
 					toolResultContent = JSON.stringify({
 						exito: false,
@@ -328,8 +500,20 @@ export class EcommerceBotService {
 					} catch {
 						finalReply = 'Aquí tienes nuestro catálogo de productos disponibles. ¿Cuál te gustaría pedir?';
 					}
-				} else if (toolCall.name === 'create_unconfirmed_order' && orderCreated) {
-					finalReply = `¡Excelente! Registramos tu pedido con el número *#${orderCreated.orderNumber}* por un total de *${currency}${orderCreated.totalAmount.toLocaleString('es-AR')}*.\n\nPara confirmarlo, puedes realizar la transferencia y responder *"comprobante enviado"*. ¡Muchas gracias!`;
+				} else if (
+					toolCall.name === 'upsert_order_draft' ||
+					toolCall.name === 'create_unconfirmed_order'
+				) {
+					try {
+						const parsed = JSON.parse(toolResultContent);
+						if (parsed?.readyForPayment) {
+							finalReply = `¡Perfecto! Ya tenemos tu pedido armado por un total estimado de *${parsed.estimatedTotal}*.${parsed.paymentInstructions ? `\n\n${parsed.paymentInstructions}` : ''}\n\nCuando realices el pago, responde *"comprobante"* para que un encargado lo verifique y confirme tu pedido.`;
+						} else if (Array.isArray(parsed?.missingFields) && parsed.missingFields.length > 0) {
+							finalReply = `¡Anotado! Para terminar de armar tu pedido, me faltaría saber: ${parsed.missingFields[0]}.`;
+						}
+					} catch {
+						finalReply = '¡Anotado! Seguimos armando tu pedido.';
+					}
 				}
 			}
 

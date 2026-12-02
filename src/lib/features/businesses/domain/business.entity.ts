@@ -42,6 +42,10 @@ export interface BusinessSettings {
 		bot?: {
 			enabled: boolean;
 			systemPrompt?: string;
+			catalogMode?: 'all' | 'selected';
+			allowedProductIds?: string[];
+			paymentInstructions?: string;
+			aiProvider?: 'ollama' | 'gemini';
 			updatedAt?: string;
 		};
 		mcp?: {

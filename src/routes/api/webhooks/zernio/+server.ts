@@ -25,6 +25,13 @@ export const POST: RequestHandler = async ({ request }) => {
 	try {
 		const { zernioWhatsAppAdapter } = getServices();
 		const result = await zernioWhatsAppAdapter.handleIncomingWebhook(payload);
+		console.log('[Webhook Zernio]', {
+			event: payload?.event || payload?.type,
+			accountId: payload?.account?.id || payload?.account?.accountId || payload?.data?.accountId,
+			conversationId: payload?.message?.conversationId || payload?.data?.conversationId,
+			handled: result.handled,
+			reason: result.reason
+		});
 		return json({ ok: true, ...result });
 	} catch (err: any) {
 		console.error('[Webhook Zernio] Error procesando evento:', err);

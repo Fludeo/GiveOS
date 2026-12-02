@@ -23,6 +23,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		messageText,
 		chatHistory = [],
 		customSystemPrompt,
+		aiProvider,
 		sessionContactId = 'web-chat-test',
 		customerName = 'Tester Web',
 		persistToInbox = true
@@ -59,7 +60,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			customerName,
 			messageText: cleanText,
 			chatHistory,
-			customSystemPrompt
+			customSystemPrompt,
+			aiProvider: aiProvider === 'gemini' || aiProvider === 'ollama' ? aiProvider : undefined
 		});
 
 		if (persistToInbox && output.replyText) {
