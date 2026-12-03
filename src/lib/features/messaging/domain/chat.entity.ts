@@ -125,6 +125,11 @@ export type RealtimeChatEvent =
 			paidAmount?: number;
 			paymentStatus?: 'pending' | 'partially_paid' | 'paid';
 			phone?: string | null;
+	  }
+	| {
+			type: 'whatsapp:unconfirmed_count';
+			businessId: string;
+			count: number;
 	  };
 
 /**

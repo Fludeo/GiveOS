@@ -1,4 +1,7 @@
 import type { RequestHandler } from './$types';
+import { and, count, eq } from 'drizzle-orm';
+import { getDb } from '#lib/server/db/index';
+import { orders } from '#lib/server/db/schema';
 import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import type { RealtimeEvent } from '#lib/features/integrations/whatsapp/domain/whatsapp.entity';
@@ -27,6 +30,14 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 			? whatsAppSessionManager.getSessionInfo(businessId)
 			: await zernioWhatsAppAdapter.getSessionInfoAsync(businessId);
 
+	// Contar pedidos pendientes de confirmación en BD para sincronizar el badge global en cualquier sección
+	const db = getDb();
+	const [unconfirmedRow] = await db
+		.select({ total: count() })
+		.from(orders)
+		.where(and(eq(orders.businessId, businessId), eq(orders.status, 'unconfirmed')));
+	const initialUnconfirmedCount = Number(unconfirmedRow?.total ?? 0);
+
 	let keepAliveTimer: NodeJS.Timeout | null = null;
 	let unsubscribe: (() => void) | null = null;
 
@@ -39,13 +50,19 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 				controller.enqueue(encoder.encode(payload));
 			}
 
-			// 1. Emitir estado inicial actual
+			// 1. Emitir estado inicial actual y conteo real de pedidos por confirmar
 			sendEvent({
 				type: 'whatsapp:status',
 				businessId,
 				status: sessionInfo.status,
 				phone: sessionInfo.phone,
 				pushName: sessionInfo.pushName
+			});
+
+			sendEvent({
+				type: 'whatsapp:unconfirmed_count',
+				businessId,
+				count: initialUnconfirmedCount
 			});
 
 			if (sessionInfo.qr) {
