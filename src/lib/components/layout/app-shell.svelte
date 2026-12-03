@@ -175,9 +175,9 @@
 	const parsedSchedule = $derived(parseWeeklySchedule(activeBusiness.openingHours));
 	const isNewOrderRoute = $derived(page.url.pathname.startsWith('/orders/new'));
 	const isLoopRoute = $derived(
-		hideMobileDock ||
-		(page.url.pathname === '/orders' && page.url.searchParams.get('tab') === 'loop')
+		page.url.pathname === '/orders' && page.url.searchParams.get('tab') === 'loop'
 	);
+	const shouldHideMobileDock = $derived(hideMobileDock);
 
 	const navItems = $derived([
 		{
@@ -520,13 +520,13 @@
 		</header>
 
 		<!-- Contenido principal de la página (con espaciado inferior para el Bottom Dock en mobile) -->
-		<main class="w-full flex-1 space-y-6 px-4 pt-4 {isLoopRoute ? 'pb-8' : 'pb-28'} sm:px-6 sm:pt-5 lg:px-8 lg:py-6">
+		<main class="w-full flex-1 space-y-6 px-4 pt-4 {shouldHideMobileDock ? 'pb-8' : 'pb-28'} sm:px-6 sm:pt-5 lg:px-8 lg:py-6">
 			{@render children()}
 		</main>
 	</div>
 
-	<!-- Bottom Dock de Navegación Mobile (< lg): oculto en Modo Loop -->
-	{#if !isLoopRoute}
+	<!-- Bottom Dock de Navegación Mobile (< lg): oculto cuando la vista activa usa su propia barra (Loop, POS, Chat) -->
+	{#if !shouldHideMobileDock}
 		{@const ordersActive = currentSection === 'orders' && !isNewOrderRoute && !isLoopRoute}
 		{@const messagesActive = currentSection === 'messages'}
 		<nav

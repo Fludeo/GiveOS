@@ -14,7 +14,6 @@
 	import Boxes from '@lucide/svelte/icons/boxes';
 	import Wrench from '@lucide/svelte/icons/wrench';
 	import ClipboardList from '@lucide/svelte/icons/clipboard-list';
-	import Truck from '@lucide/svelte/icons/truck';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import PackagePlus from '@lucide/svelte/icons/package-plus';
@@ -22,11 +21,11 @@
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 	import Check from '@lucide/svelte/icons/check';
-	import Shield from '@lucide/svelte/icons/shield';
+	import Store from '@lucide/svelte/icons/store';
+	import ChefHat from '@lucide/svelte/icons/chef-hat';
 	import Eye from '@lucide/svelte/icons/eye';
 	import Clock from '@lucide/svelte/icons/clock';
 	import Layers from '@lucide/svelte/icons/layers';
-	import { formatCurrency } from '../utils';
 
 	interface Props {
 		items: Item[];
@@ -35,7 +34,6 @@
 		forecastHorizon: ForecastHorizon;
 		preserveDisplayStock: boolean;
 		onViewOrder: (order: OrderWithItems) => void;
-		onDeliverOrder: (order: OrderWithItems) => void;
 		onConfirmOrder: (order: OrderWithItems) => void;
 		onProduceOrders: (orders: OrderWithItems[], periodLabel: string) => void;
 		onOpenAddStockModal: (item: Item, suggestedQty?: number) => void;
@@ -49,14 +47,13 @@
 		forecastHorizon = 'all',
 		preserveDisplayStock = false,
 		onViewOrder,
-		onDeliverOrder,
 		onConfirmOrder,
 		onProduceOrders,
 		onOpenAddStockModal,
 		onSwitchToDetailedTabs
 	}: Props = $props();
 
-	// Paso activo en mobile (1 = Insumos, 2 = Producción, 3 = Entregas)
+	// Paso activo en mobile (1 = Insumos, 2 = Producción, 3 = Pedidos)
 	let mobileStep = $state<1 | 2 | 3>(2);
 
 	// Multiplicadores personalizados por ítem elaborado (en unidades de tanda: 1x, 2x, 3x...)
@@ -85,11 +82,11 @@
 		goto(`${url.pathname}${url.search}`);
 	}
 
-	function togglePreserveDisplay() {
-		if (typeof window === 'undefined') return;
+	function setPreserveDisplay(preserve: boolean) {
+		if (typeof window === 'undefined' || preserve === preserveDisplayStock) return;
 		const url = new URL(window.location.href);
 		url.searchParams.set('tab', 'loop');
-		if (preserveDisplayStock) {
+		if (!preserve) {
 			url.searchParams.delete('preserveDisplay');
 		} else {
 			url.searchParams.set('preserveDisplay', '1');
@@ -153,6 +150,9 @@
 	);
 
 	const readyOrders = $derived(ordersInHorizon.filter((o) => isOrderReadyToDeliver(o)));
+	const pendingProductionOrders = $derived(
+		ordersInHorizon.filter((o) => !isOrderReadyToDeliver(o))
+	);
 
 	const fabricableItems = $derived.by(() => {
 		const list: Array<{
@@ -324,23 +324,37 @@
 				{/each}
 			</div>
 
-			<!-- Botón: Proteger Stock Disponible -->
-			<button
-				type="button"
-				onclick={togglePreserveDisplay}
-				class="inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors cursor-pointer shrink-0 {preserveDisplayStock
-					? 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300 shadow-2xs ring-1 ring-amber-500/30'
-					: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
-				title={preserveDisplayStock
-					? 'Protección de stock ACTIVA: calcula producción desde cero sin descontar tu stock actual'
-					: 'Protección de stock INACTIVA: usa primero tu stock actual disponible'}
-				aria-label="Proteger stock actual"
+			<!-- Selector claro: Usar vidriera vs Fabricar todo -->
+			<div
+				class="inline-flex items-center rounded-xl border border-border bg-muted/40 p-0.5 shrink-0"
+				role="group"
+				aria-label="Modo de cobertura de stock"
 			>
-				<Shield class="size-3.5 shrink-0" />
-				<span class="hidden sm:inline">
-					{preserveDisplayStock ? 'Stock protegido' : 'Proteger stock'}
-				</span>
-			</button>
+				<button
+					type="button"
+					onclick={() => setPreserveDisplay(false)}
+					class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap {!preserveDisplayStock
+						? 'bg-emerald-600 text-white shadow-2xs'
+						: 'text-muted-foreground hover:text-foreground'}"
+					title="Usa primero tu stock disponible en vidriera y fabrica solo lo que falte"
+					aria-pressed={!preserveDisplayStock}
+				>
+					<Store class="size-3.5 shrink-0" />
+					<span>Usar vidriera</span>
+				</button>
+				<button
+					type="button"
+					onclick={() => setPreserveDisplay(true)}
+					class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap {preserveDisplayStock
+						? 'bg-amber-600 text-white shadow-2xs'
+						: 'text-muted-foreground hover:text-foreground'}"
+					title="No toca el stock de vidriera: calcula producción desde cero para todos los pedidos"
+					aria-pressed={preserveDisplayStock}
+				>
+					<ChefHat class="size-3.5 shrink-0" />
+					<span>Fabricar todo</span>
+				</button>
+			</div>
 		</div>
 	</div>
 
@@ -642,7 +656,7 @@
 		</div>
 
 		<!-- ========================================================= -->
-		<!-- SECCIÓN 3: ENTREGAS                                       -->
+		<!-- SECCIÓN 3: PEDIDOS / ARMADO (PRODUCCIÓN → LISTO)          -->
 		<!-- ========================================================= -->
 		<div
 			class="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3 overflow-hidden {mobileStep === 3
@@ -654,13 +668,13 @@
 					<span class="flex size-6 items-center justify-center rounded-lg bg-emerald-500/15 font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">
 						3
 					</span>
-					<Truck class="size-4 text-emerald-600 dark:text-emerald-400" />
-					<h3 class="text-sm font-bold text-foreground">Entregas</h3>
+					<PackageCheck class="size-4 text-emerald-600 dark:text-emerald-400" />
+					<h3 class="text-sm font-bold text-foreground">Pedidos</h3>
 				</div>
 
 				<span
 					class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400"
-					title="{readyOrders.length} listos de {ordersInHorizon.length} pedidos"
+					title="{readyOrders.length} producidos de {ordersInHorizon.length} pedidos"
 				>
 					<PackageCheck class="size-3.5" />
 					{readyOrders.length}/{ordersInHorizon.length} listos
@@ -670,123 +684,158 @@
 			{#if ordersInHorizon.length === 0}
 				<div class="flex items-center justify-center gap-2 rounded-xl border border-dashed border-border py-6 px-3 text-muted-foreground">
 					<CheckCircle2 class="size-5 text-emerald-500 shrink-0" />
-					<span class="text-xs font-bold text-foreground">Sin entregas pendientes</span>
+					<span class="text-xs font-bold text-foreground">Sin pedidos pendientes</span>
 				</div>
 			{:else}
-				<div class="space-y-2 max-h-[460px] overflow-y-auto pr-0.5">
-					{#each ordersInHorizon as order (order.id)}
-						{@const isReady = isOrderReadyToDeliver(order)}
-						{@const canProduceSingle =
-							order.status === 'pending' && order.items.some((i) => i.status === 'pending_delivery')}
+				<div class="space-y-3 max-h-[460px] overflow-y-auto pr-0.5">
+					{#if pendingProductionOrders.length > 0}
+						<div class="space-y-2">
+							<span class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block px-0.5">
+								Por preparar ({pendingProductionOrders.length})
+							</span>
+							{#each pendingProductionOrders as order (order.id)}
+								{@const canProduceSingle =
+									order.status === 'pending' && order.items.some((i) => i.status === 'pending_delivery')}
 
-						<div
-							class="rounded-xl border p-3 space-y-2 transition-all overflow-hidden {isReady
-								? 'border-emerald-500/40 bg-emerald-500/5'
-								: 'border-border bg-background'}"
-						>
-							<div class="flex items-center justify-between gap-2">
-								<div class="flex items-center gap-1.5 min-w-0">
-									{#if isReady}
-										<span
-											class="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
-											title="Listo para entregar"
-										>
-											<PackageCheck class="size-3.5" />
-										</span>
-									{:else}
-										<span
-											class="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400"
-											title="En producción"
-										>
-											<Clock class="size-3" />
-										</span>
-									{/if}
-
-									<button
-										type="button"
-										onclick={() => onViewOrder(order)}
-										class="font-mono text-xs font-bold text-foreground hover:underline shrink-0 cursor-pointer"
-									>
-										{order.orderNumber}
-									</button>
-									<span class="font-bold text-xs text-foreground truncate" title={order.customerName}>
-										{order.customerName}
-									</span>
-								</div>
-
-								<div class="flex items-center gap-1.5 shrink-0">
-									<span class="font-mono text-xs font-bold text-foreground">
-										{formatCurrency(order.totalAmount)}
-									</span>
-									<button
-										type="button"
-										onclick={() => onViewOrder(order)}
-										class="text-muted-foreground hover:text-foreground p-0.5 cursor-pointer"
-										title="Ver detalle"
-									>
-										<Eye class="size-3.5" />
-									</button>
-								</div>
-							</div>
-
-							<div class="flex items-center justify-between gap-2 pt-1.5 border-t border-border/50">
-								<div class="flex items-center gap-1.5 text-[11px] text-muted-foreground min-w-0 truncate">
-									<Clock class="size-3 shrink-0" />
-									<span class="font-mono shrink-0">{formatDeliveryShort(order.deliveryDate)}</span>
-									<span>·</span>
-									<span class="truncate" title={order.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')}>
-										{order.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')}
-									</span>
-								</div>
-
-								<div class="flex items-center gap-1.5 shrink-0">
-									{#if order.status === 'unconfirmed'}
-										<Button
-											type="button"
-											size="sm"
-											variant="secondary"
-											class="h-7 px-2.5 text-xs font-semibold cursor-pointer gap-1"
-											onclick={() => onConfirmOrder(order)}
-										>
-											<Check class="size-3.5" />
-											<span>Confirmar</span>
-										</Button>
-									{:else}
-										{#if canProduceSingle}
-											<Button
-												type="button"
-												size="sm"
-												variant="outline"
-												class="h-7 px-2 text-xs font-semibold gap-1 border-secondary/40 text-secondary hover:bg-secondary/10 cursor-pointer"
-												onclick={() => onProduceOrders([order], order.orderNumber)}
-												title="Marcar este pedido como Listo y descontar materiales"
+								<div class="rounded-xl border border-border bg-background p-3 space-y-2.5 transition-all overflow-hidden">
+									<div class="flex items-center justify-between gap-2">
+										<div class="flex items-center gap-1.5 min-w-0">
+											<span
+												class="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400"
+												title="Pendiente de producción"
 											>
-												<CheckCircle2 class="size-3.5" />
-												<span>Listo</span>
-											</Button>
-										{/if}
-										<Button
+												<Clock class="size-3" />
+											</span>
+
+											<button
+												type="button"
+												onclick={() => onViewOrder(order)}
+												class="font-mono text-xs font-bold text-foreground hover:underline shrink-0 cursor-pointer"
+											>
+												{order.orderNumber}
+											</button>
+											<span class="font-bold text-xs text-foreground truncate" title={order.customerName}>
+												{order.customerName}
+											</span>
+										</div>
+
+										<button
 											type="button"
-											size="sm"
-											variant="default"
-											class="h-7 px-2.5 text-xs font-semibold gap-1 cursor-pointer shrink-0"
-											onclick={() => onDeliverOrder(order)}
-											title="Entregar pedido al cliente"
+											onclick={() => onViewOrder(order)}
+											class="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer shrink-0"
+											title="Ver detalle y notas del pedido"
 										>
-											<Truck class="size-3.5" />
-											<span>Entregar</span>
-										</Button>
-									{/if}
+											<Eye class="size-3.5" />
+											<span>Ver</span>
+										</button>
+									</div>
+
+									<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50">
+										<div class="flex items-center gap-1.5 text-[11px] text-muted-foreground min-w-0 flex-1 truncate">
+											<Clock class="size-3 shrink-0" />
+											<span class="font-mono shrink-0">{formatDeliveryShort(order.deliveryDate)}</span>
+											<span>·</span>
+											<span class="truncate" title={order.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')}>
+												{order.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')}
+											</span>
+										</div>
+
+										<div class="flex items-center gap-1.5 shrink-0">
+											{#if order.status === 'unconfirmed'}
+												<Button
+													type="button"
+													size="sm"
+													variant="secondary"
+													class="h-8 sm:h-7 px-3 sm:px-2.5 text-xs font-semibold cursor-pointer gap-1"
+													onclick={() => onConfirmOrder(order)}
+												>
+													<Check class="size-3.5" />
+													<span>Confirmar</span>
+												</Button>
+											{:else if canProduceSingle}
+												<Button
+													type="button"
+													size="sm"
+													variant="default"
+													class="h-8 sm:h-7 px-3 sm:px-2.5 text-xs font-semibold gap-1.5 cursor-pointer"
+													onclick={() => onProduceOrders([order], order.orderNumber)}
+													title="Confirmar producción (vidriera o fabricación) y dejar listo para mostrador"
+												>
+													<CheckCircle2 class="size-3.5" />
+													<span>Marcar producido</span>
+												</Button>
+											{/if}
+										</div>
+									</div>
 								</div>
-							</div>
+							{/each}
 						</div>
-					{/each}
+					{/if}
+
+					{#if readyOrders.length > 0}
+						<div class="space-y-2 {pendingProductionOrders.length > 0 ? 'pt-2 border-t border-border/60' : ''}">
+							<span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 block px-0.5">
+								Listos para mostrador ({readyOrders.length})
+							</span>
+							{#each readyOrders as order (order.id)}
+								<div class="rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-3 space-y-2 transition-all overflow-hidden">
+									<div class="flex items-center justify-between gap-2">
+										<div class="flex items-center gap-1.5 min-w-0">
+											<span
+												class="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
+												title="Producido y listo para mostrador"
+											>
+												<PackageCheck class="size-3.5" />
+											</span>
+
+											<button
+												type="button"
+												onclick={() => onViewOrder(order)}
+												class="font-mono text-xs font-bold text-foreground hover:underline shrink-0 cursor-pointer"
+											>
+												{order.orderNumber}
+											</button>
+											<span class="font-bold text-xs text-foreground truncate" title={order.customerName}>
+												{order.customerName}
+											</span>
+										</div>
+
+										<span class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
+											<Check class="size-3" />
+											<span>Listo</span>
+										</span>
+									</div>
+
+									<div class="flex items-center justify-between gap-2 pt-1.5 border-t border-emerald-500/20">
+										<div class="flex items-center gap-1.5 text-[11px] text-muted-foreground min-w-0 truncate">
+											<Clock class="size-3 shrink-0" />
+											<span class="font-mono shrink-0">{formatDeliveryShort(order.deliveryDate)}</span>
+											<span>·</span>
+											<span class="truncate" title={order.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')}>
+												{order.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')}
+											</span>
+										</div>
+
+										<button
+											type="button"
+											onclick={() => onViewOrder(order)}
+											class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-background hover:text-foreground cursor-pointer shrink-0"
+											title="Ver detalle del pedido"
+										>
+											<Eye class="size-3.5" />
+											<span>Ver</span>
+										</button>
+									</div>
+								</div>
+							{/each}
+						</div>
+					{/if}
 				</div>
 			{/if}
 		</div>
 	</div>
 
-	<!-- Barra Inferior Fija Mobile: 3 Etapas claras (Insumos / Producción / Entregas) -->
+	<!-- Barra Inferior Fija Mobile: 3 Etapas claras (Insumos / Producción / Pedidos) -->
 	<nav
 		aria-label="Etapas del Modo Loop"
 		class="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_-4px_rgba(0,0,0,0.08)] lg:hidden"
@@ -862,17 +911,17 @@
 						? 'bg-primary/12 text-primary'
 						: 'group-hover:bg-muted/60'}"
 				>
-					<Truck class="size-4.5" />
-					{#if ordersInHorizon.length > 0}
+					<PackageCheck class="size-4.5" />
+					{#if pendingProductionOrders.length > 0}
 						<span
 							class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-bold leading-none text-primary-foreground ring-2 ring-background"
 						>
-							{ordersInHorizon.length > 9 ? '9+' : ordersInHorizon.length}
+							{pendingProductionOrders.length > 9 ? '9+' : pendingProductionOrders.length}
 						</span>
 					{/if}
 				</div>
 				<span class="text-[11px] leading-none {mobileStep === 3 ? 'font-bold' : 'font-medium'}">
-					Entregas
+					Pedidos
 				</span>
 			</button>
 		</div>

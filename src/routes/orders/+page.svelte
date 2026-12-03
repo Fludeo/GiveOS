@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { replaceState } from '$app/navigation';
+	import { goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 	import type { Item } from '#lib/features/items/domain/item.entity';
@@ -38,6 +38,8 @@
 			lastUrlTab = currentUrlTab;
 			if (currentUrlTab && ['orders', 'forecast', 'loop'].includes(currentUrlTab)) {
 				activeTab = currentUrlTab as TabType;
+			} else {
+				activeTab = 'orders';
 			}
 		}
 	});
@@ -50,8 +52,12 @@
 		activeTab = tab;
 		if (typeof window !== 'undefined') {
 			const url = new URL(window.location.href);
-			url.searchParams.set('tab', tab);
-			replaceState(url, {});
+			if (tab === 'orders') {
+				url.searchParams.delete('tab');
+			} else {
+				url.searchParams.set('tab', tab);
+			}
+			goto(`${url.pathname}${url.search}`, { replaceState: true });
 		}
 	}
 
@@ -188,7 +194,6 @@
 			forecastHorizon={data.forecastHorizon}
 			preserveDisplayStock={data.preserveDisplayStock}
 			onViewOrder={(order: OrderWithItems) => (viewingOrderId = order.id)}
-			onDeliverOrder={(order: OrderWithItems) => (deliveringOrderId = order.id)}
 			onConfirmOrder={(order: OrderWithItems) => (confirmingOrderId = order.id)}
 			onProduceOrders={(ordersToProduce: OrderWithItems[], periodLabel: string) => {
 				producingOrders = ordersToProduce;
@@ -268,6 +273,7 @@
 		salesProducts={data.allSalesProducts ?? data.salesProducts}
 		businessId={data.activeBusiness.id}
 		periodLabel={producingPeriodLabel}
+		defaultUseDisplayStock={!data.preserveDisplayStock}
 		onClose={() => (producingOrders = [])}
 	/>
 

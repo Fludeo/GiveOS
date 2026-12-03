@@ -209,7 +209,7 @@
 	}
 </script>
 
-<div class="w-80 lg:w-96 shrink-0 border-l border-border bg-card flex flex-col h-full overflow-hidden shadow-xs">
+<div class="w-full flex flex-col h-full overflow-hidden">
 	<!-- Header -->
 	<div class="p-3 sm:px-4 border-b border-border flex items-center justify-between bg-muted/20 shrink-0">
 		<div class="flex items-center gap-2">
@@ -278,7 +278,7 @@
 						bind:value={customerName}
 						oninput={() => (isDirty = true)}
 						placeholder="Ej. María Gómez"
-						class="h-8 text-xs"
+						class="h-10 sm:h-8 text-base sm:text-xs"
 					/>
 				</div>
 				<div>
@@ -291,7 +291,7 @@
 						bind:value={deliveryDate}
 						oninput={() => (isDirty = true)}
 						placeholder="Ej. 2026-12-05 16:00"
-						class="h-8 text-xs"
+						class="h-10 sm:h-8 text-base sm:text-xs"
 					/>
 				</div>
 				<div>
@@ -304,7 +304,7 @@
 						bind:value={notes}
 						oninput={() => (isDirty = true)}
 						placeholder="Aclaraciones del pedido..."
-						class="h-8 text-xs"
+						class="h-10 sm:h-8 text-base sm:text-xs"
 					/>
 				</div>
 			</div>
@@ -329,28 +329,28 @@
 							<div class="flex items-center gap-1 shrink-0">
 								<button
 									type="button"
-									class="size-6 flex items-center justify-center rounded border border-border hover:bg-muted cursor-pointer"
+									class="size-8 sm:size-6 flex items-center justify-center rounded border border-border hover:bg-muted cursor-pointer"
 									onclick={() => updateQty(idx, -1)}
 									aria-label="Restar cantidad"
 								>
-									<Minus class="size-3" />
+									<Minus class="size-3.5 sm:size-3" />
 								</button>
 								<span class="w-6 text-center font-mono font-bold text-xs">{item.quantity}</span>
 								<button
 									type="button"
-									class="size-6 flex items-center justify-center rounded border border-border hover:bg-muted cursor-pointer"
+									class="size-8 sm:size-6 flex items-center justify-center rounded border border-border hover:bg-muted cursor-pointer"
 									onclick={() => updateQty(idx, 1)}
 									aria-label="Sumar cantidad"
 								>
-									<Plus class="size-3" />
+									<Plus class="size-3.5 sm:size-3" />
 								</button>
 								<button
 									type="button"
-									class="size-6 flex items-center justify-center rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer ml-0.5"
+									class="size-8 sm:size-6 flex items-center justify-center rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer ml-0.5"
 									onclick={() => removeItem(idx)}
 									aria-label="Quitar producto"
 								>
-									<Trash2 class="size-3" />
+									<Trash2 class="size-3.5 sm:size-3" />
 								</button>
 							</div>
 						</div>
@@ -364,7 +364,7 @@
 				<div class="pt-2 border-t border-border/40 flex items-center gap-1.5">
 					<select
 						bind:value={selectedProductToAdd}
-						class="flex-1 h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+						class="flex-1 min-w-0 h-10 sm:h-8 rounded-md border border-input bg-background px-2 text-base sm:text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
 					>
 						<option value="">+ Agregar producto...</option>
 						{#each catalogProducts as prod (prod.id)}
@@ -377,11 +377,11 @@
 						type="button"
 						size="sm"
 						variant="outline"
-						class="h-8 px-2.5 text-xs"
+						class="h-10 sm:h-8 px-3 sm:px-2.5 text-xs shrink-0"
 						disabled={!selectedProductToAdd}
 						onclick={handleAddProduct}
 					>
-						<Plus class="size-3.5" />
+						<Plus class="size-4 sm:size-3.5" />
 					</Button>
 				</div>
 			{/if}
@@ -400,7 +400,7 @@
 					type="button"
 					size="sm"
 					variant="outline"
-					class="h-8 text-xs gap-1"
+					class="h-9 sm:h-8 text-xs gap-1"
 					disabled={isSaving}
 					onclick={handleSaveDraft}
 				>
@@ -416,11 +416,11 @@
 	</div>
 
 	<!-- Footer Actions -->
-	<div class="p-3 sm:px-4 border-t border-border bg-muted/10 flex flex-col gap-2 shrink-0">
+	<div class="p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] xl:pb-3 sm:px-4 border-t border-border bg-muted/10 flex flex-col gap-2 shrink-0">
 		<Button
 			type="button"
 			size="sm"
-			class="w-full h-9 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 cursor-pointer"
+			class="w-full h-11 sm:h-9 text-sm sm:text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 cursor-pointer"
 			disabled={isConverting || items.length === 0}
 			onclick={handleConvertToOrder}
 		>
@@ -436,7 +436,7 @@
 			type="button"
 			size="sm"
 			variant="ghost"
-			class="w-full h-8 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 gap-1.5 cursor-pointer"
+			class="w-full h-9 sm:h-8 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 gap-1.5 cursor-pointer"
 			disabled={isDiscarding}
 			onclick={handleDiscardDraft}
 		>

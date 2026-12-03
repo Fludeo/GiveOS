@@ -18,6 +18,7 @@
 	import Loader2 from '@lucide/svelte/icons/loader-2';
 	import Settings2 from '@lucide/svelte/icons/settings-2';
 	import Pencil from '@lucide/svelte/icons/pencil';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import Smartphone from '@lucide/svelte/icons/smartphone';
 	import ReceiptText from '@lucide/svelte/icons/receipt-text';
@@ -35,6 +36,7 @@
 	import { toast } from '#lib/components/ui/toast';
 	import { renderSimpleMarkdown } from '#lib/utils/simple-markdown';
 	import { formatSmartDateTime, formatRelativeDistance } from '#lib/utils/format-date';
+	import { formatWeeklyScheduleSummary } from '#lib/features/businesses/domain/business.entity';
 	import OrderDraftEditorPanel from '#lib/features/drafts/ui/order-draft-editor-panel.svelte';
 	import type { ChatOrderDraftSummary } from '#lib/features/messaging/domain/chat.entity';
 	import { DEFAULT_BOT_PROMPT } from '#lib/features/ai/domain/bot-prompt.constants';
@@ -74,8 +76,19 @@
 	let pausedSessionsMap = $state<Record<string, string | null>>({});
 	let conversationFilter = $state<'all' | 'paused' | 'drafts' | 'orders'>('all');
 	let isTogglingBotControl = $state(false);
-	let showOrderPanel = $state(true);
+	let mobileView = $state<'list' | 'chat'>('list');
+	let showOrderPanel = $state(false);
 	let showConfirmOrderModal = $state(false);
+
+	function isWideDesktop(): boolean {
+		return typeof window !== 'undefined' && window.innerWidth >= 1280;
+	}
+
+	$effect(() => {
+		if (isWideDesktop()) {
+			showOrderPanel = true;
+		}
+	});
 	let selectedOrderToConfirm = $state<any | null>(null);
 	let confirmPaidAmount = $state<number>(0);
 	let sendWhatsAppConfirm = $state(true);
@@ -141,7 +154,8 @@
 				phonesMatch(m.from, target)
 			);
 			selectedRecipient = matchedMsg ? matchedMsg.from : target;
-			showOrderPanel = true;
+			mobileView = 'chat';
+			if (isWideDesktop()) showOrderPanel = true;
 		}
 
 		const timer = setTimeout(() => {
@@ -194,7 +208,7 @@
 						payload.order,
 						...allChatOrders.filter((o: any) => o.id !== payload.order.id)
 					];
-					showOrderPanel = true;
+					if (isWideDesktop()) showOrderPanel = true;
 				}
 			} catch (_) {}
 		});
@@ -208,7 +222,7 @@
 					proofSubmittedPhones[p] = true;
 					proofSubmittedPhones = { ...proofSubmittedPhones };
 				}
-				showOrderPanel = true;
+				if (isWideDesktop()) showOrderPanel = true;
 			} catch (_) {}
 		});
 
@@ -259,7 +273,7 @@
 						payload.draft as ChatOrderDraftSummary,
 						...activeOrderDrafts.filter((d) => !phonesMatch(d.phone, phoneKey))
 					];
-					if (selectedRecipient && phonesMatch(selectedRecipient, phoneKey)) {
+					if (selectedRecipient && phonesMatch(selectedRecipient, phoneKey) && isWideDesktop()) {
 						showOrderPanel = true;
 					}
 				} else {
@@ -815,6 +829,7 @@
 			return;
 		}
 		selectedRecipient = clean;
+		mobileView = 'chat';
 		newChatPhone = '';
 		showNewChatInput = false;
 	}
@@ -880,19 +895,21 @@
 	title="Mensajes"
 	description="Atención por WhatsApp y pedidos en tiempo real."
 	unconfirmedOrdersCount={unconfirmedCount}
+	hideMobileDock={mobileView === 'chat' && Boolean(activeConversation)}
 >
 	{#snippet headerActions()}
 		{#if isConnected}
-			<div class="flex items-center gap-2">
-				<div class="flex items-center gap-2 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-xs">
+			<div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+				<div class="flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-xs">
 					<span class="size-2 rounded-full bg-emerald-500 animate-pulse"></span>
-					<span class="font-mono text-[11px] font-bold text-emerald-700 dark:text-success/90">+{phone}</span>
+					<span class="hidden sm:inline font-mono text-[11px] font-bold text-emerald-700 dark:text-success/90">+{phone}</span>
+					<span class="sm:hidden text-[11px] font-semibold text-emerald-700 dark:text-success/90">En línea</span>
 				</div>
 
-				<div class="flex items-center gap-2 px-3 py-1 rounded-full bg-muted/60 border border-border text-xs">
+				<div class="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-full bg-muted/60 border border-border text-xs">
 					<Bot class="size-3.5 {botEnabled ? 'text-primary' : 'text-muted-foreground'}" />
 					<span class="text-[11px] font-semibold text-foreground">
-						Bot {botEnabled ? 'Activo' : 'Pausado'}
+						Bot {botEnabled ? 'ON' : 'OFF'}
 					</span>
 					<Switch
 						checked={botEnabled}
@@ -907,10 +924,11 @@
 					variant="ghost"
 					size="sm"
 					href="/settings?tab=integrations"
-					class="text-xs h-7 px-2 text-muted-foreground hover:text-foreground gap-1"
+					class="text-xs h-8 px-2 text-muted-foreground hover:text-foreground gap-1"
 					title="Configuración de WhatsApp"
+					aria-label="Configuración de WhatsApp"
 				>
-					<Settings2 class="size-3.5" />
+					<Settings2 class="size-4 sm:size-3.5" />
 					<span class="hidden sm:inline">Ajustes</span>
 				</Button>
 			</div>
@@ -967,27 +985,39 @@
 			</div>
 		</div>
 	{:else}
-		<!-- CHAT WORKSPACE (WHATSAPP CONECTADO): ALTURA FIJA EXACTA A PANTALLA -->
-		<div class="flex h-[calc(100vh-140px)] max-h-[calc(100vh-140px)] w-full rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
-			<!-- COLUMNA IZQUIERDA: LISTA DE CONVERSACIONES (ANCHO FIJO ERGONÓMICO 320px) -->
-			<div class="w-80 lg:w-88 shrink-0 border-r border-border flex flex-col bg-muted/10 h-full">
+		<!-- CHAT WORKSPACE (WHATSAPP CONECTADO): MASTER-DETAIL MOBILE + MULTI-COLUMNA DESKTOP -->
+		<div
+			class="flex w-full rounded-2xl border border-border bg-card shadow-xs overflow-hidden {mobileView ===
+			'chat'
+				? 'h-[calc(100dvh-132px)] md:h-[calc(100dvh-140px)]'
+				: 'h-[calc(100dvh-215px)] md:h-[calc(100dvh-140px)]'}"
+		>
+			<!-- COLUMNA IZQUIERDA: LISTA DE CONVERSACIONES (Full-width en mobile lista, oculta en mobile chat) -->
+			<div
+				class="{mobileView === 'chat'
+					? 'hidden md:flex'
+					: 'flex'} w-full md:w-80 lg:w-88 shrink-0 md:border-r border-border flex-col bg-muted/10 h-full"
+			>
 				<!-- Barra de búsqueda y Nuevo Chat -->
 				<div class="p-3 border-b border-border space-y-2 shrink-0">
 					<div class="flex items-center gap-2">
 						<div class="relative flex-1">
-							<Search class="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
+							<Search class="absolute left-3 top-3 sm:top-2.5 size-4 sm:size-3.5 text-muted-foreground" />
 							<Input
+								type="search"
+								inputmode="search"
 								placeholder="Buscar chat o número..."
 								bind:value={contactSearch}
-								class="pl-8 h-8 text-xs bg-background"
+								class="pl-9 sm:pl-8 h-10 sm:h-8 text-base sm:text-xs bg-background"
 							/>
 							{#if contactSearch}
 								<button
 									type="button"
 									onclick={() => (contactSearch = '')}
-									class="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground cursor-pointer"
+									aria-label="Limpiar búsqueda"
+									class="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground cursor-pointer p-0.5"
 								>
-									<X class="size-3.5" />
+									<X class="size-4 sm:size-3.5" />
 								</button>
 							{/if}
 						</div>
@@ -995,9 +1025,10 @@
 							type="button"
 							variant="outline"
 							size="icon"
-							class="size-8 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
+							class="size-10 sm:size-8 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
 							onclick={() => (showNewChatInput = !showNewChatInput)}
 							title="Iniciar chat con nuevo número"
+							aria-label="Iniciar chat con nuevo número"
 						>
 							<Plus class="size-4" />
 						</Button>
@@ -1005,20 +1036,22 @@
 
 					{#if showNewChatInput}
 						<div class="p-2.5 rounded-xl border border-border bg-card space-y-2 animate-in fade-in">
-							<label for="new-phone-input" class="text-[10px] font-semibold text-muted-foreground">
+							<label for="new-phone-input" class="text-[11px] font-semibold text-muted-foreground">
 								Ingresa número con código de país:
 							</label>
 							<div class="flex gap-1.5">
 								<Input
 									id="new-phone-input"
+									type="tel"
+									inputmode="tel"
 									placeholder="Ej: 5491122334455"
 									bind:value={newChatPhone}
-									class="h-7 text-xs font-mono"
+									class="h-10 sm:h-8 text-base sm:text-xs font-mono"
 								/>
 								<Button
 									type="button"
 									size="sm"
-									class="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
+									class="h-10 sm:h-8 px-3 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
 									onclick={handleStartNewChat}
 								>
 									Abrir
@@ -1093,7 +1126,10 @@
 								type="button"
 								onclick={() => {
 									selectedRecipient = conv.phone;
-									showOrderPanel = true;
+									mobileView = 'chat';
+									if (isWideDesktop()) {
+										showOrderPanel = true;
+									}
 									if (conv.unreadCount > 0) {
 										handleMarkAllAsRead(conv);
 									}
@@ -1197,8 +1233,12 @@
 				</div>
 			</div>
 
-			<!-- CONTENEDOR DE LA CONVERSACIÓN ACTIVA: CHAT + PANEL LATERAL DE ORDEN -->
-			<div class="flex-1 min-w-0 flex flex-row bg-background h-full overflow-hidden">
+			<!-- CONTENEDOR DE LA CONVERSACIÓN ACTIVA: CHAT + PANEL LATERAL/DRAWER DE ORDEN -->
+			<div
+				class="{mobileView === 'list'
+					? 'hidden md:flex'
+					: 'flex'} flex-1 min-w-0 flex-row bg-background h-full overflow-hidden"
+			>
 				{#if !activeConversation}
 					<div class="flex-1 flex flex-col items-center justify-center p-8 text-center text-muted-foreground space-y-3">
 						<div class="flex size-14 items-center justify-center rounded-2xl bg-muted/50 text-muted-foreground/60">
@@ -1215,8 +1255,22 @@
 					<!-- SUB-COLUMNA DEL CHAT (flex-1) -->
 					<div class="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
 						<!-- Header del Chat Activo (shrink-0) -->
-						<div class="p-3 sm:px-4 border-b border-border flex items-center justify-between gap-3 bg-muted/20 shrink-0">
-							<div class="flex items-center gap-2.5 min-w-0">
+						<div class="p-2.5 sm:px-4 border-b border-border flex items-center justify-between gap-2 bg-muted/20 shrink-0">
+							<div class="flex items-center gap-2 min-w-0">
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon"
+									class="size-9 shrink-0 md:hidden cursor-pointer"
+									onclick={() => {
+										mobileView = 'list';
+										showOrderPanel = false;
+									}}
+									aria-label="Volver a conversaciones"
+									title="Volver a conversaciones"
+								>
+									<ArrowLeft class="size-4.5" />
+								</Button>
 								<div
 									class="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 font-bold text-xs text-emerald-700 dark:text-success/90"
 								>
@@ -1535,13 +1589,13 @@
 						</div>
 
 						<!-- Barra Inferior de Composición y Respuestas Rápidas (shrink-0) -->
-						<div class="p-3 border-t border-border bg-background space-y-2 shrink-0">
+						<div class="p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-3 border-t border-border bg-background space-y-2 shrink-0">
 							<!-- Chips de Respuestas Rápidas -->
 							<div class="flex items-center gap-1.5 overflow-x-auto pb-1 text-[11px] text-muted-foreground">
 								<span class="text-[10px] font-semibold shrink-0">Atajos:</span>
 								<button
 									type="button"
-									class="px-2 py-0.5 rounded-full border border-border bg-muted/30 hover:bg-muted text-foreground cursor-pointer shrink-0 transition-colors"
+									class="px-2.5 py-1 rounded-full border border-border bg-muted/30 hover:bg-muted text-foreground cursor-pointer shrink-0 transition-colors"
 									onclick={() =>
 										(replyText = '¡Hola! Te paso los datos para realizar la transferencia bancaria y enviarnos el comprobante por aquí.')
 									}
@@ -1550,15 +1604,19 @@
 								</button>
 								<button
 									type="button"
-									class="px-2 py-0.5 rounded-full border border-border bg-muted/30 hover:bg-muted text-foreground cursor-pointer shrink-0 transition-colors"
-									onclick={() =>
-										(replyText = `Nuestro horario de atención es ${data.activeBusiness?.openingHours || 'de Lunes a Sábado de 09:00 a 19:00 hs.'}`)}
+									class="px-2.5 py-1 rounded-full border border-border bg-muted/30 hover:bg-muted text-foreground cursor-pointer shrink-0 transition-colors"
+									onclick={() => {
+										const formattedHours = formatWeeklyScheduleSummary(
+											data.activeBusiness?.openingHours || ''
+										);
+										replyText = `Nuestro horario de atención es: ${formattedHours || 'Lunes a Sábado de 09:00 a 19:00 hs.'}`;
+									}}
 								>
 									🕒 Horarios
 								</button>
 								<button
 									type="button"
-									class="px-2 py-0.5 rounded-full border border-border bg-muted/30 hover:bg-muted text-foreground cursor-pointer shrink-0 transition-colors"
+									class="px-2.5 py-1 rounded-full border border-border bg-muted/30 hover:bg-muted text-foreground cursor-pointer shrink-0 transition-colors"
 									onclick={() => (replyText = '¡Hola! Con gusto te paso nuestro catálogo disponible de productos y servicios.')}
 								>
 									🛍️ Catálogo
@@ -1568,21 +1626,23 @@
 							<!-- Input de Texto y Botón Enviar -->
 							<form onsubmit={handleSendMessage} class="flex items-center gap-2">
 								<Input
-									placeholder="Escribe un mensaje para el cliente..."
+									placeholder="Escribe un mensaje..."
 									bind:value={replyText}
-									class="h-9 text-xs"
+									enterkeyhint="send"
+									class="h-11 sm:h-9 text-base sm:text-sm"
 									disabled={isSending}
 								/>
 								<Button
 									type="submit"
 									size="sm"
-									class="h-9 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 shrink-0 cursor-pointer"
+									class="h-11 sm:h-9 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 shrink-0 cursor-pointer"
 									disabled={!replyText.trim() || isSending}
+									aria-label="Enviar mensaje"
 								>
 									{#if isSending}
-										<RefreshCw class="size-3.5 animate-spin" />
+										<RefreshCw class="size-4 sm:size-3.5 animate-spin" />
 									{:else}
-										<Send class="size-3.5" />
+										<Send class="size-4 sm:size-3.5" />
 										<span class="hidden sm:inline">Enviar</span>
 									{/if}
 								</Button>
@@ -1590,11 +1650,20 @@
 						</div>
 					</div>
 
-					<!-- PANEL DERECHO: DETALLES DE PEDIDO NO CONFIRMADO O BORRADOR EDITABLE -->
-					{#if activeUnconfirmedOrder && showOrderPanel}
-						<div
-							class="w-80 lg:w-96 shrink-0 border-l border-border bg-card flex flex-col h-full overflow-hidden animate-in slide-in-from-right duration-150 shadow-xs"
-						>
+					<!-- PANEL DERECHO ADAPTATIVO: DRAWER OVERLAY EN < xl, SIDEBAR FIJA EN xl+ -->
+					{#if showOrderPanel && (activeUnconfirmedOrder || activeDraft || activeChatOrders.length > 0)}
+						<div class="fixed inset-0 z-50 flex flex-col justify-end xl:static xl:z-auto xl:block xl:h-full xl:w-96 xl:shrink-0">
+							<!-- Backdrop solo visible en < xl -->
+							<button
+								type="button"
+								class="fixed inset-0 bg-black/50 backdrop-blur-[1px] xl:hidden cursor-default"
+								onclick={() => (showOrderPanel = false)}
+								aria-label="Cerrar panel de orden"
+							></button>
+
+							<div class="relative z-10 flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-3xl border-t border-border bg-card shadow-2xl pb-[env(safe-area-inset-bottom)] xl:max-h-none xl:h-full xl:rounded-none xl:border-t-0 xl:border-l xl:pb-0 xl:shadow-xs">
+					{#if activeUnconfirmedOrder}
+						<div class="w-full flex flex-col h-full overflow-hidden">
 							<!-- Header del panel -->
 							<div class="p-3 sm:px-4 border-b border-border flex items-center justify-between bg-muted/20 shrink-0">
 								<div class="flex items-center gap-2">
@@ -1733,7 +1802,7 @@
 								</div>
 							</div>
 						</div>
-					{:else if activeDraft && showOrderPanel}
+					{:else if activeDraft}
 						<OrderDraftEditorPanel
 							businessId={data.activeBusiness.id}
 							draft={activeDraft}
@@ -1767,8 +1836,8 @@
 								);
 							}}
 						/>
-					{:else if activeChatOrders.length > 0 && showOrderPanel}
-						<div class="w-80 lg:w-96 shrink-0 border-l border-border bg-card flex flex-col h-full overflow-hidden shadow-xs">
+					{:else if activeChatOrders.length > 0}
+						<div class="w-full flex flex-col h-full overflow-hidden">
 							<div class="p-3 sm:px-4 border-b border-border flex items-center justify-between bg-muted/20 shrink-0">
 								<div class="flex items-center gap-2">
 									<div class="flex size-7 items-center justify-center rounded-lg bg-primary/15 text-primary">
@@ -1849,6 +1918,9 @@
 										</div>
 									</div>
 								{/each}
+							</div>
+						</div>
+					{/if}
 							</div>
 						</div>
 					{/if}

@@ -17,6 +17,7 @@
 		salesProducts?: SalesProductWithItems[];
 		businessId: string;
 		periodLabel?: string;
+		defaultUseDisplayStock?: boolean;
 		onClose: () => void;
 	}
 
@@ -25,6 +26,7 @@
 		salesProducts = [],
 		businessId,
 		periodLabel = 'Seleccionados',
+		defaultUseDisplayStock = true,
 		onClose
 	}: Props = $props();
 
@@ -36,7 +38,7 @@
 	$effect(() => {
 		if (orders && orders.length > 0) {
 			selectedIds = orders.map((o) => o.id);
-			useDisplayStock = true;
+			useDisplayStock = defaultUseDisplayStock;
 			isSubmitting = false;
 			customProducedByProduct = {};
 		}
@@ -285,35 +287,56 @@
 					</div>
 				{/if}
 
-				<!-- Opción de usar Stock de Vidriera (si hay unidades exhibidas) -->
+				<!-- Elección rápida: Cubrir con vidriera vs Fabricar desde cero -->
 				{#if hasAnyDisplayStock}
-					<label
-						class="flex items-start gap-3 rounded-xl border p-3.5 text-xs cursor-pointer transition-colors {useDisplayStock
-							? 'border-primary/40 bg-primary/5'
-							: 'border-border bg-muted/15 hover:bg-muted/25'}"
-					>
-						<input
-							type="checkbox"
-							bind:checked={useDisplayStock}
-							onchange={() => {
-								customProducedByProduct = {};
-							}}
-							class="mt-0.5 size-4 rounded border-border text-primary focus:ring-primary cursor-pointer"
-						/>
-						<div class="space-y-0.5">
-							<div class="flex items-center gap-1.5 font-semibold text-foreground">
-								<Store class="size-3.5 text-primary" />
-								<span>Usar stock disponible antes de producir</span>
-							</div>
-							<p class="text-[11px] text-muted-foreground leading-relaxed">
-								{#if useDisplayStock}
-									Se usan primero las unidades disponibles en stock y se fabrica solo lo que falte (los ítems a pedido siempre se fabrican desde cero).
-								{:else}
-									No toca el stock disponible: fabrica el 100% del pedido descontando materiales.
-								{/if}
-							</p>
+					<div class="space-y-2">
+						<span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">
+							¿Cómo quieres cubrir este pedido?
+						</span>
+						<div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Origen del stock para producción">
+							<button
+								type="button"
+								role="radio"
+								aria-checked={useDisplayStock}
+								onclick={() => {
+									useDisplayStock = true;
+									customProducedByProduct = {};
+								}}
+								class="flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-all cursor-pointer {useDisplayStock
+									? 'border-emerald-500/60 bg-emerald-500/10 ring-1 ring-emerald-500/30'
+									: 'border-border bg-muted/15 hover:bg-muted/30'}"
+							>
+								<div class="flex items-center gap-1.5 text-xs font-bold {useDisplayStock ? 'text-emerald-800 dark:text-emerald-300' : 'text-foreground'}">
+									<Store class="size-4 shrink-0 {useDisplayStock ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'}" />
+									<span>Cubrir con vidriera</span>
+								</div>
+								<p class="text-[11px] leading-snug text-muted-foreground">
+									Usa stock disponible primero y fabrica solo el faltante.
+								</p>
+							</button>
+
+							<button
+								type="button"
+								role="radio"
+								aria-checked={!useDisplayStock}
+								onclick={() => {
+									useDisplayStock = false;
+									customProducedByProduct = {};
+								}}
+								class="flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-all cursor-pointer {!useDisplayStock
+									? 'border-amber-500/60 bg-amber-500/10 ring-1 ring-amber-500/30'
+									: 'border-border bg-muted/15 hover:bg-muted/30'}"
+							>
+								<div class="flex items-center gap-1.5 text-xs font-bold {!useDisplayStock ? 'text-amber-800 dark:text-amber-300' : 'text-foreground'}">
+									<ChefHat class="size-4 shrink-0 {!useDisplayStock ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}" />
+									<span>Fabricar desde cero</span>
+								</div>
+								<p class="text-[11px] leading-snug text-muted-foreground">
+									Deja la vidriera intacta y fabrica el 100% para pedidos.
+								</p>
+							</button>
 						</div>
-					</label>
+					</div>
 				{/if}
 
 				<!-- Detalle de productos a preparar -->
@@ -370,7 +393,7 @@
 														type="button"
 														onclick={() => setProducedQty(prod.salesProductId, minKitchenQty, actualQty - 1)}
 														disabled={actualQty <= minKitchenQty}
-														class="px-2.5 py-1 text-xs font-bold text-muted-foreground hover:text-foreground disabled:opacity-40 cursor-pointer"
+														class="h-9 sm:h-7 px-3 sm:px-2.5 text-sm sm:text-xs font-bold text-muted-foreground hover:text-foreground disabled:opacity-40 cursor-pointer"
 														title="Restar 1 unidad"
 													>
 														-
@@ -386,12 +409,12 @@
 																minKitchenQty,
 																Number((e.currentTarget as HTMLInputElement).value)
 															)}
-														class="w-12 border-x border-border bg-transparent py-1 text-center font-mono text-xs font-bold text-foreground focus:outline-none"
+														class="h-9 sm:h-7 w-14 sm:w-12 border-x border-border bg-transparent text-center font-mono text-base sm:text-xs font-bold text-foreground focus:outline-none"
 													/>
 													<button
 														type="button"
 														onclick={() => setProducedQty(prod.salesProductId, minKitchenQty, actualQty + 1)}
-														class="px-2.5 py-1 text-xs font-bold text-muted-foreground hover:text-foreground cursor-pointer"
+														class="h-9 sm:h-7 px-3 sm:px-2.5 text-sm sm:text-xs font-bold text-muted-foreground hover:text-foreground cursor-pointer"
 														title="Sumar 1 unidad (el excedente va a stock)"
 													>
 														+
@@ -452,9 +475,9 @@
 
 			<!-- Footer -->
 			<div
-				class="flex items-center justify-between gap-3 border-t border-border bg-muted/20 px-5 py-4 sm:px-6"
+				class="flex items-center justify-between gap-3 border-t border-border bg-muted/20 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-4"
 			>
-				<Button type="button" variant="outline" size="sm" onclick={onClose} disabled={isSubmitting}>
+				<Button type="button" variant="outline" size="sm" class="h-10 sm:h-9" onclick={onClose} disabled={isSubmitting}>
 					Cancelar
 				</Button>
 
@@ -497,7 +520,7 @@
 					<Button
 						type="submit"
 						size="sm"
-						class="gap-1.5 font-semibold"
+						class="h-10 sm:h-9 gap-1.5 font-semibold"
 						disabled={isSubmitting || selectedIds.length === 0}
 					>
 						<PackageCheck class="size-4" />
