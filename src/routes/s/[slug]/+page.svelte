@@ -1,6 +1,9 @@
 <script lang="ts">
 	import type { PageProps } from './$types';
-	import type { PriceTier } from '#lib/features/orders/domain/order.entity';
+	import {
+		calculateEffectiveUnitPrice,
+		type PriceTier
+	} from '#lib/features/orders/domain/order.entity';
 	import Store from '@lucide/svelte/icons/store';
 	import Clock from '@lucide/svelte/icons/clock';
 	import MessageCircle from '@lucide/svelte/icons/message-circle';
@@ -10,6 +13,11 @@
 	import Check from '@lucide/svelte/icons/check';
 	import Package from '@lucide/svelte/icons/package';
 	import X from '@lucide/svelte/icons/x';
+	import Plus from '@lucide/svelte/icons/plus';
+	import Minus from '@lucide/svelte/icons/minus';
+	import ShoppingBag from '@lucide/svelte/icons/shopping-bag';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import ChevronUp from '@lucide/svelte/icons/chevron-up';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -20,12 +28,15 @@
 	let { data }: PageProps = $props();
 
 	let searchQuery = $state('');
+	let filterCombos = $state<'all' | 'combos'>('all');
 	let copied = $state(false);
 	let showScheduleModal = $state(false);
+	let showCartSheet = $state(false);
+	let cartQuantities = $state<Record<string, number>>({});
 
 	const currency = $derived(data.store.currencySymbol || '$');
-
 	const whatsappDigits = $derived(data.store.whatsapp.replace(/\D/g, ''));
+	const hasCombos = $derived(data.products.some((p) => p.isCombo));
 
 	function buildWhatsAppLink(message: string): string {
 		if (!whatsappDigits) return '';
@@ -33,7 +44,9 @@
 	}
 
 	const mainWhatsAppUrl = $derived(
-		buildWhatsAppLink(`¡Hola ${data.store.name}! Te escribo desde tu página web para hacer una consulta.`)
+		buildWhatsAppLink(
+			`¡Hola ${data.store.name}! Te escribo desde tu página web para hacer una consulta.`
+		)
 	);
 
 	function formatPrice(amount: number): string {
@@ -51,14 +64,85 @@
 		return `${tier.minQuantity}+ u: ${formatPrice(tier.value)} c/u`;
 	}
 
+	function setCartQty(productId: string, nextQty: number) {
+		const safeQty = Math.max(0, Math.floor(nextQty));
+		if (safeQty === 0) {
+			const next = { ...cartQuantities };
+			delete next[productId];
+			cartQuantities = next;
+		} else {
+			cartQuantities = {
+				...cartQuantities,
+				[productId]: safeQty
+			};
+		}
+	}
+
+	function clearCart() {
+		cartQuantities = {};
+		showCartSheet = false;
+	}
+
+	const cartItems = $derived.by(() => {
+		const result: Array<{
+			product: (typeof data.products)[number];
+			quantity: number;
+			unitPrice: number;
+			subtotal: number;
+			discountPct: number;
+		}> = [];
+
+		for (const product of data.products) {
+			const qty = cartQuantities[product.id] ?? 0;
+			if (qty <= 0) continue;
+			const calc = calculateEffectiveUnitPrice(
+				product.salePrice,
+				qty,
+				product.pricingTiers ?? []
+			);
+			result.push({
+				product,
+				quantity: qty,
+				unitPrice: calc.unitPrice,
+				subtotal: Number((calc.unitPrice * qty).toFixed(2)),
+				discountPct: calc.discountPct
+			});
+		}
+
+		return result;
+	});
+
+	const cartTotalUnits = $derived(cartItems.reduce((sum, item) => sum + item.quantity, 0));
+	const cartTotalAmount = $derived(
+		Number(cartItems.reduce((sum, item) => sum + item.subtotal, 0).toFixed(2))
+	);
+
+	const cartWhatsAppUrl = $derived.by(() => {
+		if (!whatsappDigits || cartItems.length === 0) return mainWhatsAppUrl;
+		const lines = cartItems.map((item) => {
+			const discountNote = item.discountPct > 0 ? ` (-${item.discountPct}%)` : '';
+			return `• ${item.quantity}× ${item.product.name}${discountNote}: ${formatPrice(item.subtotal)}`;
+		});
+		const message = [
+			`¡Hola ${data.store.name}! Quisiera hacer este pedido:`,
+			'',
+			...lines,
+			'',
+			`Total estimado: ${formatPrice(cartTotalAmount)}`
+		].join('\n');
+		return buildWhatsAppLink(message);
+	});
+
 	const filteredProducts = $derived.by(() => {
 		const q = searchQuery.trim().toLowerCase();
-		if (!q) return data.products;
-		return data.products.filter(
-			(p) =>
+		return data.products.filter((p) => {
+			if (filterCombos === 'combos' && !p.isCombo) return false;
+			if (!q) return true;
+			return (
 				p.name.toLowerCase().includes(q) ||
 				(p.description && p.description.toLowerCase().includes(q))
-		);
+			);
+		});
 	});
 
 	const storeInitials = $derived.by(() => {
@@ -69,12 +153,13 @@
 	});
 
 	async function handleShare() {
-		const shareUrl = typeof window !== 'undefined' ? window.location.href : data.store.canonicalUrl;
+		const shareUrl =
+			typeof window !== 'undefined' ? window.location.href : data.store.canonicalUrl;
 		if (typeof navigator !== 'undefined' && navigator.share) {
 			try {
 				await navigator.share({
 					title: data.store.name,
-					text: data.store.description || `Conocé ${data.store.name}`,
+					text: data.store.description || `Conoce ${data.store.name}`,
 					url: shareUrl
 				});
 				return;
@@ -86,7 +171,7 @@
 		try {
 			await navigator.clipboard.writeText(shareUrl);
 			copied = true;
-			toast.success('Enlace copiado', 'Ya podés compartir esta página donde quieras.');
+			toast.success('Enlace copiado', 'Ya puedes compartir esta página donde quieras.');
 			setTimeout(() => (copied = false), 2000);
 		} catch {
 			toast.info('Compartir enlace', shareUrl);
@@ -96,19 +181,25 @@
 
 <svelte:head>
 	<title>{data.store.name}</title>
-	<meta name="description" content={data.store.description || `Página oficial de ${data.store.name}`} />
+	<meta
+		name="description"
+		content={data.store.description || `Página oficial de ${data.store.name}`}
+	/>
 	<meta property="og:title" content={data.store.name} />
 	<meta
 		property="og:description"
-		content={data.store.description || `Consultá horarios, productos y hacé tu pedido en ${data.store.name}.`}
+		content={data.store.description ||
+			`Consulta horarios, productos y haz tu pedido en ${data.store.name}.`}
 	/>
 	<meta property="og:type" content="website" />
 	<link rel="canonical" href={data.store.canonicalUrl} />
 </svelte:head>
 
-<div class="min-h-screen bg-background text-foreground pb-24 sm:pb-12">
+<div class="min-h-dvh bg-background text-foreground pb-28 sm:pb-20">
 	<!-- Barra superior minimalista -->
-	<header class="sticky top-0 z-30 border-b border-border/70 bg-background/85 backdrop-blur-md">
+	<header
+		class="sticky top-0 z-30 border-b border-border/70 bg-background/85 backdrop-blur-md pt-[env(safe-area-inset-top)]"
+	>
 		<div class="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
 			<div class="flex min-w-0 items-center gap-2.5">
 				<div
@@ -124,9 +215,10 @@
 					type="button"
 					variant="ghost"
 					size="icon"
-					class="size-8 text-muted-foreground hover:text-foreground"
+					class="size-9 sm:size-8 text-muted-foreground hover:text-foreground cursor-pointer"
 					onclick={handleShare}
 					aria-label="Compartir página"
+					title="Compartir tienda"
 				>
 					{#if copied}
 						<Check class="size-4 text-primary" />
@@ -139,40 +231,53 @@
 		</div>
 	</header>
 
-	<main class="mx-auto max-w-3xl space-y-8 px-4 pt-6 sm:px-6 sm:pt-10">
+	<main class="mx-auto max-w-3xl space-y-6 sm:space-y-8 px-3.5 pt-5 sm:px-6 sm:pt-10">
 		<!-- Hero de Identidad del Negocio -->
-		<section class="rounded-2xl border border-border bg-card p-6 shadow-xs sm:p-8">
-			<div class="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
-				<div class="flex items-start gap-4">
-					<div
-						class="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-lg font-bold text-primary ring-1 ring-primary/20 sm:size-16 sm:text-xl"
-					>
-						{storeInitials}
-					</div>
+		<section class="rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-8">
+			<div class="flex items-start gap-3.5 sm:gap-4">
+				<div
+					class="flex size-13 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-base font-bold text-primary ring-1 ring-primary/20 sm:size-16 sm:text-xl"
+				>
+					{storeInitials}
+				</div>
 
-					<div class="space-y-2">
-						<div class="flex flex-wrap items-center gap-2">
-							<h1 class="text-2xl font-bold tracking-tight sm:text-3xl">{data.store.name}</h1>
-						</div>
+				<div class="min-w-0 flex-1 space-y-2">
+					<h1 class="text-xl font-bold tracking-tight sm:text-3xl leading-tight">
+						{data.store.name}
+					</h1>
 
-						<div class="flex flex-wrap items-center gap-2">
-							{#if data.openStatus.isOpen}
-								<Badge variant="secondary" class="gap-1.5 font-medium">
-									<span class="size-2 rounded-full bg-primary animate-pulse"></span>
+					<div class="flex flex-wrap items-center gap-2">
+						{#if data.schedule.length > 0}
+							<button
+								type="button"
+								onclick={() => (showScheduleModal = true)}
+								class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer {data
+									.openStatus.isOpen
+									? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+									: 'border-border bg-muted/40 text-muted-foreground hover:text-foreground'}"
+								title="Ver horarios de atención"
+							>
+								{#if data.openStatus.isOpen}
+									<span class="size-2 rounded-full bg-emerald-500 animate-pulse"></span>
 									<span>
 										Abierto ahora
 										{#if data.openStatus.activeBlock?.close}
 											· hasta {data.openStatus.activeBlock.close}
 										{/if}
 									</span>
-								</Badge>
-							{:else}
-								<Badge variant="outline" class="gap-1.5 text-muted-foreground">
+								{:else}
 									<Clock class="size-3" />
-									<span>Cerrado en este momento</span>
-								</Badge>
-							{/if}
-						</div>
+									<span>Cerrado · Ver horarios</span>
+								{/if}
+							</button>
+						{:else if data.openStatus.isOpen}
+							<span
+								class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+							>
+								<span class="size-2 rounded-full bg-emerald-500 animate-pulse"></span>
+								<span>Abierto ahora</span>
+							</span>
+						{/if}
 					</div>
 				</div>
 			</div>
@@ -183,63 +288,113 @@
 				</p>
 			{/if}
 
-			<div class="mt-6 flex flex-wrap items-center gap-3">
+			<div class="mt-5 flex flex-wrap items-center gap-2.5">
 				{#if mainWhatsAppUrl}
 					<Button
 						href={mainWhatsAppUrl}
 						target="_blank"
 						rel="noopener noreferrer"
-						class="w-full sm:w-auto gap-2"
+						class="hidden sm:inline-flex gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
 					>
 						<MessageCircle class="size-4" />
 						<span>Escribir por WhatsApp</span>
 					</Button>
 				{/if}
 
-				<Button type="button" variant="outline" onclick={handleShare} class="flex-1 sm:flex-initial gap-2">
-					{#if copied}
-						<Check class="size-4" />
-						<span>Enlace copiado</span>
-					{:else}
-						<Share2 class="size-4" />
-						<span>Compartir tienda</span>
-					{/if}
-				</Button>
-
 				{#if data.schedule.length > 0}
 					<Button
 						type="button"
 						variant="outline"
 						onclick={() => (showScheduleModal = true)}
-						class="flex-1 sm:flex-initial gap-2"
+						class="h-10 sm:h-9 flex-1 sm:flex-initial gap-2 cursor-pointer"
 					>
 						<Clock class="size-4" />
 						<span>Horarios</span>
 					</Button>
 				{/if}
+
+				<Button
+					type="button"
+					variant="outline"
+					onclick={handleShare}
+					class="h-10 sm:h-9 flex-1 sm:flex-initial gap-2 cursor-pointer"
+				>
+					{#if copied}
+						<Check class="size-4 text-primary" />
+						<span>Enlace copiado</span>
+					{:else}
+						<Share2 class="size-4" />
+						<span>Compartir</span>
+					{/if}
+				</Button>
 			</div>
 		</section>
 
 		<!-- Catálogo de Productos -->
 		<section class="space-y-4">
 			<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-				<div class="flex items-center gap-2">
-					<Store class="size-5 text-primary" />
-					<h2 class="text-lg font-bold tracking-tight sm:text-xl">Productos</h2>
-					{#if data.products.length > 0}
-						<Badge variant="outline" class="font-mono text-xs">{data.products.length}</Badge>
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<div class="flex items-center gap-2">
+						<Store class="size-5 text-primary" />
+						<h2 class="text-lg font-bold tracking-tight sm:text-xl">Productos</h2>
+						{#if data.products.length > 0}
+							<Badge variant="outline" class="font-mono text-xs">{data.products.length}</Badge>
+						{/if}
+					</div>
+
+					{#if hasCombos}
+						<div
+							class="inline-flex rounded-xl border border-border bg-muted/40 p-0.5 text-xs"
+							role="group"
+							aria-label="Filtrar catálogo"
+						>
+							<button
+								type="button"
+								onclick={() => (filterCombos = 'all')}
+								class="rounded-lg px-2.5 py-1 font-semibold transition-colors cursor-pointer {filterCombos ===
+								'all'
+									? 'bg-background text-foreground shadow-2xs'
+									: 'text-muted-foreground hover:text-foreground'}"
+							>
+								Todos
+							</button>
+							<button
+								type="button"
+								onclick={() => (filterCombos = 'combos')}
+								class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold transition-colors cursor-pointer {filterCombos ===
+								'combos'
+									? 'bg-background text-foreground shadow-2xs'
+									: 'text-muted-foreground hover:text-foreground'}"
+							>
+								<Sparkles class="size-3 text-primary" />
+								<span>Combos</span>
+							</button>
+						</div>
 					{/if}
 				</div>
 
 				{#if data.products.length >= 6}
 					<div class="relative w-full sm:w-64">
-						<Search class="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
+						<Search
+							class="pointer-events-none absolute left-3 top-3 sm:top-2.5 size-4 text-muted-foreground"
+						/>
 						<Input
 							type="search"
+							inputmode="search"
 							placeholder="Buscar productos..."
 							bind:value={searchQuery}
-							class="h-9 pl-9 text-sm"
+							class="h-10 sm:h-9 pl-9 pr-9 text-base sm:text-sm"
 						/>
+						{#if searchQuery}
+							<button
+								type="button"
+								onclick={() => (searchQuery = '')}
+								aria-label="Limpiar búsqueda"
+								class="absolute right-2.5 top-2.5 sm:top-2 text-muted-foreground hover:text-foreground cursor-pointer p-0.5"
+							>
+								<X class="size-4" />
+							</button>
+						{/if}
 					</div>
 				{/if}
 			</div>
@@ -247,31 +402,59 @@
 			{#if data.products.length === 0}
 				<Card class="border-dashed">
 					<CardContent class="flex flex-col items-center justify-center gap-3 py-10 text-center">
-						<div class="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+						<div
+							class="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground"
+						>
 							<Package class="size-5" />
 						</div>
 						<div class="space-y-1">
-							<p class="text-sm font-semibold text-foreground">Catálogo disponible por consulta</p>
+							<p class="text-sm font-semibold text-foreground">
+								Catálogo disponible por consulta
+							</p>
 							<p class="max-w-sm text-xs text-muted-foreground">
-								Escribinos por WhatsApp para conocer las opciones del día, precios y encargos personalizados.
+								Escríbenos por WhatsApp para conocer las opciones del día, precios y encargos personalizados.
 							</p>
 						</div>
 					</CardContent>
 				</Card>
 			{:else if filteredProducts.length === 0}
 				<Card class="border-dashed">
-					<CardContent class="py-8 text-center text-sm text-muted-foreground">
-						No encontramos productos que coincidan con "{searchQuery}".
+					<CardContent class="py-8 text-center text-sm text-muted-foreground space-y-2">
+						<p>No encontramos productos que coincidan con tu búsqueda.</p>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onclick={() => {
+								searchQuery = '';
+								filterCombos = 'all';
+							}}
+						>
+							Ver todos los productos
+						</Button>
 					</CardContent>
 				</Card>
 			{:else}
 				<div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
 					{#each filteredProducts as product (product.id)}
+						{@const qty = cartQuantities[product.id] ?? 0}
+						{@const effectiveCalc =
+							qty > 0
+								? calculateEffectiveUnitPrice(
+										product.salePrice,
+										qty,
+										product.pricingTiers ?? []
+									)
+								: null}
 						{@const productWaUrl = buildWhatsAppLink(
 							`¡Hola ${data.store.name}! Quisiera consultar por "${product.name}" (${formatPrice(product.salePrice)}) que vi en tu página.`
 						)}
-						<Card class="flex flex-col justify-between transition-colors hover:border-primary/40">
-							<CardContent class="flex h-full flex-col justify-between gap-4 p-5">
+						<Card
+							class="flex flex-col justify-between transition-colors {qty > 0
+								? 'border-primary/50 bg-primary/[0.02] ring-1 ring-primary/15'
+								: 'hover:border-primary/40'}"
+						>
+							<CardContent class="flex h-full flex-col justify-between gap-4 p-4 sm:p-5">
 								<div class="space-y-2">
 									<div class="flex items-start justify-between gap-3">
 										<h3 class="text-base font-semibold leading-snug text-foreground">
@@ -310,19 +493,73 @@
 									{/if}
 								</div>
 
-								{#if productWaUrl}
+								{#if whatsappDigits}
 									<div class="pt-1">
-										<Button
-											href={productWaUrl}
-											target="_blank"
-											rel="noopener noreferrer"
-											variant="outline"
-											size="sm"
-											class="w-full gap-1.5"
-										>
-											<MessageCircle class="size-3.5" />
-											<span>Consultar / Pedir</span>
-										</Button>
+										{#if qty === 0}
+											<div class="flex items-center gap-2">
+												<Button
+													type="button"
+													variant="secondary"
+													size="sm"
+													class="h-10 sm:h-9 flex-1 gap-1.5 font-semibold cursor-pointer"
+													onclick={() => setCartQty(product.id, 1)}
+												>
+													<Plus class="size-4" />
+													<span>Agregar al pedido</span>
+												</Button>
+												<Button
+													href={productWaUrl}
+													target="_blank"
+													rel="noopener noreferrer"
+													variant="outline"
+													size="icon"
+													class="size-10 sm:size-9 shrink-0 text-muted-foreground hover:text-emerald-600 dark:hover:text-emerald-400"
+													title="Consultar solo este producto por WhatsApp"
+													aria-label="Consultar por WhatsApp"
+												>
+													<MessageCircle class="size-4" />
+												</Button>
+											</div>
+										{:else}
+											<div
+												class="flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-2.5 py-1.5"
+											>
+												<div class="flex items-center gap-1">
+													<button
+														type="button"
+														onclick={() => setCartQty(product.id, qty - 1)}
+														class="inline-flex size-9 sm:size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-muted cursor-pointer"
+														aria-label="Restar 1 unidad"
+													>
+														<Minus class="size-3.5" />
+													</button>
+													<span class="w-8 text-center font-mono text-sm font-bold text-foreground">
+														{qty}
+													</span>
+													<button
+														type="button"
+														onclick={() => setCartQty(product.id, qty + 1)}
+														class="inline-flex size-9 sm:size-8 items-center justify-center rounded-lg border border-primary/30 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
+														aria-label="Sumar 1 unidad"
+													>
+														<Plus class="size-3.5" />
+													</button>
+												</div>
+
+												<div class="text-right">
+													{#if effectiveCalc && effectiveCalc.discountPct > 0}
+														<span
+															class="block text-[10px] font-bold text-emerald-700 dark:text-emerald-400"
+														>
+															-{effectiveCalc.discountPct}% aplicado
+														</span>
+													{/if}
+													<span class="font-mono text-sm font-bold text-foreground">
+														{formatPrice((effectiveCalc?.unitPrice ?? product.salePrice) * qty)}
+													</span>
+												</div>
+											</div>
+										{/if}
 									</div>
 								{/if}
 							</CardContent>
@@ -364,21 +601,23 @@
 			></button>
 
 			<div
-				class="relative z-10 w-full max-w-full sm:max-w-md max-h-[90vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl pb-[env(safe-area-inset-bottom)] sm:pb-0"
+				class="relative z-10 w-full max-w-full sm:max-w-md max-h-[90dvh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl pb-[env(safe-area-inset-bottom)] sm:pb-0"
 			>
 				<div class="flex items-start justify-between gap-4 border-b border-border p-5">
 					<div class="space-y-1.5">
 						<div class="flex items-center gap-2">
 							{#if data.openStatus.isOpen}
-								<Badge variant="secondary" class="gap-1.5 text-[11px] font-medium">
-									<span class="size-2 rounded-full bg-primary animate-pulse"></span>
+								<span
+									class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
+								>
+									<span class="size-2 rounded-full bg-emerald-500 animate-pulse"></span>
 									<span>
 										Abierto ahora
 										{#if data.openStatus.activeBlock?.close}
 											· hasta {data.openStatus.activeBlock.close}
 										{/if}
 									</span>
-								</Badge>
+								</span>
 							{:else}
 								<Badge variant="outline" class="gap-1.5 text-[11px] text-muted-foreground">
 									<Clock class="size-3" />
@@ -395,7 +634,7 @@
 						type="button"
 						size="icon"
 						variant="ghost"
-						class="size-8 text-muted-foreground hover:text-foreground"
+						class="size-8 text-muted-foreground hover:text-foreground cursor-pointer"
 						onclick={() => (showScheduleModal = false)}
 						aria-label="Cerrar"
 					>
@@ -438,7 +677,12 @@
 				</div>
 
 				<div class="flex justify-end border-t border-border bg-muted/20 px-5 py-3">
-					<Button type="button" size="sm" onclick={() => (showScheduleModal = false)}>
+					<Button
+						type="button"
+						size="sm"
+						class="cursor-pointer"
+						onclick={() => (showScheduleModal = false)}
+					>
 						Cerrar
 					</Button>
 				</div>
@@ -446,20 +690,178 @@
 		</div>
 	{/if}
 
-	<!-- Barra flotante inferior solo en mobile para conversión rápida -->
-	{#if mainWhatsAppUrl}
+	<!-- Bottom-Sheet / Modal de Resumen del Pedido antes de enviar a WhatsApp -->
+	{#if showCartSheet && cartItems.length > 0}
 		<div
-			class="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 p-3 backdrop-blur-md sm:hidden"
+			class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby="store-cart-title"
 		>
-			<Button
-				href={mainWhatsAppUrl}
-				target="_blank"
-				rel="noopener noreferrer"
-				class="w-full gap-2 shadow-sm"
+			<button
+				type="button"
+				class="fixed inset-0 cursor-default"
+				aria-label="Cerrar resumen de pedido"
+				onclick={() => (showCartSheet = false)}
+			></button>
+
+			<div
+				class="relative z-10 w-full max-w-full sm:max-w-md max-h-[88dvh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl"
 			>
-				<MessageCircle class="size-4" />
-				<span>Hacer pedido por WhatsApp</span>
-			</Button>
+				<div class="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+					<div class="flex items-center gap-2">
+						<ShoppingBag class="size-5 text-primary" />
+						<h2 id="store-cart-title" class="text-base font-bold text-foreground">
+							Tu pedido ({cartTotalUnits})
+						</h2>
+					</div>
+					<div class="flex items-center gap-1">
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							class="h-8 px-2 text-xs text-muted-foreground hover:text-destructive gap-1 cursor-pointer"
+							onclick={clearCart}
+						>
+							<Trash2 class="size-3.5" />
+							<span>Vaciar</span>
+						</Button>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							class="size-8 text-muted-foreground hover:text-foreground cursor-pointer"
+							onclick={() => (showCartSheet = false)}
+							aria-label="Cerrar"
+						>
+							<X class="size-4" />
+						</Button>
+					</div>
+				</div>
+
+				<div class="flex-1 min-h-0 overflow-y-auto divide-y divide-border px-5">
+					{#each cartItems as item (item.product.id)}
+						<div class="py-3.5 flex items-center justify-between gap-3">
+							<div class="min-w-0 flex-1">
+								<p class="text-sm font-semibold text-foreground truncate">{item.product.name}</p>
+								<p class="text-xs text-muted-foreground font-mono">
+									{formatPrice(item.unitPrice)} c/u
+									{#if item.discountPct > 0}
+										<span class="text-emerald-700 dark:text-emerald-400 font-semibold">
+											(-{item.discountPct}%)
+										</span>
+									{/if}
+								</p>
+							</div>
+
+							<div class="flex items-center gap-1.5 shrink-0">
+								<button
+									type="button"
+									onclick={() => setCartQty(item.product.id, item.quantity - 1)}
+									class="inline-flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-muted cursor-pointer"
+									aria-label="Restar 1 unidad"
+								>
+									<Minus class="size-3.5" />
+								</button>
+								<span class="w-6 text-center font-mono text-xs font-bold">{item.quantity}</span>
+								<button
+									type="button"
+									onclick={() => setCartQty(item.product.id, item.quantity + 1)}
+									class="inline-flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-muted cursor-pointer"
+									aria-label="Sumar 1 unidad"
+								>
+									<Plus class="size-3.5" />
+								</button>
+							</div>
+
+							<span class="font-mono text-sm font-bold text-foreground shrink-0 min-w-[4.5rem] text-right">
+								{formatPrice(item.subtotal)}
+							</span>
+						</div>
+					{/each}
+				</div>
+
+				<div
+					class="border-t border-border bg-muted/20 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-4 space-y-3"
+				>
+					<div class="flex items-center justify-between">
+						<span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+							Total estimado
+						</span>
+						<span class="font-mono text-lg font-extrabold text-foreground">
+							{formatPrice(cartTotalAmount)}
+						</span>
+					</div>
+
+					<Button
+						href={cartWhatsAppUrl}
+						target="_blank"
+						rel="noopener noreferrer"
+						class="h-11 w-full gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm"
+					>
+						<MessageCircle class="size-4" />
+						<span>Enviar pedido por WhatsApp</span>
+					</Button>
+				</div>
+			</div>
 		</div>
+	{/if}
+
+	<!-- Barra inferior fija inteligente: mobile siempre visible, desktop flotante cuando hay ítems -->
+	{#if whatsappDigits}
+		{#if cartItems.length > 0}
+			<div
+				class="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md shadow-[0_-6px_24px_-6px_rgba(0,0,0,0.12)] sm:inset-x-auto sm:left-1/2 sm:bottom-5 sm:w-full sm:max-w-xl sm:-translate-x-1/2 sm:rounded-2xl sm:border sm:p-3"
+			>
+				<div class="flex items-center gap-2">
+					<button
+						type="button"
+						onclick={() => (showCartSheet = true)}
+						class="flex h-11 flex-1 items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 text-left transition-colors hover:bg-muted/50 cursor-pointer"
+					>
+						<div class="flex items-center gap-2 min-w-0">
+							<span
+								class="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground font-mono"
+							>
+								{cartTotalUnits}
+							</span>
+							<div class="min-w-0">
+								<span class="block text-[10px] font-medium text-muted-foreground leading-none">
+									Ver pedido
+								</span>
+								<span class="font-mono text-sm font-bold text-foreground">
+									{formatPrice(cartTotalAmount)}
+								</span>
+							</div>
+						</div>
+						<ChevronUp class="size-4 text-muted-foreground shrink-0" />
+					</button>
+
+					<Button
+						href={cartWhatsAppUrl}
+						target="_blank"
+						rel="noopener noreferrer"
+						class="h-11 px-4 gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm shrink-0"
+					>
+						<MessageCircle class="size-4" />
+						<span>Pedir por WhatsApp</span>
+					</Button>
+				</div>
+			</div>
+		{:else if mainWhatsAppUrl}
+			<div
+				class="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md sm:hidden"
+			>
+				<Button
+					href={mainWhatsAppUrl}
+					target="_blank"
+					rel="noopener noreferrer"
+					class="h-11 w-full gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm"
+				>
+					<MessageCircle class="size-4" />
+					<span>Hacer pedido por WhatsApp</span>
+				</Button>
+			</div>
+		{/if}
 	{/if}
 </div>
