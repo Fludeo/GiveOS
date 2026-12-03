@@ -91,6 +91,9 @@ export async function runMigrations() {
 						);
 						CREATE INDEX IF NOT EXISTS "drafts_business_idx" ON "drafts" ("business_id");
 						CREATE INDEX IF NOT EXISTS "drafts_business_status_idx" ON "drafts" ("business_id", "status");
+
+						ALTER TABLE "businesses" ADD COLUMN IF NOT EXISTS "slug" text;
+						CREATE UNIQUE INDEX IF NOT EXISTS "businesses_slug_unique" ON "businesses" ("slug");
 					`)
 					.catch(() => {});
 			}
@@ -115,6 +118,12 @@ export async function runMigrations() {
 			try {
 				await migrationClient`
 					ALTER TABLE IF EXISTS "chat_messages" ADD COLUMN IF NOT EXISTS "is_bot" boolean DEFAULT false NOT NULL;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "businesses" ADD COLUMN IF NOT EXISTS "slug" text;
+				`.catch(() => {});
+				await migrationClient`
+					CREATE UNIQUE INDEX IF NOT EXISTS "businesses_slug_unique" ON "businesses" ("slug");
 				`.catch(() => {});
 				const db = drizzlePostgres(migrationClient);
 

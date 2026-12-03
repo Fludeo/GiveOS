@@ -25,18 +25,33 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import Copy from '@lucide/svelte/icons/copy';
+	import SlugField, { type SlugCheckStatus } from '#lib/features/businesses/ui/slug-field.svelte';
 
 	let { data, form: actionForm }: PageProps = $props();
+
+	let slugStatus = $state<SlugCheckStatus>('idle');
 
 	// svelte-ignore state_referenced_locally
 	const { form, errors, enhance, delayed, message } = superForm(data.form, {
 		onSubmit: ({ cancel }) => {
+			if (slugStatus === 'checking') {
+				stepError = 'Esperá un instante mientras verificamos si tu enlace está disponible.';
+				cancel();
+				return;
+			}
+			if (slugStatus !== 'available') {
+				stepError = 'Elegí un enlace disponible para tu página antes de finalizar.';
+				currentStep = 1;
+				cancel();
+				return;
+			}
 			const validationErr = validateWeeklySchedule(weeklySchedule);
 			if (validationErr) {
 				stepError = validationErr;
 				cancel();
 				return;
 			}
+			$form.slug = ($form.slug ?? '').trim().replace(/^-+|-+$/g, '');
 			$form.openingHours = serializedOpeningHours;
 		}
 	});
@@ -92,6 +107,18 @@
 		if (currentStep === 1) {
 			if (!$form.name.trim()) {
 				stepError = 'Por favor ingresa un nombre para el negocio.';
+				return;
+			}
+			if (!$form.slug?.trim()) {
+				stepError = 'Por favor define el enlace de tu página web.';
+				return;
+			}
+			if (slugStatus === 'checking') {
+				stepError = 'Esperá un instante mientras verificamos si el enlace está disponible.';
+				return;
+			}
+			if (slugStatus !== 'available') {
+				stepError = 'El enlace elegido no está disponible o no es válido. Probá con otro.';
 				return;
 			}
 			if (!$form.description?.trim()) {
@@ -244,6 +271,17 @@
 								{/if}
 							</div>
 
+							<SlugField
+								id="step-slug"
+								name="slug"
+								bind:value={$form.slug}
+								businessName={$form.name}
+								autoSyncFromName={true}
+								bind:status={slugStatus}
+								error={$errors.slug}
+								required
+							/>
+
 							<div class="space-y-2.5">
 								<Label for="step-desc">Descripción o especialidad</Label>
 								<Input
@@ -363,6 +401,10 @@
 								<p class="font-semibold text-foreground">Resumen del negocio a crear:</p>
 								<p class="text-muted-foreground">
 									<strong class="text-foreground">Nombre:</strong> {$form.name}
+								</p>
+								<p class="text-muted-foreground">
+									<strong class="text-foreground">Página web:</strong>
+									<span class="font-mono text-foreground">https://{$form.slug}.giveo.net</span>
 								</p>
 								<p class="text-muted-foreground">
 									<strong class="text-foreground">WhatsApp:</strong> {$form.whatsapp || 'No especificado'}

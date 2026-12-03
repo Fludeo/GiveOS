@@ -60,11 +60,25 @@ export class DrizzleBusinessRepository implements IBusinessRepository {
 			: null;
 	}
 
+	async findBySlug(slug: string): Promise<Business | null> {
+		const normalized = slug.trim().toLowerCase();
+		if (!normalized) return null;
+
+		const [row] = await this.db
+			.select()
+			.from(schema.businesses)
+			.where(eq(schema.businesses.slug, normalized))
+			.limit(1);
+
+		return row ?? null;
+	}
+
 	async createForUser(input: CreateBusinessForUserInput): Promise<UserBusinessMembership> {
 		const [createdBusiness] = await this.db
 			.insert(schema.businesses)
 			.values({
 				name: input.name.trim(),
+				slug: input.slug.trim().toLowerCase(),
 				description: input.description.trim(),
 				whatsapp: input.whatsapp.trim(),
 				openingHours: input.openingHours.trim(),
@@ -91,6 +105,9 @@ export class DrizzleBusinessRepository implements IBusinessRepository {
 	async update(businessId: string, input: UpdateBusinessInput): Promise<Business | null> {
 		const updateData: Partial<typeof schema.businesses.$inferInsert> = {};
 		if (input.name !== undefined) updateData.name = input.name.trim();
+		if (input.slug !== undefined) {
+			updateData.slug = input.slug ? input.slug.trim().toLowerCase() : null;
+		}
 		if (input.description !== undefined) updateData.description = input.description.trim();
 		if (input.whatsapp !== undefined) updateData.whatsapp = input.whatsapp.trim();
 		if (input.openingHours !== undefined) updateData.openingHours = input.openingHours.trim();

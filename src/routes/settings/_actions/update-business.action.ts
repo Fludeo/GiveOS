@@ -19,8 +19,10 @@ export async function updateBusinessAction({ request, locals, url }: RequestEven
 
 	const { businessService } = getServices();
 	try {
+		const trimmedSlug = form.data.slug?.trim().toLowerCase();
 		await businessService.updateBusinessForUser(locals.user.id, activeBusiness.id, {
 			name: form.data.name.trim(),
+			...(trimmedSlug ? { slug: trimmedSlug } : {}),
 			description: form.data.description?.trim() ?? '',
 			whatsapp: form.data.whatsapp?.trim() ?? '',
 			openingHours: form.data.openingHours?.trim() ?? '',

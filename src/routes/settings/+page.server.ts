@@ -51,6 +51,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		{
 			businessId: activeBusiness.id,
 			name: activeBusiness.name,
+			slug: activeBusiness.slug ?? '',
 			description: activeBusiness.description ?? '',
 			whatsapp: activeBusiness.whatsapp ?? '',
 			openingHours: activeBusiness.openingHours ?? '',

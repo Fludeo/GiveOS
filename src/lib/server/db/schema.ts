@@ -91,19 +91,24 @@ export const verification = pgTable('verification', {
 export const BUSINESS_ROLES = ['owner', 'admin', 'member'] as const;
 export type BusinessRole = (typeof BUSINESS_ROLES)[number];
 
-export const businesses = pgTable('businesses', {
-	id: text('id')
-		.primaryKey()
-		.$defaultFn(() => uuidv7()),
-	name: text('name').notNull(),
-	description: text('description').notNull().default(''),
-	whatsapp: text('whatsapp').notNull().default(''),
-	openingHours: text('opening_hours').notNull().default(''),
-	settings: jsonb('settings').$type<BusinessSettings>(),
-	createdAt: timestamp('created_at', { mode: 'date' })
-		.notNull()
-		.$defaultFn(() => new Date())
-});
+export const businesses = pgTable(
+	'businesses',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => uuidv7()),
+		name: text('name').notNull(),
+		slug: text('slug'),
+		description: text('description').notNull().default(''),
+		whatsapp: text('whatsapp').notNull().default(''),
+		openingHours: text('opening_hours').notNull().default(''),
+		settings: jsonb('settings').$type<BusinessSettings>(),
+		createdAt: timestamp('created_at', { mode: 'date' })
+			.notNull()
+			.$defaultFn(() => new Date())
+	},
+	(table) => [uniqueIndex('businesses_slug_unique').on(table.slug)]
+);
 
 export const userBusinesses = pgTable(
 	'user_businesses',

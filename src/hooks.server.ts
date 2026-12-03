@@ -3,6 +3,7 @@ import { building } from '$app/env';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
 import { getServices } from '#lib/server/container';
 import { runMigrations } from '#lib/server/db/migrate';
+import { extractStorefrontSubdomain } from '#lib/utils/tenant-host';
 
 export const init = async () => {
 	if (!building) {
@@ -18,6 +19,16 @@ export const handle = async ({
 	resolve: (event: RequestEvent) => Promise<Response>;
 }) => {
 	if (building) {
+		return resolve(event);
+	}
+
+	const storefrontSlug = extractStorefrontSubdomain(event.url.hostname);
+	event.locals.storefrontSlug = storefrontSlug;
+
+	// Las páginas públicas por subdominio no requieren sesión de BetterAuth
+	if (storefrontSlug && !event.url.pathname.startsWith('/api/')) {
+		event.locals.user = null;
+		event.locals.session = null;
 		return resolve(event);
 	}
 

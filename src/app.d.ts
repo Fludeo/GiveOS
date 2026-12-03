@@ -5,6 +5,7 @@ declare global {
 		interface Locals {
 			user: AuthUser | null;
 			session: AuthSession | null;
+			storefrontSlug: string | null;
 		}
 	}
 }

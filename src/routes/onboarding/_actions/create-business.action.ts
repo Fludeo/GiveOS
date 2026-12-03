@@ -21,6 +21,7 @@ export async function createBusinessAction({ request, locals }: RequestEvent) {
 		createdMembership = await businessService.createBusinessForUser({
 			userId: locals.user.id,
 			name: form.data.name.trim(),
+			slug: form.data.slug.trim().toLowerCase(),
 			description: form.data.description?.trim() ?? '',
 			whatsapp: form.data.whatsapp?.trim() ?? '',
 			openingHours: form.data.openingHours?.trim() ?? ''

@@ -35,14 +35,33 @@
 	import { toast } from '#lib/components/ui/toast/toast.svelte';
 	import { page } from '$app/state';
 	import Blocks from '@lucide/svelte/icons/blocks';
+	import Globe from '@lucide/svelte/icons/globe';
 	import WhatsAppSettingsPanel from '#lib/features/integrations/whatsapp/ui/whatsapp-settings-panel.svelte';
+	import SlugField, { type SlugCheckStatus } from '#lib/features/businesses/ui/slug-field.svelte';
+	import { buildStorefrontUrl, PUBLIC_ROOT_DOMAIN } from '#lib/utils/tenant-host';
 
 	let { data, form: actionForm }: PageProps = $props();
+
+	let slugStatus = $state<SlugCheckStatus>('idle');
 
 	// svelte-ignore state_referenced_locally
 	const { form, errors, enhance, delayed, message } = superForm(data.form, {
 		dataType: 'json',
-		onSubmit: () => {
+		resetForm: false,
+		onSubmit: ({ cancel }) => {
+			if ($form.slug?.trim()) {
+				if (slugStatus === 'checking') {
+					toast.info('Verificando enlace', 'Esperá un instante mientras validamos la disponibilidad.');
+					cancel();
+					return;
+				}
+				if (slugStatus === 'unavailable' || slugStatus === 'invalid') {
+					toast.error('Enlace no disponible', 'Elegí un enlace válido y disponible antes de guardar.');
+					cancel();
+					return;
+				}
+				$form.slug = $form.slug.trim().replace(/^-+|-+$/g, '');
+			}
 			$form.openingHours = serializedOpeningHours;
 			$form.settings = {
 				...data.activeBusiness.settings,
@@ -52,6 +71,11 @@
 		onResult: ({ result }) => {
 			if (result.type === 'success') {
 				toast.success('Configuración guardada', 'Los datos del negocio se actualizaron correctamente.');
+			} else if (result.type === 'failure') {
+				const errMsg =
+					(result.data as { error?: string } | undefined)?.error ??
+					'Revisá los datos del formulario antes de guardar.';
+				toast.error('No se pudo guardar', errMsg);
 			}
 		}
 	});
@@ -67,9 +91,19 @@
 	});
 	let weeklySchedule = $state<DaySchedule[]>(createDefaultWeeklySchedule());
 
-	// Sincronizar horario cuando cambia el negocio activo
+	// Sincronizar campos y horario cuando cambia el negocio activo
+	let lastSyncedBusinessId = $state<string | null>(null);
 	$effect(() => {
-		const parsed = parseWeeklySchedule(data.activeBusiness.openingHours);
+		const b = data.activeBusiness;
+		if (b.id !== lastSyncedBusinessId) {
+			lastSyncedBusinessId = b.id;
+			$form.businessId = b.id;
+			$form.name = b.name;
+			$form.slug = b.slug ?? '';
+			$form.whatsapp = b.whatsapp ?? '';
+			$form.description = b.description ?? '';
+		}
+		const parsed = parseWeeklySchedule(b.openingHours);
 		weeklySchedule = parsed ?? createDefaultWeeklySchedule();
 	});
 
@@ -269,7 +303,7 @@
 							<Input
 								id="set-name"
 								name="name"
-								value={data.activeBusiness.name}
+								bind:value={$form.name}
 								class="h-10"
 								required
 							/>
@@ -280,9 +314,23 @@
 							<Input
 								id="set-whatsapp"
 								name="whatsapp"
-								value={data.activeBusiness.whatsapp}
+								bind:value={$form.whatsapp}
 								class="h-10"
 								required
+							/>
+						</div>
+
+						<div class="sm:col-span-2">
+							<SlugField
+								id="set-slug"
+								name="slug"
+								bind:value={$form.slug}
+								businessName={$form.name}
+								autoSyncFromName={!data.activeBusiness.slug}
+								excludeBusinessId={data.activeBusiness.id}
+								initialSlug={data.activeBusiness.slug}
+								bind:status={slugStatus}
+								error={$errors.slug}
 							/>
 						</div>
 
@@ -293,8 +341,9 @@
 								name="description"
 								rows={3}
 								required
+								bind:value={$form.description}
 								class="flex w-full rounded-md border border-input bg-transparent px-3 py-2.5 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-							>{data.activeBusiness.description}</textarea>
+							></textarea>
 						</div>
 					</div>
 
@@ -497,8 +546,56 @@
 		</Card>
 		{/if}
 
-		<!-- Instalación de Aplicación Móvil (PWA) y Acceso al Sistema de Diseño UI -->
+		<!-- Página Pública, Instalación PWA y Sistema de Diseño UI -->
 		{#if currentTab === 'general'}
+			{#if data.activeBusiness.slug}
+				{@const publicHref = buildStorefrontUrl(data.activeBusiness.slug, page.url.origin)}
+				{@const canonicalDisplay = `https://${data.activeBusiness.slug}.${PUBLIC_ROOT_DOMAIN}`}
+				<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-5 shadow-2xs">
+					<div class="flex items-start gap-3">
+						<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+							<Globe class="size-5" />
+						</div>
+						<div class="space-y-0.5">
+							<h4 class="text-sm font-bold text-foreground">Página Pública de tu Tienda</h4>
+							<p class="font-mono text-xs text-muted-foreground break-all">
+								{canonicalDisplay}
+							</p>
+						</div>
+					</div>
+					<div class="flex w-full sm:w-auto flex-wrap items-center gap-2">
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onclick={async () => {
+								try {
+									await navigator.clipboard.writeText(canonicalDisplay);
+									toast.success('Enlace copiado', canonicalDisplay);
+								} catch {
+									toast.info('Tu enlace público', canonicalDisplay);
+								}
+							}}
+							class="flex-1 sm:flex-initial gap-1.5 shadow-2xs"
+						>
+							<Copy class="size-3.5" />
+							<span>Copiar enlace</span>
+						</Button>
+						<Button
+							href={publicHref}
+							target="_blank"
+							rel="noopener noreferrer"
+							variant="default"
+							size="sm"
+							class="flex-1 sm:flex-initial gap-1.5 shadow-2xs"
+						>
+							<span>Ver página</span>
+							<ExternalLink class="size-3.5" />
+						</Button>
+					</div>
+				</div>
+			{/if}
+
 			<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-5 shadow-2xs">
 				<div class="flex items-start gap-3">
 					<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary/15 text-secondary">

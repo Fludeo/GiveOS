@@ -72,6 +72,7 @@ export interface DaySchedule {
 export interface Business {
 	id: string;
 	name: string;
+	slug: string | null;
 	description: string;
 	whatsapp: string;
 	/** JSON serializado de DaySchedule[] (o texto legible) */
@@ -89,6 +90,7 @@ export interface UserBusinessMembership {
 export interface CreateBusinessForUserInput {
 	userId: string;
 	name: string;
+	slug: string;
 	description: string;
 	whatsapp: string;
 	openingHours: string;
@@ -97,6 +99,7 @@ export interface CreateBusinessForUserInput {
 
 export interface UpdateBusinessInput {
 	name?: string;
+	slug?: string | null;
 	description?: string;
 	whatsapp?: string;
 	openingHours?: string;

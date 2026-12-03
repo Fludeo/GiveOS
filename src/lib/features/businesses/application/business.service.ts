@@ -7,12 +7,96 @@ import {
 	type UserBusinessMembership
 } from '../domain/business.entity';
 import type { IBusinessRepository } from '../domain/business.repository';
+import {
+	SLUG_MAX_LENGTH,
+	slugifyBusinessName,
+	validateBusinessSlug,
+	type SlugAvailabilityResult
+} from '../domain/slug';
+
+function isUniqueConstraintError(err: unknown): boolean {
+	if (!err || typeof err !== 'object') return false;
+	const candidate = err as { code?: string; cause?: { code?: string }; message?: string };
+	if (candidate.code === '23505' || candidate.cause?.code === '23505') return true;
+	const msg = candidate.message?.toLowerCase() ?? '';
+	return msg.includes('businesses_slug_unique') || msg.includes('duplicate key');
+}
 
 export class BusinessService {
 	constructor(private readonly businessRepo: IBusinessRepository) {}
 
 	async listUserBusinesses(userId: string): Promise<UserBusinessMembership[]> {
 		return this.businessRepo.findBusinessesByUserId(userId);
+	}
+
+	async findBySlug(slug: string): Promise<Business | null> {
+		const validation = validateBusinessSlug(slug);
+		if (!validation.valid) return null;
+		return this.businessRepo.findBySlug(validation.normalized);
+	}
+
+	async checkSlugAvailability(
+		rawSlug: string,
+		excludeBusinessId?: string | null
+	): Promise<SlugAvailabilityResult> {
+		const validation = validateBusinessSlug(rawSlug);
+		if (!validation.valid) {
+			const suggestion =
+				validation.reason === 'reserved'
+					? await this.findNextAvailableSlug(`${validation.normalized}-tienda`, excludeBusinessId)
+					: undefined;
+			return {
+				available: false,
+				normalized: validation.normalized,
+				reason: validation.reason === 'reserved' ? 'reserved' : 'invalid',
+				message: validation.error ?? 'El slug no es válido.',
+				suggestion
+			};
+		}
+
+		const existing = await this.businessRepo.findBySlug(validation.normalized);
+		if (existing && existing.id !== excludeBusinessId) {
+			const suggestion = await this.findNextAvailableSlug(validation.normalized, excludeBusinessId);
+			return {
+				available: false,
+				normalized: validation.normalized,
+				reason: 'taken',
+				message: 'Este enlace ya está en uso por otra tienda.',
+				suggestion
+			};
+		}
+
+		return {
+			available: true,
+			normalized: validation.normalized,
+			reason: 'available',
+			message: '¡Disponible!'
+		};
+	}
+
+	private async findNextAvailableSlug(
+		baseSlug: string,
+		excludeBusinessId?: string | null
+	): Promise<string | undefined> {
+		const cleanBase = slugifyBusinessName(baseSlug);
+		if (!cleanBase) return undefined;
+
+		for (let suffix = 2; suffix <= 20; suffix++) {
+			const suffixText = `-${suffix}`;
+			const truncatedBase = cleanBase
+				.slice(0, SLUG_MAX_LENGTH - suffixText.length)
+				.replace(/-+$/g, '');
+			const candidate = `${truncatedBase}${suffixText}`;
+			const check = validateBusinessSlug(candidate);
+			if (!check.valid) continue;
+
+			const existing = await this.businessRepo.findBySlug(check.normalized);
+			if (!existing || existing.id === excludeBusinessId) {
+				return check.normalized;
+			}
+		}
+
+		return undefined;
 	}
 
 	async getActiveBusinessForUser(
@@ -34,6 +118,12 @@ export class BusinessService {
 		if (!input.name.trim()) {
 			throw new Error('El nombre del negocio es obligatorio.');
 		}
+
+		const slugCheck = await this.checkSlugAvailability(input.slug);
+		if (!slugCheck.available) {
+			throw new Error(slugCheck.message);
+		}
+
 		if (!input.description.trim()) {
 			throw new Error('La descripción del negocio es obligatoria.');
 		}
@@ -52,7 +142,17 @@ export class BusinessService {
 			}
 		}
 
-		return this.businessRepo.createForUser(input);
+		try {
+			return await this.businessRepo.createForUser({
+				...input,
+				slug: slugCheck.normalized
+			});
+		} catch (err) {
+			if (isUniqueConstraintError(err)) {
+				throw new Error('Este enlace ya está en uso por otra tienda. Elegí otro.');
+			}
+			throw err;
+		}
 	}
 
 	async updateBusinessForUser(
@@ -68,6 +168,16 @@ export class BusinessService {
 		if (input.name !== undefined && !input.name.trim()) {
 			throw new Error('El nombre del negocio es obligatorio.');
 		}
+
+		let normalizedSlug: string | undefined;
+		if (input.slug !== undefined && input.slug !== null && input.slug.trim() !== '') {
+			const slugCheck = await this.checkSlugAvailability(input.slug, businessId);
+			if (!slugCheck.available) {
+				throw new Error(slugCheck.message);
+			}
+			normalizedSlug = slugCheck.normalized;
+		}
+
 		if (input.description !== undefined && !input.description.trim()) {
 			throw new Error('La descripción del negocio es obligatoria.');
 		}
@@ -87,10 +197,20 @@ export class BusinessService {
 			}
 		}
 
-		const updated = await this.businessRepo.update(businessId, input);
-		if (!updated) {
-			throw new Error('No se pudo actualizar el negocio.');
+		try {
+			const updated = await this.businessRepo.update(businessId, {
+				...input,
+				...(normalizedSlug !== undefined ? { slug: normalizedSlug } : {})
+			});
+			if (!updated) {
+				throw new Error('No se pudo actualizar el negocio.');
+			}
+			return updated;
+		} catch (err) {
+			if (isUniqueConstraintError(err)) {
+				throw new Error('Este enlace ya está en uso por otra tienda. Elegí otro.');
+			}
+			throw err;
 		}
-		return updated;
 	}
 }
