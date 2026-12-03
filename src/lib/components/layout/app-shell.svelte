@@ -46,6 +46,8 @@
 		description,
 		headerActions,
 		hideMobileDock = false,
+		hideMobileHeader = false,
+		fullBleed = false,
 		unconfirmedOrdersCount = 0,
 		children
 	}: {
@@ -65,6 +67,8 @@
 		description: string;
 		headerActions?: Snippet;
 		hideMobileDock?: boolean;
+		hideMobileHeader?: boolean;
+		fullBleed?: boolean;
 		unconfirmedOrdersCount?: number;
 		children: Snippet;
 	} = $props();
@@ -491,20 +495,17 @@
 		</div>
 	</aside>
 
-	<!-- Contenedor Derecho: Encabezado de sección + Contenido (sin navbar superior en mobile) -->
-	<div class="flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
-		<!-- Encabezado superior de la sección activa -->
-		<header class="shrink-0 border-b border-border bg-background pt-[env(safe-area-inset-top)]">
-			<div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6 sm:py-4 lg:px-8">
-				<div class="space-y-1 min-w-0">
-					<div class="flex flex-wrap items-center gap-2">
-						<h1 class="text-lg sm:text-2xl font-bold tracking-tight text-foreground">{title}</h1>
-					</div>
-					<p class="text-xs sm:text-sm text-muted-foreground">{description}</p>
+	<!-- Contenedor Derecho: Encabezado compacto (solo título 1 línea en mobile, oculto si hideMobileHeader) + Contenido -->
+	<div class="flex h-full min-w-0 flex-1 flex-col {fullBleed ? 'overflow-hidden' : 'overflow-y-auto'}">
+		<header class="shrink-0 border-b border-border bg-background pt-[env(safe-area-inset-top)] {hideMobileHeader ? 'hidden lg:block' : ''}">
+			<div class="flex items-center justify-between gap-2 sm:gap-3 {fullBleed ? 'px-3 py-2 lg:px-5 lg:py-3' : 'px-3 py-2 sm:px-5 lg:px-8 lg:py-4'}">
+				<div class="min-w-0 flex-1 lg:space-y-1">
+					<h1 class="truncate text-base sm:text-lg lg:text-2xl font-bold tracking-tight text-foreground">{title}</h1>
+					<p class="hidden lg:block text-sm text-muted-foreground">{description}</p>
 				</div>
 
 				{#if headerActions}
-					<div class="flex items-center gap-2 sm:gap-3 shrink-0">
+					<div class="flex items-center justify-end gap-1.5 sm:gap-3 shrink-0">
 						{@render headerActions()}
 						<div class="hidden h-5 w-px bg-border lg:block"></div>
 						<div class="hidden lg:block">
@@ -520,9 +521,15 @@
 		</header>
 
 		<!-- Contenido principal de la página (con espaciado inferior para el Bottom Dock en mobile) -->
-		<main class="w-full flex-1 space-y-6 px-4 pt-4 {shouldHideMobileDock ? 'pb-8' : 'pb-28'} sm:px-6 sm:pt-5 lg:px-8 lg:py-6">
-			{@render children()}
-		</main>
+		{#if fullBleed}
+			<main class="flex w-full flex-1 min-h-0 flex-col overflow-hidden {hideMobileHeader ? 'pt-[env(safe-area-inset-top)] lg:pt-0' : ''} {shouldHideMobileDock ? 'pb-0' : 'pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0'}">
+				{@render children()}
+			</main>
+		{:else}
+			<main class="w-full flex-1 space-y-4 sm:space-y-6 px-2 sm:px-5 lg:px-8 {hideMobileHeader ? 'pt-[calc(0.5rem+env(safe-area-inset-top))] lg:py-6' : 'pt-3 sm:pt-4 lg:py-6'} {shouldHideMobileDock ? 'pb-8' : 'pb-28'}">
+				{@render children()}
+			</main>
+		{/if}
 	</div>
 
 	<!-- Bottom Dock de Navegación Mobile (< lg): oculto cuando la vista activa usa su propia barra (Loop, POS, Chat) -->

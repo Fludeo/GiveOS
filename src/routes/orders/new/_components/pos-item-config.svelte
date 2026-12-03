@@ -166,25 +166,25 @@
 	}
 </script>
 
-<div class="rounded-2xl border-2 border-primary/40 bg-card p-6 shadow-md space-y-6">
-	<div class="flex items-start justify-between gap-4 border-b border-border pb-4">
-		<div class="space-y-1">
-			<div class="flex items-center gap-2">
-				<span class="rounded bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
+<div class="rounded-2xl border-2 border-primary/40 bg-card p-4 sm:p-6 shadow-md space-y-5 sm:space-y-6 overflow-hidden">
+	<div class="flex items-start justify-between gap-2.5 sm:gap-4 border-b border-border pb-3.5 sm:pb-4">
+		<div class="space-y-1 min-w-0 flex-1">
+			<div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+				<span class="rounded bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary shrink-0">
 					{product.code}
 				</span>
-				<h2 class="text-xl font-bold text-foreground">
-					{product.name}
-				</h2>
 				{#if product.isCombo}
-					<Badge variant="secondary" class="gap-1">
+					<Badge variant="secondary" class="gap-1 shrink-0">
 						<Sparkles class="size-3 text-primary" />
 						Combo
 					</Badge>
 				{/if}
 			</div>
+			<h2 class="text-lg sm:text-xl font-bold text-foreground leading-snug break-words">
+				{product.name}
+			</h2>
 			<p class="text-xs text-muted-foreground">
-				Precio de lista oficial: <strong class="text-foreground">{formatCurrency(product.salePrice)}</strong>
+				Precio lista: <strong class="text-foreground">{formatCurrency(product.salePrice)}</strong>
 			</p>
 		</div>
 
@@ -193,20 +193,20 @@
 			variant="ghost"
 			size="sm"
 			onclick={onCancel}
-			class="text-xs text-muted-foreground hover:text-foreground"
+			class="h-8 px-2 text-xs text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
 		>
-			<X class="size-4 mr-1" />
-			<span>Cancelar</span>
+			<X class="size-4 sm:mr-1" />
+			<span class="hidden sm:inline">Cancelar</span>
 		</Button>
 	</div>
 
 	<!-- PASO 1: CANTIDAD -->
 	<div class="space-y-3">
-		<div class="flex items-center justify-between">
+		<div class="flex flex-wrap items-center justify-between gap-2">
 			<Label class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-				1. Cantidad de Unidades
+				1. Cantidad
 			</Label>
-			<div class="flex items-center gap-2">
+			<div class="flex flex-wrap items-center gap-1.5">
 				{#if availableStock > 0}
 					<span
 						class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300"
@@ -221,7 +221,7 @@
 					</span>
 				{/if}
 				<span class="font-mono text-xs font-bold text-foreground">
-					{itemConfigQuantity} {itemConfigQuantity === 1 ? 'unidad' : 'unidades'}
+					{itemConfigQuantity} {itemConfigQuantity === 1 ? 'un.' : 'un.'}
 				</span>
 			</div>
 		</div>
@@ -257,31 +257,31 @@
 
 	<!-- PASO 2: ASIGNACIÓN AUTOMÁTICA DE PRECIO SEGÚN ESCALA POR CANTIDAD -->
 	<div class="space-y-3 border-t border-border pt-4">
-		<div class="flex items-center justify-between">
+		<div class="flex flex-wrap items-center justify-between gap-2">
 			<div class="flex items-center gap-1.5">
-				<Percent class="size-4 text-primary" />
+				<Percent class="size-4 text-primary shrink-0" />
 				<Label class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-					2. Política de Precio por Cantidad
+					2. Precio por Cantidad
 				</Label>
 			</div>
 			<div class="text-right">
-				<span class="text-[11px] text-muted-foreground">Precio Unitario Aplicado:</span>
-				<span class="ml-1.5 font-mono text-sm font-bold {autoPriceCalculation.appliedTier ? 'text-emerald-600' : 'text-foreground'}">
+				<span class="text-[11px] text-muted-foreground">Unitario:</span>
+				<span class="ml-1 font-mono text-sm font-bold {autoPriceCalculation.appliedTier ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground'}">
 					{formatCurrency(effectiveConfigUnitPrice)}
 				</span>
 			</div>
 		</div>
 
 		{#if autoPriceCalculation.appliedTier}
-			<div class="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-900 dark:text-emerald-200 shadow-2xs">
-				<div class="flex items-center gap-2">
-					<Sparkles class="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-					<div>
+			<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-900 dark:text-emerald-200 shadow-2xs">
+				<div class="flex items-start gap-2 min-w-0 flex-1">
+					<Sparkles class="size-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+					<div class="min-w-0">
 						<p class="font-bold">
-							¡Escala por Volumen Aplicada! ({autoPriceCalculation.discountPct}% de descuento)
+							¡Escala aplicada! ({autoPriceCalculation.discountPct}% OFF)
 						</p>
 						<p class="text-[11px] text-emerald-700 dark:text-emerald-300">
-							Por llevar {itemConfigQuantity} unidades (desde {autoPriceCalculation.appliedTier.minQuantity}u).
+							Por llevar {itemConfigQuantity} u. (desde {autoPriceCalculation.appliedTier.minQuantity} u.).
 						</p>
 					</div>
 				</div>
@@ -294,16 +294,16 @@
 			</div>
 		{:else if product.pricingTiers && product.pricingTiers.length > 0}
 			<div class="rounded-xl border border-border bg-muted/20 p-3 space-y-2">
-				<div class="flex items-center justify-between text-xs">
-					<span class="text-muted-foreground">Escalas de descuento predefinidas en este producto:</span>
-					<span class="font-mono text-[11px] text-muted-foreground">Precio base: {formatCurrency(product.salePrice)}</span>
+				<div class="flex flex-wrap items-center justify-between gap-1 text-xs">
+					<span class="text-muted-foreground">Escalas por cantidad:</span>
+					<span class="font-mono text-[11px] text-muted-foreground">Base: {formatCurrency(product.salePrice)}</span>
 				</div>
-				<div class="flex flex-wrap gap-2">
+				<div class="flex flex-wrap gap-1.5">
 					{#each product.pricingTiers as tier}
 						{@const targetUnitPrice = tier.type === 'percentage' ? product.salePrice * (1 - tier.value / 100) : tier.value}
 						<div class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1 text-xs">
-							<span class="font-bold text-foreground">A partir de {tier.minQuantity} u:</span>
-							<span class="font-mono font-bold text-emerald-600">
+							<span class="font-bold text-foreground">≥ {tier.minQuantity} u:</span>
+							<span class="font-mono font-bold text-emerald-600 dark:text-emerald-400">
 								{tier.type === 'percentage' ? `-${tier.value}% (${formatCurrency(targetUnitPrice)})` : formatCurrency(targetUnitPrice)}
 							</span>
 						</div>
@@ -312,9 +312,9 @@
 			</div>
 		{/if}
 
-		<div class="flex items-center justify-between rounded-xl bg-muted/30 p-3">
+		<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/30 p-3">
 			<span class="text-xs text-muted-foreground">
-				Subtotal por {itemConfigQuantity} {itemConfigQuantity === 1 ? 'unidad' : 'unidades'}:
+				Subtotal ({itemConfigQuantity} {itemConfigQuantity === 1 ? 'u.' : 'u.'}):
 			</span>
 			<span class="font-mono text-base font-bold text-foreground">
 				{formatCurrency(itemConfigQuantity * effectiveConfigUnitPrice)}
@@ -325,17 +325,17 @@
 	<!-- PASO 3: MODALIDAD DE LA ORDEN Y ENTREGA -->
 	<div class="space-y-4 border-t border-border pt-4">
 		<Label class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-			3. Modalidad de la Orden y Entrega
+			3. Modalidad de Entrega
 		</Label>
 
 		{#if itemConfigStep === 'config'}
-			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+			<div class="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2">
 				<!-- Venta -->
 				<button
 					type="button"
 					onclick={handleAddImmediate}
 					disabled={hasInsufficientStockForSale}
-					class="group flex flex-col justify-between rounded-2xl border-2 p-5 text-left transition-all active:scale-[0.98] {hasInsufficientStockForSale
+					class="group flex flex-col justify-between rounded-2xl border-2 p-4 sm:p-5 text-left transition-all active:scale-[0.98] {hasInsufficientStockForSale
 						? 'border-border bg-muted/30 opacity-60 cursor-not-allowed'
 						: 'border-emerald-500/40 bg-emerald-500/5 hover:border-emerald-500 hover:bg-emerald-500/10 hover:shadow-md cursor-pointer'}"
 				>
@@ -343,15 +343,15 @@
 						<div
 							class="flex size-9 items-center justify-center rounded-lg {hasInsufficientStockForSale
 								? 'bg-muted text-muted-foreground'
-								: 'bg-emerald-500/20 text-emerald-700'}"
+								: 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'}"
 						>
 							<Zap class="size-5" />
 						</div>
-						<div class="flex items-center justify-between gap-2">
+						<div class="flex flex-wrap items-center justify-between gap-2">
 							<h4
 								class="text-base font-bold text-foreground {hasInsufficientStockForSale
 									? ''
-									: 'group-hover:text-emerald-700'}"
+									: 'group-hover:text-emerald-700 dark:group-hover:text-emerald-300'}"
 							>
 								Venta
 							</h4>
@@ -366,19 +366,19 @@
 							<p class="text-[11px] font-semibold text-destructive mt-1">
 								{availableStock === 0
 									? 'No hay stock disponible en mostrador.'
-									: `Stock insuficiente: disponible ${availableStock} ${availableStock === 1 ? 'u' : 'u'}.`}
+									: `Stock insuficiente: disponible ${availableStock} u.`}
 							</p>
 						{/if}
 					</div>
 					<div
-						class="mt-4 flex items-center justify-between border-t {hasInsufficientStockForSale
+						class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t {hasInsufficientStockForSale
 							? 'border-border/60'
 							: 'border-emerald-500/20'} pt-3"
 					>
 						<span
 							class="text-xs font-medium {hasInsufficientStockForSale
 								? 'text-muted-foreground'
-								: 'text-emerald-700'}"
+								: 'text-emerald-700 dark:text-emerald-300'}"
 						>
 							{hasInsufficientStockForSale ? 'Stock insuficiente' : 'Entrega ahora'}
 						</span>
@@ -387,7 +387,7 @@
 								? 'bg-muted text-muted-foreground'
 								: 'bg-emerald-600 text-white'}"
 						>
-							{hasInsufficientStockForSale ? 'No disponible' : '+ Cargar a la Venta'}
+							{hasInsufficientStockForSale ? 'No disponible' : '+ Cargar Venta'}
 						</span>
 					</div>
 				</button>
@@ -396,23 +396,23 @@
 				<button
 					type="button"
 					onclick={() => (itemConfigStep = 'preorder_details')}
-					class="group flex flex-col justify-between rounded-2xl border-2 border-amber-500/40 bg-amber-500/5 p-5 text-left transition-all hover:border-amber-500 hover:bg-amber-500/10 hover:shadow-md cursor-pointer active:scale-[0.98]"
+					class="group flex flex-col justify-between rounded-2xl border-2 border-amber-500/40 bg-amber-500/5 p-4 sm:p-5 text-left transition-all hover:border-amber-500 hover:bg-amber-500/10 hover:shadow-md cursor-pointer active:scale-[0.98]"
 				>
 					<div class="space-y-1.5">
-						<div class="flex size-9 items-center justify-center rounded-lg bg-amber-500/20 text-amber-700">
+						<div class="flex size-9 items-center justify-center rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300">
 							<Clock class="size-5" />
 						</div>
-						<h4 class="text-base font-bold text-foreground group-hover:text-amber-700">
+						<h4 class="text-base font-bold text-foreground group-hover:text-amber-700 dark:group-hover:text-amber-300">
 							Orden por Encargo
 						</h4>
 						<p class="text-xs text-muted-foreground leading-relaxed">
-							Para entregar en fecha y hora pactada. Con dedicatoria y producción Just-In-Time.
+							Para entregar en fecha y hora pactada, con dedicatoria y producción a pedido.
 						</p>
 					</div>
-					<div class="mt-4 flex items-center justify-between border-t border-amber-500/20 pt-3">
-						<span class="text-xs font-medium text-amber-700">Pactar entrega</span>
+					<div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-amber-500/20 pt-3">
+						<span class="text-xs font-medium text-amber-700 dark:text-amber-300">Pactar entrega</span>
 						<span class="rounded-lg bg-amber-600 px-3 py-1 text-xs font-bold text-white shadow-xs">
-							Configurar Horario →
+							Elegir Horario →
 						</span>
 					</div>
 				</button>

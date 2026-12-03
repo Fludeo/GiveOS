@@ -131,6 +131,7 @@
 	title="Pedidos y Ventas"
 	description="Gestión de pedidos, producción, entregas y demanda de materiales"
 	hideMobileDock={currentTab === 'loop'}
+	hideMobileHeader={currentTab === 'loop'}
 >
 	{#if currentTab !== 'loop'}
 		<!-- Barra de 2 Pestañas Unificadas: Pedidos y Demanda -->

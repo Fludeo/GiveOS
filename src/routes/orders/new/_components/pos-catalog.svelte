@@ -88,16 +88,16 @@
 							onclick={() => onSelectProduct(prod)}
 							class="flex w-full items-center justify-between rounded-xl p-3 text-left transition-all hover:bg-primary/10 group cursor-pointer active:scale-[0.99]"
 						>
-							<div class="min-w-0 pr-3">
-								<div class="flex items-center gap-2">
-									<span class="font-mono text-xs font-semibold text-muted-foreground">
+							<div class="min-w-0 flex-1 pr-3">
+								<div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
+									<span class="font-mono text-xs font-semibold text-muted-foreground shrink-0">
 										[{prod.code}]
 									</span>
-									<span class="font-bold text-sm text-foreground group-hover:text-primary">
+									<span class="font-bold text-sm text-foreground group-hover:text-primary truncate">
 										{prod.name}
 									</span>
 									{#if prod.isCombo}
-										<Badge variant="secondary" class="text-[10px]">Combo</Badge>
+										<Badge variant="secondary" class="text-[10px] shrink-0">Combo</Badge>
 									{/if}
 								</div>
 								<div class="mt-1 flex items-center gap-2">
@@ -146,41 +146,43 @@
 		</div>
 
 		{#if shortcutProducts.length > 0}
-			<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+			<div class="grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-3 md:grid-cols-4">
 				{#each shortcutProducts as prod (prod.id)}
 					{@const stock = getProductAvailableStock(prod)}
 					{@const quickAllowed = canQuickAddImmediate(prod)}
 					<div
-						class="group relative flex flex-col justify-between rounded-2xl border border-border bg-card p-3.5 shadow-2xs transition-all hover:border-primary hover:bg-muted/10 hover:shadow-sm"
+						class="group relative flex flex-col justify-between rounded-2xl border border-border bg-card p-3 sm:p-3.5 shadow-2xs transition-all hover:border-primary hover:bg-muted/10 hover:shadow-sm overflow-hidden"
 					>
 						<button
 							type="button"
 							onclick={() => onSelectProduct(prod)}
-							class="flex flex-1 flex-col pr-6 text-left cursor-pointer active:scale-[0.99]"
+							class="flex flex-1 flex-col text-left cursor-pointer active:scale-[0.99] min-w-0"
 						>
-							<span class="font-mono text-[10px] text-muted-foreground">{prod.code}</span>
-							<h4 class="mt-1 line-clamp-2 text-xs font-bold text-foreground group-hover:text-primary transition-colors">
-								{prod.name}
-							</h4>
-							{#if prod.isCombo}
-								<span class="mt-0.5 inline-block text-[9px] font-semibold text-primary">
-									Combo
-								</span>
-							{/if}
-							<div class="mt-2 flex items-center justify-between gap-1">
-								<span class="font-mono text-sm font-bold text-emerald-600 dark:text-emerald-400">
+							<div class="pr-7 min-w-0">
+								<span class="font-mono text-[10px] text-muted-foreground block truncate">{prod.code}</span>
+								<h4 class="mt-0.5 line-clamp-2 text-xs font-bold text-foreground group-hover:text-primary transition-colors leading-snug">
+									{prod.name}
+								</h4>
+								{#if prod.isCombo}
+									<span class="mt-0.5 inline-block text-[9px] font-semibold text-primary">
+										Combo
+									</span>
+								{/if}
+							</div>
+							<div class="mt-2 flex flex-wrap items-center justify-between gap-1 pt-1">
+								<span class="font-mono text-xs sm:text-sm font-bold text-emerald-600 dark:text-emerald-400">
 									{formatCurrency(prod.salePrice)}
 								</span>
 								{#if stock > 0}
 									<span
-										class="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-700 dark:text-emerald-300"
+										class="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-700 dark:text-emerald-300 shrink-0"
 										title="Stock disponible en mostrador"
 									>
 										{stock} u
 									</span>
 								{:else}
 									<span
-										class="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px] font-semibold text-muted-foreground"
+										class="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px] font-semibold text-muted-foreground shrink-0"
 										title="Sin stock para venta inmediata"
 									>
 										0 u
@@ -206,7 +208,7 @@
 							title="Quitar de atajos"
 							aria-label="Quitar de atajos"
 							onclick={() => onToggleShortcut(prod)}
-							class="absolute right-2 top-2 rounded-lg p-1.5 text-amber-500 hover:bg-muted cursor-pointer z-10 transition-colors"
+							class="absolute right-1.5 top-1.5 rounded-lg p-1.5 text-amber-500 hover:bg-muted cursor-pointer z-10 transition-colors"
 						>
 							<Star class="size-3.5 fill-amber-500" />
 						</button>
@@ -215,7 +217,7 @@
 			</div>
 		{:else}
 			<!-- Fallback sugeridos -->
-			<div class="rounded-2xl border border-dashed border-border bg-card p-4 sm:p-5 space-y-3">
+			<div class="rounded-2xl border border-dashed border-border bg-card p-3 sm:p-5 space-y-3">
 				<p class="text-xs text-muted-foreground">
 					Aún no has fijado atajos favoritos. Toca la estrella para guardarlos aquí o elige uno de estos productos:
 				</p>
@@ -224,23 +226,25 @@
 						{@const stock = getProductAvailableStock(prod)}
 						{@const quickAllowed = canQuickAddImmediate(prod)}
 						<div
-							class="group relative flex flex-col justify-between rounded-xl border border-border bg-background p-3 transition-all hover:border-primary hover:bg-muted/10"
+							class="group relative flex flex-col justify-between rounded-xl border border-border bg-background p-3 transition-all hover:border-primary hover:bg-muted/10 overflow-hidden"
 						>
 							<button
 								type="button"
 								onclick={() => onSelectProduct(prod)}
-								class="flex flex-col pr-6 text-left cursor-pointer"
+								class="flex flex-col text-left cursor-pointer min-w-0"
 							>
-								<span class="font-mono text-[10px] text-muted-foreground">{prod.code}</span>
-								<span class="line-clamp-2 text-xs font-bold text-foreground group-hover:text-primary transition-colors">{prod.name}</span>
-								<div class="mt-1.5 flex items-center justify-between gap-1">
+								<div class="pr-7 min-w-0">
+									<span class="font-mono text-[10px] text-muted-foreground block truncate">{prod.code}</span>
+									<span class="line-clamp-2 text-xs font-bold text-foreground group-hover:text-primary transition-colors leading-snug">{prod.name}</span>
+								</div>
+								<div class="mt-2 flex flex-wrap items-center justify-between gap-1">
 									<span class="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">{formatCurrency(prod.salePrice)}</span>
 									{#if stock > 0}
-										<span class="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-700 dark:text-emerald-300">
+										<span class="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-700 dark:text-emerald-300 shrink-0">
 											{stock} u
 										</span>
 									{:else}
-										<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px] font-semibold text-muted-foreground">
+										<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px] font-semibold text-muted-foreground shrink-0">
 											0 u
 										</span>
 									{/if}

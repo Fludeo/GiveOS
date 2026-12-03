@@ -898,55 +898,151 @@
 	description="Atención por WhatsApp y pedidos en tiempo real."
 	unconfirmedOrdersCount={unconfirmedCount}
 	hideMobileDock={mobileView === 'chat' && Boolean(activeConversation)}
+	fullBleed={true}
 >
 	{#snippet headerActions()}
-		{#if isConnected}
-			<div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
-				<div class="flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-xs">
-					<span class="size-2 rounded-full bg-emerald-500 animate-pulse"></span>
-					<span class="hidden sm:inline font-mono text-[11px] font-bold text-emerald-700 dark:text-success/90">+{phone}</span>
-					<span class="sm:hidden text-[11px] font-semibold text-emerald-700 dark:text-success/90">En línea</span>
-				</div>
+		<div class="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+			<!-- Acciones del chat activo afuera arriba a la derecha: Tomar control + Ver pedido/borrador -->
+			{#if activeConversation}
+				<div class="flex items-center gap-1.5 {mobileView === 'list' ? 'hidden md:flex' : 'flex'}">
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						disabled={isTogglingBotControl}
+						onclick={handleToggleBotControl}
+						class="h-8 text-xs gap-1.5 px-2.5 font-semibold cursor-pointer {isActiveChatBotPaused
+							? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/25'
+							: 'border-border text-muted-foreground hover:text-foreground'}"
+						title={isActiveChatBotPaused
+							? 'El bot está pausado en este chat. Haz clic para reanudarlo.'
+							: 'Pausar el bot solo en esta conversación y responder manualmente.'}
+					>
+						{#if isActiveChatBotPaused}
+							<Play class="size-3.5 shrink-0" />
+							<span class="hidden sm:inline">
+								Reanudar ({formatElapsedSince(getConversationPausedAt(activeConversation.phone))})
+							</span>
+							<span class="sm:hidden">Reanudar</span>
+						{:else}
+							<Hand class="size-3.5 shrink-0" />
+							<span>Tomar control</span>
+						{/if}
+					</Button>
 
-				<div class="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-full bg-muted/60 border border-border text-xs">
-					<Bot class="size-3.5 {botEnabled ? 'text-primary' : 'text-muted-foreground'}" />
-					<span class="text-[11px] font-semibold text-foreground">
-						Bot {botEnabled ? 'ON' : 'OFF'}
+					{#if activeUnconfirmedOrder}
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							class="h-8 text-xs gap-1.5 px-2.5 font-semibold cursor-pointer {showOrderPanel
+								? 'bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-300'
+								: 'border-amber-500/30 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10'}"
+							onclick={() => (showOrderPanel = !showOrderPanel)}
+							title={showOrderPanel ? 'Ocultar panel de pedido' : 'Ver pedido'}
+						>
+							<ReceiptText class="size-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+							<span>Pedido</span>
+							{#if showOrderPanel}
+								<PanelRightClose class="hidden xl:inline size-3.5 opacity-70" />
+							{:else}
+								<PanelRightOpen class="hidden xl:inline size-3.5 opacity-70" />
+							{/if}
+						</Button>
+					{:else if activeDraft}
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							class="h-8 text-xs gap-1.5 px-2.5 font-semibold cursor-pointer {showOrderPanel
+								? 'bg-primary/15 border-primary/40 text-primary'
+								: 'border-primary/30 text-primary hover:bg-primary/10'}"
+							onclick={() => (showOrderPanel = !showOrderPanel)}
+							title={showOrderPanel ? 'Ocultar borrador' : 'Ver y editar borrador'}
+						>
+							<FilePenLine class="size-3.5 shrink-0" />
+							<span>Borrador ({activeDraft.items.length})</span>
+							{#if showOrderPanel}
+								<PanelRightClose class="hidden xl:inline size-3.5 opacity-70" />
+							{:else}
+								<PanelRightOpen class="hidden xl:inline size-3.5 opacity-70" />
+							{/if}
+						</Button>
+					{:else if activeChatOrders.length > 0}
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							class="h-8 text-xs gap-1.5 px-2.5 font-semibold cursor-pointer {showOrderPanel
+								? 'bg-muted border-border text-foreground'
+								: 'border-border text-muted-foreground hover:text-foreground'}"
+							onclick={() => (showOrderPanel = !showOrderPanel)}
+							title={showOrderPanel ? 'Ocultar historial de pedidos' : 'Ver historial de pedidos del chat'}
+						>
+							<ShoppingBag class="size-3.5 shrink-0" />
+							<span>Pedidos ({activeChatOrders.length})</span>
+							{#if showOrderPanel}
+								<PanelRightClose class="hidden xl:inline size-3.5 opacity-70" />
+							{:else}
+								<PanelRightOpen class="hidden xl:inline size-3.5 opacity-70" />
+							{/if}
+						</Button>
+					{/if}
+				</div>
+			{/if}
+
+			<!-- Estado global de WhatsApp (oculto en mobile cuando estás dentro de un chat para no saturar) -->
+			{#if isConnected}
+				<div class="items-center gap-1.5 sm:gap-2 {mobileView === 'chat' && activeConversation ? 'hidden lg:flex' : 'flex'}">
+					{#if activeConversation}
+						<div class="hidden h-5 w-px bg-border lg:block"></div>
+					{/if}
+					<div class="flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-xs">
+						<span class="size-2 rounded-full bg-emerald-500 animate-pulse"></span>
+						<span class="hidden sm:inline font-mono text-[11px] font-bold text-emerald-700 dark:text-success/90">+{phone}</span>
+						<span class="sm:hidden text-[11px] font-semibold text-emerald-700 dark:text-success/90">En línea</span>
+					</div>
+
+					<div class="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-full bg-muted/60 border border-border text-xs">
+						<Bot class="size-3.5 {botEnabled ? 'text-primary' : 'text-muted-foreground'}" />
+						<span class="text-[11px] font-semibold text-foreground">
+							Bot {botEnabled ? 'ON' : 'OFF'}
+						</span>
+						<Switch
+							checked={botEnabled}
+							disabled={isSavingBotSettings}
+							onCheckedChange={handleToggleBot}
+							aria-label="Activar o pausar bot de WhatsApp"
+						/>
+					</div>
+
+					<Button
+						type="button"
+						variant="ghost"
+						size="sm"
+						href="/settings?tab=integrations"
+						class="text-xs h-8 px-2 text-muted-foreground hover:text-foreground gap-1"
+						title="Configuración de WhatsApp"
+						aria-label="Configuración de WhatsApp"
+					>
+						<Settings2 class="size-4 sm:size-3.5" />
+						<span class="hidden xl:inline">Ajustes</span>
+					</Button>
+				</div>
+			{:else if status === 'connecting' || isResolvingStatus}
+				<div class="flex items-center gap-2 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-xs">
+					<Loader2 class="size-3 animate-spin text-amber-600 dark:text-amber-400" />
+					<span class="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+						{phone ? `Conectando (+${phone})...` : 'Conectando WhatsApp...'}
 					</span>
-					<Switch
-						checked={botEnabled}
-						disabled={isSavingBotSettings}
-						onCheckedChange={handleToggleBot}
-						aria-label="Activar o pausar bot de WhatsApp"
-					/>
 				</div>
-
-				<Button
-					type="button"
-					variant="ghost"
-					size="sm"
-					href="/settings?tab=integrations"
-					class="text-xs h-8 px-2 text-muted-foreground hover:text-foreground gap-1"
-					title="Configuración de WhatsApp"
-					aria-label="Configuración de WhatsApp"
-				>
-					<Settings2 class="size-4 sm:size-3.5" />
-					<span class="hidden sm:inline">Ajustes</span>
-				</Button>
-			</div>
-		{:else if status === 'connecting' || isResolvingStatus}
-			<div class="flex items-center gap-2 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-xs">
-				<Loader2 class="size-3 animate-spin text-amber-600 dark:text-amber-400" />
-				<span class="text-[11px] font-medium text-amber-700 dark:text-amber-400">
-					{phone ? `Conectando (+${phone})...` : 'Conectando WhatsApp...'}
-				</span>
-			</div>
-		{/if}
+			{/if}
+		</div>
 	{/snippet}
 
 	{#if isResolvingStatus && !isConnected && (status === 'connecting' || data.hasConfiguredSession)}
 		<!-- LOADER ELEGANTE MIENTRAS SE COMPRUEBA / CONECTA EL ESTADO -->
-		<div class="flex h-[calc(100vh-140px)] w-full items-center justify-center rounded-2xl border border-border bg-card shadow-xs">
+		<div class="flex flex-1 min-h-0 w-full items-center justify-center bg-card">
 			<div class="text-center space-y-4 max-w-sm px-4">
 				<div class="flex size-14 items-center justify-center rounded-2xl bg-emerald-500/10 text-success dark:text-success/90 mx-auto shadow-xs">
 					<Loader2 class="size-7 animate-spin" />
@@ -961,39 +1057,36 @@
 		</div>
 	{:else if !isConnected && !data.hasConfiguredSession && messages.length === 0}
 		<!-- ESTADO VACÍO: WHATSAPP NO CONECTADO -->
-		<div class="mx-auto max-w-xl py-16 px-4 text-center space-y-6">
-			<div class="flex size-20 items-center justify-center rounded-3xl bg-emerald-500/10 mx-auto shadow-xs">
-				<svg class="size-10 fill-[#25D366] text-[#25D366]" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-					<path fill="#25D366" d="M12.004 2C6.48 2 2 6.48 2 12c0 1.83.498 3.55 1.364 5.035L2 22l5.12-1.33A9.957 9.957 0 0012.004 22c5.523 0 10.004-4.48 10.004-10S17.527 2 12.004 2zm5.827 14.185c-.244.686-1.42 1.309-1.96 1.353-.51.042-1.157.062-3.738-.974-3.13-1.258-5.114-4.444-5.27-4.65-.157-.207-1.264-1.684-1.264-3.212 0-1.528.8-2.28 1.083-2.589.284-.31.623-.387.83-.387.208 0 .416.002.599.012.193.01.45.074.704.64.265.592.906 2.215.986 2.378.08.163.133.354.026.568-.106.213-.16.347-.318.533-.16.186-.337.416-.48.558-.16.158-.328.33-.14.653.187.324.832 1.371 1.786 2.222 1.228 1.094 2.263 1.433 2.586 1.593.324.16.513.134.704-.085.191-.22.822-.958 1.042-1.286.22-.328.44-.274.743-.162.304.112 1.93.91 2.261 1.074.33.164.55.244.63.382.08.138.08.802-.164 1.488z"/>
-				</svg>
-			</div>
+		<div class="flex flex-1 min-h-0 items-center justify-center overflow-y-auto">
+			<div class="mx-auto max-w-xl py-16 px-4 text-center space-y-6">
+				<div class="flex size-20 items-center justify-center rounded-3xl bg-emerald-500/10 mx-auto shadow-xs">
+					<svg class="size-10 fill-[#25D366] text-[#25D366]" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+						<path fill="#25D366" d="M12.004 2C6.48 2 2 6.48 2 12c0 1.83.498 3.55 1.364 5.035L2 22l5.12-1.33A9.957 9.957 0 0012.004 22c5.523 0 10.004-4.48 10.004-10S17.527 2 12.004 2zm5.827 14.185c-.244.686-1.42 1.309-1.96 1.353-.51.042-1.157.062-3.738-.974-3.13-1.258-5.114-4.444-5.27-4.65-.157-.207-1.264-1.684-1.264-3.212 0-1.528.8-2.28 1.083-2.589.284-.31.623-.387.83-.387.208 0 .416.002.599.012.193.01.45.074.704.64.265.592.906 2.215.986 2.378.08.163.133.354.026.568-.106.213-.16.347-.318.533-.16.186-.337.416-.48.558-.16.158-.328.33-.14.653.187.324.832 1.371 1.786 2.222 1.228 1.094 2.263 1.433 2.586 1.593.324.16.513.134.704-.085.191-.22.822-.958 1.042-1.286.22-.328.44-.274.743-.162.304.112 1.93.91 2.261 1.074.33.164.55.244.63.382.08.138.08.802-.164 1.488z"/>
+					</svg>
+				</div>
 
-			<div class="space-y-2">
-				<h2 class="text-xl sm:text-2xl font-bold text-foreground">WhatsApp no está conectado</h2>
-				<p class="text-sm text-muted-foreground max-w-md mx-auto leading-relaxed">
-					Para recibir y responder los mensajes de tus clientes y permitir que el bot con IA tome pedidos automáticamente, primero debes vincular tu número de WhatsApp.
-				</p>
-			</div>
+				<div class="space-y-2">
+					<h2 class="text-xl sm:text-2xl font-bold text-foreground">WhatsApp no está conectado</h2>
+					<p class="text-sm text-muted-foreground max-w-md mx-auto leading-relaxed">
+						Para recibir y responder los mensajes de tus clientes y permitir que el bot con IA tome pedidos automáticamente, primero debes vincular tu número de WhatsApp.
+					</p>
+				</div>
 
-			<div class="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
-				<Button
-					href="/settings?tab=integrations"
-					class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-2 h-10 px-5 shadow-xs cursor-pointer"
-				>
-					<Settings2 class="size-4" />
-					<span>Ir a Configurar WhatsApp</span>
-					<ArrowRight class="size-4" />
-				</Button>
+				<div class="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+					<Button
+						href="/settings?tab=integrations"
+						class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-2 h-10 px-5 shadow-xs cursor-pointer"
+					>
+						<Settings2 class="size-4" />
+						<span>Ir a Configurar WhatsApp</span>
+						<ArrowRight class="size-4" />
+					</Button>
+				</div>
 			</div>
 		</div>
 	{:else}
-		<!-- CHAT WORKSPACE (WHATSAPP CONECTADO): MASTER-DETAIL MOBILE + MULTI-COLUMNA DESKTOP -->
-		<div
-			class="flex w-full rounded-2xl border border-border bg-card shadow-xs overflow-hidden {mobileView ===
-			'chat'
-				? 'h-[calc(100dvh-132px)] md:h-[calc(100dvh-140px)]'
-				: 'h-[calc(100dvh-215px)] md:h-[calc(100dvh-140px)]'}"
-		>
+		<!-- CHAT WORKSPACE FULL-BLEED: SIN PADDING HORIZONTAL, MASTER-DETAIL MOBILE + MULTI-COLUMNA DESKTOP -->
+		<div class="flex flex-1 min-h-0 w-full bg-card overflow-hidden">
 			<!-- COLUMNA IZQUIERDA: LISTA DE CONVERSACIONES (Full-width en mobile lista, oculta en mobile chat) -->
 			<div
 				class="{mobileView === 'chat'
@@ -1298,97 +1391,13 @@
 								</div>
 							</div>
 
-							<div class="flex items-center gap-2 shrink-0">
-								<!-- Botón de Control Humano (pausar / reanudar bot solo en este chat) -->
-								<Button
-									type="button"
-									variant="outline"
-									size="sm"
-									disabled={isTogglingBotControl}
-									onclick={handleToggleBotControl}
-									class="h-7.5 text-xs gap-1.5 font-semibold cursor-pointer {isActiveChatBotPaused
-										? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/25'
-										: 'border-border text-muted-foreground hover:text-foreground'}"
-									title={isActiveChatBotPaused
-										? 'El bot está pausado en este chat. Haz clic para reanudarlo.'
-										: 'Pausar el bot solo en esta conversación y responder manualmente.'}
-								>
-									{#if isActiveChatBotPaused}
-										<Play class="size-3.5" />
-										<span class="hidden md:inline">
-											Reanudar bot ({formatElapsedSince(getConversationPausedAt(activeConversation.phone))})
-										</span>
-									{:else}
-										<Hand class="size-3.5" />
-										<span class="hidden md:inline">Tomar control</span>
-									{/if}
-								</Button>
-
-								{#if activeUnconfirmedOrder}
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										class="h-7.5 text-xs gap-1.5 font-semibold {showOrderPanel
-											? 'bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-300'
-											: 'border-amber-500/30 text-amber-700 hover:bg-amber-500/10'} cursor-pointer"
-										onclick={() => (showOrderPanel = !showOrderPanel)}
-										title={showOrderPanel ? 'Ocultar panel de orden' : 'Ver orden en panel lateral'}
-									>
-										<ReceiptText class="size-3.5 text-amber-600" />
-										<span class="hidden sm:inline">Pedido #{activeUnconfirmedOrder.orderNumber}</span>
-										{#if showOrderPanel}
-											<PanelRightClose class="size-3.5 opacity-70" />
-										{:else}
-											<PanelRightOpen class="size-3.5 opacity-70" />
-										{/if}
-									</Button>
-								{:else if activeDraft}
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										class="h-7.5 text-xs gap-1.5 font-semibold {showOrderPanel
-											? 'bg-primary/15 border-primary/40 text-primary'
-											: 'border-primary/30 text-primary hover:bg-primary/10'} cursor-pointer"
-										onclick={() => (showOrderPanel = !showOrderPanel)}
-										title={showOrderPanel ? 'Ocultar borrador' : 'Ver y editar borrador'}
-									>
-										<FilePenLine class="size-3.5" />
-										<span class="hidden sm:inline">Borrador ({activeDraft.items.length})</span>
-										{#if showOrderPanel}
-											<PanelRightClose class="size-3.5 opacity-70" />
-										{:else}
-											<PanelRightOpen class="size-3.5 opacity-70" />
-										{/if}
-									</Button>
-								{:else if activeChatOrders.length > 0}
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										class="h-7.5 text-xs gap-1.5 font-semibold {showOrderPanel
-											? 'bg-muted border-border text-foreground'
-											: 'border-border text-muted-foreground hover:text-foreground'} cursor-pointer"
-										onclick={() => (showOrderPanel = !showOrderPanel)}
-										title={showOrderPanel ? 'Ocultar historial de pedidos' : 'Ver historial de pedidos del chat'}
-									>
-										<ShoppingBag class="size-3.5" />
-										<span class="hidden sm:inline">Pedidos ({activeChatOrders.length})</span>
-										{#if showOrderPanel}
-											<PanelRightClose class="size-3.5 opacity-70" />
-										{:else}
-											<PanelRightOpen class="size-3.5 opacity-70" />
-										{/if}
-									</Button>
-								{/if}
-
+							<div class="flex items-center gap-1.5 shrink-0">
 								{#if activeConversation && activeConversation.unreadCount > 0}
 									<Button
 										type="button"
 										variant="outline"
 										size="sm"
-										class="h-7 text-xs gap-1.5 font-semibold text-emerald-700 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
+										class="h-8 text-xs gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
 										onclick={() => {
 											handleMarkAllAsRead(activeConversation);
 											toast.success(
@@ -1398,7 +1407,7 @@
 										}}
 									>
 										<CheckCheck class="size-3.5" />
-										<span>Marcar leído</span>
+										<span class="hidden sm:inline">Marcar leído</span>
 									</Button>
 								{/if}
 
@@ -1406,45 +1415,45 @@
 									type="button"
 									variant="ghost"
 									size="sm"
-									class="h-7 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 gap-1 cursor-pointer"
+									class="h-8 px-2 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 gap-1 cursor-pointer"
 									onclick={() => (showClearChatModal = true)}
 									title="Vaciar mensajes de este chat"
 								>
 									<Trash2 class="size-3.5" />
-									<span class="hidden sm:inline">Vaciar chat</span>
+									<span class="hidden sm:inline">Vaciar</span>
 								</Button>
 							</div>
 						</div>
 
-						<!-- Banner aviso rápido (si el panel lateral derecho está colapsado) -->
+						<!-- Banner aviso rápido de pedido por confirmar (único acceso rápido sobre el chat) -->
 						{#if activeUnconfirmedOrder && !showOrderPanel}
 							<div
-								class="bg-amber-500/10 border-b border-amber-500/20 px-4 py-2 flex items-center justify-between gap-3 text-xs shrink-0"
+								class="bg-amber-500/10 border-b border-amber-500/20 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"
 							>
-								<div class="flex items-center gap-2 text-amber-800 dark:text-amber-200">
+								<div class="flex items-center gap-2 text-amber-800 dark:text-amber-200 min-w-0">
 									<ReceiptText class="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-									<span>
-										Pedido <strong>#{activeUnconfirmedOrder.orderNumber}</strong> pendiente por
+									<span class="truncate">
+										Pedido <strong>#{activeUnconfirmedOrder.orderNumber}</strong> ·
 										<strong>${activeUnconfirmedOrder.totalAmount.toLocaleString('es-AR')}</strong>
 									</span>
 								</div>
-								<div class="flex items-center gap-1.5">
+								<div class="flex items-center gap-1.5 shrink-0">
 									<Button
 										type="button"
 										size="sm"
 										variant="outline"
-										class="h-6.5 text-xs text-amber-800 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/15 cursor-pointer"
+										class="h-8 sm:h-7 px-2.5 text-xs text-amber-800 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/15 cursor-pointer"
 										onclick={() => (showOrderPanel = true)}
 									>
-										<span>Ver en panel lateral</span>
+										<span>Ver detalle</span>
 									</Button>
 									<Button
 										type="button"
 										size="sm"
-										class="h-6.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 cursor-pointer shadow-xs"
+										class="h-8 sm:h-7 px-3 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 cursor-pointer shadow-xs"
 										onclick={() => openConfirmOrderModal(activeUnconfirmedOrder)}
 									>
-										<Check class="size-3" />
+										<Check class="size-3.5" />
 										<span>Confirmar</span>
 									</Button>
 								</div>
@@ -1504,55 +1513,14 @@
 								</div>
 							{/each}
 
-							<!-- Tarjeta inline en el hilo: Pedido sin confirmar o Borrador activo -->
-							{#if activeUnconfirmedOrder}
-								<div class="pt-2 flex justify-center">
-									<div class="w-full max-w-md rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs space-y-2 shadow-xs">
-										<div class="flex items-center justify-between gap-2">
-											<div class="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-200">
-												<ReceiptText class="size-4 text-amber-600 shrink-0" />
-												<span>Pedido #{activeUnconfirmedOrder.orderNumber} · Sin confirmar</span>
-											</div>
-											<span class="font-mono font-bold text-foreground">
-												${activeUnconfirmedOrder.totalAmount.toLocaleString('es-AR')}
-											</span>
-										</div>
-										{#if activeUnconfirmedOrder.items?.length}
-											<div class="text-[11px] text-foreground/90 space-y-0.5">
-												{#each activeUnconfirmedOrder.items as item}
-													<div>· {item.quantity}× {item.productName}</div>
-												{/each}
-											</div>
-										{/if}
-										<div class="flex items-center justify-end gap-1.5 pt-1">
-											<Button
-												type="button"
-												size="sm"
-												variant="outline"
-												class="h-7 text-[11px] cursor-pointer"
-												onclick={() => (showOrderPanel = true)}
-											>
-												Ver detalle
-											</Button>
-											<Button
-												type="button"
-												size="sm"
-												class="h-7 text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1 cursor-pointer"
-												onclick={() => openConfirmOrderModal(activeUnconfirmedOrder)}
-											>
-												<Check class="size-3" />
-												<span>Confirmar pago</span>
-											</Button>
-										</div>
-									</div>
-								</div>
-							{:else if activeDraft}
+							<!-- Tarjeta inline en el hilo: solo para Borrador de pedido en curso -->
+							{#if activeDraft}
 								<div class="pt-2 flex justify-center">
 									<div class="w-full max-w-md rounded-2xl border border-primary/30 bg-primary/5 p-3.5 text-xs space-y-2 shadow-xs">
 										<div class="flex items-center justify-between gap-2">
 											<div class="flex items-center gap-2 font-bold text-foreground">
 												<FilePenLine class="size-4 text-primary shrink-0" />
-												<span>Borrador de pedido en curso</span>
+												<span>Borrador en curso</span>
 											</div>
 											<span class="font-mono font-bold text-foreground">
 												${activeDraft.estimatedTotal.toLocaleString('es-AR')}
@@ -1579,7 +1547,7 @@
 												type="button"
 												size="sm"
 												variant="outline"
-												class="h-7 text-[11px] cursor-pointer"
+												class="h-8 sm:h-7 px-3 text-xs sm:text-[11px] font-semibold cursor-pointer"
 												onclick={() => (showOrderPanel = true)}
 											>
 												Editar borrador
