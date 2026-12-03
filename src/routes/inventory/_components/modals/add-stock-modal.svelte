@@ -553,7 +553,7 @@
 										min="0"
 										bind:value={stockIntakeTotalCost}
 										placeholder="0.00"
-										class="h-9 pl-7 font-mono text-sm"
+										class="h-10 sm:h-9 pl-7 font-mono text-base sm:text-sm"
 										required
 									/>
 								</div>
@@ -792,7 +792,7 @@
 									type="text"
 									bind:value={stockIntakeSupplier}
 									placeholder="Ej. Molinos Río de la Plata"
-									class="h-9 text-xs"
+									class="h-10 sm:h-9 text-base sm:text-xs"
 								/>
 							</div>
 						{/if}
@@ -811,7 +811,7 @@
 								placeholder={item.type === 'raw_material'
 									? 'Ej. Factura A-1234 o Vto 10/2026'
 									: 'Ej. Tanda mañana, lote #4'}
-								class="h-9 text-xs"
+								class="h-10 sm:h-9 text-base sm:text-xs"
 							/>
 						</div>
 					</div>
@@ -937,7 +937,7 @@
 			</div>
 
 			<!-- Acciones del Modal -->
-			<div class="flex items-center justify-between border-t border-border bg-muted/20 px-6 py-4">
+			<div class="flex items-center justify-between gap-2 border-t border-border bg-muted/20 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
 				<Button
 					type="button"
 					variant="outline"
@@ -1040,7 +1040,7 @@
 					{/if}
 				</div>
 
-				<div class="flex items-center justify-end gap-2 border-t border-border bg-muted/20 px-5 py-3">
+				<div class="flex items-center justify-end gap-2 border-t border-border bg-muted/20 px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:py-3">
 					<Button
 						type="button"
 						variant="outline"

@@ -396,7 +396,8 @@ export class OrderService {
 				businessId: created.businessId,
 				orderNumber: created.orderNumber,
 				customerName: created.customerName,
-				totalAmount: created.totalAmount
+				totalAmount: created.totalAmount,
+				customerPhone: created.transactionId || undefined
 			});
 		}
 

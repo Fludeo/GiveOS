@@ -313,34 +313,24 @@ export class PushNotificationService {
 		customerName: string;
 		totalAmount: number;
 		currencySymbol?: string;
+		customerPhone?: string;
 	}): Promise<void> {
 		const currency = params.currencySymbol || '$';
 		const formattedTotal = new Intl.NumberFormat('es-AR', {
 			maximumFractionDigits: 2
 		}).format(params.totalAmount);
+		const phone = params.customerPhone?.trim();
+		const targetUrl = phone
+			? `/messages?business=${encodeURIComponent(params.businessId)}&chat=${encodeURIComponent(phone)}`
+			: `/orders?business=${encodeURIComponent(params.businessId)}`;
 
 		await this.notifyBusinessMembers(params.businessId, 'orders', (bizName, hasMultiple, badgeCount) => ({
 			title: hasMultiple
 				? `Nueva orden por confirmar · ${bizName}`
 				: 'Nueva orden por confirmar',
 			body: `${params.orderNumber} · ${params.customerName} (${currency}${formattedTotal})`,
-			url: `/orders?business=${encodeURIComponent(params.businessId)}`,
+			url: targetUrl,
 			tag: `order-${params.businessId}-${params.orderNumber}`,
-			badgeCount
-		}));
-	}
-
-	async notifyPaymentProof(params: {
-		businessId: string;
-		customerPhone: string;
-		senderName?: string;
-	}): Promise<void> {
-		const who = params.senderName?.trim() || params.customerPhone;
-		await this.notifyBusinessMembers(params.businessId, 'orders', (bizName, hasMultiple, badgeCount) => ({
-			title: hasMultiple ? `Comprobante recibido · ${bizName}` : 'Comprobante recibido',
-			body: `${who} envió un comprobante para confirmar su pedido.`,
-			url: `/orders?business=${encodeURIComponent(params.businessId)}`,
-			tag: `proof-${params.businessId}-${params.customerPhone}`,
 			badgeCount
 		}));
 	}
@@ -356,7 +346,7 @@ export class PushNotificationService {
 		await this.notifyBusinessMembers(params.businessId, 'messages', (bizName, hasMultiple, badgeCount) => ({
 			title: hasMultiple ? `${who} · ${bizName}` : `Mensaje de ${who}`,
 			body: preview,
-			url: `/messages?business=${encodeURIComponent(params.businessId)}`,
+			url: `/messages?business=${encodeURIComponent(params.businessId)}&chat=${encodeURIComponent(params.customerPhone)}`,
 			tag: `msg-${params.businessId}-${params.customerPhone}`,
 			badgeCount
 		}));

@@ -223,6 +223,7 @@
 			recipeSummaries={data.recipeSummaries}
 			businessId={data.activeBusiness.id}
 			bind:selectedItemId
+			onOpenNewPrepared={() => openNewItemModal('prepared')}
 			onEditItem={() => (showEditRecipeItemModal = true)}
 			onEditCosts={() => (showEditRecipeCostsModal = true)}
 			onAddLine={() => (showAddRecipeLineModal = true)}

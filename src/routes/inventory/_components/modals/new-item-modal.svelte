@@ -258,7 +258,7 @@
 									name="notes"
 									bind:value={$form.notes}
 									placeholder="Proveedor, marca o detalle"
-									class="h-9 text-xs"
+									class="h-10 sm:h-9 text-base sm:text-xs"
 								/>
 							</div>
 						</div>
@@ -266,7 +266,7 @@
 				</div>
 
 				<!-- Footer del Wizard -->
-				<div class="flex items-center justify-between border-t border-border bg-muted/20 px-6 py-4">
+				<div class="flex items-center justify-between border-t border-border bg-muted/20 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
 					{#if newItemStep === 1}
 						<Button type="button" variant="outline" onclick={handleClose}>
 							Cancelar

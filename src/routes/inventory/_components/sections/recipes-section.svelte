@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
 	import type { Item } from '#lib/features/items/domain/item.entity';
 	import type { RecipeTreeNode } from '#lib/features/recipes/domain/recipe.entity';
+	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
 	import RecipeTreeRow from '#lib/features/recipes/ui/recipe-tree-row.svelte';
 	import TablePagination from '#lib/components/ui/pagination/table-pagination.svelte';
 	import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '#lib/components/ui/card';
@@ -20,6 +22,9 @@
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import CornerDownRight from '@lucide/svelte/icons/corner-down-right';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { formatCurrency } from '../utils';
 
 	interface Props {
@@ -39,6 +44,7 @@
 		>;
 		businessId: string;
 		selectedItemId?: string | null;
+		onOpenNewPrepared?: () => void;
 		onEditItem: () => void;
 		onEditCosts?: () => void;
 		onAddLine: () => void;
@@ -49,6 +55,7 @@
 		recipeSummaries,
 		businessId,
 		selectedItemId = $bindable(null),
+		onOpenNewPrepared,
 		onEditItem,
 		onEditCosts,
 		onAddLine
@@ -59,6 +66,14 @@
 	let catalogPageSize = $state(8);
 	let recipeTablePage = $state(1);
 	let recipeTablePageSize = $state(8);
+	let expandedMobileNodes = $state<Record<string, boolean>>({});
+
+	function toggleMobileNode(key: string) {
+		expandedMobileNodes = {
+			...expandedMobileNodes,
+			[key]: !expandedMobileNodes[key]
+		};
+	}
 
 	// Navegación en 2 pasos en mobile (< lg): false = Catálogo de elaboraciones, true = Detalle de receta
 	let mobileShowDetail = $state(Boolean(selectedItemId));
@@ -138,7 +153,7 @@
 	<div class="space-y-4 lg:col-span-3 {mobileShowDetail ? 'hidden lg:block' : 'block'}">
 		<Card class="border-border shadow-xs">
 			<CardHeader class="p-3.5 sm:p-4 pb-2.5">
-				<div class="flex items-center justify-between gap-1.5">
+				<div class="flex items-center justify-between gap-2">
 					<div class="flex items-center gap-1.5 min-w-0">
 						<GraphHub class="size-4 text-secondary shrink-0" />
 						<CardTitle class="text-sm font-bold truncate">Elaboraciones</CardTitle>
@@ -146,6 +161,18 @@
 							{filteredRecipeCatalog.length}
 						</Badge>
 					</div>
+					{#if onOpenNewPrepared}
+						<Button
+							type="button"
+							size="sm"
+							variant="secondary"
+							class="h-8 px-2.5 gap-1 text-xs font-semibold shrink-0 cursor-pointer"
+							onclick={onOpenNewPrepared}
+						>
+							<Plus class="size-3.5" />
+							<span>Nueva</span>
+						</Button>
+					{/if}
 				</div>
 				<CardDescription class="text-[11px] mt-0.5 leading-snug">
 					Selecciona una elaboración para abrir su receta y costos
@@ -153,12 +180,12 @@
 
 				<!-- Buscador -->
 				<div class="relative mt-2.5">
-					<Search class="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-muted-foreground" />
+					<Search class="pointer-events-none absolute top-3 sm:top-2.5 left-3 sm:left-2.5 size-4 sm:size-3.5 text-muted-foreground" />
 					<Input
 						type="search"
 						placeholder="Buscar por nombre o código..."
 						bind:value={recipeSearchQuery}
-						class="h-8.5 pl-8 text-xs"
+						class="h-10 sm:h-9 pl-9 sm:pl-8 text-base sm:text-xs"
 					/>
 				</div>
 			</CardHeader>
@@ -226,14 +253,26 @@
 						</div>
 					{/if}
 				{:else}
-					<div class="py-6 text-center rounded-xl border border-dashed border-border p-3">
+					<div class="py-6 text-center rounded-xl border border-dashed border-border p-4">
 						<GraphHub class="mx-auto size-7 text-muted-foreground/50" />
 						<p class="mt-1.5 text-xs font-semibold text-foreground">
 							No hay elaboraciones
 						</p>
 						<p class="mt-0.5 text-[11px] text-muted-foreground">
-							Puedes registrar elaboraciones desde la pestaña Stock.
+							Crea tu primera elaboración para definir su receta y costeo.
 						</p>
+						{#if onOpenNewPrepared}
+							<Button
+								type="button"
+								size="sm"
+								variant="secondary"
+								class="mt-3 h-9 gap-1.5 text-xs font-semibold cursor-pointer"
+								onclick={onOpenNewPrepared}
+							>
+								<Plus class="size-3.5" />
+								<span>Nueva Elaboración</span>
+							</Button>
+						{/if}
 					</div>
 				{/if}
 			</CardContent>
@@ -285,7 +324,7 @@
 								<Button
 									variant="ghost"
 									size="icon"
-									class="size-7 rounded-lg text-muted-foreground hover:bg-secondary/15 hover:text-secondary cursor-pointer"
+									class="size-8 sm:size-7 rounded-lg text-muted-foreground hover:bg-secondary/15 hover:text-secondary cursor-pointer"
 									onclick={onEditItem}
 									title="Editar elaboración (ficha técnica, rendimiento y tiempo)"
 								>
@@ -334,11 +373,11 @@
 									<Button
 										variant="ghost"
 										size="icon"
-										class="size-6 rounded-lg text-muted-foreground hover:bg-amber-500/15 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer"
+										class="size-8 sm:size-7 rounded-lg text-muted-foreground hover:bg-amber-500/15 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer"
 										onclick={onEditCosts}
 										title="Configurar tiempos y costos operativos"
 									>
-										<Pencil class="size-3" />
+										<Pencil class="size-3.5 sm:size-3" />
 									</Button>
 								{/if}
 							</div>
@@ -378,11 +417,11 @@
 									<Button
 										variant="ghost"
 										size="icon"
-										class="size-6 rounded-lg text-muted-foreground hover:bg-primary/15 hover:text-primary cursor-pointer"
+										class="size-8 sm:size-7 rounded-lg text-muted-foreground hover:bg-primary/15 hover:text-primary cursor-pointer"
 										onclick={onEditCosts}
 										title="Configurar tarifas operativas"
 									>
-										<Pencil class="size-3" />
+										<Pencil class="size-3.5 sm:size-3" />
 									</Button>
 								{/if}
 							</div>
@@ -456,7 +495,137 @@
 
 					{#if tree.nodes.length > 0}
 						<div class="space-y-4">
-							<div class="overflow-x-auto rounded-xl border border-border">
+							<!-- VISTA MOBILE (< md): Tarjetas de ingredientes apiladas sin scroll horizontal -->
+							{#snippet renderMobileNode(current: RecipeTreeNode, direct: boolean)}
+								{@const nodeKey = `${current.lineId}-${current.depth}`}
+								{@const isExpanded = Boolean(expandedMobileNodes[nodeKey])}
+								{@const hasSub = current.children.length > 0 || current.component.type !== 'raw_material'}
+								<div
+									class="rounded-xl border p-3 space-y-2 transition-colors {current.depth > 0
+										? 'ml-3 border-border/60 bg-muted/20'
+										: 'border-border bg-card shadow-2xs'}"
+								>
+									<div class="flex items-start justify-between gap-2">
+										<div class="min-w-0 flex-1 space-y-1">
+											<div class="flex flex-wrap items-center gap-1.5">
+												{#if current.depth > 0}
+													<CornerDownRight class="size-3.5 shrink-0 text-muted-foreground" />
+												{/if}
+												<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
+													{current.component.code}
+												</span>
+												<ItemTypeBadge type={current.component.type} short={true} />
+											</div>
+											<p class="font-bold text-sm text-foreground leading-snug">
+												{current.component.name}
+											</p>
+											{#if current.notes}
+												<p class="text-[11px] text-muted-foreground">Nota: {current.notes}</p>
+											{/if}
+										</div>
+
+										<div class="text-right shrink-0">
+											<p class="font-mono text-sm font-bold text-foreground">
+												{current.quantity}
+												<span class="text-xs font-normal text-muted-foreground">
+													{current.unit === 'unit' ? 'un' : current.unit}
+												</span>
+											</p>
+											<p class="font-mono text-xs font-semibold {current.depth > 0 ? 'text-muted-foreground' : 'text-primary'}">
+												{formatCurrency(current.estimatedLineCost)}
+											</p>
+										</div>
+									</div>
+
+									<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50 text-[11px]">
+										<div class="flex flex-wrap items-center gap-1.5 text-muted-foreground font-mono">
+											<span>
+												Ref: {formatCurrency(current.componentUnitCost)}/{current.component.baseUnit === 'unit' ? 'un' : current.component.baseUnit}
+											</span>
+											{#if current.component.type === 'prepared' && (current.component.prepTimeMinutes ?? 0) > 0}
+												<span class="inline-flex items-center gap-0.5 rounded-full bg-secondary/10 px-1.5 py-0.5 text-[10px] font-semibold text-secondary">
+													<ChefHat class="size-2.5" />
+													{current.component.prepTimeMinutes}m
+												</span>
+											{/if}
+											{#if current.component.type === 'prepared' && (current.component.passiveTimeMinutes ?? 0) > 0}
+												<span class="inline-flex items-center gap-0.5 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+													<Flame class="size-2.5" />
+													{current.component.passiveTimeMinutes}m
+												</span>
+											{/if}
+										</div>
+
+										<div class="flex items-center gap-1 shrink-0">
+											{#if hasSub}
+												<Button
+													type="button"
+													variant="ghost"
+													size="sm"
+													class="h-8 gap-1 px-2 text-secondary hover:bg-secondary/10 font-mono text-xs cursor-pointer"
+													onclick={() => toggleMobileNode(nodeKey)}
+												>
+													<Layers class="size-3.5" />
+													<span>{current.children.length}</span>
+													<ChevronDown class="size-3.5 transition-transform {isExpanded ? 'rotate-180' : ''}" />
+												</Button>
+											{/if}
+											{#if direct}
+												<form method="POST" action="?/removeRecipeLine" use:enhance>
+													<input type="hidden" name="businessId" value={businessId} />
+													<input type="hidden" name="lineId" value={current.lineId} />
+													<Button
+														type="submit"
+														variant="ghost"
+														size="icon"
+														class="size-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+														title="Quitar ingrediente de la receta"
+													>
+														<Trash2 class="size-4" />
+													</Button>
+												</form>
+											{:else}
+												<span class="text-[10px] text-muted-foreground">Nivel {current.depth + 1}</span>
+											{/if}
+										</div>
+									</div>
+								</div>
+
+								{#if isExpanded}
+									<div class="space-y-2">
+										{#each current.children as childNode (childNode.lineId + '-' + childNode.depth)}
+											{@render renderMobileNode(childNode, false)}
+										{/each}
+									</div>
+								{/if}
+							{/snippet}
+
+							<div class="md:hidden space-y-2.5">
+								{#each paginatedRecipeNodes as node (node.lineId)}
+									{@render renderMobileNode(node, true)}
+								{/each}
+
+								<!-- Resumen de Totales en Mobile -->
+								<div class="rounded-xl border border-border bg-muted/25 p-3.5 space-y-1.5 text-xs">
+									{#if tree.operationalTotalCost && tree.operationalTotalCost > 0}
+										<div class="flex items-center justify-between text-muted-foreground">
+											<span>Insumos directos</span>
+											<span class="font-mono font-semibold">{formatCurrency(tree.ingredientTotalCost ?? 0)}</span>
+										</div>
+										<div class="flex items-center justify-between text-muted-foreground">
+											<span>Costos operativos (MO y horno)</span>
+											<span class="font-mono font-semibold text-primary">+ {formatCurrency(tree.operationalTotalCost)}</span>
+										</div>
+									{/if}
+									<div class="flex items-center justify-between pt-1.5 border-t border-border/60 text-sm font-bold text-foreground">
+										<span>Total tanda ({selectedRoot.yieldQuantity} {selectedRoot.baseUnit === 'unit' ? 'un' : selectedRoot.baseUnit})</span>
+										<span class="font-mono text-base">{formatCurrency(tree.estimatedTotalCost)}</span>
+									</div>
+								</div>
+							</div>
+
+							<!-- VISTA DESKTOP (md+): Tabla jerárquica completa -->
+							<div class="hidden md:block overflow-x-auto rounded-xl border border-border">
 								<table class="w-full text-left text-sm">
 									<thead class="border-b border-border bg-muted/50 text-xs uppercase tracking-wider text-muted-foreground">
 										<tr>

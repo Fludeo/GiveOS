@@ -94,37 +94,37 @@
 </script>
 
 <Card>
-	<CardHeader class="space-y-4 p-6 sm:p-8 sm:pb-4">
-		<div class="flex flex-wrap items-center justify-between gap-4">
-			<div class="space-y-1">
-				<CardTitle class="flex items-center gap-2 text-lg">
-					<Tag class="size-5 text-primary" />
+	<CardHeader class="space-y-3 p-4 sm:p-6 sm:pb-4">
+		<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+			<div class="space-y-0.5">
+				<CardTitle class="flex items-center gap-2 text-base sm:text-lg">
+					<Tag class="size-4.5 sm:size-5 text-primary" />
 					Productos para Venta
 				</CardTitle>
-				<CardDescription>
-					Catálogo comercial disponible para el módulo de Órdenes.
+				<CardDescription class="text-xs sm:text-sm">
+					Catálogo comercial disponible para el módulo de Órdenes y la tienda.
 				</CardDescription>
 			</div>
 
-			<div class="flex flex-wrap items-center gap-2">
-				<div class="relative w-full sm:w-64">
+			<div class="flex items-center gap-2 w-full sm:w-auto">
+				<div class="relative flex-1 sm:w-64">
 					<Search class="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground" />
 					<Input
 						type="search"
 						placeholder="Buscar producto..."
 						bind:value={salesProductSearch}
-						class="h-10 pl-9"
+						class="h-10 pl-9 text-base sm:text-sm"
 					/>
 				</div>
 
-				<div class="ml-auto hidden sm:flex items-center gap-1 rounded-xl border border-border bg-muted/30 p-0.5">
+				<div class="hidden sm:flex items-center gap-1 rounded-xl border border-border bg-muted/30 p-0.5 shrink-0">
 					<Button
 						type="button"
 						variant={salesViewMode === 'cards' ? 'default' : 'ghost'}
 						size="sm"
 						class="h-7 px-2 text-xs gap-1"
 						onclick={() => toggleSalesView('cards')}
-						title="Vista de Tarjetas (Móvil)"
+						title="Vista de Tarjetas"
 					>
 						<LayoutGrid class="size-3.5" />
 						<span>Tarjetas</span>
@@ -142,9 +142,14 @@
 					</Button>
 				</div>
 
-				<Button variant="secondary" onclick={onOpenNewProduct} class="gap-1.5 font-semibold shadow-xs">
+				<Button
+					variant="secondary"
+					onclick={onOpenNewProduct}
+					class="h-10 shrink-0 gap-1.5 px-3 sm:px-4 font-semibold shadow-xs cursor-pointer"
+				>
 					<Plus class="size-4" />
-					<span>Nuevo Producto</span>
+					<span class="sm:hidden">Nuevo</span>
+					<span class="hidden sm:inline">Nuevo Producto</span>
 				</Button>
 			</div>
 		</div>
@@ -153,130 +158,130 @@
 	<CardContent class="p-4 pt-2 sm:p-6 sm:pt-4">
 		{#if filteredSalesProducts.length > 0}
 			<div class="space-y-4">
-				{#if salesViewMode === 'cards'}
-					<!-- VISTA DE TARJETAS (MOBILE-FIRST) -->
-					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-						{#each paginatedSalesProducts as sp (sp.id)}
-							{@const margin = sp.salePrice - sp.estimatedRecipeCost}
-							{@const marginPct =
-								sp.salePrice > 0 ? Math.round((margin / sp.salePrice) * 100) : 0}
-							<div
-								class="flex flex-col justify-between rounded-2xl border border-border bg-card p-4 transition-all shadow-2xs hover:border-border/80"
-							>
-								<div>
-									<div class="flex items-center justify-between gap-2">
-										<span class="rounded-md bg-primary/10 px-2 py-0.5 font-mono text-xs font-semibold text-primary">
-											{sp.code}
-										</span>
-										<div class="flex items-center gap-1.5">
-											{#if sp.isShortcut}
-												<Badge variant="outline" class="gap-1 border-amber-500/40 bg-amber-500/10 text-amber-700 text-[10px]">
-													<Star class="size-2.5 fill-amber-500 text-amber-500" />
-													Atajo
-												</Badge>
-											{/if}
-											{#if sp.isCombo}
-												<Badge variant="secondary" class="text-[10px]">
-													Combo ({sp.components.length})
-												</Badge>
-											{/if}
-											{#if !sp.isActive}
-												<Badge variant="outline" class="text-[10px]">Pausado</Badge>
-											{/if}
-										</div>
-									</div>
-
-									<div class="mt-2.5">
-										<h3 class="font-bold text-base text-foreground line-clamp-1">{sp.name}</h3>
-										{#if sp.description}
-											<p class="mt-0.5 text-xs text-muted-foreground line-clamp-1">{sp.description}</p>
+				<!-- VISTA DE TARJETAS (Siempre activa en mobile < sm, o en desktop si salesViewMode === 'cards') -->
+				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 {salesViewMode === 'table' ? 'sm:hidden' : ''}">
+					{#each paginatedSalesProducts as sp (sp.id)}
+						{@const margin = sp.salePrice - sp.estimatedRecipeCost}
+						{@const marginPct =
+							sp.salePrice > 0 ? Math.round((margin / sp.salePrice) * 100) : 0}
+						<div
+							class="flex flex-col justify-between rounded-2xl border border-border bg-card p-4 transition-all shadow-2xs hover:border-border/80"
+						>
+							<div>
+								<div class="flex items-center justify-between gap-2">
+									<span class="rounded-md bg-primary/10 px-2 py-0.5 font-mono text-xs font-semibold text-primary">
+										{sp.code}
+									</span>
+									<div class="flex items-center gap-1.5">
+										{#if sp.isShortcut}
+											<Badge variant="outline" class="gap-1 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px]">
+												<Star class="size-2.5 fill-amber-500 text-amber-500" />
+												Atajo
+											</Badge>
 										{/if}
-									</div>
-
-									<!-- Componentes que descuenta -->
-									<div class="mt-3 flex flex-wrap gap-1.5">
-										{#each sp.components as comp (comp.id)}
-											{#if comp.item}
-												<span class="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-foreground">
-													<span class="font-mono text-muted-foreground">[{comp.item.code}]</span>
-													<span class="truncate max-w-[120px]">{comp.item.name}</span>
-													<span class="font-bold text-primary">×{comp.quantity}</span>
-												</span>
-											{/if}
-										{/each}
-									</div>
-
-									<!-- Tarjeta de Precio y Margen -->
-									<div class="mt-3.5 grid grid-cols-2 gap-2 rounded-xl border border-border/60 bg-muted/20 p-2.5">
-										<div>
-											<span class="text-[11px] font-medium text-muted-foreground">Precio Venta</span>
-											<p class="font-mono text-lg font-bold text-foreground">
-												{formatCurrency(sp.salePrice)}
-											</p>
-											{#if sp.pricingTiers && sp.pricingTiers.length > 0}
-												<div class="mt-1 flex flex-wrap gap-1">
-													{#each sp.pricingTiers as tier}
-														<span class="rounded bg-sky-500/10 px-1 py-0.2 text-[9px] font-mono text-sky-700">
-															≥{tier.minQuantity}u: {tier.type === 'percentage' ? `-${tier.value}%` : formatCurrency(tier.value)}
-														</span>
-													{/each}
-												</div>
-											{/if}
-										</div>
-										<div>
-											<span class="text-[11px] font-medium text-muted-foreground">Margen</span>
-											<p class="font-mono text-base font-bold {margin >= 0 ? 'text-emerald-600' : 'text-destructive'}">
-												{formatCurrency(margin)}
-												<span class="text-xs font-normal">({marginPct}%)</span>
-											</p>
-											<p class="text-[10px] text-muted-foreground">
-												Costo: {formatCurrency(sp.estimatedRecipeCost)}
-											</p>
-										</div>
+										{#if sp.isCombo}
+											<Badge variant="secondary" class="text-[10px]">
+												Combo ({sp.components.length})
+											</Badge>
+										{/if}
+										{#if !sp.isActive}
+											<Badge variant="outline" class="text-[10px]">Pausado</Badge>
+										{/if}
 									</div>
 								</div>
 
-								<!-- Footer con Acciones -->
-								<div class="mt-3.5 flex items-center justify-between border-t border-border/50 pt-3">
-									<form method="POST" action="?/toggleSalesProductShortcut" use:enhance class="inline">
-										<input type="hidden" name="businessId" value={businessId} />
-										<input type="hidden" name="id" value={sp.id} />
-										<button
-											type="submit"
-											class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-											title={sp.isShortcut ? 'Quitar de atajos rápidos' : 'Marcar como atajo rápido en ventas'}
-										>
-											<Star class="size-3.5 {sp.isShortcut ? 'fill-amber-500 text-amber-500' : ''}" />
-											<span>{sp.isShortcut ? 'En mostrador' : 'Atajo'}</span>
-										</button>
-									</form>
-									<div class="flex items-center gap-1.5">
-										<Button
-											variant="ghost"
-											size="sm"
-											class="h-8 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-											onclick={() => onOpenDeleteProduct(sp)}
-										>
-											<Trash2 class="size-3.5 mr-1" />
-											<span>Eliminar</span>
-										</Button>
-										<Button
-											variant="outline"
-											size="sm"
-											class="h-8 text-xs gap-1"
-											onclick={() => onOpenEditProduct(sp)}
-										>
-											<Pencil class="size-3.5" />
-											<span>Editar</span>
-										</Button>
+								<div class="mt-2.5">
+									<h3 class="font-bold text-base text-foreground line-clamp-1">{sp.name}</h3>
+									{#if sp.description}
+										<p class="mt-0.5 text-xs text-muted-foreground line-clamp-1">{sp.description}</p>
+									{/if}
+								</div>
+
+								<!-- Componentes que descuenta -->
+								<div class="mt-3 flex flex-wrap gap-1.5">
+									{#each sp.components as comp (comp.id)}
+										{#if comp.item}
+											<span class="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-foreground">
+												<span class="font-mono text-muted-foreground">[{comp.item.code}]</span>
+												<span class="truncate max-w-[120px]">{comp.item.name}</span>
+												<span class="font-bold text-primary">×{comp.quantity}</span>
+											</span>
+										{/if}
+									{/each}
+								</div>
+
+								<!-- Tarjeta de Precio y Margen -->
+								<div class="mt-3.5 grid grid-cols-2 gap-2 rounded-xl border border-border/60 bg-muted/20 p-2.5">
+									<div>
+										<span class="text-[11px] font-medium text-muted-foreground">Precio Venta</span>
+										<p class="font-mono text-lg font-bold text-foreground">
+											{formatCurrency(sp.salePrice)}
+										</p>
+										{#if sp.pricingTiers && sp.pricingTiers.length > 0}
+											<div class="mt-1 flex flex-wrap gap-1">
+												{#each sp.pricingTiers as tier}
+													<span class="rounded bg-sky-500/10 px-1 py-0.2 text-[9px] font-mono text-sky-700 dark:text-sky-300">
+														≥{tier.minQuantity}u: {tier.type === 'percentage' ? `-${tier.value}%` : formatCurrency(tier.value)}
+													</span>
+												{/each}
+											</div>
+										{/if}
+									</div>
+									<div>
+										<span class="text-[11px] font-medium text-muted-foreground">Margen</span>
+										<p class="font-mono text-base font-bold {margin >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive'}">
+											{formatCurrency(margin)}
+											<span class="text-xs font-normal">({marginPct}%)</span>
+										</p>
+										<p class="text-[10px] text-muted-foreground">
+											Costo: {formatCurrency(sp.estimatedRecipeCost)}
+										</p>
 									</div>
 								</div>
 							</div>
-						{/each}
-					</div>
-				{:else}
-					<!-- VISTA DE TABLA -->
-					<div class="overflow-x-auto rounded-xl border border-border">
+
+							<!-- Footer con Acciones -->
+							<div class="mt-3.5 flex items-center justify-between gap-2 border-t border-border/50 pt-3">
+								<form method="POST" action="?/toggleSalesProductShortcut" use:enhance class="inline">
+									<input type="hidden" name="businessId" value={businessId} />
+									<input type="hidden" name="id" value={sp.id} />
+									<button
+										type="submit"
+										class="inline-flex h-9 sm:h-8 items-center gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+										title={sp.isShortcut ? 'Quitar de atajos rápidos' : 'Marcar como atajo rápido en ventas'}
+									>
+										<Star class="size-3.5 {sp.isShortcut ? 'fill-amber-500 text-amber-500' : ''}" />
+										<span>{sp.isShortcut ? 'En mostrador' : 'Atajo'}</span>
+									</button>
+								</form>
+								<div class="flex items-center gap-1.5">
+									<Button
+										variant="ghost"
+										size="sm"
+										class="h-9 sm:h-8 px-2.5 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+										onclick={() => onOpenDeleteProduct(sp)}
+									>
+										<Trash2 class="size-3.5 sm:mr-1" />
+										<span class="hidden sm:inline">Eliminar</span>
+									</Button>
+									<Button
+										variant="outline"
+										size="sm"
+										class="h-9 sm:h-8 px-3 text-xs font-semibold gap-1.5 cursor-pointer"
+										onclick={() => onOpenEditProduct(sp)}
+									>
+										<Pencil class="size-3.5" />
+										<span>Editar</span>
+									</Button>
+								</div>
+							</div>
+						</div>
+					{/each}
+				</div>
+
+				{#if salesViewMode === 'table'}
+					<!-- VISTA DE TABLA (Solo sm+) -->
+					<div class="hidden sm:block overflow-x-auto rounded-xl border border-border">
 						<table class="w-full text-left text-sm">
 							<thead class="border-b border-border bg-muted/50 text-xs uppercase tracking-wider text-muted-foreground">
 								<tr>
@@ -301,7 +306,7 @@
 												</span>
 												<span class="font-semibold text-foreground">{sp.name}</span>
 												{#if sp.isShortcut}
-													<Badge variant="outline" class="gap-1 border-amber-500/40 bg-amber-500/10 text-amber-700 text-[10px]">
+													<Badge variant="outline" class="gap-1 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px]">
 														<Star class="size-2.5 fill-amber-500 text-amber-500" />
 														Atajo Rápido
 													</Badge>
@@ -363,7 +368,7 @@
 											{#if sp.pricingTiers && sp.pricingTiers.length > 0}
 												<div class="mt-1 flex flex-wrap justify-end gap-1">
 													{#each sp.pricingTiers as tier}
-														<span class="rounded bg-sky-500/10 px-1.5 py-0.2 text-[10px] font-mono font-medium text-sky-700" title="Escala por cantidad">
+														<span class="rounded bg-sky-500/10 px-1.5 py-0.2 text-[10px] font-mono font-medium text-sky-700 dark:text-sky-300" title="Escala por cantidad">
 															≥{tier.minQuantity}u: {tier.type === 'percentage' ? `-${tier.value}%` : formatCurrency(tier.value)}
 														</span>
 													{/each}
@@ -372,7 +377,7 @@
 										</td>
 
 										<td class="px-4 py-4 text-right align-middle font-mono text-xs">
-											<span class={margin >= 0 ? 'font-semibold text-emerald-600' : 'font-semibold text-destructive'}>
+											<span class={margin >= 0 ? 'font-semibold text-emerald-600 dark:text-emerald-400' : 'font-semibold text-destructive'}>
 												{formatCurrency(margin)} ({marginPct}%)
 											</span>
 										</td>
@@ -384,18 +389,19 @@
 													<input type="hidden" name="id" value={sp.id} />
 													<button
 														type="submit"
-														class="inline-flex size-8 items-center justify-center rounded-md hover:bg-muted {sp.isShortcut ? 'text-amber-500' : 'text-muted-foreground/40 hover:text-muted-foreground'}"
+														class="inline-flex size-8 items-center justify-center rounded-md hover:bg-muted cursor-pointer {sp.isShortcut ? 'text-amber-500' : 'text-muted-foreground/40 hover:text-muted-foreground'}"
 														title={sp.isShortcut ? 'Quitar de atajos rápidos' : 'Marcar como atajo rápido en ventas'}
 													>
 														<Star class="size-4 {sp.isShortcut ? 'fill-amber-500' : ''}" />
 													</button>
 												</form>
 												<Button
-													href="/inventory/products/{sp.id}/edit"
+													type="button"
 													size="icon"
 													variant="ghost"
-													class="size-8 text-muted-foreground hover:text-foreground"
-													title="Editar producto de venta (Pantalla Completa)"
+													class="size-8 text-muted-foreground hover:text-foreground cursor-pointer"
+													title="Editar producto de venta"
+													onclick={() => onOpenEditProduct(sp)}
 												>
 													<Pencil class="size-4" />
 												</Button>

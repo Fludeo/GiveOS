@@ -24,6 +24,7 @@
 	import History from '@lucide/svelte/icons/history';
 	import CirclePile from '@lucide/svelte/icons/circle-pile';
 	import FilterX from '@lucide/svelte/icons/filter-x';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { formatCurrency, formatQuantity, getDaysAgo } from '../utils';
 
 	interface Props {
@@ -52,6 +53,7 @@
 	let filterType = $state<'all' | 'raw_material' | 'prepared'>('all');
 	let onlyLowStock = $state(false);
 	let stockViewMode = $state<'cards' | 'table'>('cards');
+	let showMobileSummary = $state(false);
 	let currentPage = $state(1);
 	let pageSize = $state(12);
 
@@ -127,7 +129,46 @@
 	);
 </script>
 
-<div class="grid grid-cols-2 gap-2.5 sm:gap-4 sm:grid-cols-3">
+<!-- Barra resumen compacta en mobile (< md): KPIs colapsables con filtro rápido de stock bajo -->
+<div class="md:hidden">
+	<div class="flex items-center justify-between gap-2 rounded-2xl border border-border bg-card px-3.5 py-2.5 shadow-xs">
+		<div class="flex items-center gap-2 min-w-0 flex-wrap text-xs">
+			<span class="font-mono font-bold text-foreground">{items.length} ítems</span>
+			<span class="text-muted-foreground/50">·</span>
+			{#if lowStockCount > 0}
+				<button
+					type="button"
+					onclick={() => (onlyLowStock = !onlyLowStock)}
+					class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold transition-colors cursor-pointer {onlyLowStock
+						? 'bg-destructive text-destructive-foreground'
+						: 'bg-destructive/15 text-destructive'}"
+					title="Filtrar ítems con stock bajo"
+				>
+					<AlertTriangle class="size-3 shrink-0" />
+					<span>{lowStockCount} {lowStockCount === 1 ? 'bajo' : 'bajos'}</span>
+				</button>
+			{:else}
+				<span class="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">Stock OK</span>
+			{/if}
+			<span class="text-muted-foreground/50">·</span>
+			<span class="font-mono font-semibold text-muted-foreground truncate">
+				{formatCurrency(totalInventoryValue)}
+			</span>
+		</div>
+
+		<button
+			type="button"
+			onclick={() => (showMobileSummary = !showMobileSummary)}
+			class="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+			aria-expanded={showMobileSummary}
+		>
+			<span>Resumen</span>
+			<ChevronDown class="size-3.5 transition-transform {showMobileSummary ? 'rotate-180' : ''}" />
+		</button>
+	</div>
+</div>
+
+<div class="{showMobileSummary ? 'grid' : 'hidden md:grid'} grid-cols-2 gap-2.5 sm:gap-4 sm:grid-cols-3">
 	<!-- KPI 1: Catálogo (Primary / Blue) -->
 	<div class="rounded-2xl border border-border bg-card p-3 sm:p-5 shadow-xs space-y-1.5 sm:space-y-2">
 		<span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
@@ -192,87 +233,95 @@
 </div>
 
 <Card>
-	<CardHeader class="space-y-4 p-4 sm:p-8 sm:pb-4">
-		<div class="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-			<div class="relative w-full max-w-sm">
+	<CardHeader class="space-y-3 p-4 sm:p-6 sm:pb-4">
+		<!-- Fila 1: Buscador + Nuevo Ítem siempre visible sin scroll horizontal -->
+		<div class="flex items-center gap-2 sm:gap-3">
+			<div class="relative flex-1 sm:max-w-sm">
 				<Search class="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground" />
 				<Input
 					type="search"
 					placeholder="Buscar por SKU o nombre..."
 					bind:value={searchQuery}
-					class="h-10 pl-9"
+					class="h-10 pl-9 text-base sm:text-sm"
 				/>
 			</div>
 
-			<div class="flex w-full sm:w-auto items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0">
-				<Button
-					size="sm"
-					class="shrink-0 whitespace-nowrap"
-					variant={filterType === 'all' ? 'default' : 'outline'}
-					onclick={() => (filterType = 'all')}
-				>
-					Todos
-				</Button>
-				<Button
-					size="sm"
-					variant={filterType === 'raw_material' ? 'default' : 'outline'}
-					class="shrink-0 whitespace-nowrap gap-1.5"
-					onclick={() => (filterType = 'raw_material')}
-				>
-					<Wheat class="size-3.5 {filterType === 'raw_material' ? 'text-primary-foreground' : 'text-yellow-600 dark:text-yellow-400'}" />
-					<span>Insumos</span>
-				</Button>
-				<Button
-					size="sm"
-					variant={filterType === 'prepared' ? 'default' : 'outline'}
-					class="shrink-0 whitespace-nowrap gap-1.5"
-					onclick={() => (filterType = 'prepared')}
-				>
-					<GraphHub class="size-3.5 {filterType === 'prepared' ? 'text-primary-foreground' : 'text-secondary'}" />
-					<span>Elaboraciones</span>
-				</Button>
-				<Button
-					size="sm"
-					variant={onlyLowStock ? 'destructive' : 'outline'}
-					class="shrink-0 whitespace-nowrap gap-1.5"
-					onclick={() => (onlyLowStock = !onlyLowStock)}
-				>
-					<AlertTriangle class="size-3.5 {onlyLowStock ? 'text-destructive-foreground' : 'text-destructive'}" />
-					<span>Stock Bajo</span>
-				</Button>
+			<Button
+				variant="tertiary"
+				onclick={onOpenNewItem}
+				class="h-10 shrink-0 gap-1.5 px-3 sm:px-4 shadow-xs font-semibold cursor-pointer sm:ml-auto"
+			>
+				<Plus class="size-4" />
+				<span class="sm:hidden">Nuevo</span>
+				<span class="hidden sm:inline">Nuevo Ítem</span>
+			</Button>
+		</div>
 
-				<div class="ml-auto hidden sm:flex items-center gap-1 rounded-xl border border-border bg-muted/30 p-0.5">
-					<Button
-						type="button"
-						variant={stockViewMode === 'cards' ? 'default' : 'ghost'}
-						size="sm"
-						class="h-7 px-2 text-xs gap-1"
-						onclick={() => toggleStockView('cards')}
-						title="Vista de Tarjetas (Móvil)"
-					>
-						<LayoutGrid class="size-3.5" />
-						<span>Tarjetas</span>
-					</Button>
-					<Button
-						type="button"
-						variant={stockViewMode === 'table' ? 'default' : 'ghost'}
-						size="sm"
-						class="h-7 px-2 text-xs gap-1"
-						onclick={() => toggleStockView('table')}
-						title="Vista de Tabla"
-					>
-						<List class="size-3.5" />
-						<span>Tabla</span>
-					</Button>
-				</div>
+		<!-- Fila 2: Filtros rápidos + Selector de vista (sm+) -->
+		<div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0 scrollbar-none">
+			<Button
+				size="sm"
+				class="h-9 sm:h-8 shrink-0 whitespace-nowrap"
+				variant={filterType === 'all' ? 'default' : 'outline'}
+				onclick={() => (filterType = 'all')}
+			>
+				Todos
+			</Button>
+			<Button
+				size="sm"
+				variant={filterType === 'raw_material' ? 'default' : 'outline'}
+				class="h-9 sm:h-8 shrink-0 whitespace-nowrap gap-1.5"
+				onclick={() => (filterType = 'raw_material')}
+			>
+				<Wheat class="size-3.5 {filterType === 'raw_material' ? 'text-primary-foreground' : 'text-yellow-600 dark:text-yellow-400'}" />
+				<span>Insumos</span>
+			</Button>
+			<Button
+				size="sm"
+				variant={filterType === 'prepared' ? 'default' : 'outline'}
+				class="h-9 sm:h-8 shrink-0 whitespace-nowrap gap-1.5"
+				onclick={() => (filterType = 'prepared')}
+			>
+				<GraphHub class="size-3.5 {filterType === 'prepared' ? 'text-primary-foreground' : 'text-secondary'}" />
+				<span>Elaboraciones</span>
+			</Button>
+			<Button
+				size="sm"
+				variant={onlyLowStock ? 'destructive' : 'outline'}
+				class="h-9 sm:h-8 shrink-0 whitespace-nowrap gap-1.5"
+				onclick={() => (onlyLowStock = !onlyLowStock)}
+			>
+				<AlertTriangle class="size-3.5 {onlyLowStock ? 'text-destructive-foreground' : 'text-destructive'}" />
+				<span>Stock Bajo</span>
+				{#if lowStockCount > 0}
+					<span class="rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold {onlyLowStock ? 'bg-destructive-foreground/20 text-destructive-foreground' : 'bg-destructive/15 text-destructive'}">
+						{lowStockCount}
+					</span>
+				{/if}
+			</Button>
 
+			<div class="ml-auto hidden sm:flex items-center gap-1 rounded-xl border border-border bg-muted/30 p-0.5">
 				<Button
-					variant="tertiary"
-					onclick={onOpenNewItem}
-					class="h-9 gap-1.5 shadow-xs font-semibold cursor-pointer"
+					type="button"
+					variant={stockViewMode === 'cards' ? 'default' : 'ghost'}
+					size="sm"
+					class="h-7 px-2 text-xs gap-1"
+					onclick={() => toggleStockView('cards')}
+					title="Vista de Tarjetas"
 				>
-					<Plus class="size-4" />
-					<span>Nuevo Ítem</span>
+					<LayoutGrid class="size-3.5" />
+					<span>Tarjetas</span>
+				</Button>
+				<Button
+					type="button"
+					variant={stockViewMode === 'table' ? 'default' : 'ghost'}
+					size="sm"
+					class="h-7 px-2 text-xs gap-1"
+					onclick={() => toggleStockView('table')}
+					title="Vista de Tabla"
+				>
+					<List class="size-3.5" />
+					<span>Tabla</span>
 				</Button>
 			</div>
 		</div>
@@ -281,160 +330,149 @@
 	<CardContent class="p-4 pt-2 sm:p-6 sm:pt-4">
 		{#if filteredItems.length > 0}
 			<div class="space-y-4">
-				{#if stockViewMode === 'cards'}
-					<!-- VISTA DE TARJETAS (MOBILE-FIRST) -->
-					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-						{#each paginatedItems as item (item.id)}
-							{@const isLow = item.minStock > 0 && item.currentStock <= item.minStock}
-							{@const recipeSummary = recipeSummaries[item.id]}
-							{@const latestBatch = item.batches && item.batches.length > 0 ? item.batches[item.batches.length - 1] : null}
-							{@const activeBatches = item.batches ? item.batches.filter((b) => b.remainingQuantity > 0) : []}
-							<div
-								class="flex flex-col justify-between rounded-2xl border p-4 transition-all shadow-2xs {isLow
-									? 'border-destructive/40 bg-card hover:border-destructive/60'
-									: 'border-border bg-card hover:border-border/80'}"
-							>
-								<div>
-									<div class="flex items-center justify-between gap-2">
-										<span class="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-tight bg-muted text-muted-foreground">
-											{item.code}
-										</span>
-										<div class="flex items-center gap-1.5">
-											{#if isLow}
-												<Badge variant="destructive" class="text-[10px] px-1.5 py-0">Reponer</Badge>
-											{/if}
-											<ItemTypeBadge type={item.type} short={true} />
-										</div>
-									</div>
-
-									<div class="mt-2.5">
-										<button
-											type="button"
-											onclick={() => onSelectCatalogItem(item.id)}
-											class="text-left font-bold text-base text-foreground hover:text-primary transition-colors line-clamp-1 cursor-pointer"
-										>
-											{item.name}
-										</button>
-										{#if item.notes}
-											<p class="mt-0.5 text-xs text-muted-foreground line-clamp-1">{item.notes}</p>
+				<!-- VISTA DE TARJETAS (Siempre activa en mobile < sm, o en desktop si stockViewMode === 'cards') -->
+				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 {stockViewMode === 'table' ? 'sm:hidden' : ''}">
+					{#each paginatedItems as item (item.id)}
+						{@const isLow = item.minStock > 0 && item.currentStock <= item.minStock}
+						{@const recipeSummary = recipeSummaries[item.id]}
+						{@const latestBatch = item.batches && item.batches.length > 0 ? item.batches[item.batches.length - 1] : null}
+						<div
+							class="flex flex-col justify-between rounded-2xl border p-4 transition-all shadow-2xs {isLow
+								? 'border-destructive/40 bg-card hover:border-destructive/60'
+								: 'border-border bg-card hover:border-border/80'}"
+						>
+							<div>
+								<div class="flex items-center justify-between gap-2">
+									<span class="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-tight bg-muted text-muted-foreground">
+										{item.code}
+									</span>
+									<div class="flex items-center gap-1.5">
+										{#if isLow}
+											<Badge variant="destructive" class="text-[10px] px-1.5 py-0">Reponer</Badge>
 										{/if}
-									</div>
-
-									<!-- HERO: Stock Actual Protagonista Grande -->
-									<div class="mt-3.5 flex items-center justify-between rounded-xl border border-border/70 bg-muted/20 p-3">
-										<div>
-											<span class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
-												Stock Disponible
-											</span>
-											<div class="flex items-baseline gap-1.5 font-mono">
-												<span class="text-2xl sm:text-3xl font-black tracking-tight {isLow ? 'text-destructive' : 'text-foreground'}">
-													{formatQuantity(item.currentStock)}
-												</span>
-												<span class="text-xs font-semibold text-muted-foreground uppercase font-sans">
-													{item.baseUnit === 'unit' ? 'un' : item.baseUnit}
-												</span>
-											</div>
-										</div>
-
-										<div class="text-right">
-											<div class="flex items-center justify-end gap-1 font-mono text-[11px] {isLow ? 'text-destructive font-bold' : 'text-muted-foreground'}">
-												<AlertTriangle class="size-3.5 {isLow ? 'text-destructive' : 'text-muted-foreground/70'}" />
-												<span>Mín: {formatQuantity(item.minStock)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
-											</div>
-											{#if isLow}
-												<span class="text-[10px] text-destructive font-semibold">Stock Crítico</span>
-											{:else}
-												<span class="text-[10px] text-muted-foreground/70">Al día</span>
-											{/if}
-										</div>
-									</div>
-
-									<!-- Metadata Secundaria: Costo Unitario y Última Carga -->
-									<div class="mt-2.5 flex items-center justify-between gap-2 px-1 text-xs">
-										<div class="flex items-center gap-1.5 text-muted-foreground text-[11px] truncate">
-											<History class="size-3.5 shrink-0 text-muted-foreground/70" />
-											{#if latestBatch}
-												<span class="truncate">Últ: <strong class="text-foreground/90 font-medium">{getDaysAgo(latestBatch.createdAt)}</strong> <span class="{item.type === 'prepared' ? 'text-secondary' : 'text-primary'} font-bold">(+{formatQuantity(latestBatch.initialQuantity)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit})</span></span>
-											{:else}
-												<span class="text-muted-foreground/60">Sin cargas</span>
-											{/if}
-										</div>
-
-										<div class="shrink-0 text-right">
-											{#if item.type === 'raw_material'}
-												<span class="font-mono text-xs font-bold text-foreground">
-													{formatCurrency(getDirectUnitCost(item))}
-												</span>
-												<span class="text-[10px] text-muted-foreground">/{item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
-											{:else if recipeSummary && recipeSummary.directComponentsCount > 0}
-												<span class="font-mono text-xs font-bold text-foreground">
-													{formatCurrency(recipeSummary.estimatedUnitCost)}
-												</span>
-												<span class="text-[10px] text-muted-foreground">/{item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
-											{:else}
-												<button
-													type="button"
-													onclick={() => onSelectCatalogItem(item.id)}
-													class="text-[11px] font-semibold text-primary hover:underline"
-												>
-													+ Armar Receta
-												</button>
-											{/if}
-										</div>
+										<ItemTypeBadge type={item.type} short={true} />
 									</div>
 								</div>
 
-								<div class="mt-3.5 flex items-center justify-end gap-2 border-t border-border/50 pt-3">
-									{#if item.type === 'raw_material'}
-										<Button
-											type="button"
-											variant="outline"
-											size="sm"
-											class="h-8 text-xs gap-1"
-											onclick={() => onOpenAddStock(item)}
-										>
-											<PackagePlus class="size-3.5 text-yellow-600 dark:text-yellow-400" />
-											<span>Cargar Stock</span>
-										</Button>
-									{:else}
-										<Button
-											type="button"
-											variant="outline"
-											size="sm"
-											class="h-8 text-xs gap-1"
-											onclick={() => onOpenAddStock(item)}
-										>
-											<PackagePlus class="size-3.5 text-secondary" />
-											<span>Cargar Stock</span>
-										</Button>
-										<Button
-											type="button"
-											variant="outline"
-											size="sm"
-											class="h-8 text-xs gap-1"
-											onclick={() => onViewRecipe(item.id)}
-										>
-											<BookOpen class="size-3.5 text-secondary" />
-											<span>Receta</span>
-										</Button>
+								<div class="mt-2.5">
+									<button
+										type="button"
+										onclick={() => (item.type === 'prepared' ? onSelectCatalogItem(item.id) : onOpenAdjust(item))}
+										class="text-left font-bold text-base text-foreground hover:text-primary transition-colors line-clamp-1 cursor-pointer"
+										title={item.type === 'prepared' ? 'Abrir receta' : 'Ajustar ítem'}
+									>
+										{item.name}
+									</button>
+									{#if item.notes}
+										<p class="mt-0.5 text-xs text-muted-foreground line-clamp-1">{item.notes}</p>
 									{/if}
+								</div>
+
+								<!-- HERO: Stock Actual Protagonista Grande -->
+								<div class="mt-3.5 flex items-center justify-between rounded-xl border border-border/70 bg-muted/20 p-3">
+									<div>
+										<span class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
+											Stock Disponible
+										</span>
+										<div class="flex items-baseline gap-1.5 font-mono">
+											<span class="text-2xl sm:text-3xl font-black tracking-tight {isLow ? 'text-destructive' : 'text-foreground'}">
+												{formatQuantity(item.currentStock)}
+											</span>
+											<span class="text-xs font-semibold text-muted-foreground uppercase font-sans">
+												{item.baseUnit === 'unit' ? 'un' : item.baseUnit}
+											</span>
+										</div>
+									</div>
+
+									<div class="text-right">
+										<div class="flex items-center justify-end gap-1 font-mono text-[11px] {isLow ? 'text-destructive font-bold' : 'text-muted-foreground'}">
+											<AlertTriangle class="size-3.5 {isLow ? 'text-destructive' : 'text-muted-foreground/70'}" />
+											<span>Mín: {formatQuantity(item.minStock)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
+										</div>
+										{#if isLow}
+											<span class="text-[10px] text-destructive font-semibold">Stock Crítico</span>
+										{:else}
+											<span class="text-[10px] text-muted-foreground/70">Al día</span>
+										{/if}
+									</div>
+								</div>
+
+								<!-- Metadata Secundaria: Costo Unitario y Última Carga -->
+								<div class="mt-2.5 flex items-center justify-between gap-2 px-1 text-xs">
+									<div class="flex items-center gap-1.5 text-muted-foreground text-[11px] truncate">
+										<History class="size-3.5 shrink-0 text-muted-foreground/70" />
+										{#if latestBatch}
+											<span class="truncate">Últ: <strong class="text-foreground/90 font-medium">{getDaysAgo(latestBatch.createdAt)}</strong> <span class="{item.type === 'prepared' ? 'text-secondary' : 'text-primary'} font-bold">(+{formatQuantity(latestBatch.initialQuantity)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit})</span></span>
+										{:else}
+											<span class="text-muted-foreground/60">Sin cargas</span>
+										{/if}
+									</div>
+
+									<div class="shrink-0 text-right">
+										{#if item.type === 'raw_material'}
+											<span class="font-mono text-xs font-bold text-foreground">
+												{formatCurrency(getDirectUnitCost(item))}
+											</span>
+											<span class="text-[10px] text-muted-foreground">/{item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
+										{:else if recipeSummary && recipeSummary.directComponentsCount > 0}
+											<span class="font-mono text-xs font-bold text-foreground">
+												{formatCurrency(recipeSummary.estimatedUnitCost)}
+											</span>
+											<span class="text-[10px] text-muted-foreground">/{item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
+										{:else}
+											<button
+												type="button"
+												onclick={() => onSelectCatalogItem(item.id)}
+												class="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+											>
+												+ Armar Receta
+											</button>
+										{/if}
+									</div>
+								</div>
+							</div>
+
+							<div class="mt-3.5 flex items-center gap-2 border-t border-border/50 pt-3">
+								<Button
+									type="button"
+									variant={isLow ? 'default' : 'secondary'}
+									size="sm"
+									class="h-9 sm:h-8 flex-1 sm:flex-none text-xs font-semibold gap-1.5 cursor-pointer"
+									onclick={() => onOpenAddStock(item)}
+								>
+									<PackagePlus class="size-3.5" />
+									<span>Cargar</span>
+								</Button>
+								{#if item.type === 'prepared'}
 									<Button
 										type="button"
 										variant="outline"
 										size="sm"
-										class="h-8 text-xs gap-1 text-muted-foreground hover:text-foreground"
-										onclick={() => onOpenAdjust(item)}
+										class="h-9 sm:h-8 text-xs gap-1.5 cursor-pointer"
+										onclick={() => onViewRecipe(item.id)}
 									>
-										<Pencil class="size-3.5" />
-										<span>Ajustar</span>
+										<BookOpen class="size-3.5 text-secondary" />
+										<span>Receta</span>
 									</Button>
-								</div>
+								{/if}
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									class="h-9 sm:h-8 text-xs gap-1 text-muted-foreground hover:text-foreground cursor-pointer sm:ml-auto"
+									onclick={() => onOpenAdjust(item)}
+								>
+									<Pencil class="size-3.5" />
+									<span>Ajustar</span>
+								</Button>
 							</div>
-						{/each}
-					</div>
-				{:else}
-					<!-- VISTA DE TABLA -->
-					<div class="overflow-x-auto rounded-xl border border-border">
+						</div>
+					{/each}
+				</div>
+
+				{#if stockViewMode === 'table'}
+					<!-- VISTA DE TABLA (Solo sm+ para no atrapar a usuarios mobile) -->
+					<div class="hidden sm:block overflow-x-auto rounded-xl border border-border">
 						<table class="w-full text-left text-sm">
 							<thead class="border-b border-border bg-muted/50 text-xs uppercase tracking-wider text-muted-foreground">
 								<tr>
@@ -460,8 +498,8 @@
 												</span>
 												<button
 													type="button"
-													onclick={() => onSelectCatalogItem(item.id)}
-													class="text-left font-medium text-foreground hover:text-primary hover:underline"
+													onclick={() => (item.type === 'prepared' ? onSelectCatalogItem(item.id) : onOpenAdjust(item))}
+													class="text-left font-medium text-foreground hover:text-primary hover:underline cursor-pointer"
 												>
 													{item.name}
 												</button>

@@ -49,7 +49,8 @@ export class ChatService {
 	}
 
 	broadcast(businessId: string, event: RealtimeChatEvent): void {
-		// Disparar notificación Web Push en segundo plano para mensajes entrantes o comprobantes
+		// Disparar notificación Web Push en segundo plano para mensajes entrantes (si el usuario la tiene activada).
+		// Los pedidos por confirmar notifican directamente desde OrderService para evitar duplicados con proof_submitted.
 		if (
 			(event.type === 'whatsapp:message' || event.type === 'chat:message') &&
 			!event.message.fromMe &&
@@ -60,11 +61,6 @@ export class ChatService {
 				customerPhone: event.message.from,
 				senderName: event.message.senderName,
 				text: event.message.text
-			});
-		} else if (event.type === 'whatsapp:proof_submitted') {
-			void getPushNotificationService().notifyPaymentProof({
-				businessId,
-				customerPhone: event.phone
 			});
 		}
 

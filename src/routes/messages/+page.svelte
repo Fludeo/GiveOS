@@ -61,6 +61,7 @@
 	let isSending = $state(false);
 	let replyText = $state('');
 	let selectedRecipient = $state<string>('');
+	let lastAppliedChatParam = $state<string>('');
 	let contactSearch = $state<string>('');
 	let showNewChatInput = $state(false);
 	let newChatPhone = $state('');
@@ -148,8 +149,9 @@
 			}
 			pausedSessionsMap = map;
 		}
-		if (data.initialChatParam && !selectedRecipient) {
+		if (data.initialChatParam && data.initialChatParam !== lastAppliedChatParam) {
 			const target = data.initialChatParam;
+			lastAppliedChatParam = target;
 			const matchedMsg = (data.initialWhatsAppSession?.messages || []).find((m) =>
 				phonesMatch(m.from, target)
 			);

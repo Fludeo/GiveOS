@@ -149,7 +149,7 @@
 							id="recipe-componentItemId"
 							name="componentItemId"
 							bind:value={$form.componentItemId}
-							class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs"
+							class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm shadow-xs"
 							required
 						>
 							{#each availableComponents as candidate (candidate.id)}
@@ -173,7 +173,7 @@
 								step="any"
 								min="0.0001"
 								bind:value={$form.quantity}
-								class="h-10 font-mono"
+								class="h-10 font-mono text-base sm:text-sm"
 								placeholder="Ej. 250"
 								required
 								autofocus
@@ -189,7 +189,7 @@
 								id="recipe-unit"
 								name="unit"
 								bind:value={$form.unit}
-								class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs"
+								class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm shadow-xs"
 							>
 								{#each compatibleUnits as u}
 									<option value={u}>{u === 'unit' ? 'un' : u}</option>
@@ -207,7 +207,7 @@
 							id="recipe-notes"
 							name="notes"
 							bind:value={$form.notes}
-							class="h-9 text-xs"
+							class="h-10 sm:h-9 text-base sm:text-xs"
 							placeholder="Ej. Relleno, cobertura"
 						/>
 						{#if $errors.notes}
@@ -216,7 +216,7 @@
 					</div>
 				</div>
 
-				<div class="flex items-center justify-end gap-2.5 border-t border-border bg-muted/20 px-5 py-3.5">
+				<div class="flex items-center justify-end gap-2.5 border-t border-border bg-muted/20 px-5 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:py-3.5">
 					<Button type="button" variant="outline" onclick={handleClose}>
 						Cancelar
 					</Button>
