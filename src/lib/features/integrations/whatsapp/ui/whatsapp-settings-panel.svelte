@@ -428,14 +428,14 @@
 <div class="space-y-6">
 	<!-- 1. TARJETA DE CONEXIÓN CON WHATSAPP -->
 	<Card class="border border-border shadow-xs">
-		<CardHeader class="p-5 sm:p-6 pb-4 border-b border-border">
-			<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-				<div class="flex items-center gap-3">
-					<div class="flex size-10 items-center justify-center rounded-xl bg-emerald-500/10 text-[#25D366]">
+		<CardHeader class="p-4 sm:p-6 pb-4 border-b border-border">
+			<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+				<div class="flex items-center gap-3 min-w-0">
+					<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-[#25D366]">
 						<Smartphone class="size-5 text-[#25D366]" />
 					</div>
-					<div>
-						<CardTitle class="text-base sm:text-lg flex items-center gap-2">
+					<div class="min-w-0">
+						<CardTitle class="text-base sm:text-lg flex flex-wrap items-center gap-2">
 							<span>WhatsApp Business</span>
 							{#if status === 'connected'}
 								<Badge variant="outline" class="border-emerald-500/30 bg-emerald-500/10 text-[#25D366] text-xs gap-1 py-0.5">
@@ -459,13 +459,13 @@
 					</div>
 				</div>
 
-				<div class="flex items-center gap-2">
+				<div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
 					<Button
 						type="button"
 						variant="outline"
 						size="sm"
 						href="/messages"
-						class="text-xs h-8 gap-1.5"
+						class="text-xs h-9 sm:h-8 flex-1 sm:flex-initial gap-1.5 cursor-pointer"
 					>
 						<MessageSquare class="size-3.5" />
 						<span>Ir al Chat</span>
@@ -477,7 +477,7 @@
 							type="button"
 							variant="outline"
 							size="sm"
-							class="text-xs h-8 text-destructive hover:bg-destructive/10 border-destructive/30 gap-1.5"
+							class="text-xs h-9 sm:h-8 flex-1 sm:flex-initial text-destructive hover:bg-destructive/10 border-destructive/30 gap-1.5 cursor-pointer"
 							onclick={() => (showDisconnectModal = true)}
 						>
 							<LogOut class="size-3.5" />
@@ -487,7 +487,7 @@
 						<Button
 							type="button"
 							size="sm"
-							class="text-xs h-8 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 shadow-xs"
+							class="text-xs h-9 sm:h-8 flex-1 sm:flex-initial bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 shadow-xs cursor-pointer"
 							disabled={isConnecting}
 							onclick={() => handleStartConnect(false)}
 						>
@@ -608,15 +608,16 @@
 									<div class="flex flex-col sm:flex-row gap-2">
 										<Input
 											type="tel"
+											inputmode="tel"
 											placeholder="+5491123456789"
 											bind:value={sandboxPhoneInput}
-											class="sm:max-w-xs h-9 text-xs font-mono"
+											class="sm:max-w-xs h-10 sm:h-9 text-base sm:text-xs font-mono"
 											disabled={isStartingSandbox}
 										/>
 										<Button
 											type="button"
 											size="sm"
-											class="h-9 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5"
+											class="h-10 sm:h-9 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 cursor-pointer"
 											disabled={isStartingSandbox || !zernioConfigured}
 											onclick={handleStartZernioSandbox}
 										>
@@ -633,7 +634,7 @@
 											type="button"
 											size="sm"
 											variant="outline"
-											class="h-9 text-xs gap-1.5"
+											class="h-10 sm:h-9 text-xs gap-1.5 cursor-pointer"
 											disabled={isCheckingSandbox || !zernioConfigured}
 											onclick={handleCheckZernioSandbox}
 										>
@@ -668,14 +669,14 @@
 
 	<!-- 2. TARJETA DE SYSTEM PROMPT DEL BOT CON IA -->
 	<Card class="border border-border shadow-xs">
-		<CardHeader class="p-5 sm:p-6 pb-4 border-b border-border">
-			<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-				<div class="flex items-center gap-3">
-					<div class="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+		<CardHeader class="p-4 sm:p-6 pb-4 border-b border-border">
+			<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+				<div class="flex items-center gap-3 min-w-0">
+					<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
 						<Bot class="size-5" />
 					</div>
-					<div>
-						<CardTitle class="text-base sm:text-lg flex items-center gap-2">
+					<div class="min-w-0">
+						<CardTitle class="text-base sm:text-lg flex flex-wrap items-center gap-2">
 							<span>Bot de Ventas con IA</span>
 							{#if botEnabled}
 								<Badge variant="outline" class="border-primary/30 bg-primary/10 text-primary text-xs gap-1 py-0.5">
@@ -694,20 +695,20 @@
 					</div>
 				</div>
 
-				<div class="flex items-center gap-3">
+				<div class="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3 w-full sm:w-auto">
 					<Button
 						type="button"
 						variant="outline"
 						size="sm"
 						href="/chat-test"
-						class="text-xs h-8 gap-1.5 border-primary/30 text-primary hover:bg-primary/10"
+						class="text-xs h-9 sm:h-8 gap-1.5 border-primary/30 text-primary hover:bg-primary/10 cursor-pointer"
 					>
 						<Sparkles class="size-3.5" />
 						<span>Simulador de Chat</span>
 						<ExternalLink class="size-3 opacity-60" />
 					</Button>
 
-					<div class="flex items-center gap-2 bg-muted/40 px-3 py-1 rounded-full border border-border">
+					<div class="flex items-center gap-2 bg-muted/40 px-3 py-1.5 sm:py-1 rounded-full border border-border">
 						<span class="text-xs font-semibold {botEnabled ? 'text-primary' : 'text-muted-foreground'}">
 							{botEnabled ? 'Encendido' : 'Apagado'}
 						</span>
@@ -722,20 +723,20 @@
 			</div>
 		</CardHeader>
 
-		<CardContent class="p-5 sm:p-6 space-y-5">
+		<CardContent class="p-4 sm:p-6 space-y-5">
 			<!-- 1. Catálogo que ofrece el bot -->
-			<div class="space-y-3 p-4 rounded-xl border border-border bg-muted/20">
-				<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+			<div class="space-y-3 p-3.5 sm:p-4 rounded-xl border border-border bg-muted/20">
+				<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
 					<div>
 						<p class="text-xs font-bold text-foreground">Productos que puede ofrecer el bot</p>
 						<p class="text-[11px] text-muted-foreground">
 							Limita el catálogo de WhatsApp si solo tomas pedidos de ciertos productos por encargo.
 						</p>
 					</div>
-					<div class="inline-flex rounded-lg border border-border bg-background p-0.5 text-xs">
+					<div class="grid grid-cols-2 w-full sm:inline-flex sm:w-auto rounded-lg border border-border bg-background p-0.5 text-xs shrink-0">
 						<button
 							type="button"
-							class="px-2.5 py-1 rounded-md font-medium transition-colors {catalogMode === 'all'
+							class="px-2.5 py-1.5 sm:py-1 rounded-md font-medium transition-colors cursor-pointer {catalogMode === 'all'
 								? 'bg-primary text-primary-foreground'
 								: 'text-muted-foreground hover:text-foreground'}"
 							onclick={() => (catalogMode = 'all')}
@@ -744,12 +745,12 @@
 						</button>
 						<button
 							type="button"
-							class="px-2.5 py-1 rounded-md font-medium transition-colors {catalogMode === 'selected'
+							class="px-2.5 py-1.5 sm:py-1 rounded-md font-medium transition-colors cursor-pointer {catalogMode === 'selected'
 								? 'bg-primary text-primary-foreground'
 								: 'text-muted-foreground hover:text-foreground'}"
 							onclick={() => (catalogMode = 'selected')}
 						>
-							Solo seleccionados ({allowedProductIds.length})
+							Seleccionados ({allowedProductIds.length})
 						</button>
 					</div>
 				</div>
@@ -760,22 +761,22 @@
 							type="search"
 							placeholder="Buscar producto por nombre o código..."
 							bind:value={productSearch}
-							class="h-8 text-xs"
+							class="h-10 sm:h-8 text-base sm:text-xs"
 						/>
 						{#if catalogProducts.length === 0}
 							<p class="text-xs text-muted-foreground py-2">
 								No tienes productos activos en tu catálogo de ventas todavía.
 							</p>
 						{:else}
-							<div class="max-h-48 overflow-y-auto divide-y divide-border rounded-lg border border-border bg-background">
+							<div class="max-h-52 overflow-y-auto divide-y divide-border rounded-lg border border-border bg-background">
 								{#each filteredCatalogProducts as prod (prod.id)}
-									<label class="flex items-center justify-between gap-3 px-3 py-2 text-xs hover:bg-muted/40 cursor-pointer">
+									<label class="flex items-center justify-between gap-3 px-3 py-2.5 text-xs hover:bg-muted/40 cursor-pointer">
 										<span class="flex items-center gap-2.5 min-w-0">
 											<input
 												type="checkbox"
 												checked={allowedProductIds.includes(prod.id)}
 												onchange={() => toggleAllowedProduct(prod.id)}
-												class="rounded border-input accent-primary"
+												class="size-4 rounded border-input accent-primary shrink-0"
 											/>
 											<span class="truncate font-medium text-foreground">{prod.name}</span>
 											<span class="text-[10px] font-mono text-muted-foreground shrink-0">{prod.code}</span>
@@ -793,7 +794,7 @@
 
 			<!-- 2. Personalidad: Slider de Tono + Emojis -->
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-				<div class="space-y-3 p-4 rounded-xl border border-border bg-muted/20">
+				<div class="space-y-3 p-3.5 sm:p-4 rounded-xl border border-border bg-muted/20">
 					<div class="flex items-center justify-between gap-2">
 						<div>
 							<p class="text-xs font-bold text-foreground">Tono de conversación</p>
@@ -832,7 +833,7 @@
 					</div>
 				</div>
 
-				<div class="flex flex-col justify-between gap-3 p-4 rounded-xl border border-border bg-muted/20">
+				<div class="flex flex-col justify-between gap-3 p-3.5 sm:p-4 rounded-xl border border-border bg-muted/20">
 					<div class="flex items-start justify-between gap-3">
 						<div class="space-y-1">
 							<p class="text-xs font-bold text-foreground">Usar emojis e íconos</p>
@@ -858,7 +859,7 @@
 							type="text"
 							bind:value={paymentInstructions}
 							placeholder="Ej: Alias: mi.pasteleria.mp · Seña del 50%"
-							class="h-8.5 text-xs bg-background"
+							class="h-10 sm:h-9 text-base sm:text-xs bg-background"
 						/>
 					</div>
 
@@ -905,7 +906,7 @@
 					<div class="inline-flex rounded-lg border border-border bg-background p-0.5 text-xs">
 						<button
 							type="button"
-							class="px-3 py-1 rounded-md font-medium transition-colors {aiProvider === 'ollama'
+							class="px-3 py-1 rounded-md font-medium transition-colors cursor-pointer {aiProvider === 'ollama'
 								? 'bg-primary text-primary-foreground'
 								: 'text-muted-foreground hover:text-foreground'}"
 							onclick={() => (aiProvider = 'ollama')}
@@ -914,7 +915,7 @@
 						</button>
 						<button
 							type="button"
-							class="px-3 py-1 rounded-md font-medium transition-colors {aiProvider === 'gemini'
+							class="px-3 py-1 rounded-md font-medium transition-colors cursor-pointer {aiProvider === 'gemini'
 								? 'bg-primary text-primary-foreground'
 								: 'text-muted-foreground hover:text-foreground'}"
 							onclick={() => (aiProvider = 'gemini')}
@@ -935,7 +936,7 @@
 					id="bot-custom-rules-input"
 					bind:value={customRules}
 					rows="3"
-					class="w-full rounded-xl border border-input bg-background p-3 text-xs leading-relaxed placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring resize-y"
+					class="w-full rounded-xl border border-input bg-background p-3 text-base sm:text-xs leading-relaxed placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring resize-y"
 					placeholder="Ej: Pedidos con al menos 24 hs de anticipación. No hacemos envíos los domingos. Venta mayorista mínimo 10 unidades."
 				></textarea>
 				<p class="text-[11px] text-muted-foreground">
@@ -949,7 +950,7 @@
 					type="button"
 					variant="ghost"
 					size="sm"
-					class="text-xs text-muted-foreground hover:text-foreground gap-1.5 order-2 sm:order-1"
+					class="h-9 sm:h-8 text-xs text-muted-foreground hover:text-foreground gap-1.5 order-2 sm:order-1 cursor-pointer"
 					onclick={resetToDefaults}
 				>
 					<RotateCcw class="size-3.5" />
@@ -960,7 +961,7 @@
 					<Button
 						type="button"
 						size="sm"
-						class="w-full sm:w-auto text-xs h-9 bg-primary hover:bg-primary/90 text-primary-foreground font-semibold gap-1.5 shadow-xs cursor-pointer"
+						class="w-full sm:w-auto text-sm sm:text-xs h-11 sm:h-9 bg-primary hover:bg-primary/90 text-primary-foreground font-semibold gap-1.5 shadow-xs cursor-pointer"
 						disabled={isSavingBotSettings}
 						onclick={handleSaveBotSettings}
 					>
@@ -1043,7 +1044,11 @@
 			</div>
 
 			<p class="text-xs text-muted-foreground leading-relaxed">
-				Esta acción cerrará la sesión y <strong>eliminará por completo todas las credenciales y llaves de Baileys</strong> de la base de datos, permitiéndote vincular un dispositivo nuevo desde cero.
+				{#if provider === 'baileys'}
+					Esta acción cerrará la sesión y <strong>eliminará por completo las credenciales guardadas</strong> de la base de datos, permitiéndote vincular un dispositivo nuevo desde cero.
+				{:else}
+					Esta acción desconectará tu número de WhatsApp Business de este negocio y detendrá la recepción automática de mensajes hasta que vuelvas a vincularlo.
+				{/if}
 			</p>
 
 			<div class="flex items-center justify-end gap-2 pt-2">

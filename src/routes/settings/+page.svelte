@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { replaceState } from '$app/navigation';
 	import { superForm } from 'sveltekit-superforms';
 	import type { PageProps } from './$types';
 	import {
@@ -11,6 +12,7 @@
 	import Clock from '@lucide/svelte/icons/clock';
 	import Store from '@lucide/svelte/icons/store';
 	import Coins from '@lucide/svelte/icons/coins';
+	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -54,12 +56,12 @@
 		onSubmit: ({ cancel }) => {
 			if ($form.slug?.trim()) {
 				if (slugStatus === 'checking') {
-					toast.info('Verificando enlace', 'Esperá un instante mientras validamos la disponibilidad.');
+					toast.info('Verificando enlace', 'Espera un instante mientras validamos la disponibilidad.');
 					cancel();
 					return;
 				}
 				if (slugStatus === 'unavailable' || slugStatus === 'invalid') {
-					toast.error('Enlace no disponible', 'Elegí un enlace válido y disponible antes de guardar.');
+					toast.error('Enlace no disponible', 'Elige un enlace válido y disponible antes de guardar.');
 					cancel();
 					return;
 				}
@@ -77,19 +79,33 @@
 			} else if (result.type === 'failure') {
 				const errMsg =
 					(result.data as { error?: string } | undefined)?.error ??
-					'Revisá los datos del formulario antes de guardar.';
+					'Revisa los datos del formulario antes de guardar.';
 				toast.error('No se pudo guardar', errMsg);
 			}
 		}
 	});
 
-	let currentTab = $state<'general' | 'costs' | 'schedule' | 'integrations'>('general');
+	type SettingsTab = 'general' | 'costs' | 'schedule' | 'integrations';
+	let currentTab = $state<SettingsTab>('general');
+
+	function switchTab(tab: SettingsTab) {
+		currentTab = tab;
+		if (typeof window !== 'undefined') {
+			const url = new URL(window.location.href);
+			if (tab === 'general') {
+				url.searchParams.delete('tab');
+			} else {
+				url.searchParams.set('tab', tab);
+			}
+			replaceState(url, {});
+		}
+	}
 
 	// Sincronizar pestaña si viene en el query param (ej: /settings?tab=integrations)
 	$effect(() => {
 		const tabParam = page.url.searchParams.get('tab');
 		if (tabParam && ['general', 'costs', 'schedule', 'integrations'].includes(tabParam)) {
-			currentTab = tabParam as any;
+			currentTab = tabParam as SettingsTab;
 		}
 	});
 	let weeklySchedule = $state<DaySchedule[]>(createDefaultWeeklySchedule());
@@ -184,6 +200,22 @@
 			'Se copiaron los bloques del Lunes a Martes, Miércoles, Jueves y Viernes. Recuerda guardar la configuración.'
 		);
 	}
+
+	function applySchedulePreset(preset: 'weekdays' | 'mon_sat') {
+		for (let i = 0; i < weeklySchedule.length; i++) {
+			const isOpen = preset === 'weekdays' ? i < 5 : i < 6;
+			weeklySchedule[i].enabled = isOpen;
+			weeklySchedule[i].blocks = isOpen
+				? [{ open: '09:00', close: preset === 'weekdays' ? '18:00' : '19:00' }]
+				: [];
+		}
+		toast.info(
+			'Plantilla aplicada',
+			preset === 'weekdays'
+				? 'Horario Lun–Vie 09:00 a 18:00 aplicado. Recuerda guardar los cambios.'
+				: 'Horario Lun–Sáb 09:00 a 19:00 aplicado. Recuerda guardar los cambios.'
+		);
+	}
 </script>
 
 <svelte:head>
@@ -195,60 +227,60 @@
 	activeBusiness={data.activeBusiness}
 	businesses={data.businesses}
 	currentSection="settings"
-	title="Configuración del Negocio"
+	title="Configuración"
 	description="Administra la identidad, costos operativos y bloques horarios por día de tu negocio"
 >
-	<div class="max-w-4xl space-y-6">
-		<!-- Barra de Pestañas Unificada de Configuración (Segmented Control 4 columnas en mobile) -->
-		<div class="sticky top-2 z-20 grid grid-cols-2 gap-1 rounded-2xl border border-border bg-card/95 p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
+	<div class="max-w-4xl space-y-5 sm:space-y-6">
+		<!-- Barra de Pestañas Unificada de Configuración (1 fila compacta en mobile, horizontal en sm+) -->
+		<div class="sticky top-1.5 sm:top-2 z-20 grid grid-cols-4 gap-1 rounded-2xl border border-border bg-card/95 p-1 sm:p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
 			<button
 				type="button"
-				onclick={() => (currentTab = 'general')}
-				class="inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
+				onclick={() => switchTab('general')}
+				class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1.5 py-2 text-[11px] sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
 				'general'
 					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
-				<Store class="size-3.5 sm:size-4 shrink-0" />
+				<Store class="size-4 shrink-0" />
 				<span class="truncate sm:hidden">General</span>
 				<span class="hidden sm:inline">Datos Generales</span>
 			</button>
 
 			<button
 				type="button"
-				onclick={() => (currentTab = 'costs')}
-				class="inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
+				onclick={() => switchTab('costs')}
+				class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1.5 py-2 text-[11px] sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
 				'costs'
 					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
-				<Coins class="size-3.5 sm:size-4 shrink-0" />
+				<Coins class="size-4 shrink-0" />
 				<span class="truncate sm:hidden">Costos</span>
 				<span class="hidden sm:inline">Costos Operativos</span>
 			</button>
 
 			<button
 				type="button"
-				onclick={() => (currentTab = 'schedule')}
-				class="inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
+				onclick={() => switchTab('schedule')}
+				class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1.5 py-2 text-[11px] sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
 				'schedule'
 					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
-				<Clock class="size-3.5 sm:size-4 shrink-0" />
+				<Clock class="size-4 shrink-0" />
 				<span class="truncate sm:hidden">Horarios</span>
 				<span class="hidden sm:inline">Horarios de Atención</span>
 			</button>
 
 			<button
 				type="button"
-				onclick={() => (currentTab = 'integrations')}
-				class="inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
+				onclick={() => switchTab('integrations')}
+				class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1.5 py-2 text-[11px] sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
 				'integrations'
 					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
-				<Blocks class="size-3.5 sm:size-4 shrink-0" />
+				<Blocks class="size-4 shrink-0" />
 				<span class="truncate sm:hidden">WhatsApp</span>
 				<span class="hidden sm:inline">WhatsApp & Bot IA</span>
 			</button>
@@ -272,8 +304,8 @@
 			/>
 		{:else}
 			<Card>
-			<CardHeader class="space-y-1.5 p-5 sm:p-8 sm:pb-4">
-				<CardTitle class="text-lg sm:text-xl">
+			<CardHeader class="space-y-1 p-4 sm:p-6 sm:pb-4">
+				<CardTitle class="text-base sm:text-xl">
 					{#if currentTab === 'general'}
 						Datos Generales del Negocio
 					{:else if currentTab === 'costs'}
@@ -282,7 +314,7 @@
 						Horarios de Atención por Día
 					{/if}
 				</CardTitle>
-				<CardDescription>
+				<CardDescription class="text-xs sm:text-sm">
 					{#if currentTab === 'general'}
 						Actualiza la información pública, WhatsApp y descripción de {data.activeBusiness.name}.
 					{:else if currentTab === 'costs'}
@@ -293,32 +325,34 @@
 				</CardDescription>
 			</CardHeader>
 
-			<CardContent class="p-5 pt-2 sm:p-8 sm:pt-4">
-				<form method="POST" action="?/updateBusiness" use:enhance class="space-y-6">
+			<CardContent class="p-4 pt-2 sm:p-6 sm:pt-4">
+				<form method="POST" action="?/updateBusiness" use:enhance class="space-y-5 sm:space-y-6">
 					<input type="hidden" name="businessId" value={data.activeBusiness.id} />
 					<input type="hidden" name="openingHours" value={serializedOpeningHours} />
 					<input type="hidden" name="settings" value={serializedSettings} />
 
 					<!-- PESTAÑA 1: DATOS GENERALES -->
-					<div class={currentTab === 'general' ? 'grid grid-cols-1 gap-5 sm:grid-cols-2' : 'hidden'}>
-						<div class="space-y-2">
+					<div class={currentTab === 'general' ? 'grid grid-cols-1 gap-4 sm:gap-5 sm:grid-cols-2' : 'hidden'}>
+						<div class="space-y-1.5">
 							<Label for="set-name">Nombre del negocio</Label>
 							<Input
 								id="set-name"
 								name="name"
 								bind:value={$form.name}
-								class="h-10"
+								class="h-11 sm:h-10 text-base sm:text-sm"
 								required
 							/>
 						</div>
 
-						<div class="space-y-2">
+						<div class="space-y-1.5">
 							<Label for="set-whatsapp">WhatsApp de contacto</Label>
 							<Input
 								id="set-whatsapp"
 								name="whatsapp"
+								type="tel"
+								inputmode="tel"
 								bind:value={$form.whatsapp}
-								class="h-10"
+								class="h-11 sm:h-10 text-base sm:text-sm"
 								required
 							/>
 						</div>
@@ -337,7 +371,7 @@
 							/>
 						</div>
 
-						<div class="space-y-2 sm:col-span-2">
+						<div class="space-y-1.5 sm:col-span-2">
 							<Label for="set-description">Descripción</Label>
 							<textarea
 								id="set-description"
@@ -345,14 +379,14 @@
 								rows={3}
 								required
 								bind:value={$form.description}
-								class="flex w-full rounded-md border border-input bg-transparent px-3 py-2.5 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+								class="flex w-full rounded-md border border-input bg-transparent px-3 py-2.5 text-base sm:text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 							></textarea>
 						</div>
 					</div>
 
 					<!-- PESTAÑA 2: COSTOS Y TARIFAS OPERATIVAS -->
 					<div class={currentTab === 'costs' ? 'space-y-4' : 'hidden'}>
-						<div class="flex flex-wrap items-center justify-between gap-3">
+						<div class="flex flex-wrap items-center justify-between gap-2.5">
 							<p class="text-xs text-muted-foreground">
 								Recursos activos (mano de obra) y pasivos (horno/máquina) utilizados en tus elaboraciones.
 							</p>
@@ -361,7 +395,7 @@
 								variant="outline"
 								size="sm"
 								onclick={addOperationalCost}
-								class="gap-1.5"
+								class="h-9 sm:h-8 gap-1.5 cursor-pointer"
 							>
 								<Plus class="size-3.5" />
 								<span>Agregar Recurso</span>
@@ -369,57 +403,76 @@
 						</div>
 
 						{#if operationalCosts.length === 0}
-							<div class="rounded-lg border border-dashed border-border py-8 text-center text-sm text-muted-foreground">
+							<div class="rounded-lg border border-dashed border-border py-8 px-4 text-center text-sm text-muted-foreground">
 								No hay recursos ni tarifas configuradas. Agrega tarifas de mano de obra o gas para costear tiempos de producción.
 							</div>
 						{:else}
-							<div class="space-y-2.5">
+							<div class="space-y-3">
 								{#each operationalCosts as cost, idx (cost.id || idx)}
-									<div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center rounded-xl border border-border bg-muted/20 p-3">
-										<div class="sm:col-span-5 space-y-1">
-											<Label class="text-xs text-muted-foreground">Nombre del recurso</Label>
-											<Input
-												bind:value={cost.name}
-												placeholder="Ej: Mano de Obra, Gas Horno, Luz"
-												class="h-9 text-sm bg-background"
-												required
-											/>
-										</div>
-										<div class="sm:col-span-3 space-y-1">
-											<Label class="text-xs text-muted-foreground">Naturaleza del tiempo</Label>
-											<select
-												bind:value={cost.type}
-												class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-											>
-												<option value="active">Activo (Mano de obra)</option>
-												<option value="passive">Pasivo (Horno / Máquina)</option>
-											</select>
-										</div>
-										<div class="sm:col-span-3 space-y-1">
-											<Label class="text-xs text-muted-foreground">Tarifa ($ por hora)</Label>
-											<div class="relative">
-												<span class="absolute left-3 top-2 text-xs text-muted-foreground">$</span>
-												<Input
-													type="number"
-													step="0.01"
-													min="0"
-													bind:value={cost.ratePerHour}
-													class="h-9 pl-7 text-sm bg-background"
-													required
-												/>
-											</div>
-										</div>
-										<div class="sm:col-span-1 flex justify-end pt-2 sm:pt-4">
+									<div class="rounded-xl border border-border bg-muted/20 p-3.5 space-y-2.5">
+										<div class="flex items-center justify-between gap-2 sm:hidden">
+											<span class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+												Recurso #{idx + 1}
+											</span>
 											<Button
 												type="button"
 												variant="ghost"
-												size="icon"
-												class="text-destructive hover:bg-destructive/10"
+												size="sm"
+												class="h-8 px-2 text-xs text-destructive hover:bg-destructive/10 gap-1 cursor-pointer"
 												onclick={() => removeOperationalCost(idx)}
 												aria-label="Eliminar tarifa"
 											>
-												<Trash2 class="size-4" />
+												<Trash2 class="size-3.5" />
+												<span>Quitar</span>
 											</Button>
+										</div>
+
+										<div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+											<div class="sm:col-span-5 space-y-1">
+												<Label class="text-xs text-muted-foreground">Nombre del recurso</Label>
+												<Input
+													bind:value={cost.name}
+													placeholder="Ej: Mano de Obra, Gas Horno, Luz"
+													class="h-10 sm:h-9 text-base sm:text-sm bg-background"
+													required
+												/>
+											</div>
+											<div class="sm:col-span-3 space-y-1">
+												<Label class="text-xs text-muted-foreground">Tipo de tiempo</Label>
+												<select
+													bind:value={cost.type}
+													class="flex h-10 sm:h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-base sm:text-sm shadow-xs transition-[color,box-shadow] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+												>
+													<option value="active">Activo (Mano de obra)</option>
+													<option value="passive">Pasivo (Horno / Máquina)</option>
+												</select>
+											</div>
+											<div class="sm:col-span-3 space-y-1">
+												<Label class="text-xs text-muted-foreground">Tarifa ($ / hora)</Label>
+												<div class="relative">
+													<span class="absolute left-3 top-2.5 sm:top-2 text-xs text-muted-foreground">$</span>
+													<Input
+														type="number"
+														step="0.01"
+														min="0"
+														bind:value={cost.ratePerHour}
+														class="h-10 sm:h-9 pl-7 text-base sm:text-sm bg-background font-mono"
+														required
+													/>
+												</div>
+											</div>
+											<div class="hidden sm:flex sm:col-span-1 justify-end">
+												<Button
+													type="button"
+													variant="ghost"
+													size="icon"
+													class="size-9 text-destructive hover:bg-destructive/10 cursor-pointer"
+													onclick={() => removeOperationalCost(idx)}
+													aria-label="Eliminar tarifa"
+												>
+													<Trash2 class="size-4" />
+												</Button>
+											</div>
 										</div>
 									</div>
 								{/each}
@@ -429,14 +482,32 @@
 
 					<!-- PESTAÑA 3: BLOQUES HORARIOS POR DÍA -->
 					<div class={currentTab === 'schedule' ? 'space-y-4' : 'hidden'}>
-						<div class="flex flex-wrap items-center justify-between gap-3">
-							<p class="text-xs text-muted-foreground">
-								Habilita los días de atención y define tus turnos de apertura y cierre.
-							</p>
+						<div class="flex flex-wrap items-center justify-between gap-2">
+							<div class="flex flex-wrap items-center gap-1.5">
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									class="h-8 text-xs cursor-pointer"
+									onclick={() => applySchedulePreset('weekdays')}
+								>
+									Lun–Vie 9–18
+								</Button>
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									class="h-8 text-xs cursor-pointer"
+									onclick={() => applySchedulePreset('mon_sat')}
+								>
+									Lun–Sáb 9–19
+								</Button>
+							</div>
 							<Button
 								type="button"
 								variant="outline"
 								size="sm"
+								class="h-8 text-xs gap-1.5 cursor-pointer"
 								onclick={copyMondayToWeekdays}
 							>
 								<Copy class="size-3.5" />
@@ -455,13 +526,13 @@
 												aria-label="Alternar atención el día {dayItem.label}"
 												aria-checked={dayItem.enabled}
 												onclick={() => toggleDay(dayIdx)}
-												class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors {dayItem.enabled
+												class="relative inline-flex h-6 w-11 sm:h-5 sm:w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors {dayItem.enabled
 													? 'bg-primary'
 													: 'bg-muted-foreground/30'}"
 											>
 												<span
-													class="inline-block size-3.5 transform rounded-full bg-background transition-transform {dayItem.enabled
-														? 'translate-x-4'
+													class="inline-block size-4 sm:size-3.5 transform rounded-full bg-background transition-transform {dayItem.enabled
+														? 'translate-x-5.5 sm:translate-x-4'
 														: 'translate-x-1'}"
 												></span>
 											</button>
@@ -483,24 +554,24 @@
 														type="time"
 														aria-label="{dayItem.label} bloque {blockIdx + 1} apertura"
 														bind:value={block.open}
-														class="flex h-9 rounded-md border border-input bg-background px-2.5 py-1 font-mono text-xs shadow-xs"
+														class="flex h-10 sm:h-9 rounded-md border border-input bg-background px-2.5 py-1 font-mono text-base sm:text-xs shadow-xs"
 													/>
 													<span class="text-xs text-muted-foreground">a</span>
 													<input
 														type="time"
 														aria-label="{dayItem.label} bloque {blockIdx + 1} cierre"
 														bind:value={block.close}
-														class="flex h-9 rounded-md border border-input bg-background px-2.5 py-1 font-mono text-xs shadow-xs"
+														class="flex h-10 sm:h-9 rounded-md border border-input bg-background px-2.5 py-1 font-mono text-base sm:text-xs shadow-xs"
 													/>
 
 													<Button
 														type="button"
 														variant="ghost"
 														size="icon"
-														class="size-8 text-muted-foreground hover:text-destructive"
+														class="size-9 sm:size-8 text-muted-foreground hover:text-destructive cursor-pointer"
 														onclick={() => removeBlock(dayIdx, blockIdx)}
 													>
-														<Trash2 class="size-3.5" />
+														<Trash2 class="size-4 sm:size-3.5" />
 													</Button>
 
 													{#if blockIdx === dayItem.blocks.length - 1}
@@ -508,7 +579,7 @@
 															type="button"
 															variant="outline"
 															size="sm"
-															class="h-8 px-2.5 text-xs"
+															class="h-9 sm:h-8 px-2.5 text-xs cursor-pointer"
 															onclick={() => addBlock(dayIdx)}
 														>
 															<Plus class="size-3.5" />
@@ -525,7 +596,7 @@
 												type="button"
 												variant="ghost"
 												size="sm"
-												class="h-7 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+												class="h-7 px-2.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
 												onclick={() => toggleDay(dayIdx)}
 											>
 												<Plus class="size-3" />
@@ -538,10 +609,15 @@
 						</div>
 					</div>
 
-					<div class="flex justify-end border-t border-border pt-5">
-						<Button type="submit" class="w-full sm:w-auto">
-							<Check class="size-4" />
-							<span>Guardar Configuración</span>
+					<div class="flex justify-end border-t border-border pt-4 sm:pt-5">
+						<Button type="submit" disabled={$delayed} class="h-11 sm:h-10 w-full sm:w-auto font-semibold cursor-pointer">
+							{#if $delayed}
+								<LoaderCircle class="size-4 animate-spin" />
+								<span>Guardando...</span>
+							{:else}
+								<Check class="size-4" />
+								<span>Guardar Configuración</span>
+							{/if}
 						</Button>
 					</div>
 				</form>
@@ -554,7 +630,7 @@
 			{#if data.activeBusiness.slug}
 				{@const publicHref = buildStorefrontUrl(data.activeBusiness.slug, page.url.origin)}
 				{@const canonicalDisplay = `https://${data.activeBusiness.slug}.${PUBLIC_ROOT_DOMAIN}`}
-				<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-5 shadow-2xs">
+				<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-2xs">
 					<div class="flex items-start gap-3">
 						<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
 							<Globe class="size-5" />
@@ -602,7 +678,7 @@
 			<PushSettingsCard businessId={data.activeBusiness.id} />
 
 			<!-- Apariencia / Tema Claro y Oscuro -->
-			<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-5 shadow-2xs">
+			<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-2xs">
 				<div class="flex items-start gap-3">
 					<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground">
 						<Palette class="size-5" />
@@ -620,7 +696,7 @@
 				</div>
 			</div>
 
-			<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-5 shadow-2xs">
+			<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-2xs">
 				<div class="flex items-start gap-3">
 					<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary/15 text-secondary">
 						<Smartphone class="size-5" />

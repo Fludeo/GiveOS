@@ -163,28 +163,46 @@ export class PushNotificationService {
 
 	async getPendingBadgeCountForUser(userId: string): Promise<number> {
 		const db = getDb();
-		const memberships = await db
-			.select({ businessId: userBusinesses.businessId })
-			.from(userBusinesses)
-			.where(eq(userBusinesses.userId, userId));
+		const [memberships, userSubs] = await Promise.all([
+			db
+				.select({ businessId: userBusinesses.businessId })
+				.from(userBusinesses)
+				.where(eq(userBusinesses.userId, userId)),
+			db
+				.select({
+					notifyOrders: pushSubscriptions.notifyOrders,
+					notifyMessages: pushSubscriptions.notifyMessages
+				})
+				.from(pushSubscriptions)
+				.where(eq(pushSubscriptions.userId, userId))
+		]);
 
 		const businessIds = memberships.map((m) => m.businessId);
 		if (businessIds.length === 0) return 0;
 
-		const [[unconfirmedRow], [unreadRow]] = await Promise.all([
-			db
-				.select({ total: count() })
-				.from(orders)
-				.where(and(inArray(orders.businessId, businessIds), eq(orders.status, 'unconfirmed'))),
-			db
-				.select({
-					total: sql<number>`coalesce(sum(${chatSessions.unreadCount}), 0)`
-				})
-				.from(chatSessions)
-				.where(inArray(chatSessions.businessId, businessIds))
+		const wantsOrders = userSubs.length === 0 || userSubs.some((s) => s.notifyOrders);
+		const wantsMessages = userSubs.length === 0 || userSubs.some((s) => s.notifyMessages);
+
+		const [unconfirmedTotal, unreadTotal] = await Promise.all([
+			wantsOrders
+				? db
+						.select({ total: count() })
+						.from(orders)
+						.where(and(inArray(orders.businessId, businessIds), eq(orders.status, 'unconfirmed')))
+						.then((r) => Number(r[0]?.total ?? 0))
+				: Promise.resolve(0),
+			wantsMessages
+				? db
+						.select({
+							total: sql<number>`coalesce(sum(${chatSessions.unreadCount}), 0)`
+						})
+						.from(chatSessions)
+						.where(inArray(chatSessions.businessId, businessIds))
+						.then((r) => Number(r[0]?.total ?? 0))
+				: Promise.resolve(0)
 		]);
 
-		return Number(unconfirmedRow?.total ?? 0) + Number(unreadRow?.total ?? 0);
+		return unconfirmedTotal + unreadTotal;
 	}
 
 	private async deliverToSubscriptions(

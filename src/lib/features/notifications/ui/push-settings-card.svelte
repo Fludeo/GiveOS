@@ -14,7 +14,7 @@
 	});
 </script>
 
-<div class="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-2xs">
+<div class="space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-2xs">
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<div class="flex items-start gap-3">
 			<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
@@ -49,10 +49,10 @@
 
 				<p class="text-xs text-muted-foreground">
 					{#if pushStore.subscribed}
-						Recibís alertas en este dispositivo aunque GiveOS esté cerrada ({pushStore.deviceCount}
+						Recibes alertas en este dispositivo aunque GiveOS esté cerrada ({pushStore.deviceCount}
 						{pushStore.deviceCount === 1 ? 'dispositivo activo' : 'dispositivos activos'}).
 					{:else}
-						Activá alertas instantáneas en tu celular o PC cuando entren órdenes por confirmar o mensajes de clientes.
+						Activa alertas instantáneas en tu celular o PC cuando entren órdenes por confirmar o mensajes de clientes.
 					{/if}
 				</p>
 			</div>
@@ -67,7 +67,7 @@
 						size="sm"
 						disabled={pushStore.testing || pushStore.busy}
 						onclick={() => pushStore.sendTest(businessId)}
-						class="flex-1 sm:flex-initial gap-1.5 shadow-2xs"
+						class="h-9 sm:h-8 flex-1 sm:flex-initial gap-1.5 shadow-2xs cursor-pointer"
 					>
 						{#if pushStore.testing}
 							<LoaderCircle class="size-3.5 animate-spin" />
@@ -82,7 +82,7 @@
 						size="sm"
 						disabled={pushStore.busy}
 						onclick={() => pushStore.disable()}
-						class="flex-1 sm:flex-initial gap-1.5 text-muted-foreground hover:text-destructive"
+						class="h-9 sm:h-8 flex-1 sm:flex-initial gap-1.5 text-muted-foreground hover:text-destructive cursor-pointer"
 					>
 						<BellOff class="size-3.5" />
 						<span>Desactivar</span>
@@ -95,7 +95,7 @@
 					size="sm"
 					disabled={pushStore.busy || pushStore.permission === 'denied'}
 					onclick={() => pushStore.enable()}
-					class="gap-1.5 shadow-2xs w-full sm:w-auto"
+					class="h-10 sm:h-9 gap-1.5 shadow-2xs w-full sm:w-auto cursor-pointer"
 				>
 					{#if pushStore.busy}
 						<LoaderCircle class="size-3.5 animate-spin" />
@@ -112,8 +112,8 @@
 		<div class="flex items-start gap-2.5 rounded-xl border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
 			<Smartphone class="mt-0.5 size-4 shrink-0 text-primary" />
 			<p>
-				En <strong class="text-foreground">iPhone / iPad</strong>, Apple requiere instalar GiveOS primero: tocá
-				<strong class="text-foreground">Compartir → Agregar a Inicio</strong> y abrí la app desde tu pantalla de inicio para activar notificaciones.
+				En <strong class="text-foreground">iPhone / iPad</strong>, Apple requiere instalar GiveOS primero: toca
+				<strong class="text-foreground">Compartir → Agregar a Inicio</strong> y abre la app desde tu pantalla de inicio para activar notificaciones.
 			</p>
 		</div>
 	{:else if !pushStore.loading && !pushStore.configured}
@@ -132,7 +132,7 @@
 			>
 				<div class="space-y-0.5">
 					<p class="text-xs font-semibold text-foreground">Órdenes por confirmar</p>
-					<p class="text-[11px] text-muted-foreground">Nuevos pedidos y comprobantes</p>
+					<p class="text-[11px] text-muted-foreground">Nuevos pedidos listos para aprobar</p>
 				</div>
 				<span
 					class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors {pushStore.notifyOrders
