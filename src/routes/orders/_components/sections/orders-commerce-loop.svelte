@@ -15,6 +15,7 @@
 	import Wrench from '@lucide/svelte/icons/wrench';
 	import ClipboardList from '@lucide/svelte/icons/clipboard-list';
 	import Truck from '@lucide/svelte/icons/truck';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import PackagePlus from '@lucide/svelte/icons/package-plus';
 	import PackageCheck from '@lucide/svelte/icons/package-check';
@@ -278,16 +279,25 @@
 	}
 </script>
 
-<div class="space-y-4 pb-20 lg:pb-4">
+<div class="space-y-4 pb-24 lg:pb-4">
 	<!-- Barra Superior Compacta del Modo Loop -->
-	<div class="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-border bg-card px-4 py-3 shadow-xs">
-		<div class="flex items-center gap-2.5">
-			<div class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-tertiary text-tertiary-foreground shadow-2xs">
-				<Repeat class="size-4.5" />
+	<div class="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-border bg-card px-3.5 py-3 sm:px-4 shadow-xs">
+		<div class="flex items-center gap-2">
+			<Button
+				type="button"
+				variant="outline"
+				size="sm"
+				onclick={onSwitchToDetailedTabs}
+				class="h-8 gap-1.5 px-2.5 text-xs font-semibold cursor-pointer"
+				title="Salir del Modo Loop y volver a Órdenes"
+			>
+				<ArrowLeft class="size-3.5" />
+				<span>Órdenes</span>
+			</Button>
+			<div class="flex size-8 shrink-0 items-center justify-center rounded-xl bg-tertiary text-tertiary-foreground shadow-2xs">
+				<Repeat class="size-4" />
 			</div>
-			<div class="flex items-center gap-2">
-				<h2 class="text-sm sm:text-base font-bold text-foreground">Loop</h2>
-			</div>
+			<h2 class="text-sm sm:text-base font-bold text-foreground">Loop</h2>
 		</div>
 
 		<div class="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
@@ -776,56 +786,95 @@
 		</div>
 	</div>
 
-	<!-- Botonera Flotante Mobile (Abajo a la derecha) para cambiar entre las 3 secciones (sin dock) -->
-	<div
-		class="fixed bottom-5 right-4 z-30 flex items-center gap-1.5 rounded-2xl border border-border bg-card/95 p-1.5 shadow-xl backdrop-blur-md lg:hidden"
+	<!-- Barra Inferior Fija Mobile: 3 Etapas claras (Insumos / Producción / Entregas) -->
+	<nav
+		aria-label="Etapas del Modo Loop"
+		class="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_-4px_rgba(0,0,0,0.08)] lg:hidden"
 	>
-		<button
-			type="button"
-			onclick={() => (mobileStep = 1)}
-			class="relative inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all cursor-pointer {mobileStep ===
-			1
-				? 'bg-primary text-primary-foreground shadow-xs'
-				: 'text-muted-foreground hover:text-foreground'}"
-			title="1. Materiales"
-		>
-			<Boxes class="size-4" />
-			<span>1</span>
-			{#if missingRawCount > 0}
-				<span class="size-2 rounded-full bg-red-500"></span>
-			{/if}
-		</button>
+		<div class="mx-auto grid h-16 max-w-lg grid-cols-3 items-center px-2">
+			<button
+				type="button"
+				onclick={() => (mobileStep = 1)}
+				class="group flex flex-col items-center justify-center gap-1 py-1.5 transition-colors cursor-pointer {mobileStep ===
+				1
+					? 'text-primary'
+					: 'text-muted-foreground hover:text-foreground'}"
+			>
+				<div
+					class="relative flex h-7 w-12 items-center justify-center rounded-full transition-colors {mobileStep ===
+					1
+						? 'bg-primary/12 text-primary'
+						: 'group-hover:bg-muted/60'}"
+				>
+					<Boxes class="size-4.5" />
+					{#if missingRawCount > 0}
+						<span
+							class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background"
+						>
+							{missingRawCount > 9 ? '9+' : missingRawCount}
+						</span>
+					{/if}
+				</div>
+				<span class="text-[11px] leading-none {mobileStep === 1 ? 'font-bold' : 'font-medium'}">
+					Insumos
+				</span>
+			</button>
 
-		<button
-			type="button"
-			onclick={() => (mobileStep = 2)}
-			class="relative inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all cursor-pointer {mobileStep ===
-			2
-				? 'bg-secondary text-secondary-foreground shadow-xs'
-				: 'text-muted-foreground hover:text-foreground'}"
-			title="2. Producción"
-		>
-			<Wrench class="size-4 {mobileStep === 2 ? 'text-secondary-foreground' : 'text-secondary'}" />
-			<span>2</span>
-			{#if producibleOrders.length > 0}
-				<span class="size-2 rounded-full bg-secondary"></span>
-			{/if}
-		</button>
+			<button
+				type="button"
+				onclick={() => (mobileStep = 2)}
+				class="group flex flex-col items-center justify-center gap-1 py-1.5 transition-colors cursor-pointer {mobileStep ===
+				2
+					? 'text-primary'
+					: 'text-muted-foreground hover:text-foreground'}"
+			>
+				<div
+					class="relative flex h-7 w-12 items-center justify-center rounded-full transition-colors {mobileStep ===
+					2
+						? 'bg-primary/12 text-primary'
+						: 'group-hover:bg-muted/60'}"
+				>
+					<Wrench class="size-4.5" />
+					{#if producibleOrders.length > 0}
+						<span
+							class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary px-1 text-[9px] font-bold leading-none text-secondary-foreground ring-2 ring-background"
+						>
+							{producibleOrders.length > 9 ? '9+' : producibleOrders.length}
+						</span>
+					{/if}
+				</div>
+				<span class="text-[11px] leading-none {mobileStep === 2 ? 'font-bold' : 'font-medium'}">
+					Producción
+				</span>
+			</button>
 
-		<button
-			type="button"
-			onclick={() => (mobileStep = 3)}
-			class="relative inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all cursor-pointer {mobileStep ===
-			3
-				? 'bg-primary text-primary-foreground shadow-xs'
-				: 'text-muted-foreground hover:text-foreground'}"
-			title="3. Entregas"
-		>
-			<Truck class="size-4" />
-			<span>3</span>
-			{#if ordersInHorizon.length > 0}
-				<span class="font-mono text-[10px] opacity-85">({ordersInHorizon.length})</span>
-			{/if}
-		</button>
-	</div>
+			<button
+				type="button"
+				onclick={() => (mobileStep = 3)}
+				class="group flex flex-col items-center justify-center gap-1 py-1.5 transition-colors cursor-pointer {mobileStep ===
+				3
+					? 'text-primary'
+					: 'text-muted-foreground hover:text-foreground'}"
+			>
+				<div
+					class="relative flex h-7 w-12 items-center justify-center rounded-full transition-colors {mobileStep ===
+					3
+						? 'bg-primary/12 text-primary'
+						: 'group-hover:bg-muted/60'}"
+				>
+					<Truck class="size-4.5" />
+					{#if ordersInHorizon.length > 0}
+						<span
+							class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-bold leading-none text-primary-foreground ring-2 ring-background"
+						>
+							{ordersInHorizon.length > 9 ? '9+' : ordersInHorizon.length}
+						</span>
+					{/if}
+				</div>
+				<span class="text-[11px] leading-none {mobileStep === 3 ? 'font-bold' : 'font-medium'}">
+					Entregas
+				</span>
+			</button>
+		</div>
+	</nav>
 </div>

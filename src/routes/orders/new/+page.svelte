@@ -2,7 +2,12 @@
 	import { untrack } from 'svelte';
 	import { superForm } from 'sveltekit-superforms';
 	import type { PageProps } from './$types';
-	import type { PaymentStatus } from '#lib/features/orders/domain/order.entity';
+	import {
+		calculateEffectiveUnitPrice,
+		getProductAvailableStock,
+		hasProductStockTracking,
+		type PaymentStatus
+	} from '#lib/features/orders/domain/order.entity';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import ShoppingCart from '@lucide/svelte/icons/shopping-cart';
@@ -122,6 +127,53 @@
 		configuringProduct = product;
 	}
 
+	function handleQuickAddOne(product: (typeof data.salesProducts)[number]) {
+		const tracksStock = hasProductStockTracking(product);
+		const availableStock = getProductAvailableStock(product);
+		const existingIndex = draftLines.findIndex(
+			(l) => l.salesProductId === product.id && l.fulfillmentType === 'immediate' && !l.notes
+		);
+		const nextQty = existingIndex >= 0 ? draftLines[existingIndex].quantity + 1 : 1;
+
+		if (tracksStock && nextQty > availableStock) {
+			toast.info(
+				'Stock máximo en mostrador',
+				`Solo hay ${availableStock} u. disponibles de "${product.name}". Toca la tarjeta para cargarlo por encargo.`
+			);
+			return;
+		}
+
+		const priceCalc = calculateEffectiveUnitPrice(
+			product.salePrice,
+			nextQty,
+			product.pricingTiers ?? []
+		);
+
+		if (existingIndex >= 0) {
+			draftLines = draftLines.map((l, idx) =>
+				idx === existingIndex ? { ...l, quantity: nextQty, unitPrice: priceCalc.unitPrice } : l
+			);
+		} else {
+			draftLines = [
+				...draftLines,
+				{
+					key: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+					salesProductId: product.id,
+					productName: product.name,
+					productCode: product.code,
+					isCombo: product.isCombo,
+					quantity: 1,
+					unitPrice: priceCalc.unitPrice,
+					fulfillmentType: 'immediate',
+					deliveryDate: '',
+					notes: ''
+				}
+			];
+		}
+
+		toast.success(`+1 ${product.name}`, `Total en orden: ${formatCurrency(draftLines.reduce((s, l) => s + l.quantity * l.unitPrice, 0))}`);
+	}
+
 	async function handleToggleShortcut(product: (typeof data.salesProducts)[number]) {
 		product.isShortcut = !product.isShortcut;
 		const formEl = new FormData();
@@ -192,31 +244,15 @@
 	activeBusiness={data.activeBusiness}
 	businesses={data.businesses}
 	currentSection="orders"
-	title="Terminal de Órdenes de Compra"
-	description="Pantalla completa para registro rápido de ventas y órdenes por encargo"
+	title="Nueva Orden"
+	description="Registro rápido de ventas y pedidos por encargo"
+	hideMobileDock={true}
 >
 	{#snippet headerActions()}
-		<div class="flex items-center gap-2">
-			<Button
-				type="button"
-				variant="outline"
-				class="relative gap-2 lg:hidden cursor-pointer"
-				onclick={() => (isMobileCartOpen = true)}
-			>
-				<ShoppingCart class="size-4 text-primary" />
-				<span class="font-bold text-xs">Orden</span>
-				{#if draftLines.length > 0}
-					<span class="rounded-full bg-primary px-1.5 py-0.2 font-mono text-[10px] font-bold text-primary-foreground">
-						{draftLines.reduce((s, l) => s + l.quantity, 0)}
-					</span>
-				{/if}
-			</Button>
-
-			<Button variant="outline" href="/orders" class="gap-1.5">
-				<ArrowLeft class="size-4" />
-				<span>Volver a Órdenes</span>
-			</Button>
-		</div>
+		<Button variant="outline" size="sm" href="/orders" class="h-9 gap-1.5">
+			<ArrowLeft class="size-4" />
+			<span>Órdenes</span>
+		</Button>
 	{/snippet}
 
 	{#if data.salesProducts.length === 0}
@@ -249,6 +285,7 @@
 					<PosCatalog
 						salesProducts={data.salesProducts}
 						onSelectProduct={handleSelectProduct}
+						onQuickAddOne={handleQuickAddOne}
 						onToggleShortcut={handleToggleShortcut}
 					/>
 				{/if}
@@ -295,13 +332,15 @@
 				</form>
 			</div>
 
-			<!-- Versión Mobile: Barra Flotante Inferior de Carrito -->
+			<!-- Versión Mobile: Barra Inferior Fija de Carrito (sin colisión con Dock) -->
 			{#if draftLines.length > 0}
-				<div class="fixed bottom-20 inset-x-4 z-30 lg:hidden">
+				<div
+					class="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md shadow-[0_-6px_24px_-6px_rgba(0,0,0,0.15)] lg:hidden"
+				>
 					<button
 						type="button"
 						onclick={() => (isMobileCartOpen = true)}
-						class="flex w-full items-center justify-between rounded-2xl bg-primary p-3.5 text-primary-foreground shadow-2xl transition-all active:scale-[0.98] cursor-pointer"
+						class="flex w-full items-center justify-between rounded-2xl bg-primary p-3.5 text-primary-foreground shadow-md transition-all active:scale-[0.98] cursor-pointer"
 					>
 						<div class="flex items-center gap-3">
 							<div class="relative flex size-10 items-center justify-center rounded-xl bg-white/20">
@@ -311,8 +350,8 @@
 								</span>
 							</div>
 							<div class="text-left">
-								<p class="text-[11px] font-medium text-primary-foreground/80">
-									{draftLines.length} {draftLines.length === 1 ? 'producto' : 'productos'} en la Orden
+								<p class="text-[11px] font-medium text-primary-foreground/85">
+									{draftLines.length} {draftLines.length === 1 ? 'producto' : 'productos'} en la orden
 								</p>
 								<p class="font-mono text-base font-bold leading-none">{formatCurrency(draftTotalAmount)}</p>
 							</div>
@@ -337,7 +376,7 @@
 					></button>
 
 					<!-- Panel Drawer -->
-					<div class="relative z-10 max-h-[90vh] flex flex-col rounded-t-3xl border-t border-border bg-card p-5 shadow-2xl overflow-hidden">
+					<div class="relative z-10 max-h-[92dvh] flex flex-col rounded-t-3xl border-t border-border bg-card px-5 pt-5 pb-0 shadow-2xl overflow-hidden">
 						<div class="flex items-center justify-between pb-3 border-b border-border">
 							<div class="flex items-center gap-2">
 								<ShoppingCart class="size-5 text-primary" />

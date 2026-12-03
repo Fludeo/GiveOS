@@ -3,9 +3,11 @@
 	import Search from '@lucide/svelte/icons/search';
 	import Star from '@lucide/svelte/icons/star';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import Plus from '@lucide/svelte/icons/plus';
 	import X from '@lucide/svelte/icons/x';
 	import {
 		getProductAvailableStock,
+		hasProductStockTracking,
 		type SalesProductWithItems
 	} from '#lib/features/orders/domain/order.entity';
 	import { formatCurrency } from '../../_components/utils';
@@ -13,12 +15,18 @@
 	let {
 		salesProducts,
 		onSelectProduct,
+		onQuickAddOne,
 		onToggleShortcut
 	}: {
 		salesProducts: SalesProductWithItems[];
 		onSelectProduct: (product: SalesProductWithItems) => void;
+		onQuickAddOne?: (product: SalesProductWithItems) => void;
 		onToggleShortcut: (product: SalesProductWithItems) => void;
 	} = $props();
+
+	function canQuickAddImmediate(prod: SalesProductWithItems): boolean {
+		return !hasProductStockTracking(prod) || getProductAvailableStock(prod) > 0;
+	}
 
 	let searchQuery = $state('');
 
@@ -43,16 +51,18 @@
 	<div class="relative">
 		<Search class="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
 		<input
-			type="text"
+			type="search"
+			inputmode="search"
 			bind:value={searchQuery}
-			placeholder="Buscar producto por nombre o código (ej: Torta, Mousse, COMBO)..."
-			class="flex h-12 w-full rounded-2xl border border-input bg-card pl-10 pr-9 text-sm shadow-xs transition-colors placeholder:text-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+			placeholder="Buscar producto o código..."
+			class="flex h-12 w-full rounded-2xl border border-input bg-card pl-10 pr-10 text-base sm:text-sm shadow-xs transition-colors placeholder:text-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
 		/>
 		{#if searchQuery}
 			<button
 				type="button"
 				onclick={() => (searchQuery = '')}
-				class="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+				aria-label="Limpiar búsqueda"
+				class="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
 			>
 				<X class="size-4" />
 			</button>
@@ -93,7 +103,7 @@
 								<div class="mt-1 flex items-center gap-2">
 									{#if stock > 0}
 										<span
-											class="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700"
+											class="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"
 										>
 											Stock: {stock} u
 										</span>
@@ -110,8 +120,8 @@
 								<span class="font-mono text-sm font-bold text-foreground">
 									{formatCurrency(prod.salePrice)}
 								</span>
-								<span class="rounded-lg bg-primary/20 px-2.5 py-1 text-xs font-bold text-primary">
-									Seleccionar →
+								<span class="hidden sm:inline rounded-lg bg-primary/15 px-2.5 py-1 text-xs font-bold text-primary">
+									Elegir →
 								</span>
 							</div>
 						</button>
@@ -123,15 +133,15 @@
 
 	<!-- Atajos Rápidos de Venta -->
 	<div class="space-y-3">
-		<div class="flex items-center justify-between">
+		<div class="flex items-center justify-between gap-2">
 			<div class="flex items-center gap-1.5">
 				<Star class="size-4 text-amber-500 fill-amber-500" />
-				<h3 class="text-sm font-bold uppercase tracking-wider text-muted-foreground">
-					Atajos Rápidos de Venta
+				<h3 class="text-xs sm:text-sm font-bold uppercase tracking-wider text-muted-foreground">
+					Atajos Rápidos
 				</h3>
 			</div>
-			<span class="text-xs text-muted-foreground">
-				Toca para configurar cantidad y modalidad
+			<span class="hidden sm:inline text-xs text-muted-foreground">
+				Toca la tarjeta para encargo o +1 para venta rápida
 			</span>
 		</div>
 
@@ -139,12 +149,15 @@
 			<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
 				{#each shortcutProducts as prod (prod.id)}
 					{@const stock = getProductAvailableStock(prod)}
-					<button
-						type="button"
-						onclick={() => onSelectProduct(prod)}
-						class="group relative flex flex-col justify-between rounded-2xl border border-border bg-card p-3.5 shadow-2xs transition-all hover:border-primary hover:bg-muted/10 hover:shadow-sm text-left cursor-pointer active:scale-[0.98]"
+					{@const quickAllowed = canQuickAddImmediate(prod)}
+					<div
+						class="group relative flex flex-col justify-between rounded-2xl border border-border bg-card p-3.5 shadow-2xs transition-all hover:border-primary hover:bg-muted/10 hover:shadow-sm"
 					>
-						<div class="flex flex-1 flex-col pr-6">
+						<button
+							type="button"
+							onclick={() => onSelectProduct(prod)}
+							class="flex flex-1 flex-col pr-6 text-left cursor-pointer active:scale-[0.99]"
+						>
 							<span class="font-mono text-[10px] text-muted-foreground">{prod.code}</span>
 							<h4 class="mt-1 line-clamp-2 text-xs font-bold text-foreground group-hover:text-primary transition-colors">
 								{prod.name}
@@ -155,12 +168,12 @@
 								</span>
 							{/if}
 							<div class="mt-2 flex items-center justify-between gap-1">
-								<span class="font-mono text-sm font-bold text-emerald-600">
+								<span class="font-mono text-sm font-bold text-emerald-600 dark:text-emerald-400">
 									{formatCurrency(prod.salePrice)}
 								</span>
 								{#if stock > 0}
 									<span
-										class="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-700"
+										class="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-700 dark:text-emerald-300"
 										title="Stock disponible en mostrador"
 									>
 										{stock} u
@@ -174,49 +187,56 @@
 									</span>
 								{/if}
 							</div>
-						</div>
-						<span
-							role="button"
-							tabindex="0"
+						</button>
+
+						{#if onQuickAddOne && quickAllowed}
+							<button
+								type="button"
+								onclick={() => onQuickAddOne(prod)}
+								class="mt-2.5 inline-flex h-8 w-full items-center justify-center gap-1 rounded-xl border border-primary/30 bg-primary/10 text-xs font-bold text-primary transition-colors hover:bg-primary hover:text-primary-foreground active:scale-95 cursor-pointer"
+								title="Sumar 1 unidad inmediata al carrito"
+							>
+								<Plus class="size-3.5" />
+								<span>1 rápido</span>
+							</button>
+						{/if}
+
+						<button
+							type="button"
 							title="Quitar de atajos"
-							onclick={(e) => {
-								e.stopPropagation();
-								onToggleShortcut(prod);
-							}}
-							onkeydown={(e) => {
-								if (e.key === 'Enter' || e.key === ' ') {
-									e.stopPropagation();
-									onToggleShortcut(prod);
-								}
-							}}
-							class="absolute right-2.5 top-2.5 rounded p-1 text-amber-500 hover:bg-muted cursor-pointer z-10 transition-colors"
+							aria-label="Quitar de atajos"
+							onclick={() => onToggleShortcut(prod)}
+							class="absolute right-2 top-2 rounded-lg p-1.5 text-amber-500 hover:bg-muted cursor-pointer z-10 transition-colors"
 						>
 							<Star class="size-3.5 fill-amber-500" />
-						</span>
-					</button>
+						</button>
+					</div>
 				{/each}
 			</div>
 		{:else}
 			<!-- Fallback sugeridos -->
-			<div class="rounded-2xl border border-dashed border-border bg-card p-5 space-y-3">
+			<div class="rounded-2xl border border-dashed border-border bg-card p-4 sm:p-5 space-y-3">
 				<p class="text-xs text-muted-foreground">
-					Aún no has fijado atajos favoritos. Toca la estrella ⭐ para guardarlos aquí o elige uno de estos productos sugeridos:
+					Aún no has fijado atajos favoritos. Toca la estrella para guardarlos aquí o elige uno de estos productos:
 				</p>
 				<div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
 					{#each fallbackSuggestedProducts as prod (prod.id)}
 						{@const stock = getProductAvailableStock(prod)}
-						<button
-							type="button"
-							onclick={() => onSelectProduct(prod)}
-							class="group relative flex flex-col justify-between rounded-xl border border-border bg-background p-3 text-left transition-all hover:border-primary hover:bg-muted/10 cursor-pointer active:scale-[0.98]"
+						{@const quickAllowed = canQuickAddImmediate(prod)}
+						<div
+							class="group relative flex flex-col justify-between rounded-xl border border-border bg-background p-3 transition-all hover:border-primary hover:bg-muted/10"
 						>
-							<div class="flex flex-col pr-5">
+							<button
+								type="button"
+								onclick={() => onSelectProduct(prod)}
+								class="flex flex-col pr-6 text-left cursor-pointer"
+							>
 								<span class="font-mono text-[10px] text-muted-foreground">{prod.code}</span>
-								<span class="line-clamp-1 text-xs font-bold text-foreground group-hover:text-primary transition-colors">{prod.name}</span>
-								<div class="mt-1 flex items-center justify-between gap-1">
-									<span class="font-mono text-xs font-bold text-emerald-600">{formatCurrency(prod.salePrice)}</span>
+								<span class="line-clamp-2 text-xs font-bold text-foreground group-hover:text-primary transition-colors">{prod.name}</span>
+								<div class="mt-1.5 flex items-center justify-between gap-1">
+									<span class="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">{formatCurrency(prod.salePrice)}</span>
 									{#if stock > 0}
-										<span class="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-700">
+										<span class="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-700 dark:text-emerald-300">
 											{stock} u
 										</span>
 									{:else}
@@ -225,26 +245,29 @@
 										</span>
 									{/if}
 								</div>
-							</div>
-							<span
-								role="button"
-								tabindex="0"
+							</button>
+
+							{#if onQuickAddOne && quickAllowed}
+								<button
+									type="button"
+									onclick={() => onQuickAddOne(prod)}
+									class="mt-2 inline-flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-primary/30 bg-primary/10 text-xs font-bold text-primary transition-colors hover:bg-primary hover:text-primary-foreground active:scale-95 cursor-pointer"
+								>
+									<Plus class="size-3.5" />
+									<span>1 rápido</span>
+								</button>
+							{/if}
+
+							<button
+								type="button"
 								title="Fijar como atajo"
-								onclick={(e) => {
-									e.stopPropagation();
-									onToggleShortcut(prod);
-								}}
-								onkeydown={(e) => {
-									if (e.key === 'Enter' || e.key === ' ') {
-										e.stopPropagation();
-										onToggleShortcut(prod);
-									}
-								}}
-								class="absolute right-2 top-2 rounded p-1 text-muted-foreground hover:text-amber-500 cursor-pointer z-10 transition-colors"
+								aria-label="Fijar como atajo"
+								onclick={() => onToggleShortcut(prod)}
+								class="absolute right-1.5 top-1.5 rounded-lg p-1.5 text-muted-foreground hover:text-amber-500 cursor-pointer z-10 transition-colors"
 							>
 								<Star class="size-3.5" />
-							</span>
-						</button>
+							</button>
+						</div>
 					{/each}
 				</div>
 			</div>

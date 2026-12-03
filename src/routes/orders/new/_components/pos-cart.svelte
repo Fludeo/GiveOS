@@ -158,18 +158,18 @@
 								{line.productName}
 							</h5>
 							{#if line.fulfillmentType === 'immediate'}
-								<span class="rounded bg-emerald-500/10 px-1.5 py-0.2 text-[10px] font-bold text-emerald-700">
+								<span class="rounded bg-emerald-500/15 px-1.5 py-0.2 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
 									Venta
 								</span>
 							{:else}
-								<span class="rounded bg-amber-500/10 px-1.5 py-0.2 text-[10px] font-bold text-amber-700">
+								<span class="rounded bg-amber-500/15 px-1.5 py-0.2 text-[10px] font-bold text-amber-700 dark:text-amber-300">
 									Encargo
 								</span>
 							{/if}
 						</div>
 
 						{#if line.notes}
-							<div class="mt-1 flex items-start gap-1 rounded bg-amber-500/10 px-2 py-1 text-[11px] text-amber-900">
+							<div class="mt-1 flex items-start gap-1 rounded bg-amber-500/15 px-2 py-1 text-[11px] text-amber-900 dark:text-amber-200">
 								<span class="font-semibold shrink-0">Nota:</span>
 								<span class="italic font-medium">{line.notes}</span>
 							</div>
@@ -177,7 +177,7 @@
 
 						{#if line.fulfillmentType === 'preorder' && line.deliveryDate}
 							<div class="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground font-mono">
-								<Calendar class="size-3 text-amber-600" />
+								<Calendar class="size-3 text-amber-600 dark:text-amber-400" />
 								<span>Entrega: {formatDateTime(line.deliveryDate)}</span>
 							</div>
 						{/if}
@@ -188,19 +188,20 @@
 					</span>
 				</div>
 
-				<!-- Controles de Cantidad y Eliminar -->
-				<div class="flex items-center justify-between border-t border-border/50 pt-2">
+				<!-- Controles de Cantidad y Eliminar (Área táctil cómoda en mobile) -->
+				<div class="flex items-center justify-between border-t border-border/50 pt-2.5">
 					<div class="flex items-center">
 						<Button
 							type="button"
 							variant="outline"
 							size="icon"
 							onclick={() => onChangeLineQuantity(idx, -1)}
-							class="size-6 rounded-r-none border-r-0 p-0 text-foreground cursor-pointer"
+							aria-label="Restar 1 unidad"
+							class="size-9 sm:size-8 rounded-r-none border-r-0 p-0 text-foreground cursor-pointer"
 						>
-							<Minus class="size-2.5" />
+							<Minus class="size-3.5" />
 						</Button>
-						<span class="flex h-6 w-7 items-center justify-center border border-input bg-background font-mono text-[11px] font-bold">
+						<span class="flex h-9 sm:h-8 min-w-10 items-center justify-center border border-input bg-background px-2 font-mono text-xs font-bold">
 							{line.quantity}
 						</span>
 						<Button
@@ -208,9 +209,10 @@
 							variant="outline"
 							size="icon"
 							onclick={() => onChangeLineQuantity(idx, 1)}
-							class="size-6 rounded-l-none border-l-0 p-0 text-foreground cursor-pointer"
+							aria-label="Sumar 1 unidad"
+							class="size-9 sm:size-8 rounded-l-none border-l-0 p-0 text-foreground cursor-pointer"
 						>
-							<Plus class="size-2.5" />
+							<Plus class="size-3.5" />
 						</Button>
 					</div>
 
@@ -218,10 +220,11 @@
 						type="button"
 						variant="ghost"
 						size="icon"
-						class="size-6 text-muted-foreground hover:text-destructive cursor-pointer"
+						aria-label="Quitar producto de la orden"
+						class="size-9 sm:size-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
 						onclick={() => onRemoveLine(idx)}
 					>
-						<Trash2 class="size-3.5" />
+						<Trash2 class="size-4" />
 					</Button>
 				</div>
 			</div>
@@ -239,7 +242,7 @@
 		id="pos-customer"
 		bind:value={draftCustomerName}
 		placeholder="Cliente Mostrador o Nombre"
-		class="h-9 text-xs"
+		class="h-10 sm:h-9 text-base sm:text-sm"
 	/>
 </div>
 
@@ -367,11 +370,12 @@
 				<div class="relative">
 					<Input
 						type="number"
+						inputmode="decimal"
 						step="100"
 						min={draftImmediateAmount}
 						max={draftTotalAmount}
 						bind:value={draftPaidAmount}
-						class="h-8 font-mono text-xs font-bold"
+						class="h-10 sm:h-9 font-mono text-base sm:text-sm font-bold"
 					/>
 				</div>
 			</div>
@@ -411,7 +415,7 @@
 			id="pos-transaction"
 			bind:value={draftTransactionId}
 			placeholder="Ej. TRANS-12345, Ticket #, etc."
-			class="h-8 text-xs font-mono"
+			class="h-10 sm:h-9 text-base sm:text-xs font-mono"
 		/>
 	</div>
 
@@ -434,8 +438,12 @@
 	</div>
 </div>
 
-<!-- Totales y Confirmación Final -->
-<div class="border-t border-border pt-4 space-y-3">
+<!-- Totales y Confirmación Final (Sticky en Drawer Mobile) -->
+<div
+	class="border-t border-border pt-3.5 space-y-3 {isMobileDrawer
+		? 'sticky bottom-0 -mx-5 bg-card/95 px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur-md shadow-[0_-4px_16px_-4px_rgba(0,0,0,0.1)]'
+		: 'pt-4'}"
+>
 	<div class="flex items-center justify-between">
 		<span class="text-xs text-muted-foreground">Total de la Orden</span>
 		<span class="font-mono text-xl font-bold text-foreground">
@@ -451,9 +459,9 @@
 	>
 		<Check class="size-5" />
 		{#if draftCreateAsUnconfirmed}
-			<span>Guardar Pedido Por Confirmar ({formatCurrency(draftTotalAmount)})</span>
+			<span>Guardar Por Confirmar ({formatCurrency(draftTotalAmount)})</span>
 		{:else}
-			<span>Confirmar y Emitir Orden ({formatCurrency(draftTotalAmount)})</span>
+			<span>Confirmar Orden ({formatCurrency(draftTotalAmount)})</span>
 		{/if}
 	</Button>
 </div>

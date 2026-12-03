@@ -8,6 +8,7 @@
 	import ShoppingBag from '@lucide/svelte/icons/shopping-bag';
 	import TrendingUp from '@lucide/svelte/icons/trending-up';
 	import Calendar from '@lucide/svelte/icons/calendar';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { formatCurrency, calculateOrderCost, calculateOrderProfit } from '../utils';
 
 	interface Props {
@@ -18,6 +19,7 @@
 	let { orders, salesProducts = [] }: Props = $props();
 
 	let selectedPeriod = $state<string>('current');
+	let mobileExpanded = $state(false);
 
 	const now = new Date();
 	const currentYear = now.getFullYear();
@@ -92,6 +94,39 @@
 </script>
 
 <div class="space-y-3">
+	<!-- Mobile (< md): Barra resumen compacta de 1 línea para ver pedidos sin scrollear -->
+	<button
+		type="button"
+		onclick={() => (mobileExpanded = !mobileExpanded)}
+		aria-expanded={mobileExpanded}
+		class="flex w-full items-center justify-between gap-2 rounded-2xl border border-border bg-card px-3.5 py-2.5 text-left shadow-2xs transition-colors hover:bg-muted/30 cursor-pointer md:hidden"
+	>
+		<div class="flex min-w-0 items-center gap-3 text-xs">
+			<div class="flex items-center gap-1.5 min-w-0">
+				<TrendingUp class="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+				<span class="font-mono font-bold text-foreground truncate">{formatCurrency(totalProfit)}</span>
+			</div>
+			<span class="text-border">·</span>
+			<div class="flex items-center gap-1 min-w-0">
+				<span class="text-muted-foreground">Cobrar:</span>
+				<span
+					class="font-mono font-bold truncate {totalPendingCollection > 0
+						? 'text-amber-600 dark:text-amber-400'
+						: 'text-foreground'}"
+				>
+					{formatCurrency(totalPendingCollection)}
+				</span>
+			</div>
+		</div>
+
+		<span class="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">
+			<span>{mobileExpanded ? 'Ocultar' : 'Métricas'}</span>
+			<ChevronDown class="size-3.5 transition-transform duration-200 {mobileExpanded ? 'rotate-180' : ''}" />
+		</span>
+	</button>
+
+	<!-- Contenido completo de KPIs (siempre visible en md+, colapsable en mobile) -->
+	<div class="{mobileExpanded ? 'space-y-3' : 'hidden md:block md:space-y-3'}">
 	<!-- Barra superior con selector de período / mes -->
 	<div class="flex flex-wrap items-center justify-between gap-3 px-1">
 		<div class="flex items-center gap-2">
@@ -239,5 +274,6 @@
 				{totalPendingCollection > 0 ? 'Pagos pendientes' : 'Cuentas al día'}
 			</p>
 		</div>
+	</div>
 	</div>
 </div>

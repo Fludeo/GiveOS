@@ -209,7 +209,7 @@
 			<div class="flex items-center gap-2">
 				{#if availableStock > 0}
 					<span
-						class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-700"
+						class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300"
 					>
 						Stock: {availableStock} u
 					</span>
@@ -273,21 +273,21 @@
 		</div>
 
 		{#if autoPriceCalculation.appliedTier}
-			<div class="flex items-center justify-between rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-900 shadow-2xs">
+			<div class="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-900 dark:text-emerald-200 shadow-2xs">
 				<div class="flex items-center gap-2">
-					<Sparkles class="size-4 text-emerald-600 shrink-0" />
+					<Sparkles class="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
 					<div>
 						<p class="font-bold">
-							¡Escala por Volumen Aplicada Automáticamente! ({autoPriceCalculation.discountPct}% de descuento)
+							¡Escala por Volumen Aplicada! ({autoPriceCalculation.discountPct}% de descuento)
 						</p>
-						<p class="text-[11px] text-emerald-700">
-							Por llevar {itemConfigQuantity} unidades (escala configurada a partir de {autoPriceCalculation.appliedTier.minQuantity}u).
+						<p class="text-[11px] text-emerald-700 dark:text-emerald-300">
+							Por llevar {itemConfigQuantity} unidades (desde {autoPriceCalculation.appliedTier.minQuantity}u).
 						</p>
 					</div>
 				</div>
 				<div class="text-right font-mono font-bold shrink-0">
-					<span class="text-xs text-emerald-700">Ahorro:</span>
-					<span class="text-emerald-800">
+					<span class="text-xs text-emerald-700 dark:text-emerald-300">Ahorro:</span>
+					<span class="text-emerald-800 dark:text-emerald-200">
 						{formatCurrency((product.salePrice - effectiveConfigUnitPrice) * itemConfigQuantity)}
 					</span>
 				</div>
@@ -421,8 +421,8 @@
 			<!-- Detalles de Orden por Encargo -->
 			<div class="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 space-y-4">
 				<div>
-					<h4 class="text-sm font-semibold text-amber-900">
-						Detalles de la Orden por Encargo para {product.name}
+					<h4 class="text-sm font-semibold text-amber-900 dark:text-amber-200">
+						Detalles del Encargo para {product.name}
 					</h4>
 					<p class="text-xs text-muted-foreground mt-0.5">
 						Ingresa la fecha y hora pactada de entrega y cualquier indicación para elaboración.
@@ -453,7 +453,7 @@
 								id="pos-item-delivery-time"
 								bind:value={configDeliveryTimeOnly}
 								onchange={syncDeliveryDateTime}
-								class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
+								class="flex h-11 sm:h-10 w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-base sm:text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
 							>
 								{#each time15Slots as slot}
 									<option value={slot}>{slot} hs</option>
@@ -467,21 +467,21 @@
 						<button
 							type="button"
 							onclick={() => setQuickDeliveryOffset(2)}
-							class="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+							class="rounded-md bg-muted px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
 						>
 							Hoy (+2h)
 						</button>
 						<button
 							type="button"
 							onclick={() => setQuickDeliveryOffset(24)}
-							class="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+							class="rounded-md bg-muted px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
 						>
 							Mañana (+24h)
 						</button>
 						<button
 							type="button"
 							onclick={() => setQuickDeliveryOffset(48)}
-							class="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+							class="rounded-md bg-muted px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
 						>
 							En 48 horas
 						</button>
@@ -494,8 +494,8 @@
 					</Label>
 					<Input
 						bind:value={itemConfigNotes}
-						placeholder="Ej. Dedicatoria: Feliz Cumple Juan, decoración con fresas, sin nueces..."
-						class="h-10 text-sm"
+						placeholder="Ej. Dedicatoria: Feliz Cumple Juan, decoración con fresas..."
+						class="h-11 sm:h-10 text-base sm:text-sm"
 					/>
 				</div>
 
