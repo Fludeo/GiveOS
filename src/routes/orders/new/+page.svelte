@@ -37,7 +37,8 @@
 		}
 	});
 
-	let configuringProduct = $state<(typeof data.salesProducts)[number] | null>(null);
+	let configuringProductId = $state<string | null>(null);
+	let shortcutOverrides = $state<Record<string, boolean>>({});
 
 	let draftLines = $state<DraftOrderLine[]>([]);
 	let draftCustomerName = $state('Cliente Mostrador');
@@ -123,25 +124,69 @@
 		draftLines.reduce((sum, l) => sum + (l.quantity > 0 ? l.quantity : 0) * (l.unitPrice >= 0 ? l.unitPrice : 0), 0)
 	);
 
+	// Mapa de stock reservado por componente (itemId) según las líneas de VENTA INMEDIATA en el carrito
+	const reservedItemStockInCart = $derived.by(() => {
+		const reserved: Record<string, number> = {};
+		const byId = new Map(data.salesProducts.map((p) => [p.id, p]));
+		for (const line of draftLines) {
+			if (line.fulfillmentType !== 'immediate' || line.quantity <= 0) continue;
+			const prod = byId.get(line.salesProductId);
+			if (!prod?.components) continue;
+			for (const comp of prod.components) {
+				if (comp.quantity <= 0 || !comp.itemId) continue;
+				reserved[comp.itemId] = (reserved[comp.itemId] ?? 0) + comp.quantity * line.quantity;
+			}
+		}
+		return reserved;
+	});
+
+	// Productos con stock disponible EN VIVO (descontando lo ya reservado en el carrito, incluso entre combos)
+	const liveSalesProducts = $derived.by(() =>
+		data.salesProducts.map((prod) => ({
+			...prod,
+			isShortcut: shortcutOverrides[prod.id] ?? prod.isShortcut,
+			components: prod.components.map((comp) => ({
+				...comp,
+				item: comp.item
+					? {
+							...comp.item,
+							currentStock: Math.max(
+								0,
+								Number(((comp.item.currentStock ?? 0) - (reservedItemStockInCart[comp.itemId] ?? 0)).toFixed(4))
+							)
+						}
+					: comp.item
+			}))
+		}))
+	);
+
+	const liveProductsById = $derived(new Map(liveSalesProducts.map((p) => [p.id, p])));
+
+	const configuringProduct = $derived(
+		configuringProductId ? (liveProductsById.get(configuringProductId) ?? null) : null
+	);
+
 	function handleSelectProduct(product: (typeof data.salesProducts)[number]) {
-		configuringProduct = product;
+		configuringProductId = product.id;
 	}
 
 	function handleQuickAddOne(product: (typeof data.salesProducts)[number]) {
-		const tracksStock = hasProductStockTracking(product);
-		const availableStock = getProductAvailableStock(product);
+		const liveProduct = liveProductsById.get(product.id) ?? product;
+		const tracksStock = hasProductStockTracking(liveProduct);
+		const remainingStock = getProductAvailableStock(liveProduct);
+
+		if (tracksStock && remainingStock < 1) {
+			toast.info(
+				'Stock máximo en mostrador',
+				`Ya cargaste todo el stock disponible de "${product.name}". Toca la tarjeta para agregarlo por encargo.`
+			);
+			return;
+		}
+
 		const existingIndex = draftLines.findIndex(
 			(l) => l.salesProductId === product.id && l.fulfillmentType === 'immediate' && !l.notes
 		);
 		const nextQty = existingIndex >= 0 ? draftLines[existingIndex].quantity + 1 : 1;
-
-		if (tracksStock && nextQty > availableStock) {
-			toast.info(
-				'Stock máximo en mostrador',
-				`Solo hay ${availableStock} u. disponibles de "${product.name}". Toca la tarjeta para cargarlo por encargo.`
-			);
-			return;
-		}
 
 		const priceCalc = calculateEffectiveUnitPrice(
 			product.salePrice,
@@ -171,11 +216,18 @@
 			];
 		}
 
-		toast.success(`+1 ${product.name}`, `Total en orden: ${formatCurrency(draftLines.reduce((s, l) => s + l.quantity * l.unitPrice, 0))}`);
+		toast.success(
+			`+1 ${product.name}`,
+			`Total en orden: ${formatCurrency(draftLines.reduce((s, l) => s + l.quantity * l.unitPrice, 0))}`
+		);
 	}
 
 	async function handleToggleShortcut(product: (typeof data.salesProducts)[number]) {
-		product.isShortcut = !product.isShortcut;
+		const currentVal = shortcutOverrides[product.id] ?? product.isShortcut;
+		shortcutOverrides = {
+			...shortcutOverrides,
+			[product.id]: !currentVal
+		};
 		const formEl = new FormData();
 		formEl.set('productId', product.id);
 		formEl.set('businessId', data.activeBusiness.id);
@@ -187,14 +239,46 @@
 	}
 
 	function handleAddImmediate(line: Omit<DraftOrderLine, 'key'>) {
-		draftLines = [
-			...draftLines,
-			{
-				...line,
-				key: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+		const liveProduct = liveProductsById.get(line.salesProductId);
+		if (liveProduct && hasProductStockTracking(liveProduct)) {
+			const remainingStock = getProductAvailableStock(liveProduct);
+			if (line.quantity > remainingStock) {
+				toast.info(
+					'Stock insuficiente en mostrador',
+					`Solo quedan ${remainingStock} u. disponibles de "${line.productName}" fuera del carrito.`
+				);
+				return;
 			}
-		];
-		configuringProduct = null;
+		}
+
+		const existingIndex = draftLines.findIndex(
+			(l) =>
+				l.salesProductId === line.salesProductId &&
+				l.fulfillmentType === 'immediate' &&
+				!l.notes &&
+				!line.notes
+		);
+
+		if (existingIndex >= 0 && liveProduct) {
+			const nextQty = Number((draftLines[existingIndex].quantity + line.quantity).toFixed(2));
+			const priceCalc = calculateEffectiveUnitPrice(
+				liveProduct.salePrice,
+				nextQty,
+				liveProduct.pricingTiers ?? []
+			);
+			draftLines = draftLines.map((l, idx) =>
+				idx === existingIndex ? { ...l, quantity: nextQty, unitPrice: priceCalc.unitPrice } : l
+			);
+		} else {
+			draftLines = [
+				...draftLines,
+				{
+					...line,
+					key: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+				}
+			];
+		}
+		configuringProductId = null;
 	}
 
 	function handleAddPreorder(line: Omit<DraftOrderLine, 'key'>) {
@@ -208,13 +292,42 @@
 				key: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
 			}
 		];
-		configuringProduct = null;
+		configuringProductId = null;
+	}
+
+	function canIncrementLine(index: number): boolean {
+		const line = draftLines[index];
+		if (!line) return false;
+		if (line.fulfillmentType !== 'immediate') return true;
+		const liveProduct = liveProductsById.get(line.salesProductId);
+		if (!liveProduct || !hasProductStockTracking(liveProduct)) return true;
+		return getProductAvailableStock(liveProduct) >= 1;
 	}
 
 	function handleChangeLineQuantity(index: number, delta: number) {
-		const current = draftLines[index].quantity;
-		const next = Math.max(1, Number((current + delta).toFixed(2)));
-		draftLines = draftLines.map((l, idx) => (idx === index ? { ...l, quantity: next } : l));
+		const line = draftLines[index];
+		if (!line) return;
+
+		const liveProduct = liveProductsById.get(line.salesProductId);
+		if (delta > 0 && line.fulfillmentType === 'immediate' && liveProduct && hasProductStockTracking(liveProduct)) {
+			const remainingStock = getProductAvailableStock(liveProduct);
+			if (delta > remainingStock) {
+				toast.info(
+					'Stock máximo alcanzado',
+					`No hay más unidades disponibles de "${line.productName}" en mostrador. Puedes sumar más como encargo.`
+				);
+				return;
+			}
+		}
+
+		const next = Math.max(1, Number((line.quantity + delta).toFixed(2)));
+		const nextUnitPrice = liveProduct
+			? calculateEffectiveUnitPrice(liveProduct.salePrice, next, liveProduct.pricingTiers ?? []).unitPrice
+			: line.unitPrice;
+
+		draftLines = draftLines.map((l, idx) =>
+			idx === index ? { ...l, quantity: next, unitPrice: nextUnitPrice } : l
+		);
 	}
 
 	function handleRemoveLine(index: number) {
@@ -279,11 +392,11 @@
 						defaultDeliveryDate={draftDeliveryDate}
 						onAddImmediate={handleAddImmediate}
 						onAddPreorder={handleAddPreorder}
-						onCancel={() => (configuringProduct = null)}
+						onCancel={() => (configuringProductId = null)}
 					/>
 				{:else}
 					<PosCatalog
-						salesProducts={data.salesProducts}
+						salesProducts={liveSalesProducts}
 						onSelectProduct={handleSelectProduct}
 						onQuickAddOne={handleQuickAddOne}
 						onToggleShortcut={handleToggleShortcut}
@@ -325,6 +438,7 @@
 						bind:draftCreateAsUnconfirmed
 						isSubmitting={$delayed}
 						isMobileDrawer={false}
+						{canIncrementLine}
 						onChangeLineQuantity={handleChangeLineQuantity}
 						onRemoveLine={handleRemoveLine}
 						onClearCart={handleClearOrder}
@@ -434,6 +548,7 @@
 								bind:draftCreateAsUnconfirmed
 								isSubmitting={$delayed}
 								isMobileDrawer={true}
+								{canIncrementLine}
 								onChangeLineQuantity={handleChangeLineQuantity}
 								onRemoveLine={handleRemoveLine}
 								onClearCart={handleClearOrder}

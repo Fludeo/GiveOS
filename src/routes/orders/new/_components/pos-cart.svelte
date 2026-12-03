@@ -24,6 +24,7 @@
 		draftCreateAsUnconfirmed = $bindable(),
 		isSubmitting = false,
 		isMobileDrawer = false,
+		canIncrementLine,
 		onChangeLineQuantity,
 		onRemoveLine,
 		onClearCart
@@ -39,6 +40,7 @@
 		draftCreateAsUnconfirmed: boolean;
 		isSubmitting?: boolean;
 		isMobileDrawer?: boolean;
+		canIncrementLine?: (index: number) => boolean;
 		onChangeLineQuantity: (index: number, delta: number) => void;
 		onRemoveLine: (index: number) => void;
 		onClearCart?: () => void;
@@ -208,9 +210,11 @@
 							type="button"
 							variant="outline"
 							size="icon"
+							disabled={canIncrementLine ? !canIncrementLine(idx) : false}
 							onclick={() => onChangeLineQuantity(idx, 1)}
 							aria-label="Sumar 1 unidad"
-							class="size-9 sm:size-8 rounded-l-none border-l-0 p-0 text-foreground cursor-pointer"
+							title={canIncrementLine && !canIncrementLine(idx) ? 'Stock máximo en mostrador alcanzado' : 'Sumar 1 unidad'}
+							class="size-9 sm:size-8 rounded-l-none border-l-0 p-0 text-foreground cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
 						>
 							<Plus class="size-3.5" />
 						</Button>
