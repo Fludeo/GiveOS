@@ -9,6 +9,7 @@
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Check from '@lucide/svelte/icons/check';
 	import Package from '@lucide/svelte/icons/package';
+	import X from '@lucide/svelte/icons/x';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -20,6 +21,7 @@
 
 	let searchQuery = $state('');
 	let copied = $state(false);
+	let showScheduleModal = $state(false);
 
 	const currency = $derived(data.store.currencySymbol || '$');
 
@@ -194,7 +196,7 @@
 					</Button>
 				{/if}
 
-				<Button type="button" variant="outline" onclick={handleShare} class="w-full sm:w-auto gap-2">
+				<Button type="button" variant="outline" onclick={handleShare} class="flex-1 sm:flex-initial gap-2">
 					{#if copied}
 						<Check class="size-4" />
 						<span>Enlace copiado</span>
@@ -203,6 +205,18 @@
 						<span>Compartir tienda</span>
 					{/if}
 				</Button>
+
+				{#if data.schedule.length > 0}
+					<Button
+						type="button"
+						variant="outline"
+						onclick={() => (showScheduleModal = true)}
+						class="flex-1 sm:flex-initial gap-2"
+					>
+						<Clock class="size-4" />
+						<span>Horarios</span>
+					</Button>
+				{/if}
 			</div>
 		</section>
 
@@ -318,50 +332,6 @@
 			{/if}
 		</section>
 
-		<!-- Horarios de Atención -->
-		{#if data.schedule.length > 0}
-			<section class="space-y-3">
-				<div class="flex items-center gap-2">
-					<Clock class="size-5 text-primary" />
-					<h2 class="text-lg font-bold tracking-tight sm:text-xl">Horarios de atención</h2>
-				</div>
-
-				<Card>
-					<CardContent class="divide-y divide-border p-0">
-						{#each data.schedule as day (day.day)}
-							{@const isToday = day.day === data.openStatus.todayKey}
-							<div
-								class="flex items-center justify-between gap-4 px-5 py-3 text-sm {isToday
-									? 'bg-primary/5 font-semibold'
-									: ''}"
-							>
-								<div class="flex items-center gap-2">
-									<span class={day.enabled ? 'text-foreground' : 'text-muted-foreground'}>
-										{day.label}
-									</span>
-									{#if isToday}
-										<Badge variant="secondary" class="px-1.5 py-0 text-[10px]">Hoy</Badge>
-									{/if}
-								</div>
-
-								{#if day.enabled && day.blocks.length > 0}
-									<div class="flex flex-wrap justify-end gap-2 font-mono text-xs text-foreground">
-										{#each day.blocks as block, idx (idx)}
-											<span class="rounded-md bg-muted/60 px-2 py-0.5">
-												{block.open} – {block.close}
-											</span>
-										{/each}
-									</div>
-								{:else}
-									<span class="text-xs italic text-muted-foreground">Cerrado</span>
-								{/if}
-							</div>
-						{/each}
-					</CardContent>
-				</Card>
-			</section>
-		{/if}
-
 		<!-- Footer discreto -->
 		<footer class="border-t border-border/60 pt-6 text-center text-xs text-muted-foreground">
 			<p>
@@ -377,6 +347,104 @@
 			</p>
 		</footer>
 	</main>
+
+	<!-- Modal de Horarios de Atención -->
+	{#if showScheduleModal && data.schedule.length > 0}
+		<div
+			class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby="store-schedule-modal-title"
+		>
+			<button
+				type="button"
+				class="fixed inset-0 cursor-default"
+				aria-label="Cerrar horarios"
+				onclick={() => (showScheduleModal = false)}
+			></button>
+
+			<div
+				class="relative z-10 w-full max-w-full sm:max-w-md max-h-[90vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl pb-[env(safe-area-inset-bottom)] sm:pb-0"
+			>
+				<div class="flex items-start justify-between gap-4 border-b border-border p-5">
+					<div class="space-y-1.5">
+						<div class="flex items-center gap-2">
+							{#if data.openStatus.isOpen}
+								<Badge variant="secondary" class="gap-1.5 text-[11px] font-medium">
+									<span class="size-2 rounded-full bg-primary animate-pulse"></span>
+									<span>
+										Abierto ahora
+										{#if data.openStatus.activeBlock?.close}
+											· hasta {data.openStatus.activeBlock.close}
+										{/if}
+									</span>
+								</Badge>
+							{:else}
+								<Badge variant="outline" class="gap-1.5 text-[11px] text-muted-foreground">
+									<Clock class="size-3" />
+									<span>Cerrado ahora</span>
+								</Badge>
+							{/if}
+						</div>
+						<h2 id="store-schedule-modal-title" class="text-lg font-bold text-foreground">
+							Horarios de atención
+						</h2>
+					</div>
+
+					<Button
+						type="button"
+						size="icon"
+						variant="ghost"
+						class="size-8 text-muted-foreground hover:text-foreground"
+						onclick={() => (showScheduleModal = false)}
+						aria-label="Cerrar"
+					>
+						<X class="size-4" />
+					</Button>
+				</div>
+
+				<div class="overflow-y-auto p-5">
+					<div class="divide-y divide-border rounded-xl border border-border bg-background">
+						{#each data.schedule as day (day.day)}
+							{@const isToday = day.day === data.openStatus.todayKey}
+							<div
+								class="flex items-center justify-between gap-4 px-4 py-3 text-sm {isToday
+									? 'bg-primary/5 font-semibold'
+									: ''}"
+							>
+								<div class="flex items-center gap-2">
+									<span class={day.enabled ? 'text-foreground' : 'text-muted-foreground'}>
+										{day.label}
+									</span>
+									{#if isToday}
+										<Badge variant="secondary" class="px-1.5 py-0 text-[10px]">Hoy</Badge>
+									{/if}
+								</div>
+
+								{#if day.enabled && day.blocks.length > 0}
+									<div class="flex flex-wrap justify-end gap-1.5 font-mono text-xs text-foreground">
+										{#each day.blocks as block, idx (idx)}
+											<span class="rounded-md bg-muted/60 px-2 py-0.5">
+												{block.open} – {block.close}
+											</span>
+										{/each}
+									</div>
+								{:else}
+									<span class="text-xs italic text-muted-foreground">Cerrado</span>
+								{/if}
+							</div>
+						{/each}
+					</div>
+				</div>
+
+				<div class="flex justify-end border-t border-border bg-muted/20 px-5 py-3">
+					<Button type="button" size="sm" onclick={() => (showScheduleModal = false)}>
+						Cerrar
+					</Button>
+				</div>
+			</div>
+		</div>
+	{/if}
 
 	<!-- Barra flotante inferior solo en mobile para conversión rápida -->
 	{#if mainWhatsAppUrl}
