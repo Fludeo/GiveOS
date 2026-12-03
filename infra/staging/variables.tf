@@ -121,3 +121,22 @@ variable "enable_chat_test" {
   description = "Habilitar /chat-test en staging"
   default     = true
 }
+
+variable "vapid_public_key" {
+  type        = string
+  description = "Clave pública VAPID para Web Push en staging"
+  default     = ""
+}
+
+variable "vapid_private_key" {
+  type        = string
+  description = "Clave privada VAPID para Web Push en staging"
+  sensitive   = true
+  default     = ""
+}
+
+variable "vapid_subject" {
+  type        = string
+  description = "Contacto VAPID (mailto:...)"
+  default     = "mailto:hola@giveo.net"
+}

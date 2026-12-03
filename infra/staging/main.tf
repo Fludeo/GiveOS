@@ -25,4 +25,8 @@ module "staging_app" {
   zernio_api_key        = var.zernio_api_key
   zernio_webhook_secret = var.zernio_webhook_secret
   enable_chat_test      = var.enable_chat_test
+
+  vapid_public_key  = var.vapid_public_key
+  vapid_private_key = var.vapid_private_key
+  vapid_subject     = var.vapid_subject
 }

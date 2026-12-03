@@ -65,6 +65,9 @@ resource "coolify_envs_bulk" "envs" {
     },
     var.gemini_api_key != "" ? { GEMINI_API_KEY = var.gemini_api_key } : {},
     var.zernio_api_key != "" ? { ZERNIO_API_KEY = var.zernio_api_key } : {},
-    var.zernio_webhook_secret != "" ? { ZERNIO_WEBHOOK_SECRET = var.zernio_webhook_secret } : {}
+    var.zernio_webhook_secret != "" ? { ZERNIO_WEBHOOK_SECRET = var.zernio_webhook_secret } : {},
+    var.vapid_public_key != "" ? { VAPID_PUBLIC_KEY = var.vapid_public_key } : {},
+    var.vapid_private_key != "" ? { VAPID_PRIVATE_KEY = var.vapid_private_key } : {},
+    var.vapid_subject != "" ? { VAPID_SUBJECT = var.vapid_subject } : {}
   )
 }
