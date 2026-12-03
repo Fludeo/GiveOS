@@ -30,6 +30,8 @@
 	import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
 	import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import Ellipsis from '@lucide/svelte/icons/ellipsis';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { toast } from '#lib/components/ui/toast';
 	import { draftOrderStore } from '#lib/features/orders/ui/draft-order.svelte';
@@ -69,6 +71,7 @@
 
 	let showScheduleModal = $state(false);
 	let showSignOutModal = $state(false);
+	let showMobileMoreMenu = $state(false);
 	let isSigningOut = $state(false);
 	let isCollapsed = $state(false);
 	let liveUnconfirmedCount = $state(0);
@@ -221,8 +224,21 @@
 		}
 	]);
 
-	const leftDockItems = $derived(navItems.slice(0, 2));
-	const rightDockItems = $derived([navItems[2], navItems[navItems.length - 1]]);
+	const mobileMoreItems = $derived([
+		navItems[0], // Dashboard / Inicio
+		navItems[3], // Inventario y Recetas
+		navItems[4], // Asistente & MCP
+		navItems[5] // Configuración
+	]);
+
+	const isMoreMenuSectionActive = $derived(
+		currentSection === 'dashboard' ||
+			currentSection === 'inventory' ||
+			currentSection === 'assistant' ||
+			currentSection === 'settings' ||
+			currentSection === 'integrations' ||
+			currentSection === 'recipes'
+	);
 </script>
 
 <div class="flex h-screen h-dvh w-full overflow-hidden bg-muted/20">
@@ -475,75 +491,10 @@
 		</div>
 	</aside>
 
-	<!-- Contenedor Derecho: Barra móvil + Encabezado de sección + Contenido -->
+	<!-- Contenedor Derecho: Encabezado de sección + Contenido (sin navbar superior en mobile) -->
 	<div class="flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
-		<!-- Barra superior compacta para pantallas móviles (< lg) -->
-		<div
-			class="shrink-0 flex items-center justify-between gap-2 border-b border-border bg-background px-4 py-2.5 sm:px-6 lg:hidden"
-		>
-			<div class="flex min-w-0 items-center gap-2.5">
-				<div
-					class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground shadow-2xs"
-				>
-					<ScanFace class="size-5.5" />
-				</div>
-				<span class="truncate text-sm font-bold text-foreground max-w-[140px] sm:max-w-[240px]">
-					{activeBusiness.name}
-				</span>
-				<button
-					type="button"
-					onclick={() => (showScheduleModal = true)}
-					class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-muted"
-					title="Ver horarios de atención"
-				>
-					<span
-						class="size-2 rounded-full {openStatus.isOpen ? 'bg-emerald-500' : 'bg-red-500'}"
-					></span>
-					<span>{openStatus.isOpen ? 'Abierto' : 'Cerrado'}</span>
-				</button>
-			</div>
-
-			<div class="flex shrink-0 items-center gap-1.5">
-				<Button
-					href="/orders?tab=loop"
-					size="sm"
-					class="h-7 gap-1 px-2.5 text-xs font-semibold shadow-2xs cursor-pointer {isLoopRoute ? 'bg-tertiary text-tertiary-foreground hover:bg-tertiary/90' : 'bg-secondary text-secondary-foreground hover:bg-secondary/90'}"
-					title="Ir al Modo Loop Operativo"
-				>
-					<Repeat class="size-3.5" />
-					<span>Loop</span>
-				</Button>
-				<ThemeToggle />
-				<Button
-					href="/settings"
-					variant="ghost"
-					size="icon"
-					class="size-8 text-muted-foreground hover:text-foreground cursor-pointer"
-					title="Configuración"
-				>
-					<Settings class="size-4" />
-				</Button>
-				<div
-					class="flex size-7 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary"
-					title="{user.name} ({user.email})"
-				>
-					{user.name.charAt(0).toUpperCase()}
-				</div>
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					class="size-8 text-muted-foreground hover:text-destructive cursor-pointer"
-					title="Cerrar sesión"
-					onclick={() => (showSignOutModal = true)}
-				>
-					<LogOut class="size-4" />
-				</Button>
-			</div>
-		</div>
-
 		<!-- Encabezado superior de la sección activa -->
-		<header class="shrink-0 border-b border-border bg-background">
+		<header class="shrink-0 border-b border-border bg-background pt-[env(safe-area-inset-top)]">
 			<div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6 sm:py-4 lg:px-8">
 				<div class="space-y-1 min-w-0">
 					<div class="flex flex-wrap items-center gap-2">
@@ -576,29 +527,97 @@
 
 	<!-- Bottom Dock de Navegación Mobile (< lg): oculto en Modo Loop -->
 	{#if !isLoopRoute}
+		{@const ordersActive = currentSection === 'orders' && !isNewOrderRoute && !isLoopRoute}
+		{@const messagesActive = currentSection === 'messages'}
 		<nav
 			aria-label="Navegación principal móvil"
 			class="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_-4px_rgba(0,0,0,0.08)] lg:hidden"
 		>
 			<div class="mx-auto grid h-16 max-w-lg grid-cols-5 items-center px-2">
-			<!-- 2 Ítems Izquierdos (Inicio, Órdenes) -->
-			{#each leftDockItems as item (item.id)}
-				{@const Icon = item.icon}
-				{@const active =
-					currentSection === item.id && !(item.id === 'orders' && isNewOrderRoute)}
+				<!-- 1. Órdenes -->
 				<a
-					href={item.href}
-					class="group flex flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {active
+					href="/orders"
+					class="group flex flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {ordersActive
 						? 'text-primary'
 						: 'text-muted-foreground hover:text-foreground'}"
 				>
 					<div
-						class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {active
+						class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {ordersActive
 							? 'bg-primary/12 text-primary'
 							: 'group-hover:bg-muted/60'}"
 					>
-						<Icon class="size-4.5 shrink-0" />
-						{#if item.id === 'messages' && liveUnconfirmedCount > 0}
+						<ShoppingBag class="size-4.5 shrink-0" />
+					</div>
+					<span class="text-[10px] leading-none {ordersActive ? 'font-bold' : 'font-medium'}">
+						Órdenes
+					</span>
+				</a>
+
+				<!-- 2. Modo Loop -->
+				<a
+					href="/orders?tab=loop"
+					class="group flex flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {isLoopRoute
+						? 'text-primary'
+						: 'text-muted-foreground hover:text-foreground'}"
+				>
+					<div
+						class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {isLoopRoute
+							? 'bg-primary/12 text-primary'
+							: 'group-hover:bg-muted/60'}"
+					>
+						<Repeat class="size-4.5 shrink-0" />
+					</div>
+					<span class="text-[10px] leading-none {isLoopRoute ? 'font-bold' : 'font-medium'}">
+						Loop
+					</span>
+				</a>
+
+				<!-- 3. Botón Central Destacado: Nueva Orden / Continuar Orden -->
+				<div class="flex flex-col items-center justify-center">
+					<a
+						href="/orders/new"
+						aria-label="Nueva Orden"
+						title={draftOrderCount > 0 ? `Continuar Orden (${draftOrderCount} prod.)` : 'Nueva Orden'}
+						class="group relative -mt-6 flex flex-col items-center justify-center focus-visible:outline-none"
+					>
+						<div
+							class="relative flex size-13 items-center justify-center rounded-2xl shadow-lg ring-4 ring-background transition-all duration-150 group-active:scale-95 {isNewOrderRoute
+								? 'bg-primary text-primary-foreground shadow-primary/30'
+								: 'bg-tertiary text-tertiary-foreground hover:brightness-95'}"
+						>
+							<ShoppingCart class="size-5.5 stroke-[2.25]" />
+							{#if draftOrderCount > 0}
+								<span
+									class="absolute -top-1.5 -right-1.5 flex size-5.5 items-center justify-center rounded-full bg-primary text-primary-foreground text-[11px] font-bold shadow-md ring-2 ring-background animate-in zoom-in"
+								>
+									{draftOrderCount}
+								</span>
+							{/if}
+						</div>
+						<span
+							class="mt-1 text-[10px] leading-none font-bold tracking-tight {isNewOrderRoute
+								? 'text-primary'
+								: 'text-foreground'}"
+						>
+							{draftOrderCount > 0 ? `Orden (${draftOrderCount})` : 'Nueva Orden'}
+						</span>
+					</a>
+				</div>
+
+				<!-- 4. Mensajes -->
+				<a
+					href="/messages"
+					class="group flex flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {messagesActive
+						? 'text-primary'
+						: 'text-muted-foreground hover:text-foreground'}"
+				>
+					<div
+						class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {messagesActive
+							? 'bg-primary/12 text-primary'
+							: 'group-hover:bg-muted/60'}"
+					>
+						<MessageSquare class="size-4.5 shrink-0" />
+						{#if liveUnconfirmedCount > 0}
 							<span
 								class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
 							>
@@ -606,77 +625,153 @@
 							</span>
 						{/if}
 					</div>
-					<span class="text-[10px] leading-none {active ? 'font-bold' : 'font-medium'}">
-						{item.mobileLabel}
+					<span class="text-[10px] leading-none {messagesActive ? 'font-bold' : 'font-medium'}">
+						Mensajes
 					</span>
 				</a>
-			{/each}
 
-			<!-- Botón Central Destacado: Nueva Orden / Continuar Orden -->
-			<div class="flex flex-col items-center justify-center">
-				<a
-					href="/orders/new"
-					aria-label="Nueva Orden"
-					title={draftOrderCount > 0 ? `Continuar Orden (${draftOrderCount} prod.)` : 'Nueva Orden'}
-					class="group relative -mt-6 flex flex-col items-center justify-center focus-visible:outline-none"
+				<!-- 5. Más opciones (3 puntos) -->
+				<button
+					type="button"
+					onclick={() => (showMobileMoreMenu = true)}
+					aria-label="Más secciones y opciones"
+					aria-expanded={showMobileMoreMenu}
+					class="group flex flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors cursor-pointer {showMobileMoreMenu ||
+					isMoreMenuSectionActive
+						? 'text-primary'
+						: 'text-muted-foreground hover:text-foreground'}"
 				>
 					<div
-						class="relative flex size-13 items-center justify-center rounded-2xl shadow-lg ring-4 ring-background transition-all duration-150 group-active:scale-95 {isNewOrderRoute
-							? 'bg-primary text-primary-foreground shadow-primary/30'
-							: 'bg-tertiary text-tertiary-foreground hover:brightness-95'}"
+						class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {showMobileMoreMenu ||
+						isMoreMenuSectionActive
+							? 'bg-primary/12 text-primary'
+							: 'group-hover:bg-muted/60'}"
 					>
-						<ShoppingCart class="size-5.5 stroke-[2.25]" />
-						{#if draftOrderCount > 0}
-							<span
-								class="absolute -top-1.5 -right-1.5 flex size-5.5 items-center justify-center rounded-full bg-primary text-primary-foreground text-[11px] font-bold shadow-md ring-2 ring-background animate-in zoom-in"
-							>
-								{draftOrderCount}
-							</span>
-						{/if}
+						<Ellipsis class="size-5 shrink-0" />
 					</div>
 					<span
-						class="mt-1 text-[10px] leading-none font-bold tracking-tight {isNewOrderRoute
-							? 'text-primary'
-							: 'text-foreground'}"
+						class="text-[10px] leading-none {showMobileMoreMenu || isMoreMenuSectionActive
+							? 'font-bold'
+							: 'font-medium'}"
 					>
-						{draftOrderCount > 0 ? `Orden (${draftOrderCount})` : 'Nueva Orden'}
+						Más
 					</span>
-				</a>
+				</button>
 			</div>
-
-			<!-- 2 Ítems Derechos (Inventario, Ajustes) -->
-			{#each rightDockItems as item (item.id)}
-				{@const Icon = item.icon}
-				{@const active = currentSection === item.id}
-				<a
-					href={item.href}
-					class="group flex flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {active
-						? 'text-primary'
-						: 'text-muted-foreground hover:text-foreground'}"
-				>
-					<div
-						class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {active
-							? 'bg-primary/12 text-primary'
-							: 'group-hover:bg-muted/60'}"
-					>
-						<Icon class="size-4.5 shrink-0" />
-						{#if item.id === 'messages' && liveUnconfirmedCount > 0}
-							<span
-								class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
-							>
-								{liveUnconfirmedCount > 9 ? '9+' : liveUnconfirmedCount}
-							</span>
-						{/if}
-					</div>
-					<span class="text-[10px] leading-none {active ? 'font-bold' : 'font-medium'}">
-						{item.mobileLabel}
-					</span>
-				</a>
-			{/each}
-		</div>
-	</nav>
+		</nav>
 	{/if}
 </div>
+
+<!-- Hoja inferior (Bottom Sheet) de Más Opciones en Mobile -->
+{#if showMobileMoreMenu}
+	<div
+		class="fixed inset-0 z-50 flex items-end justify-center bg-foreground/40 backdrop-blur-[1px] lg:hidden"
+		role="dialog"
+		aria-modal="true"
+		aria-labelledby="mobile-more-menu-title"
+	>
+		<button
+			type="button"
+			class="fixed inset-0 cursor-default"
+			aria-label="Cerrar menú"
+			onclick={() => (showMobileMoreMenu = false)}
+		></button>
+
+		<div
+			class="relative z-10 w-full max-w-lg overflow-hidden rounded-t-2xl border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-2xl"
+		>
+			<!-- Encabezado con negocio y estado -->
+			<div class="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+				<div class="flex min-w-0 items-center gap-3">
+					<div
+						class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground shadow-2xs"
+					>
+						<ScanFace class="size-5.5" />
+					</div>
+					<div class="min-w-0">
+						<h2 id="mobile-more-menu-title" class="truncate text-sm font-bold text-foreground">
+							{activeBusiness.name}
+						</h2>
+						<button
+							type="button"
+							onclick={() => {
+								showMobileMoreMenu = false;
+								showScheduleModal = true;
+							}}
+							class="mt-0.5 inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+						>
+							<span
+								class="size-2 rounded-full {openStatus.isOpen ? 'bg-emerald-500' : 'bg-red-500'}"
+							></span>
+							<span>{openStatus.isOpen ? 'Abierto ahora' : 'Cerrado'} · Ver horarios</span>
+						</button>
+					</div>
+				</div>
+
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon"
+					class="size-8 text-muted-foreground hover:text-foreground"
+					onclick={() => (showMobileMoreMenu = false)}
+					aria-label="Cerrar menú"
+				>
+					<X class="size-4" />
+				</Button>
+			</div>
+
+			<!-- Secciones adicionales -->
+			<div class="space-y-1 p-3">
+				{#each mobileMoreItems as item (item.id)}
+					{@const Icon = item.icon}
+					{@const active = currentSection === item.id}
+					<a
+						href={item.href}
+						onclick={() => (showMobileMoreMenu = false)}
+						class="flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-sm font-medium transition-colors {active
+							? 'bg-primary/10 text-primary font-semibold'
+							: 'text-foreground hover:bg-muted/60'}"
+					>
+						<div class="flex items-center gap-3">
+							<Icon class="size-4.5 shrink-0 {active ? 'text-primary' : 'text-muted-foreground'}" />
+							<span>{item.label}</span>
+						</div>
+						<ChevronRight class="size-4 text-muted-foreground/60" />
+					</a>
+				{/each}
+			</div>
+
+			<!-- Cuenta y cerrar sesión -->
+			<div class="flex items-center justify-between gap-3 border-t border-border bg-muted/20 px-5 py-3.5">
+				<div class="flex min-w-0 items-center gap-2.5">
+					<div
+						class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary"
+					>
+						{user.name.charAt(0).toUpperCase()}
+					</div>
+					<div class="min-w-0">
+						<p class="truncate text-xs font-semibold text-foreground">{user.name}</p>
+						<p class="truncate text-[11px] text-muted-foreground">{user.email}</p>
+					</div>
+				</div>
+
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					class="gap-1.5 text-xs text-muted-foreground hover:text-destructive cursor-pointer"
+					onclick={() => {
+						showMobileMoreMenu = false;
+						showSignOutModal = true;
+					}}
+				>
+					<LogOut class="size-3.5" />
+					<span>Salir</span>
+				</Button>
+			</div>
+		</div>
+	</div>
+{/if}
 
 <!-- Modal de Horarios de Atención -->
 {#if showScheduleModal}

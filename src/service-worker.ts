@@ -46,7 +46,8 @@ sw.addEventListener('fetch', (event) => {
 		url.pathname.startsWith('/api/') ||
 		url.pathname.startsWith('/login') ||
 		url.pathname.startsWith('/register') ||
-		url.pathname.startsWith('/health-check')
+		url.pathname.startsWith('/health-check') ||
+		url.pathname === '/manifest.webmanifest'
 	) {
 		return;
 	}

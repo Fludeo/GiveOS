@@ -112,6 +112,15 @@
 	--color-ring: var(--ring);
 }
 
+html {
+	background-color: var(--color-background);
+	color-scheme: light;
+}
+
+html.dark {
+	color-scheme: dark;
+}
+
 body {
 	background-color: var(--color-background);
 	color: var(--color-foreground);

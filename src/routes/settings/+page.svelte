@@ -36,6 +36,8 @@
 	import { page } from '$app/state';
 	import Blocks from '@lucide/svelte/icons/blocks';
 	import Globe from '@lucide/svelte/icons/globe';
+	import Palette from '@lucide/svelte/icons/palette';
+	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import WhatsAppSettingsPanel from '#lib/features/integrations/whatsapp/ui/whatsapp-settings-panel.svelte';
 	import SlugField, { type SlugCheckStatus } from '#lib/features/businesses/ui/slug-field.svelte';
 	import PushSettingsCard from '#lib/features/notifications/ui/push-settings-card.svelte';
@@ -598,6 +600,25 @@
 			{/if}
 
 			<PushSettingsCard businessId={data.activeBusiness.id} />
+
+			<!-- Apariencia / Tema Claro y Oscuro -->
+			<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-5 shadow-2xs">
+				<div class="flex items-start gap-3">
+					<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground">
+						<Palette class="size-5" />
+					</div>
+					<div class="space-y-0.5">
+						<h4 class="text-sm font-bold text-foreground">Apariencia</h4>
+						<p class="text-xs text-muted-foreground">
+							Alterna entre modo claro y modo oscuro para toda la aplicación y la barra de la PWA.
+						</p>
+					</div>
+				</div>
+				<div class="flex items-center gap-2 rounded-xl border border-border bg-muted/30 px-2.5 py-1">
+					<span class="text-xs font-medium text-muted-foreground">Tema</span>
+					<ThemeToggle />
+				</div>
+			</div>
 
 			<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-5 shadow-2xs">
 				<div class="flex items-start gap-3">
