@@ -94,6 +94,21 @@ export async function runMigrations() {
 
 						ALTER TABLE "businesses" ADD COLUMN IF NOT EXISTS "slug" text;
 						CREATE UNIQUE INDEX IF NOT EXISTS "businesses_slug_unique" ON "businesses" ("slug");
+
+						CREATE TABLE IF NOT EXISTS "push_subscriptions" (
+							"id" text PRIMARY KEY NOT NULL,
+							"user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+							"endpoint" text NOT NULL,
+							"p256dh" text NOT NULL,
+							"auth" text NOT NULL,
+							"user_agent" text DEFAULT '' NOT NULL,
+							"notify_orders" boolean DEFAULT true NOT NULL,
+							"notify_messages" boolean DEFAULT true NOT NULL,
+							"created_at" timestamp DEFAULT now() NOT NULL,
+							"updated_at" timestamp DEFAULT now() NOT NULL
+						);
+						CREATE INDEX IF NOT EXISTS "push_subscriptions_user_idx" ON "push_subscriptions" ("user_id");
+						CREATE UNIQUE INDEX IF NOT EXISTS "push_subscriptions_endpoint_unique" ON "push_subscriptions" ("endpoint");
 					`)
 					.catch(() => {});
 			}
@@ -124,6 +139,26 @@ export async function runMigrations() {
 				`.catch(() => {});
 				await migrationClient`
 					CREATE UNIQUE INDEX IF NOT EXISTS "businesses_slug_unique" ON "businesses" ("slug");
+				`.catch(() => {});
+				await migrationClient`
+					CREATE TABLE IF NOT EXISTS "push_subscriptions" (
+						"id" text PRIMARY KEY NOT NULL,
+						"user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+						"endpoint" text NOT NULL,
+						"p256dh" text NOT NULL,
+						"auth" text NOT NULL,
+						"user_agent" text DEFAULT '' NOT NULL,
+						"notify_orders" boolean DEFAULT true NOT NULL,
+						"notify_messages" boolean DEFAULT true NOT NULL,
+						"created_at" timestamp DEFAULT now() NOT NULL,
+						"updated_at" timestamp DEFAULT now() NOT NULL
+					);
+				`.catch(() => {});
+				await migrationClient`
+					CREATE INDEX IF NOT EXISTS "push_subscriptions_user_idx" ON "push_subscriptions" ("user_id");
+				`.catch(() => {});
+				await migrationClient`
+					CREATE UNIQUE INDEX IF NOT EXISTS "push_subscriptions_endpoint_unique" ON "push_subscriptions" ("endpoint");
 				`.catch(() => {});
 				const db = drizzlePostgres(migrationClient);
 

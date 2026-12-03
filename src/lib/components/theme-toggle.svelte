@@ -21,6 +21,10 @@
 			document.documentElement.classList.remove('dark');
 			localStorage.setItem('theme', 'light');
 		}
+		const themeColor = isDark ? '#09090b' : '#ffffff';
+		document.querySelectorAll('meta[name="theme-color"]').forEach((el) => {
+			el.setAttribute('content', themeColor);
+		});
 	}
 </script>
 

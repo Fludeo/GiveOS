@@ -27,5 +27,14 @@ export const variables = defineEnvVars({
 	},
 	ENABLE_CHAT_TEST: {
 		schema: (value) => value ?? ''
+	},
+	VAPID_PUBLIC_KEY: {
+		schema: (value) => value ?? ''
+	},
+	VAPID_PRIVATE_KEY: {
+		schema: (value) => value ?? ''
+	},
+	VAPID_SUBJECT: {
+		schema: (value) => value ?? ''
 	}
 });

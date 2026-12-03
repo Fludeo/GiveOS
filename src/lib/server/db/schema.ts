@@ -420,3 +420,35 @@ export const drafts = pgTable(
 		index('drafts_business_status_idx').on(table.businessId, table.status)
 	]
 );
+
+// ==========================================
+// Domain Schema: Web Push Subscriptions (Scoped to User / Device)
+// ==========================================
+
+export const pushSubscriptions = pgTable(
+	'push_subscriptions',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => uuidv7()),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		endpoint: text('endpoint').notNull(),
+		p256dh: text('p256dh').notNull(),
+		auth: text('auth').notNull(),
+		userAgent: text('user_agent').notNull().default(''),
+		notifyOrders: boolean('notify_orders').notNull().default(true),
+		notifyMessages: boolean('notify_messages').notNull().default(true),
+		createdAt: timestamp('created_at', { mode: 'date' })
+			.notNull()
+			.$defaultFn(() => new Date()),
+		updatedAt: timestamp('updated_at', { mode: 'date' })
+			.notNull()
+			.$defaultFn(() => new Date())
+	},
+	(table) => [
+		index('push_subscriptions_user_idx').on(table.userId),
+		uniqueIndex('push_subscriptions_endpoint_unique').on(table.endpoint)
+	]
+);

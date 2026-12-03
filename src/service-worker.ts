@@ -82,3 +82,89 @@ sw.addEventListener('fetch', (event) => {
 
 	event.respondWith(respond());
 });
+
+// ==========================================
+// Web Push Notifications + App Badging API
+// ==========================================
+
+interface PushEventPayload {
+	title?: string;
+	body?: string;
+	url?: string;
+	tag?: string;
+	icon?: string;
+	badge?: string;
+	badgeCount?: number;
+}
+
+sw.addEventListener('push', (event) => {
+	let data: PushEventPayload = {};
+	try {
+		data = event.data ? (event.data.json() as PushEventPayload) : {};
+	} catch {
+		const text = event.data?.text();
+		if (text) {
+			data = { title: 'GiveOS', body: text };
+		}
+	}
+
+	const title = data.title || 'GiveOS';
+	const options: NotificationOptions = {
+		body: data.body || 'Tenés una nueva actualización en tu negocio.',
+		icon: data.icon || '/icon-192.png',
+		badge: data.badge || '/icon-192.png',
+		tag: data.tag || 'giveos-notification',
+		data: {
+			url: data.url || '/orders'
+		}
+	};
+
+	const tasks: Promise<unknown>[] = [sw.registration.showNotification(title, options)];
+
+	// Actualizar el contador numérico en el ícono de la app instalada (iOS PWA / Desktop / Android compatible)
+	if (typeof data.badgeCount === 'number' && 'setAppBadge' in sw.navigator) {
+		const nav = sw.navigator as Navigator & {
+			setAppBadge?: (count?: number) => Promise<void>;
+			clearAppBadge?: () => Promise<void>;
+		};
+		if (data.badgeCount > 0 && nav.setAppBadge) {
+			tasks.push(nav.setAppBadge(data.badgeCount).catch(() => {}));
+		} else if (data.badgeCount <= 0 && nav.clearAppBadge) {
+			tasks.push(nav.clearAppBadge().catch(() => {}));
+		}
+	}
+
+	event.waitUntil(Promise.all(tasks));
+});
+
+sw.addEventListener('notificationclick', (event) => {
+	event.notification.close();
+	const targetUrl =
+		(event.notification.data as { url?: string } | undefined)?.url || '/orders';
+
+	event.waitUntil(
+		(async () => {
+			const absoluteTarget = new URL(targetUrl, sw.location.origin).href;
+			const windowClients = await sw.clients.matchAll({
+				type: 'window',
+				includeUncontrolled: true
+			});
+
+			// Si ya hay una ventana abierta de GiveOS, enfocarla y navegar a la URL de la notificación
+			for (const client of windowClients) {
+				if (client.url.startsWith(sw.location.origin) && 'focus' in client) {
+					await client.focus();
+					if ('navigate' in client && client.url !== absoluteTarget) {
+						await client.navigate(absoluteTarget).catch(() => {});
+					}
+					return;
+				}
+			}
+
+			// Si no había ventana abierta, abrir una nueva
+			if (sw.clients.openWindow) {
+				await sw.clients.openWindow(absoluteTarget);
+			}
+		})()
+	);
+});

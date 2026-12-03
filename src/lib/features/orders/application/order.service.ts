@@ -1,4 +1,5 @@
 import { runInTransaction } from '#lib/server/db/index';
+import { getPushNotificationService } from '#lib/features/notifications/application/push-notification.service';
 import {
 	applyStockConsumption,
 	applyStockRestoration,
@@ -264,7 +265,7 @@ export class OrderService {
 			throw new Error('La orden debe contener al menos un producto.');
 		}
 
-		return runInTransaction(async () => {
+		const created = await runInTransaction(async () => {
 		const [existingOrders, salesProducts, allItems] = await Promise.all([
 			this.orderRepo.findOrdersByBusiness(input.businessId),
 			this.listSalesProducts(input.businessId),
@@ -389,6 +390,17 @@ export class OrderService {
 			preparedLines
 		);
 		});
+
+		if (created.status === 'unconfirmed') {
+			void getPushNotificationService().notifyUnconfirmedOrder({
+				businessId: created.businessId,
+				orderNumber: created.orderNumber,
+				customerName: created.customerName,
+				totalAmount: created.totalAmount
+			});
+		}
+
+		return created;
 	}
 
 	/**

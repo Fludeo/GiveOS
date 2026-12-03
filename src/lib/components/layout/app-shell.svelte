@@ -33,6 +33,7 @@
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { toast } from '#lib/components/ui/toast';
 	import { draftOrderStore } from '#lib/features/orders/ui/draft-order.svelte';
+	import { syncAppIconBadge } from '#lib/features/notifications/ui/push-notifications.svelte';
 
 	let {
 		user,
@@ -76,6 +77,11 @@
 		if (unconfirmedOrdersCount > 0) {
 			liveUnconfirmedCount = unconfirmedOrdersCount;
 		}
+	});
+
+	// Sincronizar el badge numérico del ícono de la PWA instalada cuando cambian las órdenes por confirmar
+	$effect(() => {
+		syncAppIconBadge(liveUnconfirmedCount);
 	});
 
 	// Suscripción SSE global para alertas de atención humana (comprobantes / pedidos por confirmar) en CUALQUIER pestaña

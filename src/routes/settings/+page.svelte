@@ -38,6 +38,7 @@
 	import Globe from '@lucide/svelte/icons/globe';
 	import WhatsAppSettingsPanel from '#lib/features/integrations/whatsapp/ui/whatsapp-settings-panel.svelte';
 	import SlugField, { type SlugCheckStatus } from '#lib/features/businesses/ui/slug-field.svelte';
+	import PushSettingsCard from '#lib/features/notifications/ui/push-settings-card.svelte';
 	import { buildStorefrontUrl, PUBLIC_ROOT_DOMAIN } from '#lib/utils/tenant-host';
 
 	let { data, form: actionForm }: PageProps = $props();
@@ -595,6 +596,8 @@
 					</div>
 				</div>
 			{/if}
+
+			<PushSettingsCard businessId={data.activeBusiness.id} />
 
 			<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-5 shadow-2xs">
 				<div class="flex items-start gap-3">

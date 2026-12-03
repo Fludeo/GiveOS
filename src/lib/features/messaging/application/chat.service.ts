@@ -15,6 +15,7 @@ import {
 import type { ChatRepository } from '../domain/chat.repository';
 import type { MessagingChannelPort } from '../domain/messaging-channel.port';
 import { DrizzleChatRepository } from '../infrastructure/drizzle-chat.repository';
+import { getPushNotificationService } from '#lib/features/notifications/application/push-notification.service';
 
 const BOT_DEBOUNCE_MS = 10_000;
 
@@ -49,6 +50,25 @@ export class ChatService {
 	}
 
 	broadcast(businessId: string, event: RealtimeChatEvent): void {
+		// Disparar notificación Web Push en segundo plano para mensajes entrantes o comprobantes
+		if (
+			(event.type === 'whatsapp:message' || event.type === 'chat:message') &&
+			!event.message.fromMe &&
+			!event.message.isBot
+		) {
+			void getPushNotificationService().notifyIncomingMessage({
+				businessId,
+				customerPhone: event.message.from,
+				senderName: event.message.senderName,
+				text: event.message.text
+			});
+		} else if (event.type === 'whatsapp:proof_submitted') {
+			void getPushNotificationService().notifyPaymentProof({
+				businessId,
+				customerPhone: event.phone
+			});
+		}
+
 		const set = this.listenersByBusiness.get(businessId);
 		if (!set) return;
 		for (const listener of set) {
