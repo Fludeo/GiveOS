@@ -18,13 +18,15 @@ export async function createBusinessAction({ request, locals }: RequestEvent) {
 
 	let createdMembership;
 	try {
+		const detectedTimezone = form.data.timezone?.trim();
 		createdMembership = await businessService.createBusinessForUser({
 			userId: locals.user.id,
 			name: form.data.name.trim(),
 			slug: form.data.slug.trim().toLowerCase(),
 			description: form.data.description?.trim() ?? '',
 			whatsapp: form.data.whatsapp?.trim() ?? '',
-			openingHours: form.data.openingHours?.trim() ?? ''
+			openingHours: form.data.openingHours?.trim() ?? '',
+			settings: detectedTimezone ? { timezone: detectedTimezone } : null
 		});
 	} catch (e) {
 		return fail(400, {

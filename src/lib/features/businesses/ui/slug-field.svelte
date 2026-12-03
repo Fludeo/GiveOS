@@ -190,7 +190,7 @@
 	</div>
 
 	<div
-		class="flex h-10 w-full items-center overflow-hidden rounded-md border bg-background shadow-xs transition-[color,box-shadow] focus-within:ring-1 {status ===
+		class="flex h-11 sm:h-10 w-full items-center overflow-hidden rounded-md border bg-background shadow-xs transition-[color,box-shadow] focus-within:ring-1 {status ===
 		'available'
 			? 'border-emerald-500/60 focus-within:ring-emerald-500/50'
 			: status === 'unavailable' || status === 'invalid' || serverError
@@ -207,6 +207,8 @@
 			{id}
 			{name}
 			type="text"
+			inputmode="url"
+			enterkeyhint="next"
 			autocomplete="off"
 			autocapitalize="off"
 			spellcheck="false"
@@ -215,10 +217,10 @@
 			value={value}
 			oninput={handleInput}
 			onblur={handleBlur}
-			class="h-full min-w-0 flex-1 bg-transparent px-3 font-mono text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+			class="h-full min-w-0 flex-1 bg-transparent px-3 font-mono text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
 		/>
 
-		<div class="flex h-full shrink-0 items-center gap-1.5 border-l border-border bg-muted/40 px-3">
+		<div class="flex h-full shrink-0 items-center gap-1.5 border-l border-border bg-muted/40 px-2.5 sm:px-3">
 			<span class="font-mono text-xs font-medium text-muted-foreground select-none">
 				.{rootDomain}
 			</span>
@@ -244,7 +246,7 @@
 			<p class="text-destructive">{feedbackMessage}</p>
 		{:else}
 			<p class="text-muted-foreground">
-				Se genera automáticamente desde el nombre, pero podés personalizarlo como quieras.
+				Se genera automáticamente desde el nombre, pero puedes personalizarlo como quieras.
 			</p>
 		{/if}
 

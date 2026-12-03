@@ -38,7 +38,8 @@ export const createBusinessSchema = z.object({
 	slug: requiredBusinessSlugSchema,
 	description: z.string().min(1, 'La descripción del negocio es obligatoria'),
 	whatsapp: z.string().min(1, 'El número de WhatsApp es obligatorio'),
-	openingHours: z.string().min(1, 'Los horarios de atención son obligatorios')
+	openingHours: z.string().min(1, 'Los horarios de atención son obligatorios'),
+	timezone: z.string().optional().default('')
 });
 
 export const updateBusinessSchema = z.object({

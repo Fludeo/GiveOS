@@ -1,9 +1,11 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { superForm } from 'sveltekit-superforms';
 	import type { PageProps } from './$types';
 	import {
 		createDefaultWeeklySchedule,
 		formatWeeklyScheduleSummary,
+		getBusinessOpenStatus,
 		validateWeeklySchedule,
 		type DaySchedule
 	} from '#lib/features/businesses/domain/business.entity';
@@ -11,13 +13,8 @@
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
 	import { Badge } from '#lib/components/ui/badge';
-	import {
-		Card,
-		CardContent,
-		CardDescription,
-		CardHeader,
-		CardTitle
-	} from '#lib/components/ui/card';
+	import { Switch } from '#lib/components/ui/switch';
+	import { toast } from '#lib/components/ui/toast/toast.svelte';
 	import ScanFace from '@lucide/svelte/icons/scan-face';
 	import Check from '@lucide/svelte/icons/check';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
@@ -25,22 +22,41 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import Copy from '@lucide/svelte/icons/copy';
+	import Clock from '@lucide/svelte/icons/clock';
+	import MessageCircle from '@lucide/svelte/icons/message-circle';
+	import Globe from '@lucide/svelte/icons/globe';
+	import LogOut from '@lucide/svelte/icons/log-out';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import SlugField, { type SlugCheckStatus } from '#lib/features/businesses/ui/slug-field.svelte';
 
 	let { data, form: actionForm }: PageProps = $props();
 
 	let slugStatus = $state<SlugCheckStatus>('idle');
+	let currentStep = $state<1 | 2>(1);
+	let stepError = $state<string | null>(null);
+	let detectedTimezone = $state('');
+	let activeSchedulePreset = $state<'weekdays' | 'mon-sat' | 'everyday' | 'custom'>('mon-sat');
+
+	let weeklySchedule = $state<DaySchedule[]>(createDefaultWeeklySchedule());
+
+	const TOTAL_STEPS = 2;
+	const MAX_DESCRIPTION_LENGTH = 220;
 
 	// svelte-ignore state_referenced_locally
 	const { form, errors, enhance, delayed, message } = superForm(data.form, {
 		onSubmit: ({ cancel }) => {
+			if (currentStep === 1) {
+				cancel();
+				nextStep();
+				return;
+			}
 			if (slugStatus === 'checking') {
-				stepError = 'Esperá un instante mientras verificamos si tu enlace está disponible.';
+				stepError = 'Espera un instante mientras verificamos si tu enlace está disponible.';
 				cancel();
 				return;
 			}
 			if (slugStatus !== 'available') {
-				stepError = 'Elegí un enlace disponible para tu página antes de finalizar.';
+				stepError = 'Elige un enlace disponible para tu página antes de finalizar.';
 				currentStep = 1;
 				cancel();
 				return;
@@ -53,28 +69,78 @@
 			}
 			$form.slug = ($form.slug ?? '').trim().replace(/^-+|-+$/g, '');
 			$form.openingHours = serializedOpeningHours;
+			$form.timezone = detectedTimezone;
 		}
 	});
 
-	let currentStep = $state<1 | 2 | 3>(1);
-	let stepError = $state<string | null>(null);
-
-	let weeklySchedule = $state<DaySchedule[]>(createDefaultWeeklySchedule());
+	onMount(() => {
+		try {
+			detectedTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+		} catch {
+			detectedTimezone = '';
+		}
+	});
 
 	const serializedOpeningHours = $derived(JSON.stringify(weeklySchedule));
 	const schedulePreview = $derived(formatWeeklyScheduleSummary(serializedOpeningHours));
+	const liveOpenStatus = $derived(getBusinessOpenStatus(serializedOpeningHours));
 
-	const TOTAL_STEPS = 3;
+	const progressPercent = $derived((currentStep / TOTAL_STEPS) * 100);
 
-	function toggleDay(dayIndex: number) {
+	const previewInitials = $derived.by(() => {
+		const raw = ($form.name || '').trim();
+		if (!raw) return 'TU';
+		const parts = raw.split(/\s+/).filter(Boolean);
+		if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+		return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+	});
+
+	const canProceedStep1 = $derived(
+		Boolean(
+			$form.name?.trim().length >= 2 &&
+				$form.slug?.trim().length >= 3 &&
+				slugStatus === 'available' &&
+				$form.whatsapp?.trim() &&
+				$form.description?.trim()
+		)
+	);
+
+	function applySchedulePreset(preset: 'weekdays' | 'mon-sat' | 'everyday') {
+		activeSchedulePreset = preset;
+		const base = createDefaultWeeklySchedule();
+		if (preset === 'weekdays') {
+			weeklySchedule = base.map((d, idx) => ({
+				...d,
+				enabled: idx < 5,
+				blocks: [{ open: '09:00', close: '18:00' }]
+			}));
+		} else if (preset === 'mon-sat') {
+			weeklySchedule = base.map((d, idx) => ({
+				...d,
+				enabled: idx < 6,
+				blocks: [{ open: '09:00', close: idx === 5 ? '13:00' : '18:00' }]
+			}));
+		} else {
+			weeklySchedule = base.map((d) => ({
+				...d,
+				enabled: true,
+				blocks: [{ open: '09:00', close: '20:00' }]
+			}));
+		}
+		stepError = null;
+	}
+
+	function setDayEnabled(dayIndex: number, enabled: boolean) {
+		activeSchedulePreset = 'custom';
 		const target = weeklySchedule[dayIndex];
-		target.enabled = !target.enabled;
+		target.enabled = enabled;
 		if (target.enabled && target.blocks.length === 0) {
 			target.blocks = [{ open: '09:00', close: '18:00' }];
 		}
 	}
 
 	function addBlock(dayIndex: number) {
+		activeSchedulePreset = 'custom';
 		const target = weeklySchedule[dayIndex];
 		const lastBlock = target.blocks[target.blocks.length - 1];
 		const defaultOpen = lastBlock ? '16:00' : '09:00';
@@ -83,6 +149,7 @@
 	}
 
 	function removeBlock(dayIndex: number, blockIndex: number) {
+		activeSchedulePreset = 'custom';
 		const target = weeklySchedule[dayIndex];
 		if (target.blocks.length <= 1) {
 			target.enabled = false;
@@ -92,6 +159,7 @@
 	}
 
 	function copyMondayToWeekdays() {
+		activeSchedulePreset = 'custom';
 		const monday = weeklySchedule[0];
 		for (let i = 1; i <= 4; i++) {
 			weeklySchedule[i].enabled = monday.enabled;
@@ -100,347 +168,547 @@
 				close: b.close
 			}));
 		}
+		toast.info('Horarios copiados', 'Se aplicaron los turnos del Lunes de Martes a Viernes.');
+	}
+
+	function scrollTopSmooth() {
+		if (typeof window !== 'undefined') {
+			window.scrollTo({ top: 0, behavior: 'smooth' });
+		}
 	}
 
 	function nextStep() {
 		stepError = null;
 		if (currentStep === 1) {
-			if (!$form.name.trim()) {
-				stepError = 'Por favor ingresa un nombre para el negocio.';
+			if (!$form.name?.trim() || $form.name.trim().length < 2) {
+				stepError = 'Ingresa un nombre comercial de al menos 2 caracteres.';
 				return;
 			}
 			if (!$form.slug?.trim()) {
-				stepError = 'Por favor define el enlace de tu página web.';
+				stepError = 'Define la dirección web de tu tienda.';
 				return;
 			}
 			if (slugStatus === 'checking') {
-				stepError = 'Esperá un instante mientras verificamos si el enlace está disponible.';
+				stepError = 'Espera un instante mientras verificamos si el enlace está disponible.';
 				return;
 			}
 			if (slugStatus !== 'available') {
-				stepError = 'El enlace elegido no está disponible o no es válido. Probá con otro.';
+				stepError = 'El enlace elegido no está disponible o no es válido. Prueba con otro.';
+				return;
+			}
+			if (!$form.whatsapp?.trim()) {
+				stepError = 'Ingresa el número de WhatsApp principal de atención.';
 				return;
 			}
 			if (!$form.description?.trim()) {
-				stepError = 'Por favor ingresa una descripción para el negocio.';
+				stepError = 'Agrega una breve descripción de lo que ofreces.';
 				return;
 			}
 			currentStep = 2;
-			return;
-		}
-
-		if (currentStep === 2) {
-			if (!$form.whatsapp?.trim()) {
-				stepError = 'Por favor ingresa un número de WhatsApp.';
-				return;
-			}
-			currentStep = 3;
-			return;
+			scrollTopSmooth();
 		}
 	}
 
 	function prevStep() {
 		stepError = null;
 		if (currentStep > 1) {
-			currentStep = (currentStep - 1) as 1 | 2;
+			currentStep = 1;
+			scrollTopSmooth();
 		}
 	}
 
-	const DAY_LABELS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+	function handleStep1KeyDown(e: KeyboardEvent) {
+		if (e.key === 'Enter' && currentStep === 1) {
+			e.preventDefault();
+			nextStep();
+		}
+	}
+
+	const visibleError = $derived(
+		stepError ??
+			$message ??
+			(actionForm && typeof actionForm === 'object' && 'error' in actionForm
+				? String((actionForm as { error?: unknown }).error ?? '')
+				: null)
+	);
 </script>
 
 <svelte:head>
-	<title>Configuración Inicial — GiveOS</title>
+	<title>Configura tu negocio — GiveOS</title>
 </svelte:head>
 
-<div class="flex min-h-screen flex-col items-center justify-center bg-muted/20 px-6 py-12">
-	<div class="w-full max-w-2xl space-y-8">
-		<!-- Encabezado con Pasos -->
-		<div class="flex flex-col items-center space-y-4 text-center">
-			<div class="flex size-12 items-center justify-center rounded-xl bg-secondary text-secondary-foreground shadow-sm">
-				<ScanFace class="size-6" />
-			</div>
-			<div class="space-y-1">
-				<h1 class="text-2xl font-bold tracking-tight">Bienvenido a GiveOS</h1>
-				<p class="text-sm text-muted-foreground">
-					Configura tu primer negocio en 3 sencillos pasos
-				</p>
+<div class="flex min-h-dvh flex-col bg-background lg:bg-muted/20">
+	<!-- Cabecera superior limpia (Mobile + Desktop) -->
+	<header
+		class="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur-md pt-[env(safe-area-inset-top)]"
+	>
+		<div class="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+			<div class="flex items-center gap-2.5 min-w-0">
+				<div
+					class="flex size-8 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground shadow-2xs"
+				>
+					<ScanFace class="size-4.5" />
+				</div>
+				<div class="min-w-0">
+					<p class="text-sm font-bold leading-none text-foreground">GiveOS</p>
+					<p class="mt-0.5 text-[11px] text-muted-foreground">
+						Paso {currentStep} de {TOTAL_STEPS} · {currentStep === 1 ? 'Tu negocio' : 'Horarios'}
+					</p>
+				</div>
 			</div>
 
-			<!-- Indicador de Progreso del Asistente -->
-			<div class="flex w-full max-w-md items-center justify-between pt-2">
-				{#each Array(TOTAL_STEPS) as _, idx}
-					{@const stepNum = idx + 1}
-					<div class="flex flex-1 items-center">
-						<div class="flex flex-col items-center gap-1.5 flex-1">
-							<div
-								class="flex size-8 items-center justify-center rounded-full text-xs font-bold transition-colors {currentStep === stepNum
-									? 'bg-secondary text-secondary-foreground shadow-xs'
-									: currentStep > stepNum
-										? 'bg-primary text-primary-foreground'
-										: 'bg-muted text-muted-foreground'}"
-							>
-								{#if currentStep > stepNum}
-									<Check class="size-4" />
-								{:else}
-									{stepNum}
-								{/if}
-							</div>
-							<span class="text-[11px] font-medium {currentStep === stepNum ? 'text-foreground font-semibold' : 'text-muted-foreground'}">
-								{#if stepNum === 1}
-									Identidad
-								{:else if stepNum === 2}
-									Contacto
-								{:else}
-									Horarios
-								{/if}
-							</span>
-						</div>
-						{#if idx < TOTAL_STEPS - 1}
-							<div class="h-0.5 flex-1 bg-border -mt-4 transition-colors {currentStep > stepNum ? 'bg-primary' : ''}"></div>
-						{/if}
-					</div>
-				{/each}
+			<div class="flex items-center gap-2 sm:gap-3">
+				<span class="hidden text-xs text-muted-foreground sm:inline truncate max-w-[200px]">
+					{data.user.email}
+				</span>
+				<form method="POST" action="/?/signOut">
+					<Button
+						type="submit"
+						variant="ghost"
+						size="sm"
+						class="h-8 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-destructive cursor-pointer"
+						title="Cambiar de cuenta o cerrar sesión"
+					>
+						<LogOut class="size-3.5" />
+						<span>Salir</span>
+					</Button>
+				</form>
 			</div>
 		</div>
 
-		<!-- Tarjeta del Wizard -->
-		<Card>
-			<CardHeader class="space-y-2 p-6 sm:p-8 sm:pb-4">
-				{#if currentStep === 1}
-					<CardTitle class="text-xl">Nombre y descripción del negocio</CardTitle>
-					<CardDescription>
-						Cuéntanos cómo se llama tu pastelería o taller y qué tipo de productos elaboras.
-					</CardDescription>
-				{:else if currentStep === 2}
-					<CardTitle class="text-xl">Contacto por WhatsApp</CardTitle>
-					<CardDescription>
-						Indica el número de WhatsApp principal de atención o toma de pedidos de este negocio.
-					</CardDescription>
-				{:else}
-					<div class="flex flex-wrap items-start justify-between gap-3">
-						<div class="space-y-1.5">
-							<CardTitle class="text-xl">Horarios de atención por día y bloque</CardTitle>
-							<CardDescription>
-								Habilita los días de atención y agrega uno o más bloques horarios por día (ej. turno mañana y tarde).
-							</CardDescription>
-						</div>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							onclick={copyMondayToWeekdays}
-							title="Copiar los bloques del Lunes de Martes a Viernes"
+		<!-- Barra de progreso continua -->
+		<div class="h-1 w-full bg-muted">
+			<div
+				class="h-full bg-primary transition-all duration-300 ease-out"
+				style="width: {progressPercent}%"
+			></div>
+		</div>
+	</header>
+
+	<!-- Cuerpo principal: 1 columna full-bleed en mobile, Split-Screen 7/5 en desktop -->
+	<main class="mx-auto flex w-full max-w-6xl flex-1 flex-col lg:grid lg:grid-cols-12 lg:gap-10 lg:px-8 lg:py-10">
+		<!-- Columna Izquierda: Formulario -->
+		<div class="flex flex-1 flex-col lg:col-span-7">
+			<form
+				id="onboarding-form"
+				method="POST"
+				use:enhance
+				class="flex flex-1 flex-col lg:rounded-2xl lg:border lg:border-border lg:bg-card lg:shadow-xs"
+			>
+				<input type="hidden" name="openingHours" value={serializedOpeningHours} />
+				<input type="hidden" name="timezone" value={detectedTimezone} />
+
+				<div class="flex-1 space-y-6 px-4 pt-6 pb-8 sm:px-6 lg:p-8">
+					<!-- Título del paso -->
+					<div class="space-y-1.5">
+						{#if currentStep === 1}
+							<h1 class="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+								Crea la identidad de tu negocio
+							</h1>
+							<p class="text-sm text-muted-foreground">
+								Con estos datos armamos tu panel de gestión y tu página pública en minutos.
+							</p>
+						{:else}
+							<h1 class="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+								Define tus horarios de atención
+							</h1>
+							<p class="text-sm text-muted-foreground">
+								Elige un horario base con un toque o ajusta cada día como prefieras. Podrás editarlo luego.
+							</p>
+						{/if}
+					</div>
+
+					<!-- Banner de error accesible -->
+					{#if visibleError}
+						<div
+							role="alert"
+							class="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
 						>
-							<Copy class="size-3.5" />
-							<span>Copiar Lunes a Lun–Vie</span>
-						</Button>
-					</div>
-				{/if}
-			</CardHeader>
+							{visibleError}
+						</div>
+					{/if}
 
-			<CardContent class="p-6 pt-2 sm:p-8 sm:pt-4">
-				{#if stepError || $message || (actionForm && typeof actionForm === 'object' && 'error' in actionForm ? (actionForm as any).error : null)}
-					<div class="mb-6 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3.5 text-sm text-destructive">
-						{stepError ?? $message ?? (actionForm && typeof actionForm === 'object' && 'error' in actionForm ? (actionForm as any).error : null)}
-					</div>
-				{/if}
-
-				<form
-					method="POST"
-					use:enhance
-					class="space-y-6"
-				>
-					<input type="hidden" name="openingHours" value={serializedOpeningHours} />
-
+					<!-- PASO 1: IDENTIDAD, SLUG, WHATSAPP Y DESCRIPCIÓN -->
 					<div class="space-y-5" class:hidden={currentStep !== 1}>
-						<div class="space-y-5">
-							<div class="space-y-2.5">
-								<Label for="step-name">Nombre del negocio o sucursal</Label>
-								<Input
-									id="step-name"
-									name="name"
-									type="text"
-									placeholder="Ej. Atelier Dulce — Sucursal Centro"
-									bind:value={$form.name}
-									class="h-10"
-									autofocus
-								/>
-								{#if $errors.name}
-									<p class="text-xs text-destructive">{$errors.name}</p>
-								{/if}
-							</div>
-
-							<SlugField
-								id="step-slug"
-								name="slug"
-								bind:value={$form.slug}
-								businessName={$form.name}
-								autoSyncFromName={true}
-								bind:status={slugStatus}
-								error={$errors.slug}
-								required
+						<div class="space-y-2">
+							<Label for="step-name">Nombre del negocio</Label>
+							<Input
+								id="step-name"
+								name="name"
+								type="text"
+								enterkeyhint="next"
+								autocomplete="organization"
+								placeholder="Ej. Atelier Dulce"
+								bind:value={$form.name}
+								onkeydown={handleStep1KeyDown}
+								class="h-11 sm:h-10 text-base sm:text-sm"
 							/>
-
-							<div class="space-y-2.5">
-								<Label for="step-desc">Descripción o especialidad</Label>
-								<Input
-									id="step-desc"
-									name="description"
-									type="text"
-									placeholder="Ej. Tartas de autor, pastelería fina y catering para eventos"
-									bind:value={$form.description}
-									class="h-10"
-								/>
-							</div>
+							{#if $errors.name}
+								<p class="text-xs text-destructive">{$errors.name}</p>
+							{/if}
 						</div>
-					</div>
 
-					<div class="space-y-5" class:hidden={currentStep !== 2}>
-						<div class="space-y-5">
-							<div class="space-y-2.5">
-								<Label for="step-wa">Número de WhatsApp (con código de país)</Label>
-								<Input
-									id="step-wa"
-									name="whatsapp"
-									type="tel"
-									placeholder="+54 9 11 1234-5678"
-									bind:value={$form.whatsapp}
-									class="h-10"
-									autofocus
-								/>
+						<SlugField
+							id="step-slug"
+							name="slug"
+							bind:value={$form.slug}
+							businessName={$form.name}
+							autoSyncFromName={true}
+							bind:status={slugStatus}
+							error={$errors.slug}
+							required
+						/>
+
+						<div class="space-y-2">
+							<Label for="step-wa">WhatsApp de atención</Label>
+							<Input
+								id="step-wa"
+								name="whatsapp"
+								type="tel"
+								inputmode="tel"
+								enterkeyhint="next"
+								autocomplete="tel"
+								placeholder="+54 9 11 1234-5678"
+								bind:value={$form.whatsapp}
+								onkeydown={handleStep1KeyDown}
+								class="h-11 sm:h-10 text-base sm:text-sm"
+							/>
+							{#if $errors.whatsapp}
+								<p class="text-xs text-destructive">{$errors.whatsapp}</p>
+							{:else}
 								<p class="text-xs text-muted-foreground">
-									Se utilizará para vincular el bot de respuestas automáticas y mensajes a clientes.
+									Incluye código de país. Se usará para tu botón de pedidos y el bot de WhatsApp.
 								</p>
+							{/if}
+						</div>
+
+						<div class="space-y-2">
+							<div class="flex items-center justify-between gap-2">
+								<Label for="step-desc">Descripción corta</Label>
+								<span class="text-[11px] font-mono text-muted-foreground">
+									{($form.description || '').length}/{MAX_DESCRIPTION_LENGTH}
+								</span>
 							</div>
+							<textarea
+								id="step-desc"
+								name="description"
+								rows={3}
+								maxlength={MAX_DESCRIPTION_LENGTH}
+								placeholder="Ej. Tortas de autor, pastelería artesanal y desayunos por encargo."
+								bind:value={$form.description}
+								class="flex w-full rounded-md border border-input bg-transparent px-3 py-2.5 text-base sm:text-sm shadow-xs transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-none"
+							></textarea>
+							{#if $errors.description}
+								<p class="text-xs text-destructive">{$errors.description}</p>
+							{/if}
 						</div>
 					</div>
 
-					<div class="space-y-5" class:hidden={currentStep !== 3}>
-						<div class="space-y-5">
-							<div class="divide-y divide-border rounded-xl border border-border bg-card">
-								{#each weeklySchedule as dayItem, dayIdx}
-									<div class="flex flex-col gap-3 p-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between {dayItem.enabled ? 'bg-background/50' : 'opacity-60'}">
+					<!-- PASO 2: HORARIOS CON PRESETS + SWITCHES -->
+					<div class="space-y-5" class:hidden={currentStep !== 2}>
+						<!-- Presets rápidos de 1 toque -->
+						<div class="space-y-2">
+							<div class="flex items-center justify-between gap-2">
+								<span class="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+									<Sparkles class="size-3.5 text-primary" />
+									<span>Plantillas rápidas</span>
+								</span>
+
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									onclick={copyMondayToWeekdays}
+									class="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+								>
+									<Copy class="size-3.5" />
+									<span>Copiar Lunes a Lun–Vie</span>
+								</Button>
+							</div>
+
+							<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+								<button
+									type="button"
+									onclick={() => applySchedulePreset('weekdays')}
+									class="flex flex-col items-start rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer {activeSchedulePreset ===
+									'weekdays'
+										? 'border-primary bg-primary/8 text-foreground'
+										: 'border-border bg-background hover:bg-muted/40 text-muted-foreground'}"
+								>
+									<span class="text-xs font-bold text-foreground">Lun a Vie</span>
+									<span class="font-mono text-[11px] text-muted-foreground">09:00 – 18:00</span>
+								</button>
+
+								<button
+									type="button"
+									onclick={() => applySchedulePreset('mon-sat')}
+									class="flex flex-col items-start rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer {activeSchedulePreset ===
+									'mon-sat'
+										? 'border-primary bg-primary/8 text-foreground'
+										: 'border-border bg-background hover:bg-muted/40 text-muted-foreground'}"
+								>
+									<span class="text-xs font-bold text-foreground">Lun a Sáb</span>
+									<span class="font-mono text-[11px] text-muted-foreground">9–18 · Sáb 9–13</span>
+								</button>
+
+								<button
+									type="button"
+									onclick={() => applySchedulePreset('everyday')}
+									class="flex flex-col items-start rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer {activeSchedulePreset ===
+									'everyday'
+										? 'border-primary bg-primary/8 text-foreground'
+										: 'border-border bg-background hover:bg-muted/40 text-muted-foreground'}"
+								>
+									<span class="text-xs font-bold text-foreground">Todos los días</span>
+									<span class="font-mono text-[11px] text-muted-foreground">09:00 – 20:00</span>
+								</button>
+							</div>
+						</div>
+
+						<!-- Lista de días con Switch real -->
+						<div class="divide-y divide-border rounded-xl border border-border bg-card overflow-hidden">
+							{#each weeklySchedule as dayItem, dayIdx (dayItem.day)}
+								<div
+									class="space-y-3 p-3.5 sm:p-4 transition-colors {dayItem.enabled
+										? 'bg-background'
+										: 'bg-muted/20'}"
+								>
+									<div class="flex items-center justify-between gap-3">
 										<div class="flex items-center gap-3">
-											<input
-												type="checkbox"
+											<Switch
+												id="sw-day-{dayItem.day}"
 												checked={dayItem.enabled}
-												onchange={() => toggleDay(dayIdx)}
-												class="size-4 rounded border-input text-secondary focus:ring-secondary cursor-pointer"
-												id="chk-day-{dayIdx}"
+												onCheckedChange={(next) => setDayEnabled(dayIdx, next)}
+												aria-label="Habilitar {dayItem.label}"
 											/>
-											<Label for="chk-day-{dayIdx}" class="text-sm font-semibold cursor-pointer w-24">
-												{DAY_LABELS[dayIdx]}
+											<Label
+												for="sw-day-{dayItem.day}"
+												class="text-sm font-semibold cursor-pointer {dayItem.enabled
+													? 'text-foreground'
+													: 'text-muted-foreground'}"
+											>
+												{dayItem.label}
 											</Label>
 										</div>
 
 										{#if dayItem.enabled}
-											<div class="flex flex-1 flex-col gap-2 sm:items-end">
-												{#each dayItem.blocks as block, blockIdx}
-													<div class="flex flex-wrap items-center gap-2">
-														<Input
-															type="time"
-															bind:value={block.open}
-															class="h-8 w-28 text-xs font-mono"
-														/>
-														<span class="text-xs text-muted-foreground">a</span>
-														<Input
-															type="time"
-															bind:value={block.close}
-															class="h-8 w-28 text-xs font-mono"
-														/>
-
-														{#if dayItem.blocks.length > 1}
-															<Button
-																type="button"
-																variant="ghost"
-																size="icon"
-																class="size-8 text-muted-foreground hover:text-destructive"
-																onclick={() => removeBlock(dayIdx, blockIdx)}
-															>
-																<Trash2 class="size-3.5" />
-															</Button>
-														{/if}
-
-														{#if blockIdx === dayItem.blocks.length - 1}
-															<Button
-																type="button"
-																variant="outline"
-																size="sm"
-																class="h-8 px-2.5 text-xs"
-																onclick={() => addBlock(dayIdx)}
-															>
-																<Plus class="size-3.5" />
-																<span>Bloque</span>
-															</Button>
-														{/if}
-													</div>
-												{/each}
-											</div>
+											<button
+												type="button"
+												onclick={() => addBlock(dayIdx)}
+												class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+											>
+												<Plus class="size-3.5" />
+												<span>Turno</span>
+											</button>
 										{:else}
-											<div class="hidden flex-1 items-center justify-between pt-1 sm:flex">
-												<span class="text-xs italic text-muted-foreground">Cerrado</span>
-												<Button
-													type="button"
-													variant="ghost"
-													size="sm"
-													class="h-7 px-2.5 text-xs text-muted-foreground hover:text-foreground"
-													onclick={() => toggleDay(dayIdx)}
-												>
-													<Plus class="size-3" />
-													<span>Habilitar día</span>
-												</Button>
-											</div>
+											<span class="text-xs italic text-muted-foreground">Cerrado</span>
 										{/if}
 									</div>
-								{/each}
-							</div>
 
-							<!-- Resumen final antes de guardar -->
-							<div class="space-y-1.5 rounded-xl border border-border bg-muted/20 p-4 text-xs">
-								<p class="font-semibold text-foreground">Resumen del negocio a crear:</p>
-								<p class="text-muted-foreground">
-									<strong class="text-foreground">Nombre:</strong> {$form.name}
-								</p>
-								<p class="text-muted-foreground">
-									<strong class="text-foreground">Página web:</strong>
-									<span class="font-mono text-foreground">https://{$form.slug}.giveo.net</span>
-								</p>
-								<p class="text-muted-foreground">
-									<strong class="text-foreground">WhatsApp:</strong> {$form.whatsapp || 'No especificado'}
-								</p>
-								<p class="text-muted-foreground">
-									<strong class="text-foreground">Horarios:</strong> {schedulePreview}
-								</p>
-							</div>
+									{#if dayItem.enabled}
+										<div class="space-y-2 pl-0 sm:pl-14">
+											{#each dayItem.blocks as block, blockIdx (blockIdx)}
+												<div class="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-2">
+													<Input
+														type="time"
+														aria-label="{dayItem.label} turno {blockIdx + 1} apertura"
+														bind:value={block.open}
+														oninput={() => (activeSchedulePreset = 'custom')}
+														class="h-10 sm:h-9 font-mono text-base sm:text-xs"
+													/>
+													<span class="text-xs text-muted-foreground text-center">a</span>
+													<Input
+														type="time"
+														aria-label="{dayItem.label} turno {blockIdx + 1} cierre"
+														bind:value={block.close}
+														oninput={() => (activeSchedulePreset = 'custom')}
+														class="h-10 sm:h-9 font-mono text-base sm:text-xs"
+													/>
+													{#if dayItem.blocks.length > 1}
+														<Button
+															type="button"
+															variant="ghost"
+															size="icon"
+															class="size-9 text-muted-foreground hover:text-destructive cursor-pointer"
+															onclick={() => removeBlock(dayIdx, blockIdx)}
+															aria-label="Eliminar turno"
+														>
+															<Trash2 class="size-4" />
+														</Button>
+													{:else}
+														<div class="size-9"></div>
+													{/if}
+												</div>
+											{/each}
+										</div>
+									{/if}
+								</div>
+							{/each}
+						</div>
+
+						<!-- Resumen compacto visible solo en mobile/tablet (< lg) -->
+						<div class="space-y-1.5 rounded-xl border border-border bg-muted/25 p-4 text-xs lg:hidden">
+							<p class="font-semibold text-foreground">Resumen de tu tienda:</p>
+							<p class="text-muted-foreground">
+								<strong class="text-foreground">Nombre:</strong> {$form.name}
+							</p>
+							<p class="text-muted-foreground break-all">
+								<strong class="text-foreground">Página:</strong>
+								<span class="font-mono text-foreground">https://{$form.slug}.giveo.net</span>
+							</p>
+							<p class="text-muted-foreground">
+								<strong class="text-foreground">WhatsApp:</strong> {$form.whatsapp}
+							</p>
+							<p class="text-muted-foreground">
+								<strong class="text-foreground">Horarios:</strong> {schedulePreview}
+							</p>
+						</div>
+					</div>
+				</div>
+
+				<!-- Footer de navegación: Sticky en mobile, inline elegante en desktop -->
+				<div
+					class="sticky bottom-0 z-20 flex items-center justify-between gap-3 border-t border-border bg-background/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md sm:px-6 lg:static lg:rounded-b-2xl lg:bg-muted/15 lg:px-8 lg:py-4"
+				>
+					{#if currentStep > 1}
+						<Button
+							type="button"
+							variant="outline"
+							onclick={prevStep}
+							class="h-11 sm:h-10 gap-1.5 px-4 cursor-pointer"
+						>
+							<ArrowLeft class="size-4" />
+							<span>Atrás</span>
+						</Button>
+					{:else}
+						<div class="hidden sm:block text-xs text-muted-foreground">
+							Solo tomará menos de 1 minuto
+						</div>
+					{/if}
+
+					{#if currentStep === 1}
+						<Button
+							type="button"
+							onclick={nextStep}
+							disabled={slugStatus === 'checking'}
+							class="h-11 sm:h-10 flex-1 sm:flex-initial gap-2 px-6 font-semibold cursor-pointer"
+						>
+							<span>{slugStatus === 'checking' ? 'Verificando enlace...' : 'Continuar'}</span>
+							<ArrowRight class="size-4" />
+						</Button>
+					{:else}
+						<Button
+							type="submit"
+							disabled={$delayed}
+							class="h-11 sm:h-10 flex-1 sm:flex-initial gap-2 px-6 font-semibold cursor-pointer"
+						>
+							<Check class="size-4" />
+							<span>{$delayed ? 'Creando negocio...' : 'Crear mi negocio'}</span>
+						</Button>
+					{/if}
+				</div>
+			</form>
+		</div>
+
+		<!-- Columna Derecha (Desktop lg+): Vista Previa en Vivo de su Tienda Pública -->
+		<aside class="hidden lg:col-span-5 lg:block">
+			<div class="sticky top-24 space-y-4">
+				<div class="flex items-center justify-between px-1">
+					<span class="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+						<Globe class="size-3.5 text-primary" />
+						<span>Vista previa en vivo</span>
+					</span>
+					<Badge variant="outline" class="font-mono text-[11px]">
+						{$form.slug?.trim() ? `${$form.slug.trim()}.giveo.net` : 'tu-tienda.giveo.net'}
+					</Badge>
+				</div>
+
+				<!-- Marco tipo navegador -->
+				<div class="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+					<div class="flex items-center gap-2 border-b border-border bg-muted/40 px-4 py-2.5">
+						<div class="flex items-center gap-1.5">
+							<span class="size-2.5 rounded-full bg-border"></span>
+							<span class="size-2.5 rounded-full bg-border"></span>
+							<span class="size-2.5 rounded-full bg-border"></span>
+						</div>
+						<div
+							class="flex-1 truncate rounded-md border border-border/70 bg-background px-2.5 py-1 text-center font-mono text-[11px] text-muted-foreground"
+						>
+							https://{$form.slug?.trim() || 'tu-tienda'}.giveo.net
 						</div>
 					</div>
 
-					<!-- Botones de navegación del Wizard -->
-					<div class="flex items-center justify-between border-t border-border pt-6">
-						{#if currentStep > 1}
-							<Button type="button" variant="outline" onclick={prevStep}>
-								<ArrowLeft class="size-4" />
-								<span>Anterior</span>
-							</Button>
-						{:else}
-							<div></div>
-						{/if}
+					<div class="space-y-5 p-6">
+						<div class="flex items-start gap-3.5">
+							<div
+								class="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-base font-bold text-primary ring-1 ring-primary/20"
+							>
+								{previewInitials}
+							</div>
+							<div class="min-w-0 space-y-1.5">
+								<h2 class="truncate text-lg font-bold tracking-tight text-foreground">
+									{$form.name?.trim() || 'Nombre de tu negocio'}
+								</h2>
+								<div>
+									{#if liveOpenStatus.isOpen}
+										<Badge variant="secondary" class="gap-1.5 text-[11px]">
+											<span class="size-1.5 rounded-full bg-primary"></span>
+											<span>Abierto ahora</span>
+										</Badge>
+									{:else}
+										<Badge variant="outline" class="gap-1.5 text-[11px] text-muted-foreground">
+											<Clock class="size-3" />
+											<span>Cerrado ahora</span>
+										</Badge>
+									{/if}
+								</div>
+							</div>
+						</div>
 
-						{#if currentStep < 3}
-							<Button type="button" onclick={nextStep}>
-								<span>Siguiente paso</span>
-								<ArrowRight class="size-4" />
-							</Button>
-						{:else}
-							<Button type="submit" disabled={$delayed}>
-								<Check class="size-4" />
-								<span>{$delayed ? 'Guardando negocio...' : 'Finalizar y abrir el sistema'}</span>
-							</Button>
-						{/if}
+						<p class="text-xs leading-relaxed text-muted-foreground">
+							{$form.description?.trim() ||
+								'Aquí aparecerá la descripción de tus productos, especialidad o servicios.'}
+						</p>
+
+						<div class="flex items-center gap-2">
+							<div
+								class="inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground"
+							>
+								<MessageCircle class="size-3.5" />
+								<span>Escribir por WhatsApp</span>
+							</div>
+							<div
+								class="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground"
+							>
+								<Clock class="size-3.5 text-muted-foreground" />
+								<span>Horarios</span>
+							</div>
+						</div>
+
+						<div class="space-y-2 rounded-xl border border-border bg-muted/20 p-3.5">
+							<p class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+								Resumen de horarios
+							</p>
+							<p class="text-xs leading-relaxed text-foreground">
+								{schedulePreview}
+							</p>
+							{#if $form.whatsapp?.trim()}
+								<p class="pt-1 text-[11px] text-muted-foreground font-mono">
+									WhatsApp: {$form.whatsapp.trim()}
+								</p>
+							{/if}
+						</div>
 					</div>
-				</form>
-			</CardContent>
-		</Card>
-	</div>
+				</div>
+
+				<p class="px-1 text-xs text-muted-foreground">
+					{#if canProceedStep1}
+						Todo se ve genial. Al finalizar podrás cargar tus productos y compartir este enlace con tus clientes.
+					{:else}
+						Completa los datos a la izquierda para ver cómo lucirá la página pública de tu tienda.
+					{/if}
+				</p>
+			</div>
+		</aside>
+	</main>
 </div>
