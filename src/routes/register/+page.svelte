@@ -4,150 +4,136 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
-	import {
-		Card,
-		CardContent,
-		CardDescription,
-		CardHeader,
-		CardTitle
-	} from '#lib/components/ui/card';
-	import ScanFace from '@lucide/svelte/icons/scan-face';
+	import AuthShell from '#lib/features/auth/ui/auth-shell.svelte';
+	import PasswordInput from '#lib/features/auth/ui/password-input.svelte';
 	import UserPlus from '@lucide/svelte/icons/user-plus';
+	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
 
 	let { data, form: actionForm }: PageProps = $props();
 
 	// svelte-ignore state_referenced_locally
 	const { form, errors, enhance, delayed, message } = superForm(data.form);
+
+	const passwordLength = $derived(($form.password ?? '').length);
+	const hasMinPasswordLength = $derived(passwordLength >= 8);
+
+	const bannerError = $derived(
+		$message ||
+			(actionForm && typeof actionForm === 'object' && 'error' in actionForm
+				? String((actionForm as { error?: unknown }).error ?? '')
+				: null)
+	);
 </script>
 
 <svelte:head>
 	<title>Crear Cuenta — GiveOS</title>
 </svelte:head>
 
-<div class="flex min-h-screen flex-col items-center justify-center bg-muted/20 px-6 py-12">
-	<div class="w-full max-w-md space-y-8">
-		<!-- Marca / Encabezado -->
-		<div class="flex flex-col items-center space-y-3 text-center">
-			<div class="flex size-12 items-center justify-center rounded-xl bg-secondary text-secondary-foreground shadow-sm">
-				<ScanFace class="size-6" />
-			</div>
-			<div class="space-y-1">
-				<h1 class="text-2xl font-bold tracking-tight">GiveOS</h1>
-				<p class="text-sm text-muted-foreground">
-					Registra tu cuenta para administrar recetas, inventario y órdenes • giveo.net
-				</p>
-			</div>
+<AuthShell
+	mode="register"
+	title="Crea tu cuenta gratis"
+	subtitle="Empieza en menos de un minuto. Luego configurarás tu negocio."
+>
+	{#if bannerError}
+		<div
+			role="alert"
+			class="mb-5 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+		>
+			{bannerError}
+		</div>
+	{/if}
+
+	<form method="POST" use:enhance class="space-y-5">
+		<div class="space-y-2">
+			<Label for="name">Tu nombre</Label>
+			<Input
+				id="name"
+				name="name"
+				type="text"
+				autocapitalize="words"
+				enterkeyhint="next"
+				autocomplete="name"
+				placeholder="Ej. Ana García"
+				bind:value={$form.name}
+				aria-invalid={$errors.name ? 'true' : undefined}
+				class="h-11 sm:h-10 text-base sm:text-sm"
+				required
+			/>
+			{#if $errors.name}
+				<p class="text-xs text-destructive">{$errors.name}</p>
+			{/if}
 		</div>
 
-		<Card>
-			<CardHeader class="space-y-2 p-6 sm:p-8 sm:pb-4">
-				<CardTitle class="text-xl">Crear Cuenta</CardTitle>
-				<CardDescription>
-					Completa tus datos para comenzar a gestionar tus recetas e inventario
-				</CardDescription>
-			</CardHeader>
+		<div class="space-y-2">
+			<Label for="email">Correo electrónico</Label>
+			<Input
+				id="email"
+				name="email"
+				type="email"
+				inputmode="email"
+				autocapitalize="none"
+				spellcheck="false"
+				enterkeyhint="next"
+				autocomplete="email"
+				placeholder="tu@correo.com"
+				bind:value={$form.email}
+				aria-invalid={$errors.email ? 'true' : undefined}
+				class="h-11 sm:h-10 text-base sm:text-sm"
+				required
+			/>
+			{#if $errors.email}
+				<p class="text-xs text-destructive">{$errors.email}</p>
+			{/if}
+		</div>
 
-			<CardContent class="p-6 pt-2 sm:p-8 sm:pt-4">
-				{#if $message || (actionForm && typeof actionForm === 'object' && 'error' in actionForm ? (actionForm as any).error : null)}
-					<div class="mb-6 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3.5 text-sm text-destructive">
-						{$message || (actionForm && typeof actionForm === 'object' && 'error' in actionForm ? (actionForm as any).error : null)}
-					</div>
-				{/if}
+		<div class="space-y-2">
+			<Label for="password">Contraseña</Label>
+			<PasswordInput
+				id="password"
+				name="password"
+				autocomplete="new-password"
+				enterkeyhint="go"
+				placeholder="Mínimo 8 caracteres"
+				bind:value={$form.password}
+				aria-invalid={$errors.password ? 'true' : undefined}
+				required
+			/>
 
-				<form
-					method="POST"
-					use:enhance
-					class="space-y-5"
+			{#if $errors.password}
+				<p class="text-xs text-destructive">{$errors.password}</p>
+			{:else}
+				<div
+					class="flex items-center gap-1.5 text-xs transition-colors {hasMinPasswordLength
+						? 'font-medium text-emerald-700 dark:text-emerald-400'
+						: 'text-muted-foreground'}"
 				>
-					<div class="space-y-2.5">
-						<Label for="name">Nombre completo</Label>
-						<Input
-							id="name"
-							name="name"
-							type="text"
-							placeholder="Ej. Ana Pastelería"
-							bind:value={$form.name}
-							class="h-10"
-							autocomplete="name"
-							required
-						/>
-						{#if $errors.name}
-							<p class="text-xs text-destructive">{$errors.name}</p>
-						{/if}
-					</div>
+					<CheckCircle2
+						class="size-3.5 shrink-0 {hasMinPasswordLength
+							? 'text-emerald-600 dark:text-emerald-400'
+							: 'text-muted-foreground/50'}"
+					/>
+					<span>
+						{hasMinPasswordLength
+							? 'Contraseña válida (8+ caracteres)'
+							: `Mínimo 8 caracteres (${passwordLength}/8)`}
+					</span>
+				</div>
+			{/if}
+		</div>
 
-					<div class="space-y-2.5">
-						<Label for="email">Correo electrónico</Label>
-						<Input
-							id="email"
-							name="email"
-							type="email"
-							placeholder="pasteleria@ejemplo.com"
-							bind:value={$form.email}
-							class="h-10"
-							autocomplete="email"
-							required
-						/>
-						{#if $errors.email}
-							<p class="text-xs text-destructive">{$errors.email}</p>
-						{/if}
-					</div>
-
-					<div class="space-y-2.5">
-						<Label for="password">Contraseña</Label>
-						<Input
-							id="password"
-							name="password"
-							type="password"
-							placeholder="Mínimo 8 caracteres"
-							bind:value={$form.password}
-							class="h-10"
-							autocomplete="new-password"
-							required
-						/>
-						{#if $errors.password}
-							<p class="text-xs text-destructive">{$errors.password}</p>
-						{/if}
-					</div>
-
-					<div class="space-y-2.5">
-						<Label for="confirmPassword">Confirmar contraseña</Label>
-						<Input
-							id="confirmPassword"
-							name="confirmPassword"
-							type="password"
-							placeholder="Repite la contraseña"
-							bind:value={$form.confirmPassword}
-							class="h-10"
-							autocomplete="new-password"
-							required
-						/>
-						{#if $errors.confirmPassword}
-							<p class="text-xs text-destructive">{$errors.confirmPassword}</p>
-						{/if}
-					</div>
-
-					<Button
-						type="submit"
-						class="w-full h-10 gap-2 font-semibold"
-						disabled={$delayed}
-					>
-						<UserPlus class="size-4" />
-						<span>{$delayed ? 'Creando cuenta...' : 'Crear Cuenta y Continuar'}</span>
-					</Button>
-				</form>
-			</CardContent>
-		</Card>
-
-		<!-- Pie -->
-		<p class="text-center text-sm text-muted-foreground">
-			¿Ya tienes una cuenta registrada?
-			<a
-				href="/login"
-				class="font-semibold text-foreground underline-offset-4 hover:underline"
-			>
-				Iniciar sesión
-			</a>
-		</p>
-	</div>
-</div>
+		<Button
+			type="submit"
+			class="w-full h-11 sm:h-10 gap-2 font-semibold cursor-pointer"
+			disabled={$delayed}
+		>
+			{#if $delayed}
+				<LoaderCircle class="size-4 animate-spin" />
+				<span>Creando cuenta...</span>
+			{:else}
+				<UserPlus class="size-4" />
+				<span>Crear cuenta y continuar</span>
+			{/if}
+		</Button>
+	</form>
+</AuthShell>
