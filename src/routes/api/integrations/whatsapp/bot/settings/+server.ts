@@ -5,6 +5,7 @@ import { businesses } from '#lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 import {
 	GLOBAL_BOT_SYSTEM_PROMPT,
+	normalizeBotResponseDelaySeconds,
 	type BotToneLevel
 } from '#lib/features/ai/domain/bot-config.entity';
 
@@ -23,6 +24,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		paymentInstructions,
 		toneLevel,
 		useEmojis,
+		responseDelaySeconds,
 		customRules,
 		aiProvider
 	} = body;
@@ -59,6 +61,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const nextUseEmojis =
 		typeof useEmojis === 'boolean' ? useEmojis : (existingBot.useEmojis ?? false);
 
+	const nextResponseDelaySeconds =
+		responseDelaySeconds !== undefined && responseDelaySeconds !== null
+			? normalizeBotResponseDelaySeconds(responseDelaySeconds)
+			: normalizeBotResponseDelaySeconds(existingBot.responseDelaySeconds);
+
 	const nextCustomRules =
 		typeof customRules === 'string' ? customRules.trim() : existingBot.customRules || '';
 
@@ -84,6 +91,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		paymentInstructions: nextPaymentInstructions,
 		toneLevel: nextToneLevel,
 		useEmojis: nextUseEmojis,
+		responseDelaySeconds: nextResponseDelaySeconds,
 		customRules: nextCustomRules,
 		...(nextAiProvider ? { aiProvider: nextAiProvider } : {}),
 		updatedAt: new Date().toISOString()

@@ -47,6 +47,7 @@ export interface BusinessSettings {
 			paymentInstructions?: string;
 			toneLevel?: 1 | 2 | 3 | 4;
 			useEmojis?: boolean;
+			responseDelaySeconds?: number;
 			customRules?: string;
 			aiProvider?: 'ollama' | 'gemini';
 			updatedAt?: string;

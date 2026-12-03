@@ -20,6 +20,10 @@
 	import type { WhatsAppSessionStatus } from '../domain/whatsapp.entity';
 	import {
 		BOT_TONE_PRESETS,
+		BOT_RESPONSE_DELAY_DEFAULT_SECONDS,
+		BOT_RESPONSE_DELAY_MAX_SECONDS,
+		BOT_RESPONSE_DELAY_MIN_SECONDS,
+		normalizeBotResponseDelaySeconds,
 		type BotSettingsConfig,
 		type BotToneLevel,
 		buildBotSystemPrompt
@@ -98,6 +102,7 @@
 	let paymentInstructions = $state('');
 	let toneLevel = $state<BotToneLevel>(2);
 	let useEmojis = $state(false);
+	let responseDelaySeconds = $state<number>(BOT_RESPONSE_DELAY_DEFAULT_SECONDS);
 	let customRules = $state('');
 	let aiProvider = $state<'ollama' | 'gemini'>('ollama');
 	let isSavingBotSettings = $state(false);
@@ -145,6 +150,9 @@
 					? initialBotSettings.toneLevel
 					: 2;
 			useEmojis = initialBotSettings.useEmojis === true;
+			responseDelaySeconds = normalizeBotResponseDelaySeconds(
+				initialBotSettings.responseDelaySeconds
+			);
 			customRules = initialBotSettings.customRules || '';
 			aiProvider = initialBotSettings.aiProvider || defaultAiProvider;
 		} else {
@@ -281,6 +289,7 @@
 					paymentInstructions,
 					toneLevel,
 					useEmojis,
+					responseDelaySeconds: normalizeBotResponseDelaySeconds(responseDelaySeconds),
 					customRules,
 					...(isLocalDev ? { aiProvider } : {})
 				})
@@ -301,6 +310,7 @@
 	function resetToDefaults() {
 		toneLevel = 2;
 		useEmojis = false;
+		responseDelaySeconds = BOT_RESPONSE_DELAY_DEFAULT_SECONDS;
 		customRules = '';
 		toast.info('Valores restablecidos', 'Se cargaron los valores recomendados de tono y formato.');
 	}
@@ -850,6 +860,35 @@
 							placeholder="Ej: Alias: mi.pasteleria.mp · Seña del 50%"
 							class="h-8.5 text-xs bg-background"
 						/>
+					</div>
+
+					<div class="space-y-2 pt-2 border-t border-border">
+						<div class="flex items-center justify-between gap-2">
+							<label for="bot-response-delay" class="text-xs font-bold text-foreground">
+								Tiempo de respuesta
+							</label>
+							<span class="rounded-md bg-primary/10 px-2 py-0.5 font-mono text-[11px] font-bold text-primary">
+								{responseDelaySeconds === 0 ? 'Inmediato (0 s)' : `${responseDelaySeconds} s`}
+							</span>
+						</div>
+						<input
+							id="bot-response-delay"
+							type="range"
+							min={BOT_RESPONSE_DELAY_MIN_SECONDS}
+							max={BOT_RESPONSE_DELAY_MAX_SECONDS}
+							step="1"
+							value={responseDelaySeconds}
+							oninput={(e) => {
+								responseDelaySeconds = normalizeBotResponseDelaySeconds(
+									Number((e.currentTarget as HTMLInputElement).value)
+								);
+							}}
+							class="w-full accent-primary cursor-pointer"
+							aria-label="Segundos de espera antes de responder"
+						/>
+						<p class="text-[11px] text-muted-foreground leading-relaxed">
+							Espera {responseDelaySeconds}s tras el último mensaje del cliente para agrupar mensajes seguidos y responder más natural (0 a 60 s).
+						</p>
 					</div>
 				</div>
 			</div>

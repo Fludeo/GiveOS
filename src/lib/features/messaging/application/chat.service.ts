@@ -5,6 +5,7 @@ import {
 	getEcommerceBotService,
 	isPaymentProofMessage
 } from '#lib/features/ai/application/ecommerce-bot.service';
+import { normalizeBotResponseDelaySeconds } from '#lib/features/ai/domain/bot-config.entity';
 import {
 	contactsMatch,
 	type ChatMessage,
@@ -16,8 +17,6 @@ import type { ChatRepository } from '../domain/chat.repository';
 import type { MessagingChannelPort } from '../domain/messaging-channel.port';
 import { DrizzleChatRepository } from '../infrastructure/drizzle-chat.repository';
 import { getPushNotificationService } from '#lib/features/notifications/application/push-notification.service';
-
-const BOT_DEBOUNCE_MS = 10_000;
 
 export class ChatService {
 	private adapters = new Map<MessagingChannelId, MessagingChannelPort>();
@@ -180,8 +179,11 @@ export class ChatService {
 					return;
 				}
 
+				const delaySeconds = normalizeBotResponseDelaySeconds(botConfig.responseDelaySeconds);
+				const delayMs = delaySeconds * 1000;
+
 				console.log(
-					`[ChatService] Ventana de agrupación (10s) reiniciada en ${channel} para "${customerName}" (${cleanContact}).`
+					`[ChatService] Ventana de agrupación (${delaySeconds}s) reiniciada en ${channel} para "${customerName}" (${cleanContact}).`
 				);
 
 				const timer = setTimeout(async () => {
@@ -202,7 +204,7 @@ export class ChatService {
 							this.scheduleBotResponse(queued);
 						}
 					}
-				}, BOT_DEBOUNCE_MS);
+				}, delayMs);
 
 				this.botDebounceTimers.set(timerKey, timer);
 			} catch (err) {
