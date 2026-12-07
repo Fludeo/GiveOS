@@ -41,15 +41,30 @@
 		type DraftOrderLine
 	} from '../utils';
 
+	interface ProductAvailabilityInfo {
+		shelfStock: number;
+		maxProducibleNow: number;
+		hasImmediateComponent: boolean;
+		atpWarningMaterials: string[];
+	}
+
 	interface Props {
 		open: boolean;
 		formData: SuperValidated<Infer<CreateOrderSchema>>;
 		salesProducts: SalesProductWithItems[];
+		productAvailabilityMap?: Record<string, ProductAvailabilityInfo>;
 		businessId: string;
 		onClose: () => void;
 	}
 
-	let { open = $bindable(false), formData, salesProducts, businessId, onClose }: Props = $props();
+	let {
+		open = $bindable(false),
+		formData,
+		salesProducts,
+		productAvailabilityMap = {},
+		businessId,
+		onClose
+	}: Props = $props();
 
 	// svelte-ignore state_referenced_locally
 	const { form, errors, enhance, delayed, message, reset } = superForm(formData, {
@@ -158,15 +173,76 @@
 		);
 	});
 
+	const immediateQtyInCartByProduct = $derived.by(() => {
+		const map: Record<string, number> = {};
+		for (const line of draftLines) {
+			if (line.fulfillmentType !== 'immediate' || line.quantity <= 0) continue;
+			map[line.salesProductId] = Number(((map[line.salesProductId] ?? 0) + line.quantity).toFixed(4));
+		}
+		return map;
+	});
+
+	function getLiveAvailability(prod: SalesProductWithItems): ProductAvailabilityInfo {
+		const base = productAvailabilityMap[prod.id];
+		const inCart = immediateQtyInCartByProduct[prod.id] ?? 0;
+		if (base) {
+			const remShelf = Math.max(0, Number((base.shelfStock - inCart).toFixed(4)));
+			const jitUsed = Math.max(0, inCart - base.shelfStock);
+			const remProducible = Math.max(0, Number((base.maxProducibleNow - jitUsed).toFixed(4)));
+			return {
+				shelfStock: Math.floor(remShelf + 1e-9),
+				maxProducibleNow: Math.floor(remProducible + 1e-9),
+				hasImmediateComponent: base.hasImmediateComponent,
+				atpWarningMaterials: base.atpWarningMaterials ?? []
+			};
+		}
+		const fallbackShelf = Math.max(0, getProductAvailableStock(prod) - inCart);
+		return {
+			shelfStock: Math.floor(fallbackShelf + 1e-9),
+			maxProducibleNow: 0,
+			hasImmediateComponent: false,
+			atpWarningMaterials: []
+		};
+	}
+
 	const configuringProductTracksStock = $derived(
 		configuringProduct ? hasProductStockTracking(configuringProduct) : true
 	);
-	const configuringProductStock = $derived(
-		configuringProduct ? getProductAvailableStock(configuringProduct) : 0
+	const configuringProductAvailability = $derived(
+		configuringProduct ? getLiveAvailability(configuringProduct) : null
+	);
+	const configuringProductStock = $derived(configuringProductAvailability?.shelfStock ?? 0);
+	const configuringProductMaxProducible = $derived(
+		configuringProductAvailability?.maxProducibleNow ?? 0
+	);
+	const configuringProductHasImmediate = $derived(
+		configuringProductAvailability?.hasImmediateComponent ?? false
+	);
+	const configuringProductAtpWarnings = $derived(
+		configuringProductAvailability?.atpWarningMaterials ?? []
+	);
+	const configuringProductAtpPreview = $derived(
+		configuringProductAtpWarnings.length > 3
+			? `${configuringProductAtpWarnings.slice(0, 3).join(', ')}…`
+			: configuringProductAtpWarnings.join(', ')
+	);
+	const configuringProductMaxImmediateQty = $derived(
+		configuringProductHasImmediate
+			? configuringProductMaxProducible
+			: configuringProductStock + configuringProductMaxProducible
+	);
+	const isConfiguringCounterJitOnly = $derived(
+		configuringProductStock === 0 && configuringProductMaxProducible > 0
+	);
+	const willConfiguringUseJit = $derived(
+		configuringProductTracksStock &&
+			configuringProductMaxProducible > 0 &&
+			(configuringProductStock === 0 || itemConfigQuantity > configuringProductStock)
 	);
 	const hasInsufficientStockForImmediate = $derived(
 		configuringProductTracksStock &&
-			(configuringProductStock <= 0 || itemConfigQuantity > configuringProductStock)
+			(configuringProductMaxImmediateQty <= 0 ||
+				itemConfigQuantity > configuringProductMaxImmediateQty)
 	);
 
 	function syncModalDeliveryDateTime() {
@@ -441,7 +517,7 @@
 									{:else}
 										<div class="max-h-48 overflow-y-auto divide-y divide-border/50">
 											{#each filteredProductsBySearch as prod (prod.id)}
-												{@const stock = getProductAvailableStock(prod)}
+												{@const avail = getLiveAvailability(prod)}
 												<button
 													type="button"
 													onclick={() => startConfiguringProduct(prod)}
@@ -467,11 +543,18 @@
 															{/if}
 														</div>
 														<div class="mt-1 flex items-center gap-2">
-															{#if stock > 0}
+															{#if avail.shelfStock > 0}
 																<span
 																	class="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700"
 																>
-																	Stock: {stock} u
+																	Stock: {avail.shelfStock} u
+																</span>
+															{:else if avail.maxProducibleNow > 0}
+																<span
+																	class="inline-flex items-center gap-1 rounded border border-teal-500/35 bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:text-teal-300"
+																>
+																	<Sparkles class="size-2.5" />
+																	Al momento (hasta {avail.maxProducibleNow} u)
 																</span>
 															{:else}
 																<span
@@ -519,7 +602,7 @@
 							{#if shortcutProducts.length > 0}
 								<div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
 									{#each shortcutProducts as prod (prod.id)}
-										{@const stock = getProductAvailableStock(prod)}
+										{@const avail = getLiveAvailability(prod)}
 										<button
 											type="button"
 											onclick={() => startConfiguringProduct(prod)}
@@ -544,16 +627,23 @@
 													{prod.name}
 												</h4>
 												<div
-													class="mt-2 flex items-center justify-between gap-1"
+													class="mt-2 flex flex-wrap items-center justify-between gap-1"
 												>
 													<span class="font-mono text-xs font-bold text-emerald-600">
 														{formatCurrency(prod.salePrice)}
 													</span>
-													{#if stock > 0}
+													{#if avail.shelfStock > 0}
 														<span
 															class="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-700"
 														>
-															{stock} u
+															Stock: {avail.shelfStock} u
+														</span>
+													{:else if avail.maxProducibleNow > 0}
+														<span
+															class="inline-flex items-center gap-0.5 rounded border border-teal-500/35 bg-teal-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-teal-700 dark:text-teal-300"
+														>
+															<Sparkles class="size-2.5" />
+															Al momento ({avail.maxProducibleNow} u)
 														</span>
 													{:else}
 														<span
@@ -596,7 +686,7 @@
 									</p>
 									<div class="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
 										{#each suggestedFallbackProducts as prod (prod.id)}
-											{@const stock = getProductAvailableStock(prod)}
+											{@const avail = getLiveAvailability(prod)}
 											<button
 												type="button"
 												onclick={() => startConfiguringProduct(prod)}
@@ -611,17 +701,24 @@
 														>{prod.name}</span
 													>
 													<div
-														class="mt-1 flex items-center justify-between gap-1"
+														class="mt-1 flex flex-wrap items-center justify-between gap-1"
 													>
 														<span
 															class="font-mono text-xs font-bold text-emerald-600"
 															>{formatCurrency(prod.salePrice)}</span
 														>
-														{#if stock > 0}
+														{#if avail.shelfStock > 0}
 															<span
 																class="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-700"
 															>
-																{stock} u
+																Stock: {avail.shelfStock} u
+															</span>
+														{:else if avail.maxProducibleNow > 0}
+															<span
+																class="inline-flex items-center gap-0.5 rounded border border-teal-500/35 bg-teal-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-teal-700 dark:text-teal-300"
+															>
+																<Sparkles class="size-2.5" />
+																Al momento ({avail.maxProducibleNow} u)
 															</span>
 														{:else}
 															<span
@@ -881,21 +978,38 @@
 									class="grid grid-cols-1 gap-4 rounded-xl border border-border bg-muted/15 p-4 sm:grid-cols-2"
 								>
 									<div class="space-y-1.5">
-										<div class="flex items-center justify-between">
+										<div class="flex flex-wrap items-center justify-between gap-1">
 											<Label class="text-xs">Cantidad</Label>
-											{#if configuringProductStock > 0}
-												<span
-													class="rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-700"
-												>
-													Stock: {configuringProductStock} u
-												</span>
-											{:else}
-												<span
-													class="rounded bg-destructive/15 px-2 py-0.5 text-[11px] font-bold text-destructive"
-												>
-													Sin stock
-												</span>
-											{/if}
+											<div class="flex flex-wrap items-center gap-1">
+												{#if configuringProductStock > 0}
+													<span
+														class="rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-700"
+													>
+														Stock: {configuringProductStock} u
+													</span>
+													{#if configuringProductMaxProducible > 0}
+														<span
+															class="inline-flex items-center gap-0.5 rounded border border-teal-500/35 bg-teal-500/15 px-2 py-0.5 text-[11px] font-bold text-teal-700 dark:text-teal-300"
+														>
+															<Sparkles class="size-3" />
+															+{configuringProductMaxProducible} al momento
+														</span>
+													{/if}
+												{:else if configuringProductMaxProducible > 0}
+													<span
+														class="inline-flex items-center gap-1 rounded border border-teal-500/35 bg-teal-500/15 px-2 py-0.5 text-[11px] font-bold text-teal-700 dark:text-teal-300"
+													>
+														<Sparkles class="size-3" />
+														Al momento (hasta {configuringProductMaxProducible} u)
+													</span>
+												{:else}
+													<span
+														class="rounded bg-destructive/15 px-2 py-0.5 text-[11px] font-bold text-destructive"
+													>
+														Sin stock
+													</span>
+												{/if}
+											</div>
 										</div>
 										<div class="flex items-center">
 											<Button
@@ -960,6 +1074,18 @@
 									</p>
 								</div>
 
+								{#if configuringProductAtpWarnings.length > 0 && !hasInsufficientStockForImmediate}
+									<div
+										class="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200"
+										role="status"
+									>
+										<AlertTriangle class="size-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+										<p class="leading-snug">
+											<strong>Atención:</strong> usa insumos comprometidos para pedidos confirmados ({configuringProductAtpPreview}).
+										</p>
+									</div>
+								{/if}
+
 								<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 									<button
 										type="button"
@@ -967,57 +1093,83 @@
 										disabled={hasInsufficientStockForImmediate}
 										class="group flex flex-col justify-between rounded-2xl border-2 p-6 text-left transition-all active:scale-[0.98] {hasInsufficientStockForImmediate
 											? 'border-border bg-muted/30 opacity-60 cursor-not-allowed'
-											: 'border-emerald-500/30 bg-emerald-500/5 hover:border-emerald-500 hover:bg-emerald-500/10 hover:shadow-md cursor-pointer'}"
+											: isConfiguringCounterJitOnly
+												? 'border-teal-500/40 bg-teal-500/5 hover:border-teal-500 hover:bg-teal-500/10 hover:shadow-md cursor-pointer'
+												: 'border-emerald-500/30 bg-emerald-500/5 hover:border-emerald-500 hover:bg-emerald-500/10 hover:shadow-md cursor-pointer'}"
 									>
 										<div class="space-y-2">
 											<div
 												class="flex size-10 items-center justify-center rounded-xl {hasInsufficientStockForImmediate
 													? 'bg-muted text-muted-foreground'
-													: 'bg-emerald-500/20 text-emerald-700'}"
+													: isConfiguringCounterJitOnly
+														? 'bg-teal-500/20 text-teal-700 dark:text-teal-300'
+														: 'bg-emerald-500/20 text-emerald-700'}"
 											>
-												<Zap class="size-5" />
+												{#if isConfiguringCounterJitOnly}
+													<Sparkles class="size-5" />
+												{:else}
+													<Zap class="size-5" />
+												{/if}
 											</div>
-											<div class="flex items-center justify-between gap-2">
+											<div class="flex flex-wrap items-center justify-between gap-2">
 												<h3
 													class="text-base font-bold text-foreground {hasInsufficientStockForImmediate
 														? ''
-														: 'group-hover:text-emerald-700'}"
+														: isConfiguringCounterJitOnly
+															? 'group-hover:text-teal-700 dark:group-hover:text-teal-300'
+															: 'group-hover:text-emerald-700'}"
 												>
-													Venta
+													{isConfiguringCounterJitOnly ? 'Venta al momento' : 'Venta'}
 												</h3>
 												{#if hasInsufficientStockForImmediate}
 													<Badge variant="destructive" class="text-[10px]">Sin stock</Badge>
+												{:else if isConfiguringCounterJitOnly}
+													<Badge variant="outline" class="border-teal-500/40 bg-teal-500/15 text-[10px] text-teal-700 dark:text-teal-300">
+														Al momento (hasta {configuringProductMaxProducible} u)
+													</Badge>
 												{/if}
 											</div>
 											<p class="text-xs text-muted-foreground leading-relaxed">
-												Descuenta stock disponible inmediatamente.
+												{#if willConfiguringUseJit && !hasInsufficientStockForImmediate}
+													Se prepara al momento descontando insumos de la receta.
+												{:else}
+													Descuenta stock disponible inmediatamente.
+												{/if}
 											</p>
 											{#if hasInsufficientStockForImmediate}
 												<p class="text-[11px] font-semibold text-destructive mt-1">
-													{configuringProductStock === 0
-														? 'No hay stock disponible en mostrador.'
-														: `Stock insuficiente: disponible ${configuringProductStock} u.`}
+													{configuringProductMaxImmediateQty === 0
+														? 'No hay stock ni insumos disponibles para venta inmediata.'
+														: `Disponible inmediato: máximo ${configuringProductMaxImmediateQty} u.`}
 												</p>
 											{/if}
 										</div>
 										<div
 											class="mt-4 flex items-center justify-between border-t {hasInsufficientStockForImmediate
 												? 'border-border/60'
-												: 'border-emerald-500/20'} pt-3"
+												: isConfiguringCounterJitOnly
+													? 'border-teal-500/20'
+													: 'border-emerald-500/20'} pt-3"
 										>
 											<span
 												class="text-xs font-semibold {hasInsufficientStockForImmediate
 													? 'text-muted-foreground'
-													: 'text-emerald-700'}"
+													: isConfiguringCounterJitOnly
+														? 'text-teal-700 dark:text-teal-300'
+														: 'text-emerald-700'}"
 											>
 												{hasInsufficientStockForImmediate
 													? 'Stock insuficiente'
-													: 'Listo en el acto'}
+													: isConfiguringCounterJitOnly
+														? 'Prepara al momento'
+														: 'Listo en el acto'}
 											</span>
 											<span
 												class="rounded-lg px-3 py-1 text-xs font-bold shadow-xs {hasInsufficientStockForImmediate
 													? 'bg-muted text-muted-foreground'
-													: 'bg-emerald-600 text-white'}"
+													: isConfiguringCounterJitOnly
+														? 'bg-teal-600 text-white'
+														: 'bg-emerald-600 text-white'}"
 											>
 												{hasInsufficientStockForImmediate
 													? 'No disponible'

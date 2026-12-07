@@ -41,11 +41,18 @@
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { formatCurrency, formatDate, formatQuantity, getDaysAgo } from '../utils';
 
+	interface RawMaterialAtpInfo {
+		activeStock: number;
+		committedQty: number;
+		availableToPromise: number;
+	}
+
 	interface Props {
 		items: Item[];
 		recipeSummaries: Record<string, { directComponentsCount: number; estimatedUnitCost: number }>;
 		restockItemId?: string | null;
 		monthlyLossSummary?: { totalLossCost: number; count: number; periodKey: string };
+		rawMaterialAtpMap?: Record<string, RawMaterialAtpInfo>;
 		onOpenNewItem: () => void;
 		onOpenAddStock: (item: Item) => void;
 		onOpenDiscard?: (item: Item) => void;
@@ -60,6 +67,7 @@
 		recipeSummaries,
 		restockItemId,
 		monthlyLossSummary = { totalLossCost: 0, count: 0, periodKey: '' },
+		rawMaterialAtpMap = {},
 		onOpenNewItem,
 		onOpenAddStock,
 		onOpenDiscard,
@@ -459,6 +467,13 @@
 						{@const expirationCountdown = nextExpiring ? formatExpirationCountdown(nextExpiring.batch.expiresAt) : null}
 						{@const recipeSummary = recipeSummaries[item.id]}
 						{@const latestBatch = item.batches && item.batches.length > 0 ? item.batches[item.batches.length - 1] : null}
+						{@const rawAtp = item.type === 'raw_material' ? rawMaterialAtpMap[item.id] : undefined}
+						{@const hasCommittedAtp = Boolean(rawAtp && rawAtp.committedQty > 0)}
+						{@const isAtpLow = Boolean(
+							rawAtp &&
+								(rawAtp.availableToPromise <= 0 ||
+									(item.minStock > 0 && rawAtp.availableToPromise <= item.minStock))
+						)}
 						<div
 							class="flex flex-col justify-between rounded-2xl border p-4 transition-all shadow-2xs {isLow
 								? 'border-destructive/40 bg-card hover:border-destructive/60'
@@ -552,32 +567,50 @@
 										</div>
 									</div>
 								{:else}
-									<div class="mt-3.5 flex items-center justify-between rounded-xl border border-border/70 bg-muted/20 p-3">
-										<div>
-											<span class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
-												Stock Disponible
-											</span>
-											<div class="flex items-baseline gap-1.5 font-mono">
-												<span class="text-2xl sm:text-3xl font-black tracking-tight {isLow ? 'text-destructive' : 'text-foreground'}">
-													{formatQuantity(item.currentStock)}
+									<div class="mt-3.5 rounded-xl border border-border/70 bg-muted/20 p-3 space-y-2">
+										<div class="flex items-center justify-between">
+											<div>
+												<span class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
+													Stock Disponible
 												</span>
-												<span class="text-xs font-semibold text-muted-foreground uppercase font-sans">
-													{item.baseUnit === 'unit' ? 'un' : item.baseUnit}
-												</span>
+												<div class="flex items-baseline gap-1.5 font-mono">
+													<span class="text-2xl sm:text-3xl font-black tracking-tight {isLow ? 'text-destructive' : 'text-foreground'}">
+														{formatQuantity(item.currentStock)}
+													</span>
+													<span class="text-xs font-semibold text-muted-foreground uppercase font-sans">
+														{item.baseUnit === 'unit' ? 'un' : item.baseUnit}
+													</span>
+												</div>
 											</div>
-										</div>
 
-										<div class="text-right">
-											<div class="flex items-center justify-end gap-1 font-mono text-[11px] {isLow ? 'text-destructive font-bold' : 'text-muted-foreground'}">
-												<AlertTriangle class="size-3.5 {isLow ? 'text-destructive' : 'text-muted-foreground/70'}" />
-												<span>Mín: {formatQuantity(item.minStock)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
+											<div class="text-right">
+												<div class="flex items-center justify-end gap-1 font-mono text-[11px] {isLow ? 'text-destructive font-bold' : 'text-muted-foreground'}">
+													<AlertTriangle class="size-3.5 {isLow ? 'text-destructive' : 'text-muted-foreground/70'}" />
+													<span>Mín: {formatQuantity(item.minStock)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
+												</div>
+												{#if isLow}
+													<span class="text-[10px] text-destructive font-semibold">Stock Crítico</span>
+												{:else}
+													<span class="text-[10px] text-muted-foreground/70">Al día</span>
+												{/if}
 											</div>
-											{#if isLow}
-												<span class="text-[10px] text-destructive font-semibold">Stock Crítico</span>
-											{:else}
-												<span class="text-[10px] text-muted-foreground/70">Al día</span>
-											{/if}
 										</div>
+										{#if hasCommittedAtp && rawAtp}
+											<div
+												class="flex flex-wrap items-center justify-between gap-1 rounded-lg border px-2 py-1 font-mono text-[11px] {isAtpLow
+													? 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300 font-semibold'
+													: 'border-border/60 bg-background/70 text-muted-foreground'}"
+												title="Cantidad reservada por pedidos confirmados y saldo libre disponible"
+											>
+												<span>
+													Comprometido: <strong>{formatQuantity(rawAtp.committedQty)}</strong> {item.baseUnit === 'unit' ? 'un' : item.baseUnit}
+												</span>
+												<span>·</span>
+												<span>
+													Libre: <strong>{formatQuantity(rawAtp.availableToPromise)}</strong> {item.baseUnit === 'unit' ? 'un' : item.baseUnit}
+												</span>
+											</div>
+										{/if}
 									</div>
 								{/if}
 
@@ -710,6 +743,13 @@
 									{@const expirationCountdown = nextExpiring ? formatExpirationCountdown(nextExpiring.batch.expiresAt) : null}
 									{@const recipeSummary = recipeSummaries[item.id]}
 									{@const latestBatch = item.batches && item.batches.length > 0 ? item.batches[item.batches.length - 1] : null}
+									{@const rawAtp = item.type === 'raw_material' ? rawMaterialAtpMap[item.id] : undefined}
+									{@const hasCommittedAtp = Boolean(rawAtp && rawAtp.committedQty > 0)}
+									{@const isAtpLow = Boolean(
+										rawAtp &&
+											(rawAtp.availableToPromise <= 0 ||
+												(item.minStock > 0 && rawAtp.availableToPromise <= item.minStock))
+									)}
 									<tr class="transition-colors hover:bg-muted/20">
 										<td class="py-4 pr-4 pl-5 align-middle">
 											<div class="flex flex-wrap items-center gap-2">
@@ -789,6 +829,16 @@
 														<AlertTriangle class="size-3 text-muted-foreground/70" />
 														<span>{formatQuantity(item.minStock)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
 													</div>
+													{#if hasCommittedAtp && rawAtp}
+														<span
+															class="mt-0.5 inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] {isAtpLow
+																? 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300 font-semibold'
+																: 'border-border/60 bg-muted/40 text-muted-foreground'}"
+															title="Cantidad reservada por pedidos confirmados y saldo libre disponible"
+														>
+															Comprometido: {formatQuantity(rawAtp.committedQty)} · Libre: {formatQuantity(rawAtp.availableToPromise)}
+														</span>
+													{/if}
 												</div>
 											{/if}
 										</td>

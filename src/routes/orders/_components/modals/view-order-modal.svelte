@@ -1,21 +1,66 @@
 <script lang="ts">
-	import type { OrderWithItems } from '#lib/features/orders/domain/order.entity';
+	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
+	import type { OrderItem, OrderWithItems } from '#lib/features/orders/domain/order.entity';
 	import {
 		ORDER_STATUS_LABELS,
 		PAYMENT_STATUS_LABELS
 	} from '#lib/features/orders/domain/order.entity';
 	import { Button } from '#lib/components/ui/button';
 	import { Badge } from '#lib/components/ui/badge';
+	import { toast } from '#lib/components/ui/toast';
 	import Calendar from '@lucide/svelte/icons/calendar';
+	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
+	import PackageCheck from '@lucide/svelte/icons/package-check';
+	import Loader2 from '@lucide/svelte/icons/loader-2';
+	import Store from '@lucide/svelte/icons/store';
+	import ChefHat from '@lucide/svelte/icons/chef-hat';
 	import X from '@lucide/svelte/icons/x';
 	import { formatCurrency, formatDateTime } from '../utils';
 
 	interface Props {
 		order: OrderWithItems | null;
+		businessId?: string;
+		defaultUseDisplayStock?: boolean;
 		onClose: () => void;
 	}
 
-	let { order, onClose }: Props = $props();
+	let {
+		order,
+		businessId = '',
+		defaultUseDisplayStock = true,
+		onClose
+	}: Props = $props();
+
+	let useDisplayStock = $state(true);
+	let busyKey = $state<string | null>(null);
+
+	$effect(() => {
+		if (order) {
+			useDisplayStock = defaultUseDisplayStock;
+			busyKey = null;
+		}
+	});
+
+	type OrderItemWithDate = OrderItem & { deliveryDate?: Date | string | null };
+
+	function getLineDeliveryDate(line: OrderItem): Date | string | null {
+		return (line as OrderItemWithDate).deliveryDate ?? null;
+	}
+
+	const canActOnItems = $derived(
+		Boolean(order && order.status !== 'cancelled' && order.status !== 'completed' && order.status !== 'unconfirmed')
+	);
+	const hasPendingItems = $derived(
+		Boolean(order && order.items.some((i) => i.status === 'pending_delivery'))
+	);
+	const hasActionableItems = $derived(
+		Boolean(
+			canActOnItems &&
+				order &&
+				order.items.some((i) => i.status === 'pending_delivery' || i.status === 'ready')
+		)
+	);
 </script>
 
 {#if order}
@@ -25,14 +70,14 @@
 		aria-modal="true"
 	>
 		<div
-			class="w-full max-w-full sm:max-w-2xl max-h-[92vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl"
+			class="w-full max-w-full sm:max-w-3xl max-h-[92vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl"
 		>
 			<!-- Header -->
 			<div
-				class="flex items-start justify-between gap-4 border-b border-border bg-muted/20 p-6"
+				class="flex items-start justify-between gap-4 border-b border-border bg-muted/20 p-5 sm:p-6"
 			>
 				<div class="space-y-1.5">
-					<div class="flex items-center gap-2">
+					<div class="flex flex-wrap items-center gap-2">
 						<span
 							class="rounded-md bg-primary/10 px-2.5 py-0.5 font-mono text-xs font-bold text-primary"
 						>
@@ -75,14 +120,44 @@
 				</Button>
 			</div>
 
-			<!-- Contenido: Lista de Ítems (Solo Lectura) -->
-			<div class="max-h-[65vh] space-y-4 overflow-y-auto p-6">
+			<!-- Contenido: Lista de Ítems y Acciones Parciales -->
+			<div class="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
 				{#if order.notes}
 					<div
 						class="rounded-xl border border-border bg-muted/30 p-3 text-xs italic text-muted-foreground"
 					>
 						<strong class="font-semibold text-foreground not-italic">Nota de la orden: </strong>
 						"{order.notes}"
+					</div>
+				{/if}
+
+				{#if canActOnItems && hasPendingItems}
+					<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/20 px-3 py-2 text-xs">
+						<span class="text-muted-foreground font-medium">
+							Al marcar listo o entregar ítems pendientes:
+						</span>
+						<div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5">
+							<button
+								type="button"
+								onclick={() => (useDisplayStock = true)}
+								class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer {useDisplayStock
+									? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+									: 'text-muted-foreground hover:text-foreground'}"
+							>
+								<Store class="size-3" />
+								<span>Usar vidriera</span>
+							</button>
+							<button
+								type="button"
+								onclick={() => (useDisplayStock = false)}
+								class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer {!useDisplayStock
+									? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+									: 'text-muted-foreground hover:text-foreground'}"
+							>
+								<ChefHat class="size-3" />
+								<span>Desde cero</span>
+							</button>
+						</div>
 					</div>
 				{/if}
 
@@ -94,16 +169,31 @@
 							<tr>
 								<th class="py-3 pr-3 pl-4 font-semibold">Producto / Ítem</th>
 								<th class="px-3 py-3 text-right font-semibold">Cant.</th>
-								<th class="px-3 py-3 text-right font-semibold">Unitario</th>
+								<th class="px-3 py-3 text-right font-semibold hidden sm:table-cell">Unitario</th>
 								<th class="px-3 py-3 text-right font-semibold">Subtotal</th>
-								<th class="py-3 pr-4 pl-3 text-right font-semibold">Estado</th>
+								<th class="py-3 pr-4 pl-3 text-right font-semibold">
+									{hasActionableItems ? 'Estado / Acciones' : 'Estado'}
+								</th>
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-border/60">
 							{#each order.items as line (line.id)}
+								{@const lineDeliveryDate = getLineDeliveryDate(line)}
+								{@const isReadyBusy = busyKey === `ready:${line.id}`}
+								{@const isDeliverBusy = busyKey === `deliver:${line.id}`}
 								<tr class="hover:bg-muted/10">
-									<td class="py-3 pr-3 pl-4">
+									<td class="py-3 pr-3 pl-4 align-top">
 										<p class="font-medium text-foreground">{line.productName}</p>
+										{#if lineDeliveryDate}
+											<div class="mt-1">
+												<span
+													class="inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary"
+												>
+													<Calendar class="size-2.5 shrink-0" />
+													<span>{formatDateTime(lineDeliveryDate)}</span>
+												</span>
+											</div>
+										{/if}
 										{#if line.notes}
 											<p class="mt-0.5 text-xs text-muted-foreground italic">
 												"{line.notes}"
@@ -111,40 +201,164 @@
 										{/if}
 									</td>
 									<td
-										class="px-3 py-3 text-right font-mono text-xs font-bold text-foreground"
+										class="px-3 py-3 text-right align-top font-mono text-xs font-bold text-foreground"
 									>
 										{line.quantity}
 									</td>
 									<td
-										class="px-3 py-3 text-right font-mono text-xs text-muted-foreground"
+										class="px-3 py-3 text-right align-top font-mono text-xs text-muted-foreground hidden sm:table-cell"
 									>
 										{formatCurrency(line.unitPrice)}
 									</td>
 									<td
-										class="px-3 py-3 text-right font-mono text-xs font-semibold text-foreground"
+										class="px-3 py-3 text-right align-top font-mono text-xs font-semibold text-foreground"
 									>
 										{formatCurrency(line.quantity * line.unitPrice)}
 									</td>
-									<td class="py-3 pr-4 pl-3 text-right">
-										<Badge
-											variant="outline"
-											class="text-[10px] {line.status === 'delivered' ||
-											order.status === 'completed'
-												? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700'
-												: line.status === 'ready'
-													? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 font-bold'
-													: line.status === 'pending_delivery'
-														? 'border-amber-500/40 bg-amber-500/10 text-amber-700'
-														: 'border-red-500/40 bg-red-500/10 text-red-700'}"
-										>
-											{line.status === 'delivered' || order.status === 'completed'
-												? 'Entregado'
-												: line.status === 'ready'
-													? 'Listo p/ retirar'
-													: line.status === 'pending_delivery'
-														? 'En preparación'
-														: 'Cancelado'}
-										</Badge>
+									<td class="py-3 pr-4 pl-3 text-right align-top">
+										<div class="flex flex-col items-end gap-1.5">
+											<Badge
+												variant="outline"
+												class="text-[10px] {line.status === 'delivered' ||
+												order.status === 'completed'
+													? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+													: line.status === 'ready'
+														? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold'
+														: line.status === 'pending_delivery'
+															? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+															: 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300'}"
+											>
+												{line.status === 'delivered' || order.status === 'completed'
+													? 'Entregado'
+													: line.status === 'ready'
+														? 'Listo p/ retirar'
+														: line.status === 'pending_delivery'
+															? 'En preparación'
+															: 'Cancelado'}
+											</Badge>
+
+											{#if canActOnItems && (line.status === 'pending_delivery' || line.status === 'ready')}
+												<div class="flex flex-wrap items-center justify-end gap-1">
+													{#if line.status === 'pending_delivery'}
+														<form
+															method="POST"
+															action="?/markOrderItemReady"
+															use:enhance={({ action }) => {
+																if (typeof window !== 'undefined') {
+																	const currentUrl = new URL(window.location.href);
+																	for (const [k, v] of currentUrl.searchParams.entries()) {
+																		if (!action.searchParams.has(k)) {
+																			action.searchParams.set(k, v);
+																		}
+																	}
+																}
+																busyKey = `ready:${line.id}`;
+																return async ({ result, update }) => {
+																	await update({ reset: false });
+																	if (result.type === 'success') {
+																		await invalidateAll();
+																		const msg =
+																			(result.data as { message?: string })?.message ??
+																			`"${line.productName}" marcado como listo.`;
+																		toast.success('Ítem listo', msg);
+																	} else if (result.type === 'failure') {
+																		const err =
+																			(result.data as { error?: string })?.error ??
+																			'No se pudo marcar el ítem como listo.';
+																		toast.error('Error', err);
+																	}
+																	busyKey = null;
+																};
+															}}
+														>
+															{#if businessId}
+																<input type="hidden" name="businessId" value={businessId} />
+															{/if}
+															<input type="hidden" name="orderId" value={order.id} />
+															<input type="hidden" name="orderItemId" value={line.id} />
+															<input type="hidden" name="lineId" value={line.id} />
+															<input
+																type="hidden"
+																name="useDisplayStock"
+																value={useDisplayStock ? 'true' : 'false'}
+															/>
+															<Button
+																type="submit"
+																size="sm"
+																variant="outline"
+																disabled={busyKey !== null}
+																class="h-7 gap-1 px-2 text-[11px] font-semibold border-emerald-500/40 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300 cursor-pointer"
+															>
+																{#if isReadyBusy}
+																	<Loader2 class="size-3 animate-spin" />
+																{:else}
+																	<CheckCircle2 class="size-3" />
+																{/if}
+																<span>Marcar listo</span>
+															</Button>
+														</form>
+													{/if}
+
+													<form
+														method="POST"
+														action="?/deliverOrderItem"
+														use:enhance={({ action }) => {
+															if (typeof window !== 'undefined') {
+																const currentUrl = new URL(window.location.href);
+																for (const [k, v] of currentUrl.searchParams.entries()) {
+																	if (!action.searchParams.has(k)) {
+																		action.searchParams.set(k, v);
+																	}
+																}
+															}
+															busyKey = `deliver:${line.id}`;
+															return async ({ result, update }) => {
+																await update({ reset: false });
+																if (result.type === 'success') {
+																	await invalidateAll();
+																	const msg =
+																		(result.data as { message?: string })?.message ??
+																		`"${line.productName}" entregado con éxito.`;
+																	toast.success('Ítem entregado', msg);
+																} else if (result.type === 'failure') {
+																	const err =
+																		(result.data as { error?: string })?.error ??
+																		'No se pudo entregar el ítem.';
+																	toast.error('Error al entregar', err);
+																}
+																busyKey = null;
+															};
+														}}
+													>
+														{#if businessId}
+															<input type="hidden" name="businessId" value={businessId} />
+														{/if}
+														<input type="hidden" name="orderId" value={order.id} />
+														<input type="hidden" name="orderItemId" value={line.id} />
+														<input type="hidden" name="lineId" value={line.id} />
+														<input
+															type="hidden"
+															name="useDisplayStock"
+															value={useDisplayStock ? 'true' : 'false'}
+														/>
+														<Button
+															type="submit"
+															size="sm"
+															variant={line.status === 'ready' ? 'default' : 'secondary'}
+															disabled={busyKey !== null}
+															class="h-7 gap-1 px-2 text-[11px] font-semibold cursor-pointer"
+														>
+															{#if isDeliverBusy}
+																<Loader2 class="size-3 animate-spin" />
+															{:else}
+																<PackageCheck class="size-3" />
+															{/if}
+															<span>Entregar ítem</span>
+														</Button>
+													</form>
+												</div>
+											{/if}
+										</div>
 									</td>
 								</tr>
 							{/each}

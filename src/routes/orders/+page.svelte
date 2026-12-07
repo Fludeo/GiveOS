@@ -27,16 +27,37 @@
 
 	let { data }: PageProps = $props();
 
+	interface ProductAvailabilityInfo {
+		shelfStock: number;
+		maxProducibleNow: number;
+		hasImmediateComponent: boolean;
+		atpWarningMaterials: string[];
+	}
+
+	interface RawMaterialAtpInfo {
+		activeStock: number;
+		committedQty: number;
+		availableToPromise: number;
+	}
+
 	const ordersPageData = $derived(
 		data as typeof data & {
 			monthlyLossesByPeriod?: Record<string, number>;
 			totalAllTimeLosses?: number;
+			productAvailabilityMap?: Record<string, ProductAvailabilityInfo>;
+			rawMaterialAtpMap?: Record<string, RawMaterialAtpInfo>;
 		}
 	);
 	const monthlyLossesByPeriod = $derived<Record<string, number>>(
 		ordersPageData.monthlyLossesByPeriod ?? {}
 	);
 	const totalAllTimeLosses = $derived<number>(ordersPageData.totalAllTimeLosses ?? 0);
+	const productAvailabilityMap = $derived<Record<string, ProductAvailabilityInfo>>(
+		ordersPageData.productAvailabilityMap ?? {}
+	);
+	const rawMaterialAtpMap = $derived<Record<string, RawMaterialAtpInfo>>(
+		ordersPageData.rawMaterialAtpMap ?? {}
+	);
 
 	type TabType = 'orders' | 'forecast' | 'loop';
 	// Pestaña activa: 'orders' | 'forecast' | 'loop'
@@ -243,6 +264,7 @@
 			forecastHorizon={data.forecastHorizon}
 			businessId={data.activeBusiness.id}
 			recipeSummaries={data.recipeSummaries}
+			{rawMaterialAtpMap}
 		/>
 	{/if}
 
@@ -251,11 +273,17 @@
 		bind:open={showNewOrderModal}
 		formData={data.newOrderForm}
 		salesProducts={data.salesProducts}
+		{productAvailabilityMap}
 		businessId={data.activeBusiness.id}
 		onClose={() => (showNewOrderModal = false)}
 	/>
 
-	<ViewOrderModal order={viewingOrder} onClose={() => (viewingOrderId = null)} />
+	<ViewOrderModal
+		order={viewingOrder}
+		businessId={data.activeBusiness.id}
+		defaultUseDisplayStock={!data.preserveDisplayStock}
+		onClose={() => (viewingOrderId = null)}
+	/>
 
 	<PayOrderModal
 		formData={data.updatePaymentForm}
@@ -273,6 +301,7 @@
 	<DeliverOrderModal
 		order={deliveringOrder}
 		businessId={data.activeBusiness.id}
+		defaultUseDisplayStock={!data.preserveDisplayStock}
 		onClose={() => (deliveringOrderId = null)}
 	/>
 

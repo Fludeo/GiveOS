@@ -35,6 +35,11 @@
 
 	type InventoryTab = 'stock' | 'recipes' | 'products' | 'losses';
 	type MonthlyLossSummary = { totalLossCost: number; count: number; periodKey: string };
+	interface RawMaterialAtpInfo {
+		activeStock: number;
+		committedQty: number;
+		availableToPromise: number;
+	}
 
 	let { data }: { data: PageData } = $props();
 
@@ -43,11 +48,15 @@
 			initialTab: InventoryTab;
 			stockLosses?: StockLoss[];
 			monthlyLossSummary?: MonthlyLossSummary;
+			rawMaterialAtpMap?: Record<string, RawMaterialAtpInfo>;
 		}
 	);
 	const stockLosses = $derived<StockLoss[]>(inventoryData.stockLosses ?? []);
 	const monthlyLossSummary = $derived<MonthlyLossSummary>(
 		inventoryData.monthlyLossSummary ?? { totalLossCost: 0, count: 0, periodKey: '' }
+	);
+	const rawMaterialAtpMap = $derived<Record<string, RawMaterialAtpInfo>>(
+		inventoryData.rawMaterialAtpMap ?? {}
 	);
 
 	// Pestaña activa: 'stock' (Inventario) | 'recipes' (Recetas) | 'products' (Productos de Venta) | 'losses' (Mermas)
@@ -265,6 +274,7 @@
 			recipeSummaries={data.recipeSummaries}
 			restockItemId={data.restockItemId}
 			{monthlyLossSummary}
+			{rawMaterialAtpMap}
 			onOpenNewItem={() => openNewItemModal('raw_material')}
 			onOpenAddStock={openAddStockModal}
 			onOpenDiscard={openDiscardStockModal}

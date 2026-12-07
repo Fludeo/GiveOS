@@ -12,20 +12,42 @@
 	} from '#lib/features/orders/domain/order.entity';
 	import { formatCurrency } from '../../_components/utils';
 
+	interface ProductAvailabilityInfo {
+		shelfStock: number;
+		maxProducibleNow: number;
+		hasImmediateComponent: boolean;
+		atpWarningMaterials: string[];
+	}
+
 	let {
 		salesProducts,
+		productAvailabilityMap = {},
 		onSelectProduct,
 		onQuickAddOne,
 		onToggleShortcut
 	}: {
 		salesProducts: SalesProductWithItems[];
+		productAvailabilityMap?: Record<string, ProductAvailabilityInfo>;
 		onSelectProduct: (product: SalesProductWithItems) => void;
 		onQuickAddOne?: (product: SalesProductWithItems) => void;
 		onToggleShortcut: (product: SalesProductWithItems) => void;
 	} = $props();
 
+	function getAvailability(prod: SalesProductWithItems): ProductAvailabilityInfo {
+		const info = productAvailabilityMap[prod.id];
+		if (info) return info;
+		return {
+			shelfStock: getProductAvailableStock(prod),
+			maxProducibleNow: 0,
+			hasImmediateComponent: false,
+			atpWarningMaterials: []
+		};
+	}
+
 	function canQuickAddImmediate(prod: SalesProductWithItems): boolean {
-		return !hasProductStockTracking(prod) || getProductAvailableStock(prod) > 0;
+		if (!hasProductStockTracking(prod)) return true;
+		const avail = getAvailability(prod);
+		return avail.shelfStock > 0 || avail.maxProducibleNow > 0;
 	}
 
 	let searchQuery = $state('');
@@ -82,7 +104,7 @@
 			{:else}
 				<div class="max-h-60 overflow-y-auto divide-y divide-border/50">
 					{#each searchResults as prod (prod.id)}
-						{@const stock = getProductAvailableStock(prod)}
+						{@const avail = getAvailability(prod)}
 						<button
 							type="button"
 							onclick={() => onSelectProduct(prod)}
@@ -100,12 +122,19 @@
 										<Badge variant="secondary" class="text-[10px] shrink-0">Combo</Badge>
 									{/if}
 								</div>
-								<div class="mt-1 flex items-center gap-2">
-									{#if stock > 0}
+								<div class="mt-1 flex flex-wrap items-center gap-1.5">
+									{#if avail.shelfStock > 0}
 										<span
 											class="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"
 										>
-											Stock: {stock} u
+											Stock: {avail.shelfStock} u
+										</span>
+									{:else if avail.maxProducibleNow > 0}
+										<span
+											class="inline-flex items-center gap-1 rounded border border-teal-500/35 bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:text-teal-300"
+										>
+											<Sparkles class="size-2.5" />
+											Al momento (hasta {avail.maxProducibleNow} u)
 										</span>
 									{:else}
 										<span
@@ -148,7 +177,7 @@
 		{#if shortcutProducts.length > 0}
 			<div class="grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-3 md:grid-cols-4">
 				{#each shortcutProducts as prod (prod.id)}
-					{@const stock = getProductAvailableStock(prod)}
+					{@const avail = getAvailability(prod)}
 					{@const quickAllowed = canQuickAddImmediate(prod)}
 					<div
 						class="group relative flex flex-col justify-between rounded-2xl border border-border bg-card p-3 sm:p-3.5 shadow-2xs transition-all hover:border-primary hover:bg-muted/10 hover:shadow-sm overflow-hidden"
@@ -173,12 +202,20 @@
 								<span class="font-mono text-xs sm:text-sm font-bold text-emerald-600 dark:text-emerald-400">
 									{formatCurrency(prod.salePrice)}
 								</span>
-								{#if stock > 0}
+								{#if avail.shelfStock > 0}
 									<span
 										class="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-700 dark:text-emerald-300 shrink-0"
 										title="Stock disponible en mostrador"
 									>
-										{stock} u
+										Stock: {avail.shelfStock} u
+									</span>
+								{:else if avail.maxProducibleNow > 0}
+									<span
+										class="inline-flex items-center gap-0.5 rounded border border-teal-500/35 bg-teal-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-teal-700 dark:text-teal-300 shrink-0"
+										title="Preparación al momento con insumos disponibles"
+									>
+										<Sparkles class="size-2.5 shrink-0" />
+										<span>Al momento ({avail.maxProducibleNow} u)</span>
 									</span>
 								{:else}
 									<span
@@ -223,7 +260,7 @@
 				</p>
 				<div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
 					{#each fallbackSuggestedProducts as prod (prod.id)}
-						{@const stock = getProductAvailableStock(prod)}
+						{@const avail = getAvailability(prod)}
 						{@const quickAllowed = canQuickAddImmediate(prod)}
 						<div
 							class="group relative flex flex-col justify-between rounded-xl border border-border bg-background p-3 transition-all hover:border-primary hover:bg-muted/10 overflow-hidden"
@@ -239,9 +276,14 @@
 								</div>
 								<div class="mt-2 flex flex-wrap items-center justify-between gap-1">
 									<span class="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">{formatCurrency(prod.salePrice)}</span>
-									{#if stock > 0}
+									{#if avail.shelfStock > 0}
 										<span class="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-700 dark:text-emerald-300 shrink-0">
-											{stock} u
+											Stock: {avail.shelfStock} u
+										</span>
+									{:else if avail.maxProducibleNow > 0}
+										<span class="inline-flex items-center gap-0.5 rounded border border-teal-500/35 bg-teal-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-teal-700 dark:text-teal-300 shrink-0">
+											<Sparkles class="size-2.5 shrink-0" />
+											<span>Al momento ({avail.maxProducibleNow} u)</span>
 										</span>
 									{:else}
 										<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px] font-semibold text-muted-foreground shrink-0">
