@@ -135,6 +135,9 @@
 				<input type="hidden" name="businessId" bind:value={$form.businessId} />
 				<input type="hidden" name="type" bind:value={$form.type} />
 				<input type="hidden" name="baseUnit" bind:value={$form.baseUnit} />
+				{#if newItemStep !== 2}
+					<input type="hidden" name="name" bind:value={$form.name} />
+				{/if}
 
 				{#if $message}
 					<div class="m-5 mb-0 flex items-center gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-destructive">
@@ -243,7 +246,12 @@
 								/>
 							{:else}
 								<input type="hidden" name="shelfLifePolicy" value="none" />
-								<input type="hidden" name="shelfLifeValue" value="" />
+							{/if}
+
+							{#if $errors.name}
+								<div class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
+									{$errors.name}
+								</div>
 							{/if}
 
 							{#if $form.type === 'prepared' && $form.shelfLifePolicy === 'immediate'}
