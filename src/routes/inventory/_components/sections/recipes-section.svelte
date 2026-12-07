@@ -323,6 +323,8 @@
 
 		{#if selectedTree && selectedRoot}
 			{@const tree = selectedTree}
+			{@const selectedShelfPolicy = getShelfLifePolicy(selectedRoot)}
+			{@const selectedShelfValue = getShelfLifeValue(selectedRoot)}
 			{@const paginatedRecipeNodes = tree.nodes.slice(
 				(recipeTablePage - 1) * recipeTablePageSize,
 				recipeTablePage * recipeTablePageSize
@@ -333,8 +335,6 @@
 					<div class="flex flex-wrap items-center justify-between gap-4">
 						<div class="space-y-1">
 							<div class="flex items-center gap-2">
-								{@const selectedShelfPolicy = getShelfLifePolicy(selectedRoot)}
-								{@const selectedShelfValue = getShelfLifeValue(selectedRoot)}
 								<span class="rounded-md bg-muted px-2 py-0.5 font-mono text-xs font-bold text-muted-foreground">
 									{selectedRoot.code}
 								</span>
