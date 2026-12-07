@@ -2,8 +2,14 @@
 	import { superForm } from 'sveltekit-superforms';
 	import type { SuperValidated, Infer } from 'sveltekit-superforms';
 	import type { UpdateItemSchema } from '#lib/schemas/item.schema';
-	import type { Item } from '#lib/features/items/domain/item.entity';
+	import {
+		getShelfLifePolicy,
+		getShelfLifeValue,
+		isRecipeDivisible,
+		type Item
+	} from '#lib/features/items/domain/item.entity';
 	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
+	import ShelfLifeSelector from '../shelf-life-selector.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
@@ -44,11 +50,12 @@
 			$form.minStock = item.minStock;
 			$form.name = item.name;
 			$form.yieldQuantity = item.yieldQuantity > 0 ? item.yieldQuantity : 1;
-			$form.isMakeToOrder = Boolean(item.recipeConfig?.isMakeToOrder);
+			$form.shelfLifePolicy = getShelfLifePolicy(item);
+			$form.shelfLifeValue = getShelfLifeValue(item);
 			$form.notes = item.notes ?? '';
 			$form.prepTimeMinutes = item.prepTimeMinutes ?? 0;
 			$form.passiveTimeMinutes = item.passiveTimeMinutes ?? 0;
-			$form.isPrepTimeScalable = item.isPrepTimeScalable ?? false;
+			$form.isPrepTimeScalable = isRecipeDivisible(item);
 		}
 	});
 
@@ -189,26 +196,16 @@
 					</div>
 				</div>
 
-				<!-- Elaboración a Demanda (Make-to-Order / JIT) -->
-				<div class="rounded-xl border border-secondary/20 bg-secondary/5 p-3.5 space-y-2">
-					<label class="flex items-start gap-2.5 cursor-pointer">
-						<input
-							type="checkbox"
-							name="isMakeToOrder"
-							bind:checked={$form.isMakeToOrder}
-							class="size-4 mt-0.5 rounded border-border text-secondary focus:ring-secondary/30 accent-secondary"
-						/>
-						<div class="space-y-0.5 select-none">
-							<span class="text-xs font-bold text-foreground block">
-								Elaboración a Demanda (Make-to-Order / Sin Stock Físico)
-							</span>
-							<span class="text-[11px] text-muted-foreground block leading-relaxed">
-								Para preparados perecederos o inmediatos (ej. merengue italiano, crema chantilly fresca).
-								No exige stock en almacén y calcula automáticamente sus materias primas y mano de obra en cada pedido.
-							</span>
-						</div>
-					</label>
-				</div>
+				<!-- Vida útil / Conservación -->
+				<ShelfLifeSelector
+					policy={$form.shelfLifePolicy}
+					value={$form.shelfLifeValue ?? null}
+					onPolicyChange={(nextPolicy) => ($form.shelfLifePolicy = nextPolicy)}
+					onValueChange={(nextValue) => ($form.shelfLifeValue = nextValue)}
+					policyError={$errors.shelfLifePolicy}
+					valueError={$errors.shelfLifeValue}
+					idPrefix="edit-recipe-shelf-life"
+				/>
 
 				<!-- Notas -->
 				<div class="space-y-1.5">
@@ -254,7 +251,11 @@
 						type="submit"
 						form="edit-recipe-item-form"
 						size="sm"
-						disabled={$submitting || !$form.name.trim() || Number($form.yieldQuantity) <= 0}
+						disabled={$submitting ||
+							!$form.name.trim() ||
+							Number($form.yieldQuantity) <= 0 ||
+							(($form.shelfLifePolicy === 'hours' || $form.shelfLifePolicy === 'days') &&
+								(!Number($form.shelfLifeValue) || Number($form.shelfLifeValue) <= 0))}
 					>
 						<Check class="size-3.5 mr-1" />
 						<span>{$submitting ? 'Guardando...' : 'Guardar Cambios'}</span>

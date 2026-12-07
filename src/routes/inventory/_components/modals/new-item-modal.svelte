@@ -12,6 +12,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
+	import ShelfLifeSelector from '../shelf-life-selector.svelte';
 	import X from '@lucide/svelte/icons/x';
 	import Wheat from '@lucide/svelte/icons/wheat';
 	import GraphHub from '@lucide/svelte/icons/graph-hub';
@@ -68,6 +69,8 @@
 			$form.minStock = 0;
 			$form.prepTimeMinutes = 0;
 			$form.passiveTimeMinutes = 0;
+			$form.shelfLifePolicy = 'none';
+			$form.shelfLifeValue = null;
 			$form.notes = '';
 			newItemStep = initialType === 'prepared' ? 2 : 1;
 		}
@@ -149,6 +152,8 @@
 								onclick={() => {
 									$form.type = 'raw_material';
 									$form.baseUnit = 'g';
+									$form.shelfLifePolicy = 'none';
+									$form.shelfLifeValue = null;
 									newItemStep = 2;
 								}}
 								class="flex items-start gap-3.5 rounded-xl border-2 p-4 text-left transition-all hover:bg-muted/30 {$form.type === 'raw_material' ? 'border-primary bg-primary/5 shadow-xs' : 'border-border'}"
@@ -169,6 +174,8 @@
 								onclick={() => {
 									$form.type = 'prepared';
 									$form.baseUnit = 'unit';
+									$form.shelfLifePolicy = 'none';
+									$form.shelfLifeValue = null;
 									newItemStep = 2;
 								}}
 								class="flex items-start gap-3.5 rounded-xl border-2 p-4 text-left transition-all hover:bg-muted/30 {$form.type === 'prepared' ? 'border-secondary bg-secondary/5 shadow-xs' : 'border-border'}"
@@ -224,32 +231,51 @@
 					{:else}
 						<!-- PASO 3: Parámetros del Ítem -->
 						<div class="space-y-4">
-							<div class="space-y-1.5">
-								<Label for="inv-step-min" class="flex items-center gap-1.5 font-semibold text-foreground">
-									<AlertTriangle class="size-3.5 text-destructive" />
-									<span>Aviso de Stock Mínimo (opcional)</span>
-								</Label>
-								<Input
-									id="inv-step-min"
-									name="minStock"
-									type="number"
-									step="any"
-									min="0"
-									bind:value={$form.minStock}
-									class="h-11 font-mono text-base"
-									placeholder="0 (alerta al bajar de esta cantidad)"
+							{#if $form.type === 'prepared'}
+								<ShelfLifeSelector
+									policy={$form.shelfLifePolicy}
+									value={$form.shelfLifeValue ?? null}
+									onPolicyChange={(nextPolicy) => ($form.shelfLifePolicy = nextPolicy)}
+									onValueChange={(nextValue) => ($form.shelfLifeValue = nextValue)}
+									policyError={$errors.shelfLifePolicy}
+									valueError={$errors.shelfLifeValue}
+									idPrefix="new-item-shelf-life"
 								/>
-								{#if $errors.minStock}
-									<p class="text-xs text-destructive">{$errors.minStock}</p>
-								{/if}
-								<p class="text-[11px] text-muted-foreground">
-									{#if $form.type === 'raw_material'}
-										Recibirás una alerta cuando las existencias desciendan por debajo de este valor. Podrás cargar stock y su costo en cualquier momento con el botón "Cargar Stock".
-									{:else}
-										El stock de esta elaboración aumentará automáticamente al cocinar lotes de su receta.
+							{:else}
+								<input type="hidden" name="shelfLifePolicy" value="none" />
+								<input type="hidden" name="shelfLifeValue" value="" />
+							{/if}
+
+							{#if $form.type === 'prepared' && $form.shelfLifePolicy === 'immediate'}
+								<input type="hidden" name="minStock" value="0" />
+							{:else}
+								<div class="space-y-1.5">
+									<Label for="inv-step-min" class="flex items-center gap-1.5 font-semibold text-foreground">
+										<AlertTriangle class="size-3.5 text-destructive" />
+										<span>Aviso de Stock Mínimo (opcional)</span>
+									</Label>
+									<Input
+										id="inv-step-min"
+										name="minStock"
+										type="number"
+										step="any"
+										min="0"
+										bind:value={$form.minStock}
+										class="h-11 font-mono text-base"
+										placeholder="0 (alerta al bajar de esta cantidad)"
+									/>
+									{#if $errors.minStock}
+										<p class="text-xs text-destructive">{$errors.minStock}</p>
 									{/if}
-								</p>
-							</div>
+									<p class="text-[11px] text-muted-foreground">
+										{#if $form.type === 'raw_material'}
+											Recibirás una alerta cuando las existencias desciendan por debajo de este valor. Podrás cargar stock y su costo en cualquier momento con el botón "Cargar Stock".
+										{:else}
+											El stock de esta elaboración aumentará automáticamente al cocinar lotes de su receta.
+										{/if}
+									</p>
+								</div>
+							{/if}
 
 							<div class="space-y-1.5">
 								<Label for="inv-step-notes">Notas (opcional)</Label>
@@ -302,7 +328,10 @@
 						</Button>
 						<Button
 							type="submit"
-							disabled={$delayed}
+							disabled={$delayed ||
+								($form.type === 'prepared' &&
+									($form.shelfLifePolicy === 'hours' || $form.shelfLifePolicy === 'days') &&
+									(!Number($form.shelfLifeValue) || Number($form.shelfLifeValue) <= 0))}
 							variant={$form.type === 'prepared' ? 'secondary' : 'default'}
 						>
 							<Check class="size-4" />

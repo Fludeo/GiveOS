@@ -6,7 +6,11 @@
 	import type { Item, ItemStockBatch, UnitOfMeasure } from '#lib/features/items/domain/item.entity';
 	import {
 		getDirectUnitCost,
-		isRecipeDivisible
+		isRecipeDivisible,
+		getShelfLifePolicy,
+		getShelfLifeValue,
+		isImmediateShelfLife,
+		formatShelfLifeLabel
 	} from '#lib/features/items/domain/item.entity';
 	import {
 		calculateMaxProducibleQuantity,
@@ -29,6 +33,7 @@
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
 	import Clock from '@lucide/svelte/icons/clock';
 	import ClockFading from '@lucide/svelte/icons/clock-fading';
+	import Timer from '@lucide/svelte/icons/timer';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import { formatCurrency, formatDate, getDaysAgo, formatQuantity } from '../utils';
 
@@ -96,6 +101,9 @@
 		item?.yieldQuantity && item.yieldQuantity > 0 ? item.yieldQuantity : 1
 	);
 	const isDivisible = $derived(item ? isRecipeDivisible(item) : false);
+	const isImmediate = $derived(item ? isImmediateShelfLife(item) : false);
+	const shelfLifePolicy = $derived(item?.type === 'prepared' ? getShelfLifePolicy(item) : 'none');
+	const shelfLifeValue = $derived(item?.type === 'prepared' ? getShelfLifeValue(item) : null);
 
 	$effect(() => {
 		if (open) {
@@ -289,6 +297,16 @@
 									? `Divisible (1 a 1 · Receta base: ${yieldQuantity} ${item.baseUnit === 'unit' ? 'un' : item.baseUnit})`
 									: `Tanda Fija (${yieldQuantity} ${item.baseUnit === 'unit' ? 'un' : item.baseUnit}/lote)`}
 							</span>
+							{#if shelfLifePolicy !== 'none'}
+								<span class="inline-flex items-center gap-1 rounded-full border {isImmediate ? 'border-secondary/40 bg-secondary/15 text-secondary' : 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-400'} px-2.5 py-0.5 text-[11px] font-bold">
+									{#if isImmediate}
+										<Sparkles class="size-3" />
+									{:else}
+										<Timer class="size-3" />
+									{/if}
+									<span>{formatShelfLifeLabel(shelfLifePolicy, shelfLifeValue)}</span>
+								</span>
+							{/if}
 						{/if}
 					</div>
 					<h2 class="text-xl font-bold text-foreground">
@@ -397,8 +415,21 @@
 					</div>
 				</div>
 
+				<!-- Aviso si la elaboración es de uso inmediato -->
+				{#if isImmediate}
+					<div class="flex items-start gap-2.5 rounded-xl border border-secondary/40 bg-secondary/10 px-3.5 py-3 text-xs text-foreground">
+						<Sparkles class="size-4 shrink-0 mt-0.5 text-secondary" />
+						<div class="space-y-0.5">
+							<p class="font-bold">Elaboración de uso inmediato (se produce al momento)</p>
+							<p class="text-muted-foreground leading-relaxed">
+								Este ítem está configurado sin stock físico. No admite carga manual de stock y sus ingredientes se descuentan automáticamente al producir o entregar pedidos.
+							</p>
+						</div>
+					</div>
+				{/if}
+
 				<!-- Aviso sólo si la elaboración no tiene receta -->
-				{#if item.type === 'prepared' && !hasRecipe}
+				{#if item.type === 'prepared' && !hasRecipe && !isImmediate}
 					<div class="flex items-center justify-between rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
 						<div class="flex items-center gap-2">
 							<Info class="size-4 shrink-0" />
@@ -422,6 +453,7 @@
 				{/if}
 
 				<!-- Formulario de Entrada de Stock -->
+				{#if !isImmediate}
 				<form
 					id="add-stock-form"
 					method="POST"
@@ -673,7 +705,12 @@
 															</span>
 														{/if}
 
-														{#if !sub.isMakeToOrder}
+														{#if isImmediateShelfLife(sub.item)}
+															<span class="inline-flex items-center gap-1 rounded border border-secondary/35 bg-secondary/10 px-1.5 py-0.5 text-[10px] font-semibold text-secondary">
+																<Sparkles class="size-2.5" />
+																Uso inmediato
+															</span>
+														{:else}
 															<span class="text-muted-foreground">
 																| Stock: {formatQuantity(sub.item.currentStock)} → <strong class="text-foreground">{formatQuantity(sub.projectedFinalStock)}</strong> {sub.item.baseUnit}
 															</span>
@@ -816,6 +853,7 @@
 						</div>
 					</div>
 				</form>
+				{/if}
 
 				<!-- Historial de Cargas de Stock -->
 				<div class="space-y-2.5 border-t border-border/60 pt-3">
@@ -836,6 +874,15 @@
 							{#each batches.slice().reverse() as batch (batch.id)}
 								{@const isOldestActive = oldestActive && batch.id === oldestActive.id}
 								{@const isExhausted = batch.remainingQuantity <= 0}
+								{@const canRevertBatch =
+									batch.remainingQuantity === batch.initialQuantity &&
+									!(batch.discardedQuantity && batch.discardedQuantity > 0) &&
+									batch.status !== 'expired' &&
+									batch.status !== 'discarded'}
+								{@const preparedTotalCost =
+									batch.totalCost != null && batch.totalCost > 0
+										? batch.totalCost
+										: batch.initialQuantity * (batch.unitCost ?? 0)}
 								<div
 									class="rounded-xl border p-3 transition-colors {isOldestActive
 										? 'border-primary/50 bg-primary/5 ring-1 ring-primary/30'
@@ -844,14 +891,26 @@
 											: 'border-border bg-card'}"
 								>
 									<div class="flex flex-wrap items-center justify-between gap-2">
-										<div class="flex items-center gap-2">
+										<div class="flex flex-wrap items-center gap-2">
 											<span class="font-mono text-xs font-semibold text-foreground">
 												{formatDate(batch.createdAt)}
 											</span>
 											<span class="text-xs text-muted-foreground">
 												({getDaysAgo(batch.createdAt)})
 											</span>
-											{#if isOldestActive}
+											{#if batch.status === 'expired'}
+												<span
+													class="rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[10px] font-bold text-destructive"
+												>
+													Vencido
+												</span>
+											{:else if batch.status === 'discarded'}
+												<span
+													class="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400"
+												>
+													Descartado
+												</span>
+											{:else if isOldestActive}
 												<span
 													class="rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary"
 												>
@@ -868,6 +927,12 @@
 													class="rounded-full border border-secondary/30 bg-secondary/15 px-2 py-0.5 text-[10px] font-medium text-secondary"
 												>
 													En cola
+												</span>
+											{/if}
+											{#if batch.expiresAt && batch.remainingQuantity > 0}
+												<span class="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-amber-700 dark:text-amber-400">
+													<Timer class="size-2.5" />
+													Vto: {formatDate(batch.expiresAt)}
 												</span>
 											{/if}
 										</div>
@@ -891,21 +956,28 @@
 													<p class="font-mono text-[11px] text-muted-foreground">
 														{formatQuantity(batch.remainingQuantity)} {item.baseUnit} disponible{batch.remainingQuantity === 1 ? '' : 's'}
 													</p>
+													{#if preparedTotalCost > 0 || (batch.unitCost ?? 0) > 0}
+														<p class="font-mono text-[11px] text-muted-foreground">
+															Total: {formatCurrency(preparedTotalCost)} · <span class="text-muted-foreground/80">{formatCurrency(batch.unitCost ?? 0)}/{item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
+														</p>
+													{/if}
 												{/if}
 											</div>
 
-											<Button
-												type="button"
-												size="icon"
-												variant="ghost"
-												class="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-												title="Eliminar esta carga de stock"
-												onclick={() => {
-													batchToDelete = batch;
-												}}
-											>
-												<Trash2 class="size-3.5" />
-											</Button>
+											{#if canRevertBatch}
+												<Button
+													type="button"
+													size="icon"
+													variant="ghost"
+													class="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+													title="Revertir carga"
+													onclick={() => {
+														batchToDelete = batch;
+													}}
+												>
+													<Trash2 class="size-3.5" />
+												</Button>
+											{/if}
 										</div>
 									</div>
 
@@ -946,24 +1018,26 @@
 				>
 					Cancelar
 				</Button>
-				<Button
-					type="submit"
-					form="add-stock-form"
-					disabled={$submitting ||
-						isSubmittingStock ||
-						!stockIntakeQty ||
-						Number(stockIntakeQty) <= 0 ||
-						(item.type === 'prepared' && (!hasRecipe || hasAnyDeficit)) ||
-						(item.type === 'raw_material' &&
-							(!stockIntakeTotalCost || Number(stockIntakeTotalCost) < 0))}
-				>
-					<PackagePlus class="mr-1.5 size-4" />
-					<span>{isSubmittingStock
-						? 'Registrando...'
-						: item.type === 'raw_material'
-							? 'Registrar Carga de Stock'
-							: 'Registrar Elaboración'}</span>
-				</Button>
+				{#if !isImmediate}
+					<Button
+						type="submit"
+						form="add-stock-form"
+						disabled={$submitting ||
+							isSubmittingStock ||
+							!stockIntakeQty ||
+							Number(stockIntakeQty) <= 0 ||
+							(item.type === 'prepared' && (!hasRecipe || hasAnyDeficit)) ||
+							(item.type === 'raw_material' &&
+								(!stockIntakeTotalCost || Number(stockIntakeTotalCost) < 0))}
+					>
+						<PackagePlus class="mr-1.5 size-4" />
+						<span>{isSubmittingStock
+							? 'Registrando...'
+							: item.type === 'raw_material'
+								? 'Registrar Carga de Stock'
+								: 'Registrar Elaboración'}</span>
+					</Button>
+				{/if}
 			</div>
 		</div>
 	</div>

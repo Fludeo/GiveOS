@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import type { Item } from '#lib/features/items/domain/item.entity';
+	import {
+		formatShelfLifeLabel,
+		type Item,
+		type ShelfLifePolicy
+	} from '#lib/features/items/domain/item.entity';
 	import {
 		doesOrderMatchHorizon,
 		isOrderReadyToDeliver,
@@ -25,6 +29,8 @@
 	import ChefHat from '@lucide/svelte/icons/chef-hat';
 	import Eye from '@lucide/svelte/icons/eye';
 	import Clock from '@lucide/svelte/icons/clock';
+	import Timer from '@lucide/svelte/icons/timer';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Layers from '@lucide/svelte/icons/layers';
 
 	interface Props {
@@ -154,7 +160,7 @@
 		ordersInHorizon.filter((o) => !isOrderReadyToDeliver(o))
 	);
 
-	const fabricableItems = $derived.by(() => {
+	const allFabricableItems = $derived.by(() => {
 		const list: Array<{
 			id: string;
 			code: string;
@@ -165,7 +171,9 @@
 			deficitQty: number;
 			yieldQty: number;
 			defaultBatches: number;
-			isMakeToOrder: boolean;
+			shelfLifePolicy: ShelfLifePolicy;
+			shelfLifeValue: number | null;
+			isImmediate: boolean;
 		}> = [];
 
 		for (const sub of forecast.subAssemblyForecast ?? []) {
@@ -181,6 +189,7 @@
 						: 1;
 			const baseTarget = def > 0 ? def : req;
 			const defaultBatches = Math.max(1, Math.ceil(baseTarget / yieldQty));
+			const policy: ShelfLifePolicy = sub.shelfLifePolicy ?? 'none';
 			list.push({
 				id: sub.itemId,
 				code: sub.code,
@@ -191,7 +200,9 @@
 				deficitQty: def,
 				yieldQty,
 				defaultBatches,
-				isMakeToOrder: Boolean(sub.isMakeToOrder)
+				shelfLifePolicy: policy,
+				shelfLifeValue: sub.shelfLifeValue ?? null,
+				isImmediate: policy === 'immediate'
 			});
 		}
 
@@ -209,6 +220,7 @@
 						: 1;
 			const baseTarget = def > 0 ? def : req;
 			const defaultBatches = Math.max(1, Math.ceil(baseTarget / yieldQty));
+			const policy: ShelfLifePolicy = prod.shelfLifePolicy ?? 'none';
 			list.push({
 				id: prod.itemId,
 				code: prod.code,
@@ -219,12 +231,17 @@
 				deficitQty: def,
 				yieldQty,
 				defaultBatches,
-				isMakeToOrder: Boolean(prod.isMakeToOrder)
+				shelfLifePolicy: policy,
+				shelfLifeValue: prod.shelfLifeValue ?? null,
+				isImmediate: policy === 'immediate'
 			});
 		}
 
-		return list.filter((i) => !i.isMakeToOrder);
+		return list;
 	});
+
+	const fabricableItems = $derived(allFabricableItems.filter((i) => !i.isImmediate));
+	const immediateItems = $derived(allFabricableItems.filter((i) => i.isImmediate));
 
 	function getBatches(itemId: string, defaultBatches: number): number {
 		const custom = customMultipliers[itemId];
@@ -493,7 +510,7 @@
 					<h3 class="text-sm font-bold text-foreground">Producción</h3>
 				</div>
 
-				{#if producibleOrders.length > 0 || fabricableItems.some((f) => f.deficitQty > 0)}
+				{#if producibleOrders.length > 0 || fabricableItems.some((f) => f.deficitQty > 0) || immediateItems.length > 0}
 					<span
 						class="inline-flex items-center gap-1 rounded-full bg-secondary/15 px-2 py-0.5 font-mono text-xs font-bold text-secondary"
 						title="Pedidos pendientes de producir"
@@ -533,124 +550,170 @@
 			{/if}
 
 			<!-- Lista de Elaboraciones con Antes → Después en tiempo real -->
-			{#if fabricableItems.length === 0 && producibleOrders.length === 0}
+			{#if fabricableItems.length === 0 && immediateItems.length === 0 && producibleOrders.length === 0}
 				<div class="flex items-center justify-center gap-2 rounded-xl border border-dashed border-border py-6 px-3 text-muted-foreground">
 					<CheckCircle2 class="size-5 text-emerald-500 shrink-0" />
 					<span class="text-xs font-bold text-foreground">Sin pendientes</span>
 				</div>
-			{:else if fabricableItems.length > 0}
-				<div class="space-y-2 max-h-[420px] overflow-y-auto pr-0.5">
-					{#each fabricableItems as item (item.id)}
-						{@const batches = getBatches(item.id, item.defaultBatches)}
-						{@const totalProduceQty = Number((batches * item.yieldQty).toFixed(2))}
-						{@const isShort = item.deficitQty > 0}
-						{@const unit = formatUnit(item.baseUnit)}
-						{@const projectedAfterProduce = Number(
-							(item.currentStock + totalProduceQty - item.requiredQty).toFixed(2)
-						)}
+			{:else if fabricableItems.length > 0 || immediateItems.length > 0}
+				<div class="space-y-3 max-h-[420px] overflow-y-auto pr-0.5">
+					{#if fabricableItems.length > 0}
+						<div class="space-y-2">
+							{#each fabricableItems as item (item.id)}
+								{@const batches = getBatches(item.id, item.defaultBatches)}
+								{@const totalProduceQty = Number((batches * item.yieldQty).toFixed(2))}
+								{@const isShort = item.deficitQty > 0}
+								{@const unit = formatUnit(item.baseUnit)}
+								{@const projectedAfterProduce = Number(
+									(item.currentStock + totalProduceQty - item.requiredQty).toFixed(2)
+								)}
 
-						<div
-							class="rounded-xl border p-3 space-y-2.5 text-xs transition-colors overflow-hidden {isShort && !preserveDisplayStock
-								? 'border-red-500/35 bg-red-500/5'
-								: isShort && preserveDisplayStock
-									? 'border-amber-500/35 bg-amber-500/5'
-									: 'border-border bg-background'}"
-						>
-							<div class="flex items-center justify-between gap-2">
-								<div class="flex items-center gap-1.5 min-w-0">
-									<span
-										class="size-2 shrink-0 rounded-full {isShort && !preserveDisplayStock
-											? 'bg-red-500 animate-pulse'
-											: isShort && preserveDisplayStock
-												? 'bg-amber-500'
-												: 'bg-emerald-500'}"
-									></span>
-									<span class="font-bold text-foreground truncate" title={item.name}>
-										{item.name}
-									</span>
-								</div>
-
-								<span
-									class="inline-flex items-center gap-1 rounded-md bg-secondary/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-secondary shrink-0"
-									title="1 tanda = {formatNum(item.yieldQty)} {unit}"
+								<div
+									class="rounded-xl border p-3 space-y-2.5 text-xs transition-colors overflow-hidden {isShort && !preserveDisplayStock
+										? 'border-red-500/35 bg-red-500/5'
+										: isShort && preserveDisplayStock
+											? 'border-amber-500/35 bg-amber-500/5'
+											: 'border-border bg-background'}"
 								>
-									<Layers class="size-2.5" />
-									1 tanda = {formatNum(item.yieldQty)} {unit}
-								</span>
-							</div>
+									<div class="flex items-center justify-between gap-2">
+										<div class="flex items-center gap-1.5 min-w-0">
+											<span
+												class="size-2 shrink-0 rounded-full {isShort && !preserveDisplayStock
+													? 'bg-red-500 animate-pulse'
+													: isShort && preserveDisplayStock
+														? 'bg-amber-500'
+														: 'bg-emerald-500'}"
+											></span>
+											<span class="font-bold text-foreground truncate" title={item.name}>
+												{item.name}
+											</span>
+											{#if item.shelfLifePolicy !== 'none'}
+												<span class="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold text-amber-700 dark:text-amber-400">
+													<Timer class="size-2.5" />
+													{formatShelfLifeLabel(item.shelfLifePolicy, item.shelfLifeValue)}
+												</span>
+											{/if}
+										</div>
 
-							<!-- Antes → Después claro -->
-							<div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-								<span class="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-foreground" title="Stock actual">
-									Stock: {formatNum(item.currentStock)}
-								</span>
-								<ArrowRight class="size-3 text-muted-foreground shrink-0" />
-								<span
-									class="rounded px-1.5 py-0.5 font-mono font-semibold {projectedAfterProduce >= 0
-										? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-										: 'bg-red-500/15 text-red-700 dark:text-red-400'}"
-									title="Stock proyectado después de producir {formatNum(totalProduceQty)} y entregar los pedidos ({formatNum(item.requiredQty)})"
-								>
-									Queda: {formatNum(projectedAfterProduce)}
-								</span>
-								<span class="text-[10px] text-muted-foreground">
-									(piden {formatNum(item.requiredQty)}{#if preserveDisplayStock} · sin tocar stock{/if})
-								</span>
-							</div>
-
-							<div class="flex items-center justify-between gap-2 pt-2 border-t border-border/40">
-								<span class="text-[11px] font-medium text-muted-foreground">
-									{#if preserveDisplayStock}
-										A fabricar: <strong class="font-mono text-foreground">{formatNum(item.deficitQty)}</strong>
-									{:else if isShort}
-										Faltan: <strong class="font-mono text-red-600 dark:text-red-400">{formatNum(item.deficitQty)}</strong>
-									{:else}
-										<span class="text-emerald-700 dark:text-emerald-400 font-semibold">Cubierto con stock</span>
-									{/if}
-								</span>
-
-								<!-- Selector de Tandas + Botón Producir -->
-								<div class="flex items-center gap-1.5 shrink-0">
-									<div
-										class="inline-flex items-center rounded-lg border border-border bg-card"
-										title="Elegir cantidad de tandas ({batches}x = {totalProduceQty} {unit})"
-									>
-										<button
-											type="button"
-											onclick={() => setBatches(item.id, batches - 1)}
-											disabled={batches <= 1}
-											class="px-1.5 py-1 font-mono text-xs font-bold text-muted-foreground hover:text-foreground disabled:opacity-35 cursor-pointer"
+										<span
+											class="inline-flex items-center gap-1 rounded-md bg-secondary/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-secondary shrink-0"
+											title="1 tanda = {formatNum(item.yieldQty)} {unit}"
 										>
-											-
-										</button>
-										<span class="px-1.5 py-1 font-mono text-[11px] font-bold text-foreground min-w-[3rem] text-center">
-											+{totalProduceQty}
-											<span class="text-[9px] font-normal text-muted-foreground">({batches}x)</span>
+											<Layers class="size-2.5" />
+											1 tanda = {formatNum(item.yieldQty)} {unit}
 										</span>
-										<button
-											type="button"
-											onclick={() => setBatches(item.id, batches + 1)}
-											class="px-1.5 py-1 font-mono text-xs font-bold text-muted-foreground hover:text-foreground cursor-pointer"
-										>
-											+
-										</button>
 									</div>
 
-									<Button
-										type="button"
-										variant="secondary"
-										size="sm"
-										class="h-7 px-2.5 gap-1 text-xs font-semibold cursor-pointer shrink-0 shadow-2xs"
-										title="Registrar producción de {totalProduceQty} {unit}"
-										onclick={() => handleOpenPreparedStockModal(item.id, totalProduceQty)}
-									>
-										<Wrench class="size-3.5" />
-										<span>Producir</span>
-									</Button>
+									<!-- Antes → Después claro -->
+									<div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+										<span class="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-foreground" title="Stock actual">
+											Stock: {formatNum(item.currentStock)}
+										</span>
+										<ArrowRight class="size-3 text-muted-foreground shrink-0" />
+										<span
+											class="rounded px-1.5 py-0.5 font-mono font-semibold {projectedAfterProduce >= 0
+												? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+												: 'bg-red-500/15 text-red-700 dark:text-red-400'}"
+											title="Stock proyectado después de producir {formatNum(totalProduceQty)} y entregar los pedidos ({formatNum(item.requiredQty)})"
+										>
+											Queda: {formatNum(projectedAfterProduce)}
+										</span>
+										<span class="text-[10px] text-muted-foreground">
+											(piden {formatNum(item.requiredQty)}{#if preserveDisplayStock} · sin tocar stock{/if})
+										</span>
+									</div>
+
+									<div class="flex items-center justify-between gap-2 pt-2 border-t border-border/40">
+										<span class="text-[11px] font-medium text-muted-foreground">
+											{#if preserveDisplayStock}
+												A fabricar: <strong class="font-mono text-foreground">{formatNum(item.deficitQty)}</strong>
+											{:else if isShort}
+												Faltan: <strong class="font-mono text-red-600 dark:text-red-400">{formatNum(item.deficitQty)}</strong>
+											{:else}
+												<span class="text-emerald-700 dark:text-emerald-400 font-semibold">Cubierto con stock</span>
+											{/if}
+										</span>
+
+										<!-- Selector de Tandas + Botón Producir -->
+										<div class="flex items-center gap-1.5 shrink-0">
+											<div
+												class="inline-flex items-center rounded-lg border border-border bg-card"
+												title="Elegir cantidad de tandas ({batches}x = {totalProduceQty} {unit})"
+											>
+												<button
+													type="button"
+													onclick={() => setBatches(item.id, batches - 1)}
+													disabled={batches <= 1}
+													class="px-1.5 py-1 font-mono text-xs font-bold text-muted-foreground hover:text-foreground disabled:opacity-35 cursor-pointer"
+												>
+													-
+												</button>
+												<span class="px-1.5 py-1 font-mono text-[11px] font-bold text-foreground min-w-[3rem] text-center">
+													+{totalProduceQty}
+													<span class="text-[9px] font-normal text-muted-foreground">({batches}x)</span>
+												</span>
+												<button
+													type="button"
+													onclick={() => setBatches(item.id, batches + 1)}
+													class="px-1.5 py-1 font-mono text-xs font-bold text-muted-foreground hover:text-foreground cursor-pointer"
+												>
+													+
+												</button>
+											</div>
+
+											<Button
+												type="button"
+												variant="secondary"
+												size="sm"
+												class="h-7 px-2.5 gap-1 text-xs font-semibold cursor-pointer shrink-0 shadow-2xs"
+												title="Registrar producción de {totalProduceQty} {unit}"
+												onclick={() => handleOpenPreparedStockModal(item.id, totalProduceQty)}
+											>
+												<Wrench class="size-3.5" />
+												<span>Producir</span>
+											</Button>
+										</div>
+									</div>
 								</div>
-							</div>
+							{/each}
 						</div>
-					{/each}
+					{/if}
+
+					{#if immediateItems.length > 0}
+						<div class="space-y-2 {fabricableItems.length > 0 ? 'pt-2 border-t border-border/60' : ''}">
+							<div class="flex items-center justify-between px-0.5">
+								<span class="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-secondary">
+									<Sparkles class="size-3" />
+									Al momento / En armado ({immediateItems.length})
+								</span>
+								<span class="text-[10px] text-muted-foreground">Sin stock previo</span>
+							</div>
+
+							{#each immediateItems as item (item.id)}
+								{@const unit = formatUnit(item.baseUnit)}
+								<div class="rounded-xl border border-secondary/30 bg-secondary/5 p-3 space-y-1.5 text-xs overflow-hidden">
+									<div class="flex items-center justify-between gap-2">
+										<div class="flex items-center gap-1.5 min-w-0">
+											<span class="size-2 shrink-0 rounded-full bg-secondary"></span>
+											<span class="font-bold text-foreground truncate" title={item.name}>
+												{item.name}
+											</span>
+										</div>
+										<span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-secondary/35 bg-secondary/15 px-2 py-0.5 font-mono text-[10px] font-bold text-secondary">
+											<Sparkles class="size-2.5" />
+											{formatNum(item.requiredQty)} {unit}
+										</span>
+									</div>
+									<div class="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+										<span>Uso inmediato · se prepara al armar el pedido</span>
+										<span class="font-mono text-[10px] text-secondary font-semibold shrink-0">
+											Al momento
+										</span>
+									</div>
+								</div>
+							{/each}
+						</div>
+					{/if}
 				</div>
 			{/if}
 		</div>
