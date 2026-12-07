@@ -1,5 +1,48 @@
 import { z } from 'zod';
-import { ITEM_TYPES, UNITS_OF_MEASURE } from '#lib/features/items/domain/item.entity';
+import {
+	ITEM_TYPES,
+	SHELF_LIFE_POLICIES,
+	UNITS_OF_MEASURE
+} from '#lib/features/items/domain/item.entity';
+
+const shelfLifePolicyField = z
+	.enum(SHELF_LIFE_POLICIES)
+	.default('none')
+	.describe(
+		'Política de vida útil: "none" (sin vencimiento), "immediate" (uso inmediato, sin stock), "hours" (horas), "end_of_day" (fin del día), "days" (días)'
+	);
+
+const shelfLifeValueField = z.preprocess(
+	(val) => {
+		if (val === '' || val === undefined || val === null) return null;
+		const num = Number(val);
+		return Number.isFinite(num) ? num : val;
+	},
+	z
+		.number({ error: 'La duración de vida útil debe ser un número válido' })
+		.positive('La duración de vida útil debe ser mayor a 0')
+		.nullable()
+		.default(null)
+		.describe('Valor numérico de vida útil (horas para "hours", días para "days", null en otros casos)')
+);
+
+function validateShelfLife(
+	val: { shelfLifePolicy?: string; shelfLifeValue?: number | null },
+	ctx: z.RefinementCtx
+) {
+	if (val.shelfLifePolicy === 'hours' || val.shelfLifePolicy === 'days') {
+		if (val.shelfLifeValue === null || val.shelfLifeValue === undefined || val.shelfLifeValue <= 0) {
+			ctx.addIssue({
+				code: 'custom',
+				path: ['shelfLifeValue'],
+				message:
+					val.shelfLifePolicy === 'hours'
+						? 'Indica la cantidad de horas de vida útil (mayor a 0).'
+						: 'Indica la cantidad de días de vida útil (mayor a 0).'
+			});
+		}
+	}
+}
 
 export const createItemSchema = z
 	.object({
@@ -53,30 +96,36 @@ export const createItemSchema = z
 			.boolean()
 			.default(false)
 			.describe('Indica si el tiempo de preparación escala linealmente por cada unidad producida'),
+		shelfLifePolicy: shelfLifePolicyField,
+		shelfLifeValue: shelfLifeValueField,
 		notes: z
 			.string()
 			.optional()
 			.nullable()
 			.describe('Notas adicionales, marca sugerida o instrucciones de preparación')
 	})
+	.superRefine(validateShelfLife)
 	.describe('Esquema para crear un ítem de inventario (Insumo o Elaboración)');
 
-export const updateItemSchema = z.object({
-	businessId: z.string().optional(),
-	id: z.string().min(1, 'El ID del ítem es requerido'),
-	name: z.string().min(1, 'El nombre del ítem es requerido'),
-	type: z.enum(ITEM_TYPES as unknown as [string, ...string[]]).optional(),
-	baseUnit: z.enum(UNITS_OF_MEASURE as unknown as [string, ...string[]]).optional(),
-	referenceCost: z.number().min(0, 'El costo no puede ser negativo').default(0),
-	purchaseQuantity: z.number().min(0.0001, 'La cantidad de compra debe ser mayor a 0').default(1),
-	yieldQuantity: z.number().min(0.0001, 'El rendimiento debe ser mayor a 0').default(1),
-	minStock: z.number().min(0, 'El stock mínimo no puede ser negativo').default(0),
-	prepTimeMinutes: z.number().min(0).default(0),
-	passiveTimeMinutes: z.number().min(0).default(0),
-	isPrepTimeScalable: z.boolean().default(false),
-	isMakeToOrder: z.boolean().default(false),
-	notes: z.string().optional().nullable()
-});
+export const updateItemSchema = z
+	.object({
+		businessId: z.string().optional(),
+		id: z.string().min(1, 'El ID del ítem es requerido'),
+		name: z.string().min(1, 'El nombre del ítem es requerido'),
+		type: z.enum(ITEM_TYPES as unknown as [string, ...string[]]).optional(),
+		baseUnit: z.enum(UNITS_OF_MEASURE as unknown as [string, ...string[]]).optional(),
+		referenceCost: z.number().min(0, 'El costo no puede ser negativo').default(0),
+		purchaseQuantity: z.number().min(0.0001, 'La cantidad de compra debe ser mayor a 0').default(1),
+		yieldQuantity: z.number().min(0.0001, 'El rendimiento debe ser mayor a 0').default(1),
+		minStock: z.number().min(0, 'El stock mínimo no puede ser negativo').default(0),
+		prepTimeMinutes: z.number().min(0).default(0),
+		passiveTimeMinutes: z.number().min(0).default(0),
+		isPrepTimeScalable: z.boolean().default(false),
+		shelfLifePolicy: shelfLifePolicyField,
+		shelfLifeValue: shelfLifeValueField,
+		notes: z.string().optional().nullable()
+	})
+	.superRefine(validateShelfLife);
 
 export type CreateItemSchema = typeof createItemSchema;
 export type UpdateItemSchema = typeof updateItemSchema;

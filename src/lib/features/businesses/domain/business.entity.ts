@@ -221,15 +221,54 @@ const JS_DAY_TO_KEY: Record<number, DayKey> = {
 	6: 'sat'
 };
 
+const WEEKDAY_SHORT_TO_KEY: Record<string, DayKey> = {
+	Sun: 'sun',
+	Mon: 'mon',
+	Tue: 'tue',
+	Wed: 'wed',
+	Thu: 'thu',
+	Fri: 'fri',
+	Sat: 'sat'
+};
+
+const DEFAULT_OPEN_STATUS_TIMEZONE = 'America/Argentina/Buenos_Aires';
+
 export function getBusinessOpenStatus(
 	rawOpeningHours: string,
-	now: Date = new Date()
+	now: Date = new Date(),
+	timeZone: string = DEFAULT_OPEN_STATUS_TIMEZONE
 ): {
 	isOpen: boolean;
 	todayKey: DayKey;
 	activeBlock: TimeBlock | null;
 } {
-	const todayKey = JS_DAY_TO_KEY[now.getDay()] ?? 'mon';
+	let todayKey: DayKey = JS_DAY_TO_KEY[now.getDay()] ?? 'mon';
+	let currentHm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+	try {
+		const tz = timeZone?.trim() || DEFAULT_OPEN_STATUS_TIMEZONE;
+		const parts = new Intl.DateTimeFormat('en-US', {
+			timeZone: tz,
+			weekday: 'short',
+			hour: '2-digit',
+			minute: '2-digit',
+			hourCycle: 'h23'
+		}).formatToParts(now);
+
+		const weekdayStr = parts.find((p) => p.type === 'weekday')?.value;
+		const rawHour = parts.find((p) => p.type === 'hour')?.value;
+		const rawMin = parts.find((p) => p.type === 'minute')?.value;
+		if (weekdayStr && WEEKDAY_SHORT_TO_KEY[weekdayStr]) {
+			todayKey = WEEKDAY_SHORT_TO_KEY[weekdayStr];
+		}
+		if (rawHour && rawMin) {
+			const normalizedHour = rawHour === '24' ? '00' : rawHour.padStart(2, '0');
+			currentHm = `${normalizedHour}:${rawMin.padStart(2, '0')}`;
+		}
+	} catch {
+		// Fallback a hora local del proceso si la zona horaria no es válida
+	}
+
 	const schedule = parseWeeklySchedule(rawOpeningHours);
 	if (!schedule) {
 		return { isOpen: false, todayKey, activeBlock: null };
@@ -239,10 +278,6 @@ export function getBusinessOpenStatus(
 	if (!todaySchedule || !todaySchedule.enabled || todaySchedule.blocks.length === 0) {
 		return { isOpen: false, todayKey, activeBlock: null };
 	}
-
-	const hh = String(now.getHours()).padStart(2, '0');
-	const mm = String(now.getMinutes()).padStart(2, '0');
-	const currentHm = `${hh}:${mm}`;
 
 	for (const block of todaySchedule.blocks) {
 		if (block.open && block.close && currentHm >= block.open && currentHm <= block.close) {

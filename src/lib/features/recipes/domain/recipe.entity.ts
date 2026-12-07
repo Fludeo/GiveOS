@@ -1,7 +1,13 @@
 import {
 	convertQuantity,
+	getActiveUsableStock,
+	getShelfLifePolicy,
+	getShelfLifeValue,
+	isImmediateShelfLife,
 	isRecipeDivisible,
+	roundStockQty,
 	type Item,
+	type ShelfLifePolicy,
 	type UnitOfMeasure
 } from '#lib/features/items/domain/item.entity';
 
@@ -79,12 +85,16 @@ export interface SimulatedSubAssemblyStep {
 	batchesAutoProduced: number;
 	/** Excedente neto que quedará guardado en stock tras auto-producir la tanda */
 	surplusToStockQty: number;
+	/** Excedente de tanda fija en ítems de uso inmediato ('immediate') que se contabiliza directamente como merma */
+	surplusToLossQty: number;
 	/** Stock final proyectado del elaborado */
 	projectedFinalStock: number;
 	/** Si el elaborado es divisible por unidad (true) o Tanda Fija (false) */
 	isDivisible: boolean;
-	/** Si el elaborado es Make-to-Order (sin stock físico) */
-	isMakeToOrder: boolean;
+	/** Política de vida útil configurada para este elaborado */
+	shelfLifePolicy: ShelfLifePolicy;
+	/** Valor numérico de vida útil (horas/días) cuando aplica */
+	shelfLifeValue: number | null;
 	/** Si falta receta para poder auto-producirlo cuando no alcanza su stock */
 	missingRecipeError: boolean;
 }
@@ -138,8 +148,9 @@ export function simulateMultiLevelProduction(input: {
 		string,
 		Array<{ componentItemId: string; quantity: number; unit: UnitOfMeasure }>
 	>;
+	now?: Date;
 }): ProductionSimulationResult {
-	const { rootItemId, producedQty, itemsById, linesByParent } = input;
+	const { rootItemId, producedQty, itemsById, linesByParent, now = new Date() } = input;
 	const rootItem = itemsById.get(rootItemId) ?? null;
 	if (!rootItem) {
 		return {
@@ -170,7 +181,7 @@ export function simulateMultiLevelProduction(input: {
 
 	const workingStock = new Map<string, number>();
 	for (const [id, it] of itemsById.entries()) {
-		workingStock.set(id, Math.max(0, it.currentStock));
+		workingStock.set(id, getActiveUsableStock(it, now));
 	}
 
 	const subStatsMap = new Map<
@@ -180,6 +191,7 @@ export function simulateMultiLevelProduction(input: {
 			requiredQty: number;
 			deficitQty: number;
 			autoProducedQty: number;
+			immediateSurplusQty: number;
 			missingRecipeError: boolean;
 		}
 	>();
@@ -216,6 +228,7 @@ export function simulateMultiLevelProduction(input: {
 						requiredQty: 0,
 						deficitQty: 0,
 						autoProducedQty: 0,
+						immediateSurplusQty: 0,
 						missingRecipeError: false
 					};
 					subStatsMap.set(comp.id, stat);
@@ -224,12 +237,12 @@ export function simulateMultiLevelProduction(input: {
 
 				stat.requiredQty = Number((stat.requiredQty + reqInBase).toFixed(6));
 
-				const isMTO = Boolean(comp.recipeConfig?.isMakeToOrder);
-				const avail = isMTO ? 0 : Math.max(0, workingStock.get(comp.id) ?? 0);
+				const isImmediate = isImmediateShelfLife(comp);
+				const avail = isImmediate ? 0 : Math.max(0, workingStock.get(comp.id) ?? 0);
 				const used = Math.min(avail, reqInBase);
 				const deficit = Number(Math.max(0, reqInBase - used).toFixed(6));
 
-				if (used > 0 && !isMTO) {
+				if (used > 0 && !isImmediate) {
 					workingStock.set(comp.id, Number(Math.max(0, avail - used).toFixed(6)));
 				}
 
@@ -249,11 +262,15 @@ export function simulateMultiLevelProduction(input: {
 						stat.deficitQty = Number((stat.deficitQty + deficit).toFixed(6));
 						stat.autoProducedQty = Number((stat.autoProducedQty + autoProduce).toFixed(6));
 
-						if (!isMTO && surplus > 0) {
-							workingStock.set(
-								comp.id,
-								Number(((workingStock.get(comp.id) ?? 0) + surplus).toFixed(6))
-							);
+						if (surplus > 0) {
+							if (isImmediate) {
+								stat.immediateSurplusQty = Number((stat.immediateSurplusQty + surplus).toFixed(6));
+							} else {
+								workingStock.set(
+									comp.id,
+									Number(((workingStock.get(comp.id) ?? 0) + surplus).toFixed(6))
+								);
+							}
 						}
 
 						explode(comp, autoProduce, depth + 1);
@@ -273,17 +290,20 @@ export function simulateMultiLevelProduction(input: {
 	for (const subId of subOrder) {
 		const stat = subStatsMap.get(subId)!;
 		const comp = stat.item;
-		const isMTO = Boolean(comp.recipeConfig?.isMakeToOrder);
-		const initialStock = isMTO ? 0 : Math.max(0, comp.currentStock);
-		const finalWorking = isMTO ? 0 : Math.max(0, workingStock.get(comp.id) ?? 0);
+		const shelfLifePolicy = getShelfLifePolicy(comp);
+		const shelfLifeValue = getShelfLifeValue(comp);
+		const isImmediate = shelfLifePolicy === 'immediate';
+		const initialStock = isImmediate ? 0 : getActiveUsableStock(comp, now);
+		const finalWorking = isImmediate ? 0 : Math.max(0, workingStock.get(comp.id) ?? 0);
 
 		const usedFromStockQty =
 			stat.autoProducedQty > 0
-				? Number(initialStock.toFixed(4))
-				: Number(Math.max(0, initialStock - finalWorking).toFixed(4));
+				? roundStockQty(initialStock)
+				: roundStockQty(Math.max(0, initialStock - finalWorking));
 		const surplusToStockQty =
-			stat.autoProducedQty > 0 && !isMTO ? Number(finalWorking.toFixed(4)) : 0;
-		const projectedFinalStock = isMTO ? comp.currentStock : Number(finalWorking.toFixed(4));
+			stat.autoProducedQty > 0 && !isImmediate ? roundStockQty(finalWorking) : 0;
+		const surplusToLossQty = isImmediate ? roundStockQty(stat.immediateSurplusQty) : 0;
+		const projectedFinalStock = isImmediate ? 0 : roundStockQty(finalWorking);
 		const compYield = comp.yieldQuantity > 0 ? comp.yieldQuantity : 1;
 		const batchesAutoProduced =
 			stat.autoProducedQty > 0 ? Number((stat.autoProducedQty / compYield).toFixed(2)) : 0;
@@ -296,15 +316,17 @@ export function simulateMultiLevelProduction(input: {
 
 		subAssemblies.push({
 			item: comp,
-			requiredQty: Number(stat.requiredQty.toFixed(4)),
+			requiredQty: roundStockQty(stat.requiredQty),
 			usedFromStockQty,
-			deficitQty: Number(stat.deficitQty.toFixed(4)),
-			autoProducedQty: Number(stat.autoProducedQty.toFixed(4)),
+			deficitQty: roundStockQty(stat.deficitQty),
+			autoProducedQty: roundStockQty(stat.autoProducedQty),
 			batchesAutoProduced,
 			surplusToStockQty,
+			surplusToLossQty,
 			projectedFinalStock,
 			isDivisible: isRecipeDivisible(comp),
-			isMakeToOrder: isMTO,
+			shelfLifePolicy,
+			shelfLifeValue,
 			missingRecipeError: stat.missingRecipeError
 		});
 	}
@@ -314,11 +336,11 @@ export function simulateMultiLevelProduction(input: {
 		const rawItem = itemsById.get(rawId);
 		if (!rawItem) continue;
 
-		const availableStock = Math.max(0, rawItem.currentStock);
-		const requiredQty = Number(reqQty.toFixed(4));
-		const shortageQty = Number(Math.max(0, requiredQty - availableStock).toFixed(4));
-		const isShortage = shortageQty > 1e-4;
-		const projectedFinalStock = Number(Math.max(0, availableStock - requiredQty).toFixed(4));
+		const availableStock = getActiveUsableStock(rawItem, now);
+		const requiredQty = roundStockQty(reqQty);
+		const shortageQty = roundStockQty(Math.max(0, requiredQty - availableStock));
+		const isShortage = shortageQty > 0;
+		const projectedFinalStock = roundStockQty(Math.max(0, availableStock - requiredQty));
 		const isLowStock =
 			!isShortage && rawItem.minStock > 0 && projectedFinalStock <= rawItem.minStock;
 

@@ -1,5 +1,5 @@
 import { and, asc, eq } from 'drizzle-orm';
-import type { AppDb } from '#lib/server/db/index';
+import { getActiveDb, type AppDb } from '#lib/server/db/index';
 import * as schema from '#lib/server/db/schema';
 import type {
 	Business,
@@ -10,7 +10,21 @@ import type {
 import type { IBusinessRepository } from '../domain/business.repository';
 
 export class DrizzleBusinessRepository implements IBusinessRepository {
-	constructor(private readonly db: AppDb) {}
+	constructor(private readonly rootDb: AppDb) {}
+
+	private get db(): AppDb {
+		return getActiveDb(this.rootDb);
+	}
+
+	async findById(businessId: string): Promise<Business | null> {
+		const [row] = await this.db
+			.select()
+			.from(schema.businesses)
+			.where(eq(schema.businesses.id, businessId))
+			.limit(1);
+
+		return row ?? null;
+	}
 
 	async findBusinessesByUserId(userId: string): Promise<UserBusinessMembership[]> {
 		const rows = await this.db

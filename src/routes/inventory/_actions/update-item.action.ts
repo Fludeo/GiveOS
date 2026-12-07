@@ -2,7 +2,13 @@ import { fail, redirect, type RequestEvent } from '@sveltejs/kit';
 import { superValidate, message } from 'sveltekit-superforms';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { getServices } from '#lib/server/container';
-import type { ItemType, UnitOfMeasure } from '#lib/features/items/domain/item.entity';
+import {
+	getShelfLifePolicy,
+	getShelfLifeValue,
+	type ItemType,
+	type ShelfLifePolicy,
+	type UnitOfMeasure
+} from '#lib/features/items/domain/item.entity';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import { updateItemSchema } from '#lib/schemas/item.schema';
 
@@ -34,13 +40,27 @@ export async function updateItemAction({ request, locals, url }: RequestEvent) {
 	const notes = form.data.notes?.trim() || null;
 
 	let recipeConfig = existing.recipeConfig;
+	let effectiveMinStock = Number.isFinite(minStock) && minStock >= 0 ? minStock : 0;
+
 	if (
 		type === 'prepared' ||
-		form.data.isMakeToOrder !== undefined ||
+		form.data.shelfLifePolicy !== undefined ||
 		form.data.yieldQuantity !== undefined ||
 		form.data.isPrepTimeScalable !== undefined
 	) {
-		const isMakeToOrder = form.data.isMakeToOrder ?? Boolean(existing.recipeConfig?.isMakeToOrder);
+		const shelfLifePolicy: ShelfLifePolicy =
+			form.data.shelfLifePolicy ?? getShelfLifePolicy(existing);
+		const rawShelfValue =
+			form.data.shelfLifeValue !== undefined
+				? form.data.shelfLifeValue
+				: getShelfLifeValue(existing);
+		const shelfLifeValue =
+			(shelfLifePolicy === 'hours' || shelfLifePolicy === 'days') &&
+			typeof rawShelfValue === 'number' &&
+			rawShelfValue > 0
+				? rawShelfValue
+				: null;
+
 		const isDivisible =
 			form.data.isPrepTimeScalable !== undefined
 				? Boolean(form.data.isPrepTimeScalable)
@@ -49,13 +69,18 @@ export async function updateItemAction({ request, locals, url }: RequestEvent) {
 					: Boolean(existing.recipeConfig?.isScalable ?? existing.isPrepTimeScalable);
 		const batchMode = isDivisible ? ('divisible' as const) : ('fixed_batch' as const);
 
+		if (shelfLifePolicy === 'immediate') {
+			effectiveMinStock = 0;
+		}
+
 		recipeConfig = {
 			yieldQuantity: Number.isFinite(yieldQuantity) && yieldQuantity > 0 ? yieldQuantity : 1,
 			activeTimeMinutes: existing.recipeConfig?.activeTimeMinutes ?? 0,
 			passiveTimeMinutes: existing.recipeConfig?.passiveTimeMinutes ?? 0,
 			batchMode,
 			isScalable: isDivisible,
-			isMakeToOrder,
+			shelfLifePolicy,
+			shelfLifeValue,
 			operationalCosts: existing.recipeConfig?.operationalCosts ?? [],
 			notes
 		};
@@ -70,7 +95,7 @@ export async function updateItemAction({ request, locals, url }: RequestEvent) {
 			purchaseQuantity:
 				Number.isFinite(purchaseQuantity) && purchaseQuantity > 0 ? purchaseQuantity : 1,
 			yieldQuantity: Number.isFinite(yieldQuantity) && yieldQuantity > 0 ? yieldQuantity : 1,
-			minStock: Number.isFinite(minStock) && minStock >= 0 ? minStock : 0,
+			minStock: effectiveMinStock,
 			recipeConfig,
 			notes
 		});

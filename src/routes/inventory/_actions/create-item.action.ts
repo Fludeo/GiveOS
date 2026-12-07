@@ -4,6 +4,7 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import { createItemSchema } from '#lib/schemas/item.schema';
+import type { ShelfLifePolicy } from '#lib/features/items/domain/item.entity';
 
 export async function createItemAction({ request, locals, url }: RequestEvent) {
 	if (!locals.user) throw redirect(302, '/login');
@@ -25,6 +26,17 @@ export async function createItemAction({ request, locals, url }: RequestEvent) {
 		const activeMinutes = Math.max(0, Math.round(form.data.prepTimeMinutes || 0));
 		const passiveMinutes = Math.max(0, Math.round(form.data.passiveTimeMinutes || 0));
 		const batchMode = form.data.isPrepTimeScalable ? ('divisible' as const) : ('fixed_batch' as const);
+		const shelfLifePolicy: ShelfLifePolicy = isPrepared
+			? (form.data.shelfLifePolicy ?? 'none')
+			: 'none';
+		const shelfLifeValue =
+			isPrepared &&
+			(shelfLifePolicy === 'hours' || shelfLifePolicy === 'days') &&
+			typeof form.data.shelfLifeValue === 'number' &&
+			form.data.shelfLifeValue > 0
+				? form.data.shelfLifeValue
+				: null;
+		const isImmediate = isPrepared && shelfLifePolicy === 'immediate';
 
 		const created = await itemService.createItem({
 			businessId: activeBusiness.id,
@@ -37,8 +49,8 @@ export async function createItemAction({ request, locals, url }: RequestEvent) {
 			prepTimeMinutes: activeMinutes,
 			passiveTimeMinutes: passiveMinutes,
 			isPrepTimeScalable: batchMode === 'divisible',
-			currentStock: form.data.currentStock,
-			minStock: form.data.minStock,
+			currentStock: isImmediate ? 0 : form.data.currentStock,
+			minStock: isImmediate ? 0 : form.data.minStock,
 			recipeConfig: isPrepared
 				? {
 						yieldQuantity: yieldQty,
@@ -46,7 +58,8 @@ export async function createItemAction({ request, locals, url }: RequestEvent) {
 						passiveTimeMinutes: passiveMinutes,
 						batchMode,
 						isScalable: batchMode === 'divisible',
-						isMakeToOrder: false,
+						shelfLifePolicy,
+						shelfLifeValue,
 						operationalCosts: [],
 						notes: form.data.notes?.trim() || null
 					}

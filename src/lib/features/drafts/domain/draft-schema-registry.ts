@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
 	ITEM_TYPES,
 	RECIPE_BATCH_MODES,
+	SHELF_LIFE_POLICIES,
 	UNITS_OF_MEASURE
 } from '#lib/features/items/domain/item.entity';
 import { PAYMENT_STATUSES } from '#lib/features/orders/domain/order.entity';
@@ -99,11 +100,19 @@ export const draftItemCreateSchema = z
 			.describe(
 				'Opcional (para elaboraciones): "fixed_batch" (tanda fija completa, ej: molde entero de horno) o "divisible" (se puede preparar de a 1 unidad suelta)'
 			),
-		isMakeToOrder: z
-			.boolean()
+		shelfLifePolicy: z
+			.enum(SHELF_LIFE_POLICIES)
 			.optional()
 			.describe(
-				'Opcional (para elaboraciones): true si se elabora solo a pedido (Make-to-Order / sin stock en mostrador), false si lleva stock'
+				'Opcional (para elaboraciones): política de vida útil: "none" (sin vencimiento), "immediate" (uso inmediato, sin stock físico), "hours" (horas), "end_of_day" (fin del día) o "days" (días)'
+			),
+		shelfLifeValue: z
+			.number()
+			.positive('La duración de vida útil debe ser mayor a 0')
+			.nullable()
+			.optional()
+			.describe(
+				'Opcional (para elaboraciones): duración numérica de vida útil cuando shelfLifePolicy es "hours" (en horas) o "days" (en días)'
 			),
 		notes: z.string().optional().nullable().describe('Notas o instrucciones adicionales'),
 		ingredients: z
@@ -120,6 +129,19 @@ export const draftItemCreateSchema = z
 				path: ['referenceCost'],
 				message:
 					'Para un insumo ("raw_material") es necesario definir el costo de compra de referencia (referenceCost). Pregúntale al usuario cuánto le cuesta.'
+			});
+		}
+		if (
+			(val.shelfLifePolicy === 'hours' || val.shelfLifePolicy === 'days') &&
+			(!val.shelfLifeValue || val.shelfLifeValue <= 0)
+		) {
+			ctx.addIssue({
+				code: 'custom',
+				path: ['shelfLifeValue'],
+				message:
+					val.shelfLifePolicy === 'hours'
+						? 'Debes indicar la cantidad de horas de vida útil (mayor a 0).'
+						: 'Debes indicar la cantidad de días de vida útil (mayor a 0).'
 			});
 		}
 	})
@@ -140,10 +162,18 @@ export const draftItemUpdateSchema = z
 			.enum(RECIPE_BATCH_MODES)
 			.optional()
 			.describe('Modalidad de lote: "fixed_batch" (tanda fija) o "divisible" (proporcional por unidad)'),
-		isMakeToOrder: z
-			.boolean()
+		shelfLifePolicy: z
+			.enum(SHELF_LIFE_POLICIES)
 			.optional()
-			.describe('Si se elabora solo a pedido (true) o lleva stock físico (false)'),
+			.describe(
+				'Política de vida útil: "none" (sin vencimiento), "immediate" (uso inmediato sin stock), "hours" (horas), "end_of_day" (fin del día) o "days" (días)'
+			),
+		shelfLifeValue: z
+			.number()
+			.positive('La duración de vida útil debe ser mayor a 0')
+			.nullable()
+			.optional()
+			.describe('Duración numérica de vida útil cuando shelfLifePolicy es "hours" o "days"'),
 		notes: z.string().optional().nullable().describe('Notas actualizadas'),
 		ingredients: z
 			.array(draftInlineIngredientSchema)

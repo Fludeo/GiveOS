@@ -6,6 +6,7 @@ export interface IItemRepository {
 		filter?: { type?: ItemType; search?: string }
 	): Promise<Item[]>;
 	findById(id: string, businessId: string): Promise<Item | null>;
+	findByIdsForUpdate(ids: string[], businessId: string): Promise<Item[]>;
 	findByCode(code: string, businessId: string): Promise<Item | null>;
 	create(input: CreateItemInput): Promise<Item>;
 	update(id: string, businessId: string, input: UpdateItemInput): Promise<Item | null>;

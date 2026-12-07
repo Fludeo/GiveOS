@@ -1,5 +1,6 @@
 import { getDb } from './db';
 import { DrizzleItemRepository } from '#lib/features/items/infrastructure/drizzle-item.repository';
+import { DrizzleStockLossRepository } from '#lib/features/items/infrastructure/drizzle-stock-loss.repository';
 import { ItemService } from '#lib/features/items/application/item.service';
 import { DrizzleRecipeRepository } from '#lib/features/recipes/infrastructure/drizzle-recipe.repository';
 import { RecipeService } from '#lib/features/recipes/application/recipe.service';
@@ -42,6 +43,7 @@ const globalForServices = globalThis as unknown as {
 export function getServices() {
 	const db = getDb();
 	const itemRepository = new DrizzleItemRepository(db);
+	const stockLossRepository = new DrizzleStockLossRepository(db);
 	const recipeRepository = new DrizzleRecipeRepository(db);
 	const businessRepository = new DrizzleBusinessRepository(db);
 	const orderRepository = new DrizzleOrderRepository(db);
@@ -53,10 +55,21 @@ export function getServices() {
 	const authRepository = new BetterAuthRepository(globalForServices._betterAuth);
 
 	const itemService = new ItemService(itemRepository);
-	const recipeService = new RecipeService(recipeRepository, itemRepository);
+	const recipeService = new RecipeService(
+		recipeRepository,
+		itemRepository,
+		stockLossRepository,
+		businessRepository
+	);
 	const authService = new AuthService(authRepository);
 	const businessService = new BusinessService(businessRepository);
-	const orderService = new OrderService(orderRepository, itemRepository, recipeService);
+	const orderService = new OrderService(
+		orderRepository,
+		itemRepository,
+		recipeService,
+		stockLossRepository,
+		businessRepository
+	);
 	const draftService = new DraftService(draftRepository, itemService, recipeService, orderService);
 	const chatService = getChatService();
 	const webChatAdapter = getWebChatAdapter();
@@ -77,6 +90,7 @@ export function getServices() {
 
 	return {
 		itemService,
+		stockLossRepository,
 		recipeService,
 		authService,
 		businessService,

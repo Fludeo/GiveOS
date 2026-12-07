@@ -48,6 +48,9 @@ export interface ProductionLedgerEntry {
 	surplusBatchId?: string;
 }
 
+export const BATCH_STATUSES = ['active', 'consumed', 'discarded', 'expired'] as const;
+export type BatchStatus = (typeof BATCH_STATUSES)[number];
+
 export interface ItemStockBatch {
 	id: string;
 	createdAt: string; // ISO 8601 string
@@ -57,6 +60,14 @@ export interface ItemStockBatch {
 	unitCost: number;
 	supplier?: string | null;
 	notes?: string | null;
+	/** Fecha/hora ISO 8601 UTC de vencimiento del lote (null si no vence automáticamente) */
+	expiresAt?: string | null;
+	/** Estado del ciclo de vida del lote */
+	status?: BatchStatus;
+	/** Cantidad acumulada descartada manualmente o vencida automáticamente */
+	discardedQuantity?: number;
+	/** Fecha/hora ISO 8601 UTC en que el lote llegó a remainingQuantity = 0 */
+	closedAt?: string | null;
 	/** Registro del impacto multinivel de esta tanda producida para reversión exacta */
 	productionLedger?: ProductionLedgerEntry[];
 }
@@ -77,6 +88,9 @@ export interface RecipeOperationalCost {
 export const RECIPE_BATCH_MODES = ['fixed_batch', 'divisible'] as const;
 export type RecipeBatchMode = (typeof RECIPE_BATCH_MODES)[number];
 
+export const SHELF_LIFE_POLICIES = ['immediate', 'hours', 'end_of_day', 'days', 'none'] as const;
+export type ShelfLifePolicy = (typeof SHELF_LIFE_POLICIES)[number];
+
 /** Configuración de producción de la receta encapsulada en JSONB (agnóstica de la industria) */
 export interface ItemRecipeConfig {
 	yieldQuantity: number;
@@ -86,8 +100,10 @@ export interface ItemRecipeConfig {
 	batchMode?: RecipeBatchMode;
 	/** @deprecated Usar `batchMode` para divisibilidad del lote; mantenido por compatibilidad con registros antiguos */
 	isScalable?: boolean;
-	/** Si se elabora únicamente a demanda (Make-to-Order / JIT) sin stock permanente */
-	isMakeToOrder?: boolean;
+	/** Política de vida útil / conservación de la elaboración */
+	shelfLifePolicy?: ShelfLifePolicy;
+	/** Valor numérico positivo de vida útil (horas para 'hours', días para 'days'; null en el resto) */
+	shelfLifeValue?: number | null;
 	operationalCosts?: RecipeOperationalCost[];
 	notes?: string | null;
 }
@@ -237,11 +253,86 @@ export function getDirectUnitCost(item: Pick<Item, 'referenceCost' | 'purchaseQu
 }
 
 /**
- * Calcula el costo unitario ponderado sobre las capas de stock activas (FIFO).
+ * Normaliza cantidades de stock a 4 decimales y absorbe micro-residuos <= 0.0005 a 0.
+ */
+export function roundStockQty(qty: number): number {
+	if (!Number.isFinite(qty) || qty <= 0.0005) return 0;
+	return Math.round(qty * 10000) / 10000;
+}
+
+/**
+ * Determina si un lote está vencido o cerrado por descarte/vencimiento.
+ */
+export function isBatchExpiredOrClosed(batch: ItemStockBatch, now: Date = new Date()): boolean {
+	if (batch.status === 'expired' || batch.status === 'discarded') {
+		return true;
+	}
+	if (batch.expiresAt) {
+		const expMs = new Date(batch.expiresAt).getTime();
+		if (Number.isFinite(expMs) && expMs <= now.getTime()) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Reconcilia `currentStock` con `batches` para evitar deriva de punto flotante:
+ * Si el ítem no tiene saldo heredado sin lote (`|prevStock - sum(prevBatches)| < 0.001`),
+ * deriva `currentStock` directamente desde la suma de los lotes actualizados.
+ */
+export function reconcileStockWithBatches(
+	prevCurrentStock: number,
+	prevBatches: ItemStockBatch[] = [],
+	nextBatches: ItemStockBatch[] = [],
+	deltaFallback: number = 0
+): number {
+	if (prevBatches.length > 0 || nextBatches.length > 0) {
+		const prevBatchSum = prevBatches.reduce((acc, b) => acc + Math.max(0, b.remainingQuantity), 0);
+		if (Math.abs(prevCurrentStock - prevBatchSum) < 0.001) {
+			const nextBatchSum = nextBatches.reduce((acc, b) => acc + Math.max(0, b.remainingQuantity), 0);
+			return roundStockQty(nextBatchSum);
+		}
+	}
+	return roundStockQty(Math.max(0, prevCurrentStock + deltaFallback));
+}
+
+/**
+ * Devuelve la cantidad física utilizable (no vencida ni descartada) disponible para un ítem.
+ * Para ítems con vida útil `'immediate'`, siempre devuelve `0`.
+ */
+export function getActiveUsableStock(
+	item: Pick<Item, 'currentStock' | 'batches' | 'recipeConfig'>,
+	now: Date = new Date()
+): number {
+	if (isImmediateShelfLife(item)) {
+		return 0;
+	}
+	const batches = item.batches ?? [];
+	if (batches.length === 0) {
+		return roundStockQty(Math.max(0, item.currentStock ?? 0));
+	}
+	const totalBatchRem = batches.reduce((acc, b) => acc + Math.max(0, b.remainingQuantity), 0);
+	const rawUnbatched = (item.currentStock ?? 0) - totalBatchRem;
+	const unbatchedRemainder = rawUnbatched >= 0.001 ? rawUnbatched : 0;
+	const usableBatchRem = batches
+		.filter((b) => b.remainingQuantity > 0 && !isBatchExpiredOrClosed(b, now))
+		.reduce((acc, b) => acc + b.remainingQuantity, 0);
+	return roundStockQty(usableBatchRem + unbatchedRemainder);
+}
+
+/**
+ * Calcula el costo unitario ponderado sobre las capas de stock activas (FIFO/FEFO).
  * Si no quedan capas activas, mantiene el fallbackCost previo.
  */
-export function calculateWeightedUnitCost(batches: ItemStockBatch[] = [], fallbackCost: number = 0): number {
-	const active = batches.filter((b) => b.remainingQuantity > 0);
+export function calculateWeightedUnitCost(
+	batches: ItemStockBatch[] = [],
+	fallbackCost: number = 0,
+	now: Date = new Date()
+): number {
+	const active = batches.filter(
+		(b) => b.remainingQuantity > 0 && !isBatchExpiredOrClosed(b, now)
+	);
 	if (active.length === 0) {
 		if (batches.length > 0) {
 			return batches[batches.length - 1].unitCost;
@@ -279,9 +370,10 @@ export function applyStockIntake(
 		totalCost: number;
 		supplier?: string | null;
 		notes?: string | null;
+		expiresAt?: string | null;
 	}
 ): { batches: ItemStockBatch[]; newReferenceCost: number; addedBatch: ItemStockBatch } {
-	const qty = Math.max(0.0001, intake.quantity);
+	const qty = Math.max(0.0001, Math.round(intake.quantity * 10000) / 10000);
 	const unitCost = intake.totalCost / qty;
 	const newBatch: ItemStockBatch = {
 		id: uuidv7(),
@@ -291,7 +383,11 @@ export function applyStockIntake(
 		totalCost: intake.totalCost,
 		unitCost,
 		supplier: intake.supplier?.trim() || null,
-		notes: intake.notes?.trim() || null
+		notes: intake.notes?.trim() || null,
+		expiresAt: intake.expiresAt ?? null,
+		status: 'active',
+		discardedQuantity: 0,
+		closedAt: null
 	};
 
 	// Conservar siempre las capas activas (remainingQuantity > 0) y hasta las últimas 10 agotadas
@@ -307,39 +403,51 @@ export function applyStockIntake(
 }
 
 /**
- * Consume stock según la regla First-In, First-Out (FIFO) descontando de las capas más antiguas primero.
+ * Consume stock según FEFO/FIFO descontando primero de los lotes activos no vencidos con vencimiento más próximo
+ * (y por orden de creación si no tienen vencimiento).
  * Devuelve `newReferenceCost` escalado a `purchaseQuantity` (mismo criterio que `Item.referenceCost`).
  */
 export function applyStockConsumption(
 	batches: ItemStockBatch[] = [],
 	quantityToConsume: number,
 	currentReferenceCost: number = 0,
-	purchaseQuantity: number = 1
+	purchaseQuantity: number = 1,
+	now: Date = new Date()
 ): { batches: ItemStockBatch[]; consumedCost: number; newReferenceCost: number } {
 	let remainingToDeduct = Math.max(0, quantityToConsume);
 	let consumedCost = 0;
 
-	const updated = batches.map((batch) => {
-		if (remainingToDeduct <= 0 || batch.remainingQuantity <= 0) {
-			return batch;
-		}
+	const updated = batches.map((b) => ({ ...b }));
+	const eligibleIndices = updated
+		.map((batch, index) => ({ batch, index }))
+		.filter(({ batch }) => batch.remainingQuantity > 0 && !isBatchExpiredOrClosed(batch, now))
+		.sort((a, b) => {
+			const aExp = a.batch.expiresAt ? new Date(a.batch.expiresAt).getTime() : Infinity;
+			const bExp = b.batch.expiresAt ? new Date(b.batch.expiresAt).getTime() : Infinity;
+			const aSafe = Number.isFinite(aExp) ? aExp : Infinity;
+			const bSafe = Number.isFinite(bExp) ? bExp : Infinity;
+			if (aSafe !== bSafe) return aSafe - bSafe;
+			return a.index - b.index;
+		});
+
+	for (const { index } of eligibleIndices) {
+		if (remainingToDeduct <= 0) break;
+		const batch = updated[index];
 		const deductFromThis = Math.min(batch.remainingQuantity, remainingToDeduct);
 		remainingToDeduct = Math.max(0, remainingToDeduct - deductFromThis);
 		consumedCost += deductFromThis * batch.unitCost;
-		let nextRem = batch.remainingQuantity - deductFromThis;
-		// Absorción de micro-residuos de punto flotante (< 0.0005)
-		if (nextRem <= 0.0005) {
-			nextRem = 0;
-		}
-		return {
+		const nextRem = roundStockQty(batch.remainingQuantity - deductFromThis);
+		updated[index] = {
 			...batch,
-			remainingQuantity: Math.round(nextRem * 10000) / 10000
+			remainingQuantity: nextRem,
+			status: nextRem <= 0 ? 'consumed' : (batch.status ?? 'active'),
+			closedAt: nextRem <= 0 ? now.toISOString() : (batch.closedAt ?? null)
 		};
-	});
+	}
 
 	const safePurchaseQty = purchaseQuantity > 0 ? purchaseQuantity : 1;
 	const fallbackUnitCost = currentReferenceCost / safePurchaseQty;
-	const newUnitCost = calculateWeightedUnitCost(updated, fallbackUnitCost);
+	const newUnitCost = calculateWeightedUnitCost(updated, fallbackUnitCost, now);
 	const newReferenceCost = Math.round(newUnitCost * safePurchaseQty * 10000) / 10000;
 
 	return {
@@ -351,48 +459,66 @@ export function applyStockConsumption(
 
 /**
  * Revierte un consumo de stock sobre los lotes en orden LIFO inverso (reponiendo a los lotes que tenían capacidad consumida).
+ * Omite lotes vencidos o descartados (`expired` / `discarded` / `expiresAt <= now`) y respeta `discardedQuantity`.
  * Devuelve `newReferenceCost` escalado a `purchaseQuantity`.
  */
 export function applyStockRestoration(
 	batches: ItemStockBatch[] = [],
 	quantityToRestore: number,
 	currentReferenceCost: number = 0,
-	purchaseQuantity: number = 1
+	purchaseQuantity: number = 1,
+	now: Date = new Date()
 ): { batches: ItemStockBatch[]; newReferenceCost: number } {
 	let remainingToRestore = Math.max(0, quantityToRestore);
 	if (remainingToRestore <= 0 || batches.length === 0) {
 		return { batches, newReferenceCost: currentReferenceCost };
 	}
 
-	// Recorremos de más nuevo a más viejo (orden inverso de consumo)
-	const updated = [...batches];
-	for (let i = updated.length - 1; i >= 0 && remainingToRestore > 0; i--) {
+	// Recorremos de más nuevo a más viejo (orden inverso de consumo), omitiendo lotes vencidos o descartados
+	const updated = batches.map((b) => ({ ...b }));
+	let lastEligibleIdx = -1;
+
+	for (let i = updated.length - 1; i >= 0; i--) {
 		const batch = updated[i];
-		const capacity = Math.max(0, batch.initialQuantity - batch.remainingQuantity);
+		if (isBatchExpiredOrClosed(batch, now)) {
+			continue;
+		}
+		if (lastEligibleIdx === -1) {
+			lastEligibleIdx = i;
+		}
+		if (remainingToRestore <= 0) continue;
+
+		const discarded = Math.max(0, batch.discardedQuantity ?? 0);
+		const maxRestorableRem = Math.max(0, batch.initialQuantity - discarded);
+		const capacity = Math.max(0, maxRestorableRem - batch.remainingQuantity);
 		if (capacity > 0) {
 			const restoreToThis = Math.min(capacity, remainingToRestore);
-			const nextRem = Math.min(batch.initialQuantity, batch.remainingQuantity + restoreToThis);
+			const nextRem = roundStockQty(Math.min(maxRestorableRem, batch.remainingQuantity + restoreToThis));
 			updated[i] = {
 				...batch,
-				remainingQuantity: Math.round(nextRem * 10000) / 10000
+				remainingQuantity: nextRem,
+				status: nextRem > 0 ? 'active' : batch.status,
+				closedAt: nextRem > 0 ? null : batch.closedAt
 			};
 			remainingToRestore = Math.max(0, remainingToRestore - restoreToThis);
 		}
 	}
 
-	// Si aún sobra cantidad por reponer (por ejemplo, si el stock original no alcanzaba en los lotes existentes)
-	// se suma al lote más reciente
-	if (remainingToRestore > 0 && updated.length > 0) {
-		const lastIdx = updated.length - 1;
-		updated[lastIdx] = {
-			...updated[lastIdx],
-			remainingQuantity: Math.round((updated[lastIdx].remainingQuantity + remainingToRestore) * 10000) / 10000
+	// Si aún sobra cantidad por reponer, solo sumar al lote elegible más reciente (nunca a lotes vencidos/descartados)
+	if (remainingToRestore > 0.0005 && lastEligibleIdx !== -1) {
+		const target = updated[lastEligibleIdx];
+		const nextRem = roundStockQty(target.remainingQuantity + remainingToRestore);
+		updated[lastEligibleIdx] = {
+			...target,
+			remainingQuantity: nextRem,
+			status: nextRem > 0 ? 'active' : target.status,
+			closedAt: nextRem > 0 ? null : target.closedAt
 		};
 	}
 
 	const safePurchaseQty = purchaseQuantity > 0 ? purchaseQuantity : 1;
 	const fallbackUnitCost = currentReferenceCost / safePurchaseQty;
-	const newUnitCost = calculateWeightedUnitCost(updated, fallbackUnitCost);
+	const newUnitCost = calculateWeightedUnitCost(updated, fallbackUnitCost, now);
 	const newReferenceCost = Math.round(newUnitCost * safePurchaseQty * 10000) / 10000;
 
 	return {
@@ -421,7 +547,7 @@ export function removeStockBatch(
 	if (targetIndex === -1) {
 		return {
 			batches,
-			newStock: currentStock,
+			newStock: roundStockQty(Math.max(0, currentStock)),
 			newReferenceCost: fallbackCost,
 			removedBatch: null
 		};
@@ -429,7 +555,12 @@ export function removeStockBatch(
 
 	const removedBatch = batches[targetIndex];
 	const updatedBatches = batches.filter((b) => b.id !== batchId);
-	const newStock = Math.max(0, currentStock - removedBatch.remainingQuantity);
+	const newStock = reconcileStockWithBatches(
+		currentStock,
+		batches,
+		updatedBatches,
+		-removedBatch.remainingQuantity
+	);
 	const safePurchaseQty = purchaseQuantity > 0 ? purchaseQuantity : 1;
 	const fallbackUnitCost = fallbackCost / safePurchaseQty;
 	const newUnitCost = calculateWeightedUnitCost(updatedBatches, fallbackUnitCost);
@@ -539,4 +670,161 @@ export function isRecipeDivisible(
 	item: Pick<Item, 'isPrepTimeScalable' | 'recipeConfig'>
 ): boolean {
 	return getRecipeBatchMode(item) === 'divisible';
+}
+
+/**
+ * Devuelve la política de vida útil de un ítem (por defecto `'none'`).
+ */
+export function getShelfLifePolicy(item: Pick<Item, 'recipeConfig'>): ShelfLifePolicy {
+	const policy = item.recipeConfig?.shelfLifePolicy;
+	if (policy && (SHELF_LIFE_POLICIES as readonly string[]).includes(policy)) {
+		return policy;
+	}
+	return 'none';
+}
+
+/**
+ * Devuelve el valor numérico de vida útil cuando la política es `'hours'` o `'days'`, o `null` en otro caso.
+ */
+export function getShelfLifeValue(item: Pick<Item, 'recipeConfig'>): number | null {
+	const policy = getShelfLifePolicy(item);
+	if (policy !== 'hours' && policy !== 'days') {
+		return null;
+	}
+	const raw = item.recipeConfig?.shelfLifeValue;
+	if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+		return raw;
+	}
+	return null;
+}
+
+/**
+ * Indica si la elaboración es de uso inmediato (`shelfLifePolicy === 'immediate'`), sin stock físico almacenable.
+ */
+export function isImmediateShelfLife(item: Pick<Item, 'recipeConfig'>): boolean {
+	return getShelfLifePolicy(item) === 'immediate';
+}
+
+/**
+ * Formatea la etiqueta legible en español de una política de vida útil.
+ */
+export function formatShelfLifeLabel(
+	policy: ShelfLifePolicy,
+	value?: number | null
+): string {
+	switch (policy) {
+		case 'immediate':
+			return 'Uso inmediato';
+		case 'hours': {
+			const v = typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 1;
+			return v === 1 ? `${v} h` : `${v} hs`;
+		}
+		case 'end_of_day':
+			return 'Fin del día';
+		case 'days': {
+			const v = typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 1;
+			return v === 1 ? `${v} día` : `${v} días`;
+		}
+		case 'none':
+		default:
+			return 'Sin vencimiento';
+	}
+}
+
+const DEFAULT_SHELF_LIFE_TIMEZONE = 'America/Argentina/Buenos_Aires';
+
+function getTimeZoneDateParts(
+	date: Date,
+	timeZone: string
+): { year: number; month: number; day: number; hour: number; minute: number; second: number } | null {
+	try {
+		const parts = new Intl.DateTimeFormat('en-US', {
+			timeZone,
+			year: 'numeric',
+			month: '2-digit',
+			day: '2-digit',
+			hour: '2-digit',
+			minute: '2-digit',
+			second: '2-digit',
+			hourCycle: 'h23'
+		}).formatToParts(date);
+
+		const year = Number(parts.find((p) => p.type === 'year')?.value);
+		const month = Number(parts.find((p) => p.type === 'month')?.value);
+		const day = Number(parts.find((p) => p.type === 'day')?.value);
+		const rawHour = Number(parts.find((p) => p.type === 'hour')?.value);
+		const hour = rawHour === 24 ? 0 : rawHour;
+		const minute = Number(parts.find((p) => p.type === 'minute')?.value);
+		const second = Number(parts.find((p) => p.type === 'second')?.value);
+
+		if (
+			Number.isFinite(year) &&
+			Number.isFinite(month) &&
+			Number.isFinite(day) &&
+			Number.isFinite(hour) &&
+			Number.isFinite(minute) &&
+			Number.isFinite(second)
+		) {
+			return { year, month, day, hour, minute, second };
+		}
+	} catch {
+		// Fallback fuera de la función si la zona horaria no es válida
+	}
+	return null;
+}
+
+/**
+ * Calcula la marca de tiempo ISO 8601 UTC de vencimiento (`expiresAt`) para un lote producido en `fromDate`.
+ * - `'none'` / `'immediate'`: `null`
+ * - `'hours'`: `fromDate + value horas`
+ * - `'days'`: `fromDate + value días`
+ * - `'end_of_day'`: `23:59:59` del mismo día calendario en la zona horaria IANA del negocio
+ */
+export function computeBatchExpiresAt(
+	policy: ShelfLifePolicy,
+	value: number | null | undefined,
+	fromDate: Date,
+	timezone: string = DEFAULT_SHELF_LIFE_TIMEZONE
+): string | null {
+	if (policy === 'none' || policy === 'immediate') {
+		return null;
+	}
+	if (policy === 'hours') {
+		if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
+		return new Date(fromDate.getTime() + value * 3_600_000).toISOString();
+	}
+	if (policy === 'days') {
+		if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
+		return new Date(fromDate.getTime() + value * 86_400_000).toISOString();
+	}
+	if (policy === 'end_of_day') {
+		const tz = timezone?.trim() || DEFAULT_SHELF_LIFE_TIMEZONE;
+		const localDate = getTimeZoneDateParts(fromDate, tz);
+		if (!localDate) {
+			const fallback = new Date(fromDate);
+			fallback.setHours(23, 59, 59, 0);
+			return fallback.toISOString();
+		}
+
+		// Buscamos el instante UTC que corresponde a localDate (YYYY-MM-DD 23:59:59) en `tz`
+		const desiredWallMs = Date.UTC(localDate.year, localDate.month - 1, localDate.day, 23, 59, 59);
+		let candidateMs = desiredWallMs;
+		for (let i = 0; i < 2; i++) {
+			const parts = getTimeZoneDateParts(new Date(candidateMs), tz);
+			if (!parts) break;
+			const actualWallMs = Date.UTC(
+				parts.year,
+				parts.month - 1,
+				parts.day,
+				parts.hour,
+				parts.minute,
+				parts.second
+			);
+			const diff = desiredWallMs - actualWallMs;
+			if (diff === 0) break;
+			candidateMs += diff;
+		}
+		return new Date(candidateMs).toISOString();
+	}
+	return null;
 }

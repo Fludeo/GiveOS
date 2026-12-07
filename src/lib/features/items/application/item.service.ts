@@ -1,10 +1,16 @@
 import { v7 as uuidv7 } from 'uuid';
+import { runInTransaction } from '#lib/server/db/index';
 import {
 	applyStockConsumption,
 	applyStockIntake,
+	computeBatchExpiresAt,
 	generateNextItemCode,
-	getDirectUnitCost,
+	getShelfLifePolicy,
+	getShelfLifeValue,
+	isImmediateShelfLife,
+	reconcileStockWithBatches,
 	removeStockBatch,
+	roundStockQty,
 	trimStockBatches,
 	type CreateItemInput,
 	type Item,
@@ -47,9 +53,14 @@ export class ItemService {
 			}
 		}
 
+		const isImmediate =
+			input.type === 'prepared' && isImmediateShelfLife({ recipeConfig: input.recipeConfig });
+
 		return this.itemRepo.create({
 			...input,
-			code: normalizedCode
+			code: normalizedCode,
+			currentStock: isImmediate ? 0 : roundStockQty(Math.max(0, input.currentStock ?? 0)),
+			minStock: isImmediate ? 0 : Math.max(0, input.minStock ?? 0)
 		});
 	}
 
@@ -80,68 +91,100 @@ export class ItemService {
 			totalCost: number;
 			supplier?: string | null;
 			notes?: string | null;
+			expiresAt?: string | null;
 		}
 	): Promise<{ item: Item; addedBatch: ItemStockBatch }> {
-		const existing = await this.itemRepo.findById(id, businessId);
-		if (!existing) {
-			throw new Error('Ítem no encontrado en este negocio.');
-		}
-		if (!intake.quantity || intake.quantity <= 0) {
-			throw new Error('La cantidad ingresada debe ser mayor a 0.');
-		}
+		return runInTransaction(async () => {
+			const [existing] = await this.itemRepo.findByIdsForUpdate([id], businessId);
+			if (!existing) {
+				throw new Error('Ítem no encontrado en este negocio.');
+			}
+			if (!intake.quantity || intake.quantity <= 0) {
+				throw new Error('La cantidad ingresada debe ser mayor a 0.');
+			}
+			if (isImmediateShelfLife(existing)) {
+				throw new Error(
+					`La elaboración "${existing.name}" es de uso inmediato (sin stock físico) y no admite cargas manuales de stock.`
+				);
+			}
 
-		if (existing.type === 'prepared') {
-			const newBatch: ItemStockBatch = {
-				id: uuidv7(),
-				createdAt: new Date().toISOString(),
-				initialQuantity: intake.quantity,
-				remainingQuantity: intake.quantity,
-				totalCost: 0,
-				unitCost: 0,
-				supplier: null,
-				notes: intake.notes?.trim() || null
-			};
+			const now = new Date();
+
+			if (existing.type === 'prepared') {
+				const qty = Math.max(0.0001, Math.round(intake.quantity * 10000) / 10000);
+				const computedExpiresAt =
+					intake.expiresAt ??
+					computeBatchExpiresAt(
+						getShelfLifePolicy(existing),
+						getShelfLifeValue(existing),
+						now
+					);
+				const newBatch: ItemStockBatch = {
+					id: uuidv7(),
+					createdAt: now.toISOString(),
+					initialQuantity: qty,
+					remainingQuantity: qty,
+					totalCost: 0,
+					unitCost: 0,
+					supplier: null,
+					notes: intake.notes?.trim() || null,
+					expiresAt: computedExpiresAt,
+					status: 'active',
+					discardedQuantity: 0,
+					closedAt: null
+				};
+				const currentBatches = existing.batches ?? [];
+				const updatedBatches = trimStockBatches([...currentBatches, newBatch]);
+				const newStock = reconcileStockWithBatches(
+					existing.currentStock,
+					currentBatches,
+					updatedBatches,
+					qty
+				);
+
+				const updated = await this.itemRepo.update(id, businessId, {
+					currentStock: newStock,
+					batches: updatedBatches
+				});
+
+				if (!updated) {
+					throw new Error('No se pudo registrar la carga de stock de la elaboración.');
+				}
+
+				return { item: updated, addedBatch: newBatch };
+			}
+
+			if (intake.totalCost === undefined || intake.totalCost < 0) {
+				throw new Error('El costo total debe ser mayor o igual a 0.');
+			}
+
 			const currentBatches = existing.batches ?? [];
-			const updatedBatches = trimStockBatches([...currentBatches, newBatch]);
-			const newStock = existing.currentStock + intake.quantity;
+			const { batches: newBatches, newReferenceCost, addedBatch } = applyStockIntake(
+				currentBatches,
+				intake
+			);
+
+			const newStock = reconcileStockWithBatches(
+				existing.currentStock,
+				currentBatches,
+				newBatches,
+				addedBatch.initialQuantity
+			);
+			const purchaseQty = existing.purchaseQuantity > 0 ? existing.purchaseQuantity : 1;
 
 			const updated = await this.itemRepo.update(id, businessId, {
 				currentStock: newStock,
-				batches: updatedBatches
+				referenceCost: Math.round(newReferenceCost * purchaseQty * 10000) / 10000,
+				purchaseQuantity: purchaseQty,
+				batches: newBatches
 			});
 
 			if (!updated) {
-				throw new Error('No se pudo registrar la carga de stock de la elaboración.');
+				throw new Error('No se pudo registrar la carga de stock.');
 			}
 
-			return { item: updated, addedBatch: newBatch };
-		}
-
-		if (intake.totalCost === undefined || intake.totalCost < 0) {
-			throw new Error('El costo total debe ser mayor o igual a 0.');
-		}
-
-		const currentBatches = existing.batches ?? [];
-		const { batches: newBatches, newReferenceCost, addedBatch } = applyStockIntake(
-			currentBatches,
-			intake
-		);
-
-		const newStock = existing.currentStock + intake.quantity;
-		const purchaseQty = existing.purchaseQuantity > 0 ? existing.purchaseQuantity : 1;
-
-		const updated = await this.itemRepo.update(id, businessId, {
-			currentStock: newStock,
-			referenceCost: newReferenceCost * purchaseQty,
-			purchaseQuantity: purchaseQty,
-			batches: newBatches
+			return { item: updated, addedBatch };
 		});
-
-		if (!updated) {
-			throw new Error('No se pudo registrar la carga de stock.');
-		}
-
-		return { item: updated, addedBatch };
 	}
 
 	async consumeStock(
@@ -149,35 +192,44 @@ export class ItemService {
 		businessId: string,
 		quantityToConsume: number
 	): Promise<{ item: Item; consumedCost: number }> {
-		const existing = await this.itemRepo.findById(id, businessId);
-		if (!existing) {
-			throw new Error('Ítem no encontrado en este negocio.');
-		}
-		if (quantityToConsume <= 0) {
-			return { item: existing, consumedCost: 0 };
-		}
+		return runInTransaction(async () => {
+			const [existing] = await this.itemRepo.findByIdsForUpdate([id], businessId);
+			if (!existing) {
+				throw new Error('Ítem no encontrado en este negocio.');
+			}
+			if (quantityToConsume <= 0) {
+				return { item: existing, consumedCost: 0 };
+			}
 
-		const currentBatches = existing.batches ?? [];
-		const { batches: newBatches, consumedCost, newReferenceCost } = applyStockConsumption(
-			currentBatches,
-			quantityToConsume,
-			existing.referenceCost,
-			existing.purchaseQuantity
-		);
+			const now = new Date();
+			const currentBatches = existing.batches ?? [];
+			const { batches: newBatches, consumedCost, newReferenceCost } = applyStockConsumption(
+				currentBatches,
+				quantityToConsume,
+				existing.referenceCost,
+				existing.purchaseQuantity,
+				now
+			);
 
-		const newStock = Math.max(0, existing.currentStock - quantityToConsume);
+			const newStock = reconcileStockWithBatches(
+				existing.currentStock,
+				currentBatches,
+				newBatches,
+				-quantityToConsume
+			);
 
-		const updated = await this.itemRepo.update(id, businessId, {
-			currentStock: newStock,
-			referenceCost: newReferenceCost,
-			batches: newBatches
+			const updated = await this.itemRepo.update(id, businessId, {
+				currentStock: newStock,
+				referenceCost: newReferenceCost,
+				batches: newBatches
+			});
+
+			if (!updated) {
+				throw new Error('No se pudo descontar el stock del ítem.');
+			}
+
+			return { item: updated, consumedCost };
 		});
-
-		if (!updated) {
-			throw new Error('No se pudo descontar el stock del ítem.');
-		}
-
-		return { item: updated, consumedCost };
 	}
 
 	async deleteStockBatch(
@@ -185,35 +237,37 @@ export class ItemService {
 		businessId: string,
 		batchId: string
 	): Promise<{ item: Item; removedBatch: ItemStockBatch }> {
-		const existing = await this.itemRepo.findById(id, businessId);
-		if (!existing) {
-			throw new Error('Ítem no encontrado en este negocio.');
-		}
+		return runInTransaction(async () => {
+			const [existing] = await this.itemRepo.findByIdsForUpdate([id], businessId);
+			if (!existing) {
+				throw new Error('Ítem no encontrado en este negocio.');
+			}
 
-		const currentBatches = existing.batches ?? [];
-		const { batches: newBatches, newStock, newReferenceCost, removedBatch } = removeStockBatch(
-			currentBatches,
-			batchId,
-			existing.currentStock,
-			existing.referenceCost,
-			existing.purchaseQuantity
-		);
+			const currentBatches = existing.batches ?? [];
+			const { batches: newBatches, newStock, newReferenceCost, removedBatch } = removeStockBatch(
+				currentBatches,
+				batchId,
+				existing.currentStock,
+				existing.referenceCost,
+				existing.purchaseQuantity
+			);
 
-		if (!removedBatch) {
-			throw new Error('El lote seleccionado no existe.');
-		}
+			if (!removedBatch) {
+				throw new Error('El lote seleccionado no existe.');
+			}
 
-		const updated = await this.itemRepo.update(id, businessId, {
-			currentStock: newStock,
-			referenceCost: newReferenceCost,
-			batches: newBatches
+			const updated = await this.itemRepo.update(id, businessId, {
+				currentStock: newStock,
+				referenceCost: newReferenceCost,
+				batches: newBatches
+			});
+
+			if (!updated) {
+				throw new Error('No se pudo eliminar la carga de stock.');
+			}
+
+			return { item: updated, removedBatch };
 		});
-
-		if (!updated) {
-			throw new Error('No se pudo eliminar la carga de stock.');
-		}
-
-		return { item: updated, removedBatch };
 	}
 
 	async deleteItem(id: string, businessId: string): Promise<void> {

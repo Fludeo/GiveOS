@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { getActiveDb, type AppDb } from '#lib/server/db/index';
 import * as schema from '#lib/server/db/schema';
 import {
@@ -68,6 +68,22 @@ export class DrizzleItemRepository implements IItemRepository {
 			.where(and(eq(schema.items.id, id), eq(schema.items.businessId, businessId)))
 			.limit(1);
 		return row ? this.mapRow(row) : null;
+	}
+
+	async findByIdsForUpdate(ids: string[], businessId: string): Promise<Item[]> {
+		const uniqueSortedIds = Array.from(new Set(ids.filter(Boolean))).sort();
+		if (uniqueSortedIds.length === 0) return [];
+
+		const rows = await this.db
+			.select()
+			.from(schema.items)
+			.where(
+				and(eq(schema.items.businessId, businessId), inArray(schema.items.id, uniqueSortedIds))
+			)
+			.orderBy(asc(schema.items.id))
+			.for('update');
+
+		return rows.map((row) => this.mapRow(row));
 	}
 
 	async findByCode(code: string, businessId: string): Promise<Item | null> {

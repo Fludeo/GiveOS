@@ -6,14 +6,23 @@ import {
 	areUnitsCompatible,
 	calculateRecipeConsumption,
 	calculateRecipeOperationalSummary,
+	computeBatchExpiresAt,
 	convertQuantity,
 	getDirectUnitCost,
+	getShelfLifePolicy,
+	getShelfLifeValue,
+	isImmediateShelfLife,
+	reconcileStockWithBatches,
+	roundStockQty,
 	trimStockBatches,
 	type Item,
 	type ItemStockBatch,
 	type ProductionLedgerEntry
 } from '#lib/features/items/domain/item.entity';
 import type { IItemRepository } from '#lib/features/items/domain/item.repository';
+import type { IStockLossRepository } from '#lib/features/items/domain/stock-loss.repository';
+import type { IBusinessRepository } from '#lib/features/businesses/domain/business.repository';
+import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/features/orders/domain/order.entity';
 import {
 	simulateMultiLevelProduction,
 	type RecipeLine,
@@ -27,7 +36,9 @@ import type { IRecipeRepository } from '../domain/recipe.repository';
 export class RecipeService {
 	constructor(
 		private readonly recipeRepo: IRecipeRepository,
-		private readonly itemRepo: IItemRepository
+		private readonly itemRepo: IItemRepository,
+		private readonly stockLossRepo?: IStockLossRepository,
+		private readonly businessRepo?: IBusinessRepository
 	) {}
 
 	async addLine(businessId: string, input: CreateRecipeLineInput): Promise<RecipeLine> {
@@ -311,23 +322,29 @@ export class RecipeService {
 		businessId: string,
 		parentItemId: string,
 		producedQty: number,
-		notes?: string | null
-	): Promise<{ parent: Item; consumedComponents: Array<{ item: Item; consumedQty: number }> }> {
+		notes?: string | null,
+		options?: {
+			referenceOrderId?: string | null;
+			recordedByUserId?: string | null;
+			now?: Date;
+		}
+	): Promise<{
+		parent: Item;
+		consumedComponents: Array<{ item: Item; consumedQty: number }>;
+		addedBatch: ItemStockBatch;
+	}> {
 		if (producedQty <= 0) {
 			throw new Error('La cantidad a producir debe ser mayor a 0.');
 		}
 
-		return runInTransaction(async () => {
-		const [allItems, allLines] = await Promise.all([
-			this.itemRepo.findAllByBusiness(businessId),
-			this.recipeRepo.findAllLinesByBusiness(businessId)
-		]);
+		const now = options?.now ?? new Date();
 
-		const itemsById = new Map<string, Item>(allItems.map((i) => [i.id, i]));
-		const parent = itemsById.get(parentItemId);
-		if (!parent) {
-			throw new Error('El ítem a producir no existe en este negocio.');
-		}
+		return runInTransaction(async () => {
+		const [allItems, allLines, business] = await Promise.all([
+			this.itemRepo.findAllByBusiness(businessId),
+			this.recipeRepo.findAllLinesByBusiness(businessId),
+			this.businessRepo ? this.businessRepo.findById(businessId) : Promise.resolve(null)
+		]);
 
 		const linesByParent = new Map<string, RecipeLine[]>();
 		for (const line of allLines) {
@@ -336,11 +353,39 @@ export class RecipeService {
 			linesByParent.set(line.parentItemId, list);
 		}
 
+		// Recolectar todos los ítems alcanzables en el árbol BOM y bloquearlos con SELECT ... FOR UPDATE (ORDER BY id ASC)
+		const reachableIds = new Set<string>([parentItemId]);
+		const bfsQueue: string[] = [parentItemId];
+		while (bfsQueue.length > 0) {
+			const curr = bfsQueue.shift()!;
+			const childLines = linesByParent.get(curr) ?? [];
+			for (const line of childLines) {
+				if (!reachableIds.has(line.componentItemId)) {
+					reachableIds.add(line.componentItemId);
+					bfsQueue.push(line.componentItemId);
+				}
+			}
+		}
+
+		const lockedItems = await this.itemRepo.findByIdsForUpdate(Array.from(reachableIds), businessId);
+		const itemsById = new Map<string, Item>(allItems.map((i) => [i.id, i]));
+		for (const locked of lockedItems) {
+			itemsById.set(locked.id, locked);
+		}
+
+		const parent = itemsById.get(parentItemId);
+		if (!parent) {
+			throw new Error('El ítem a producir no existe en este negocio.');
+		}
+
+		const timezone = business?.settings?.timezone || DEFAULT_BUSINESS_TIMEZONE;
+
 		const simulation = simulateMultiLevelProduction({
 			rootItemId: parentItemId,
 			producedQty,
 			itemsById,
-			linesByParent
+			linesByParent,
+			now
 		});
 
 		if (!simulation.canProduce) {
@@ -353,6 +398,7 @@ export class RecipeService {
 		const consumedComponents: Array<{ item: Item; consumedQty: number }> = [];
 		const productionLedger: ProductionLedgerEntry[] = [];
 		let totalConsumedIngredientsCost = 0;
+		let autoProducedSubOperationalCost = 0;
 		let surplusInventoryCredit = 0;
 
 		// 1. Procesar sub-elaborados intermedios (consumo de stock existente y/o alta de excedentes de tanda fija)
@@ -360,7 +406,19 @@ export class RecipeService {
 			const comp = itemsById.get(sub.item.id);
 			if (!comp) continue;
 
-			let newBatches = comp.batches ?? [];
+			if (sub.autoProducedQty > 0) {
+				const subOpSummary = calculateRecipeOperationalSummary(
+					comp.recipeConfig,
+					comp.prepTimeMinutes,
+					comp.passiveTimeMinutes,
+					Boolean(comp.isPrepTimeScalable),
+					comp.yieldQuantity
+				);
+				autoProducedSubOperationalCost += subOpSummary.operationalUnitCost * sub.autoProducedQty;
+			}
+
+			const prevBatches = comp.batches ?? [];
+			let newBatches = prevBatches;
 			let newRefCost = comp.referenceCost;
 
 			if (sub.usedFromStockQty > 0) {
@@ -369,7 +427,8 @@ export class RecipeService {
 						newBatches,
 						sub.usedFromStockQty,
 						newRefCost,
-						comp.purchaseQuantity
+						comp.purchaseQuantity,
+						now
 					);
 					newBatches = res.batches;
 					newRefCost = res.newReferenceCost;
@@ -387,21 +446,66 @@ export class RecipeService {
 				const subUnitCost = subTree?.estimatedUnitCost ?? getDirectUnitCost(comp);
 				surplusInventoryCredit += sub.surplusToStockQty * subUnitCost;
 				surplusBatchId = uuidv7();
+				const surplusExpiresAt = computeBatchExpiresAt(
+					getShelfLifePolicy(comp),
+					getShelfLifeValue(comp),
+					now,
+					timezone
+				);
 				const surplusBatch: ItemStockBatch = {
 					id: surplusBatchId,
-					createdAt: new Date().toISOString(),
+					createdAt: now.toISOString(),
 					initialQuantity: sub.autoProducedQty,
 					remainingQuantity: sub.surplusToStockQty,
 					totalCost: Math.round(sub.autoProducedQty * subUnitCost * 100) / 100,
 					unitCost: Math.round(subUnitCost * 10000) / 10000,
-					notes: `Sobrante de tanda (auto-producción para ${parent.name})`
+					notes: `Sobrante de tanda (auto-producción para ${parent.name})`,
+					expiresAt: surplusExpiresAt,
+					status: 'active',
+					discardedQuantity: 0,
+					closedAt: null
 				};
 				newBatches = trimStockBatches([...newBatches, surplusBatch]);
 			}
 
+			// Si el sub-elaborado es de uso inmediato ('immediate') y la tanda fija dejó excedente,
+			// contabilizar el excedente directamente como pérdida (stock_losses) y acreditar el costo al padre
+			if (sub.surplusToLossQty > 0) {
+				const subTree = this.buildRecipeTreeFromMaps(comp.id, itemsById, linesByParent);
+				const subUnitCost = subTree?.estimatedUnitCost ?? getDirectUnitCost(comp);
+				surplusInventoryCredit += sub.surplusToLossQty * subUnitCost;
+				if (this.stockLossRepo) {
+					await this.stockLossRepo.create({
+						businessId,
+						itemId: comp.id,
+						itemCodeSnapshot: comp.code,
+						itemNameSnapshot: comp.name,
+						itemTypeSnapshot: comp.type,
+						baseUnitSnapshot: comp.baseUnit,
+						batchId: null,
+						batchAllocations: [],
+						quantity: sub.surplusToLossQty,
+						unitCost: Math.round(subUnitCost * 10000) / 10000,
+						totalLossCost: Math.round(sub.surplusToLossQty * subUnitCost * 100) / 100,
+						reason: 'production_surplus',
+						source: 'production_surplus',
+						referenceOrderId: options?.referenceOrderId ?? null,
+						recordedByUserId: options?.recordedByUserId ?? null,
+						notes: `Excedente de tanda fija en uso inmediato al producir ${parent.name}`,
+						occurredAt: now
+					});
+				}
+			}
+
 			if (sub.usedFromStockQty > 0 || sub.surplusToStockQty > 0) {
+				const nextSubStock = reconcileStockWithBatches(
+					comp.currentStock,
+					prevBatches,
+					newBatches,
+					sub.surplusToStockQty - sub.usedFromStockQty
+				);
 				const updatedSub = await this.itemRepo.update(comp.id, businessId, {
-					currentStock: sub.projectedFinalStock,
+					currentStock: nextSubStock,
 					referenceCost: newRefCost,
 					batches: newBatches
 				});
@@ -423,14 +527,16 @@ export class RecipeService {
 			const comp = itemsById.get(raw.item.id);
 			if (!comp || raw.requiredQty <= 0) continue;
 
-			let newBatches = comp.batches ?? [];
+			const prevBatches = comp.batches ?? [];
+			let newBatches = prevBatches;
 			let newRefCost = comp.referenceCost;
 			if (newBatches.length > 0) {
 				const res = applyStockConsumption(
 					newBatches,
 					raw.requiredQty,
 					comp.referenceCost,
-					comp.purchaseQuantity
+					comp.purchaseQuantity,
+					now
 				);
 				newBatches = res.batches;
 				newRefCost = res.newReferenceCost;
@@ -439,8 +545,15 @@ export class RecipeService {
 				totalConsumedIngredientsCost += raw.requiredQty * getDirectUnitCost(comp);
 			}
 
+			const nextRawStock = reconcileStockWithBatches(
+				comp.currentStock,
+				prevBatches,
+				newBatches,
+				-raw.requiredQty
+			);
+
 			const updatedRaw = await this.itemRepo.update(comp.id, businessId, {
-				currentStock: raw.projectedFinalStock,
+				currentStock: nextRawStock,
 				referenceCost: newRefCost,
 				batches: newBatches
 			});
@@ -462,9 +575,12 @@ export class RecipeService {
 			Boolean(parent.isPrepTimeScalable),
 			parent.yieldQuantity
 		);
-		// Priorizar el costo real FIFO consumido de los lotes (descontando excedentes que quedaron en stock
-		// y sumando costos operativos); usar la estimación del árbol solo como respaldo si el consumo real fue 0.
-		const netConsumedIngredientsCost = Math.max(0, totalConsumedIngredientsCost - surplusInventoryCredit);
+		// Costo real FIFO consumido + costo operativo de sub-elaborados auto-producidos - crédito de sobrantes (stock o merma)
+		// + costo operativo del padre; respaldo con árbol estimado solo si el costo resultante es <= 0.
+		const netConsumedIngredientsCost = Math.max(
+			0,
+			totalConsumedIngredientsCost + autoProducedSubOperationalCost - surplusInventoryCredit
+		);
 		const actualFifoBatchCost =
 			Math.round(
 				(netConsumedIngredientsCost + parentOpSummary.operationalUnitCost * producedQty) * 100
@@ -482,19 +598,35 @@ export class RecipeService {
 		const batchUnitCost =
 			producedQty > 0 ? Math.round((batchTotalCost / producedQty) * 10000) / 10000 : 0;
 
-		const nextParentStock = Math.round((parent.currentStock + producedQty) * 10000) / 10000;
+		const parentExpiresAt = computeBatchExpiresAt(
+			getShelfLifePolicy(parent),
+			getShelfLifeValue(parent),
+			now,
+			timezone
+		);
+		const normalizedProducedQty = roundStockQty(producedQty) || Math.round(producedQty * 10000) / 10000;
 		const newBatch: ItemStockBatch = {
 			id: uuidv7(),
-			createdAt: new Date().toISOString(),
-			initialQuantity: producedQty,
-			remainingQuantity: producedQty,
+			createdAt: now.toISOString(),
+			initialQuantity: normalizedProducedQty,
+			remainingQuantity: normalizedProducedQty,
 			totalCost: batchTotalCost,
 			unitCost: batchUnitCost,
 			notes: notes?.trim() || null,
+			expiresAt: parentExpiresAt,
+			status: 'active',
+			discardedQuantity: 0,
+			closedAt: null,
 			productionLedger
 		};
 		const currentBatches = parent.batches ?? [];
 		const updatedBatches = trimStockBatches([...currentBatches, newBatch]);
+		const nextParentStock = reconcileStockWithBatches(
+			parent.currentStock,
+			currentBatches,
+			updatedBatches,
+			normalizedProducedQty
+		);
 
 		const updatedParent = await this.itemRepo.update(parent.id, businessId, {
 			currentStock: nextParentStock,
@@ -503,7 +635,8 @@ export class RecipeService {
 
 		return {
 			parent: updatedParent ?? parent,
-			consumedComponents
+			consumedComponents,
+			addedBatch: newBatch
 		};
 		});
 	}
@@ -523,13 +656,54 @@ export class RecipeService {
 		restoredComponents: Array<{ item: Item; restoredQty: number }>;
 		removedBatch: ItemStockBatch;
 	}> {
+		const now = new Date();
 		return runInTransaction(async () => {
 		const [allItems, allLines] = await Promise.all([
 			this.itemRepo.findAllByBusiness(businessId),
 			this.recipeRepo.findAllLinesByBusiness(businessId)
 		]);
 
+		const preItemsById = new Map<string, Item>(allItems.map((i) => [i.id, i]));
+		const preParent = preItemsById.get(parentItemId);
+		if (!preParent) {
+			throw new Error('El ítem elaborado no existe en este negocio.');
+		}
+		const preBatch = (preParent.batches ?? []).find((b) => b.id === batchId);
+		if (!preBatch) {
+			throw new Error('El lote de elaboración seleccionado no existe.');
+		}
+
+		// Recolectar los IDs de todos los ítems afectados y bloquearlos con FOR UPDATE en orden determinístico
+		const idsToLock = new Set<string>([parentItemId]);
+		if (preBatch.productionLedger && preBatch.productionLedger.length > 0) {
+			for (const entry of preBatch.productionLedger) {
+				idsToLock.add(entry.itemId);
+			}
+		} else {
+			const linesByParentPre = new Map<string, RecipeLine[]>();
+			for (const line of allLines) {
+				const list = linesByParentPre.get(line.parentItemId) ?? [];
+				list.push(line);
+				linesByParentPre.set(line.parentItemId, list);
+			}
+			const q = [parentItemId];
+			while (q.length > 0) {
+				const curr = q.shift()!;
+				for (const line of linesByParentPre.get(curr) ?? []) {
+					if (!idsToLock.has(line.componentItemId)) {
+						idsToLock.add(line.componentItemId);
+						q.push(line.componentItemId);
+					}
+				}
+			}
+		}
+
+		const lockedItems = await this.itemRepo.findByIdsForUpdate(Array.from(idsToLock), businessId);
 		const itemsById = new Map<string, Item>(allItems.map((i) => [i.id, i]));
+		for (const locked of lockedItems) {
+			itemsById.set(locked.id, locked);
+		}
+
 		const parent = itemsById.get(parentItemId);
 		if (!parent) {
 			throw new Error('El ítem elaborado no existe en este negocio.');
@@ -541,6 +715,17 @@ export class RecipeService {
 			throw new Error('El lote de elaboración seleccionado no existe.');
 		}
 
+		if (
+			batchToDelete.remainingQuantity < batchToDelete.initialQuantity - 1e-4 ||
+			(batchToDelete.discardedQuantity ?? 0) > 0 ||
+			batchToDelete.status === 'expired' ||
+			batchToDelete.status === 'discarded'
+		) {
+			throw new Error(
+				'No se puede revertir un lote que ya fue consumido parcialmente, descartado o vencido.'
+			);
+		}
+
 		const restoredComponents: Array<{ item: Item; restoredQty: number }> = [];
 
 		if (batchToDelete.productionLedger && batchToDelete.productionLedger.length > 0) {
@@ -548,33 +733,32 @@ export class RecipeService {
 				const comp = itemsById.get(entry.itemId);
 				if (!comp) continue;
 
-				let nextStock = comp.currentStock;
-				let newBatches = comp.batches ?? [];
+				const prevBatches = comp.batches ?? [];
+				let newBatches = prevBatches;
 				let newRefCost = comp.referenceCost;
 
-				if (entry.surplusAddedQty > 0) {
-					nextStock = Math.max(
-						0,
-						Math.round((nextStock - entry.surplusAddedQty) * 10000) / 10000
-					);
-					if (entry.surplusBatchId) {
-						newBatches = newBatches.filter((b) => b.id !== entry.surplusBatchId);
-					}
+				if (entry.surplusAddedQty > 0 && entry.surplusBatchId) {
+					newBatches = newBatches.filter((b) => b.id !== entry.surplusBatchId);
 				}
 
-				if (entry.consumedFromStockQty > 0) {
-					nextStock = Math.round((nextStock + entry.consumedFromStockQty) * 10000) / 10000;
-					if (newBatches.length > 0) {
-						const res = applyStockRestoration(
-							newBatches,
-							entry.consumedFromStockQty,
-							newRefCost,
-							comp.purchaseQuantity
-						);
-						newBatches = res.batches;
-						newRefCost = res.newReferenceCost;
-					}
+				if (entry.consumedFromStockQty > 0 && newBatches.length > 0) {
+					const res = applyStockRestoration(
+						newBatches,
+						entry.consumedFromStockQty,
+						newRefCost,
+						comp.purchaseQuantity,
+						now
+					);
+					newBatches = res.batches;
+					newRefCost = res.newReferenceCost;
 				}
+
+				const nextStock = reconcileStockWithBatches(
+					comp.currentStock,
+					prevBatches,
+					newBatches,
+					entry.consumedFromStockQty - entry.surplusAddedQty
+				);
 
 				const updatedComp = await this.itemRepo.update(comp.id, businessId, {
 					currentStock: nextStock,
@@ -626,9 +810,8 @@ export class RecipeService {
 						currentYield
 					);
 
-					const isMakeToOrder =
-						comp.type === 'prepared' && Boolean(comp.recipeConfig?.isMakeToOrder);
-					if (isMakeToOrder) {
+					const isImmediate = comp.type === 'prepared' && isImmediateShelfLife(comp);
+					if (isImmediate) {
 						queue.push({ itemId: comp.id, qtyNeeded: requiredInCompBase });
 					} else {
 						const existing = restorationsMap.get(comp.id);
@@ -642,20 +825,28 @@ export class RecipeService {
 			}
 
 			for (const { item: comp, qty: qtyToRestore } of restorationsMap.values()) {
-				const nextStock = Math.round((comp.currentStock + qtyToRestore) * 10000) / 10000;
-				let newBatches = comp.batches;
+				const prevBatches = comp.batches ?? [];
+				let newBatches = prevBatches;
 				let newRefCost = comp.referenceCost;
 
-				if (newBatches && newBatches.length > 0) {
+				if (newBatches.length > 0) {
 					const res = applyStockRestoration(
 						newBatches,
 						qtyToRestore,
 						comp.referenceCost,
-						comp.purchaseQuantity
+						comp.purchaseQuantity,
+						now
 					);
 					newBatches = res.batches;
 					newRefCost = res.newReferenceCost;
 				}
+
+				const nextStock = reconcileStockWithBatches(
+					comp.currentStock,
+					prevBatches,
+					newBatches,
+					qtyToRestore
+				);
 
 				const updatedComp = await this.itemRepo.update(comp.id, businessId, {
 					currentStock: nextStock,
@@ -671,11 +862,13 @@ export class RecipeService {
 		}
 
 		// Descontar del padre y eliminar el lote
-		const nextParentStock = Math.max(
-			0,
-			Math.round((parent.currentStock - batchToDelete.remainingQuantity) * 10000) / 10000
-		);
 		const updatedBatches = currentBatches.filter((b) => b.id !== batchId);
+		const nextParentStock = reconcileStockWithBatches(
+			parent.currentStock,
+			currentBatches,
+			updatedBatches,
+			-batchToDelete.remainingQuantity
+		);
 
 		const updatedParent = await this.itemRepo.update(parent.id, businessId, {
 			currentStock: nextParentStock,

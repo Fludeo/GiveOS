@@ -671,7 +671,17 @@ export class DraftService {
 					const activeMins = Math.max(0, Number(d.prepTimeMinutes ?? 0));
 					const passiveMins = Math.max(0, Number(d.passiveTimeMinutes ?? 0));
 					const batchMode = d.batchMode === 'divisible' ? ('divisible' as const) : ('fixed_batch' as const);
-					const isMakeToOrder = Boolean(d.isMakeToOrder);
+					const shelfLifePolicy = (d.shelfLifePolicy ?? 'none') as
+						| 'immediate'
+						| 'hours'
+						| 'end_of_day'
+						| 'days'
+						| 'none';
+					const shelfLifeValue =
+						(shelfLifePolicy === 'hours' || shelfLifePolicy === 'days') &&
+						Number(d.shelfLifeValue) > 0
+							? Number(d.shelfLifeValue)
+							: null;
 
 					const created = await this.itemService.createItem({
 						businessId,
@@ -681,8 +691,8 @@ export class DraftService {
 						referenceCost: Number(d.referenceCost ?? 0),
 						purchaseQuantity: Number(d.purchaseQuantity ?? 1),
 						yieldQuantity: yieldQty,
-						currentStock: Number(d.currentStock ?? 0),
-						minStock: Number(d.minStock ?? 0),
+						currentStock: shelfLifePolicy === 'immediate' ? 0 : Number(d.currentStock ?? 0),
+						minStock: shelfLifePolicy === 'immediate' ? 0 : Number(d.minStock ?? 0),
 						prepTimeMinutes: activeMins,
 						passiveTimeMinutes: passiveMins,
 						isPrepTimeScalable: batchMode === 'divisible',
@@ -694,7 +704,8 @@ export class DraftService {
 										passiveTimeMinutes: passiveMins,
 										batchMode,
 										isScalable: batchMode === 'divisible',
-										isMakeToOrder,
+										shelfLifePolicy,
+										shelfLifeValue,
 										operationalCosts: [],
 										notes: d.notes ?? null
 									}
@@ -723,12 +734,20 @@ export class DraftService {
 				}
 			} else if (entry.action === 'update' && entry.targetId) {
 				const target = resolveItem(entry.targetId);
-				const { ingredients, batchMode, isMakeToOrder, prepTimeMinutes, passiveTimeMinutes, ...itemFields } =
-					entry.data || {};
+				const {
+					ingredients,
+					batchMode,
+					shelfLifePolicy,
+					shelfLifeValue,
+					prepTimeMinutes,
+					passiveTimeMinutes,
+					...itemFields
+				} = entry.data || {};
 
 				const hasRecipeConfigUpdate =
 					batchMode !== undefined ||
-					isMakeToOrder !== undefined ||
+					shelfLifePolicy !== undefined ||
+					shelfLifeValue !== undefined ||
 					prepTimeMinutes !== undefined ||
 					passiveTimeMinutes !== undefined ||
 					itemFields.yieldQuantity !== undefined;
@@ -746,6 +765,20 @@ export class DraftService {
 							? batchMode
 							: target.recipeConfig?.batchMode ??
 								(target.recipeConfig?.isScalable ? 'divisible' : 'fixed_batch');
+					const nextShelfLifePolicy =
+						shelfLifePolicy !== undefined
+							? shelfLifePolicy
+							: (target.recipeConfig?.shelfLifePolicy ?? 'none');
+					const rawShelfVal =
+						shelfLifeValue !== undefined
+							? shelfLifeValue
+							: (target.recipeConfig?.shelfLifeValue ?? null);
+					const nextShelfLifeValue =
+						(nextShelfLifePolicy === 'hours' || nextShelfLifePolicy === 'days') &&
+						Number(rawShelfVal) > 0
+							? Number(rawShelfVal)
+							: null;
+
 					updatePayload.recipeConfig = {
 						yieldQuantity: nextYield,
 						activeTimeMinutes:
@@ -758,10 +791,8 @@ export class DraftService {
 								: target.recipeConfig?.passiveTimeMinutes ?? target.passiveTimeMinutes ?? 0,
 						batchMode: nextBatchMode,
 						isScalable: nextBatchMode === 'divisible',
-						isMakeToOrder:
-							isMakeToOrder !== undefined
-								? Boolean(isMakeToOrder)
-								: Boolean(target.recipeConfig?.isMakeToOrder),
+						shelfLifePolicy: nextShelfLifePolicy,
+						shelfLifeValue: nextShelfLifeValue,
 						operationalCosts: target.recipeConfig?.operationalCosts ?? [],
 						notes: itemFields.notes !== undefined ? itemFields.notes : target.notes
 					};

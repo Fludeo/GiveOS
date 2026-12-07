@@ -1,4 +1,11 @@
-import type { Item, ItemType, UnitOfMeasure } from '#lib/features/items/domain/item.entity';
+import {
+	getActiveUsableStock,
+	isImmediateShelfLife,
+	type Item,
+	type ItemType,
+	type ShelfLifePolicy,
+	type UnitOfMeasure
+} from '#lib/features/items/domain/item.entity';
 
 export const ORDER_STATUSES = ['unconfirmed', 'pending', 'completed', 'cancelled'] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
@@ -232,10 +239,13 @@ export function hasProductStockTracking(
 
 /**
  * Calcula el stock comercial disponible para un producto (simple o combo),
- * evaluando el inventario actual de sus componentes divididos por la cantidad requerida (cuello de botella).
+ * evaluando el inventario físico utilizable (no vencido ni descartado) de sus componentes
+ * divididos por la cantidad requerida (cuello de botella).
+ * Los componentes con vida útil `'immediate'` siempre tienen `0` de stock físico en mostrador.
  */
 export function getProductAvailableStock(
-	product: SalesProductWithItems | null | undefined
+	product: SalesProductWithItems | null | undefined,
+	now: Date = new Date()
 ): number {
 	if (!product || !product.components || product.components.length === 0) return 0;
 	let minQty = Infinity;
@@ -244,8 +254,9 @@ export function getProductAvailableStock(
 		if (comp.quantity <= 0) continue;
 		validComponents++;
 		if (!comp.item) return 0;
-		const stock = comp.item.currentStock ?? 0;
-		const avail = Math.floor(stock / comp.quantity);
+		if (isImmediateShelfLife(comp.item)) return 0;
+		const stock = getActiveUsableStock(comp.item, now);
+		const avail = Math.floor((stock + 1e-9) / comp.quantity);
 		if (avail < minQty) minQty = avail;
 	}
 	if (validComponents === 0) return 0;
@@ -346,7 +357,8 @@ export interface PreorderForecastLine {
 	deficitQuantity: number;
 	isShortage: boolean;
 	isBelowMinStock?: boolean;
-	isMakeToOrder?: boolean;
+	shelfLifePolicy?: ShelfLifePolicy;
+	shelfLifeValue?: number | null;
 	prepTimeMinutes?: number;
 	passiveTimeMinutes?: number;
 	isPrepTimeScalable?: boolean;
@@ -357,6 +369,8 @@ export interface PreorderForecastLine {
 	laborCostForDeficit?: number;
 	laborCostTotalDemand?: number;
 }
+
+export type PreorderSubAssemblyLine = PreorderForecastLine;
 
 export interface PreorderForecastSummary {
 	horizon?: ForecastHorizon;
@@ -372,7 +386,8 @@ export interface PreorderForecastSummary {
 		projectedBalance: number;
 		deficitQuantity: number;
 		isShortage: boolean;
-		isMakeToOrder?: boolean;
+		shelfLifePolicy?: ShelfLifePolicy;
+		shelfLifeValue?: number | null;
 		prepTimeMinutes?: number;
 		passiveTimeMinutes?: number;
 		isPrepTimeScalable?: boolean;

@@ -28,79 +28,90 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: 'Pedido no encontrado' }, { status: 404 });
 	}
 
-	const payment = typeof paidAmount === 'number' && paidAmount >= 0 ? paidAmount : order.totalAmount;
-	const paymentStatus = payment >= order.totalAmount ? ('paid' as const) : ('partially_paid' as const);
+	const payment =
+		typeof paidAmount === 'number' && Number.isFinite(paidAmount) && paidAmount >= 0
+			? paidAmount
+			: order.totalAmount;
 
-	// Actualización atómica e idempotente: solo transiciona si sigue en estado 'unconfirmed'
-	const updatedRows = await db
-		.update(orders)
-		.set({
-			status: 'pending',
-			paymentStatus,
-			paidAmount: payment,
-			updatedAt: new Date()
-		})
-		.where(
-			and(
-				eq(orders.id, orderId),
-				eq(orders.businessId, businessId),
-				eq(orders.status, 'unconfirmed')
-			)
-		)
-		.returning({ id: orders.id });
-
-	const { chatService } = getServices();
+	const { chatService, orderService } = getServices();
 	const customerContact = order.transactionId?.trim();
 
-	if (updatedRows.length === 0) {
+	const handleAlreadyResolved = (resolved: typeof order) => {
 		chatService.broadcast(businessId, {
 			type: 'whatsapp:order_resolved',
 			businessId,
-			orderId: order.id,
+			orderId: resolved.id,
 			status:
-				order.status === 'cancelled'
+				resolved.status === 'cancelled'
 					? 'cancelled'
-					: order.status === 'completed'
+					: resolved.status === 'completed'
 						? 'completed'
 						: 'pending',
-			paidAmount: order.paidAmount,
-			paymentStatus: order.paymentStatus,
+			paidAmount: resolved.paidAmount,
+			paymentStatus: resolved.paymentStatus,
 			phone: customerContact || null
 		});
 
-		// Mismo estado y mismo monto => idempotente (200 OK)
-		if (order.status === 'pending' && Math.abs((order.paidAmount ?? 0) - payment) < 0.01) {
+		// Mismo estado confirmado y mismo monto => idempotente (200 OK)
+		if (
+			(resolved.status === 'pending' || resolved.status === 'completed') &&
+			Math.abs((resolved.paidAmount ?? 0) - payment) < 0.01
+		) {
 			return json({
 				success: true,
 				alreadyResolved: true,
 				order: {
-					id: order.id,
-					orderNumber: order.orderNumber,
-					status: order.status,
-					paymentStatus: order.paymentStatus,
-					paidAmount: order.paidAmount
+					id: resolved.id,
+					orderNumber: resolved.orderNumber,
+					status: resolved.status,
+					paymentStatus: resolved.paymentStatus,
+					paidAmount: resolved.paidAmount
 				}
 			});
 		}
 
 		// Estado opuesto o monto distinto => 409 Conflict con detalle real
 		const conflictMsg =
-			order.status === 'cancelled'
-				? `Este pedido (#${order.orderNumber}) ya fue rechazado/cancelado en otro dispositivo.`
-				: `Este pedido (#${order.orderNumber}) ya fue confirmado en otro dispositivo con un pago de $${(order.paidAmount ?? 0).toLocaleString('es-AR')}.`;
+			resolved.status === 'cancelled'
+				? `Este pedido (#${resolved.orderNumber}) ya fue rechazado/cancelado en otro dispositivo.`
+				: `Este pedido (#${resolved.orderNumber}) ya fue confirmado en otro dispositivo con un pago de $${(resolved.paidAmount ?? 0).toLocaleString('es-AR')}.`;
 		return json(
 			{
 				error: conflictMsg,
 				conflict: true,
 				order: {
-					id: order.id,
-					orderNumber: order.orderNumber,
-					status: order.status,
-					paymentStatus: order.paymentStatus,
-					paidAmount: order.paidAmount
+					id: resolved.id,
+					orderNumber: resolved.orderNumber,
+					status: resolved.status,
+					paymentStatus: resolved.paymentStatus,
+					paidAmount: resolved.paidAmount
 				}
 			},
 			{ status: 409 }
+		);
+	};
+
+	if (order.status !== 'unconfirmed') {
+		return handleAlreadyResolved(order);
+	}
+
+	let confirmedOrder;
+	try {
+		confirmedOrder = await orderService.confirmOrder(businessId, orderId, {
+			paidAmount: payment
+		});
+	} catch (err) {
+		const latest = await db.query.orders.findFirst({
+			where: and(eq(orders.id, orderId), eq(orders.businessId, businessId))
+		});
+		if (latest && latest.status !== 'unconfirmed') {
+			return handleAlreadyResolved(latest);
+		}
+		return json(
+			{
+				error: err instanceof Error ? err.message : 'Error al confirmar el pedido.'
+			},
+			{ status: 400 }
 		);
 	}
 
@@ -108,17 +119,20 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	chatService.broadcast(businessId, {
 		type: 'whatsapp:order_resolved',
 		businessId,
-		orderId: order.id,
-		status: 'pending',
-		paidAmount: payment,
-		paymentStatus,
+		orderId: confirmedOrder.id,
+		status: confirmedOrder.status === 'completed' ? 'completed' : 'pending',
+		paidAmount: confirmedOrder.paidAmount,
+		paymentStatus: confirmedOrder.paymentStatus,
 		phone: customerContact || null
 	});
 
 	// Notificar al cliente por el canal de mensajería activo si hay un contacto registrado
 	if (customerContact && sendWhatsApp) {
 		const currency = '$';
-		const msg = `¡Hola ${order.customerName}! 🎉 Confirmamos el pago de ${currency}${payment.toLocaleString('es-AR')} para tu pedido #${order.orderNumber}. Ya está agendado e ingresó al horno/producción. ¡Muchas gracias por tu compra! 🍰`;
+		const msg =
+			confirmedOrder.paidAmount > 0
+				? `¡Hola ${confirmedOrder.customerName}! 🎉 Confirmamos el pago de ${currency}${confirmedOrder.paidAmount.toLocaleString('es-AR')} para tu pedido #${confirmedOrder.orderNumber}. Ya está agendado e ingresó al horno/producción. ¡Muchas gracias por tu compra! 🍰`
+				: `¡Hola ${confirmedOrder.customerName}! 🎉 Confirmamos tu pedido #${confirmedOrder.orderNumber}. Ya está agendado e ingresó al horno/producción. ¡Muchas gracias por tu compra! 🍰`;
 		chatService.sendMessage(businessId, customerContact, msg, channel).catch((err) => {
 			console.error('[Confirm Order] Error enviando notificación al cliente:', err);
 		});
@@ -127,11 +141,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	return json({
 		success: true,
 		order: {
-			id: order.id,
-			orderNumber: order.orderNumber,
-			status: 'pending',
-			paymentStatus,
-			paidAmount: payment
+			id: confirmedOrder.id,
+			orderNumber: confirmedOrder.orderNumber,
+			status: confirmedOrder.status,
+			paymentStatus: confirmedOrder.paymentStatus,
+			paidAmount: confirmedOrder.paidAmount
 		}
 	});
 };

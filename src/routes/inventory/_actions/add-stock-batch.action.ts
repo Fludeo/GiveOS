@@ -4,6 +4,7 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import { addStockBatchSchema } from '#lib/schemas/stock-batch.schema';
+import { isImmediateShelfLife } from '#lib/features/items/domain/item.entity';
 
 export async function addStockBatchAction({ request, locals, url }: RequestEvent) {
 	if (!locals.user) throw redirect(302, '/login');
@@ -28,6 +29,14 @@ export async function addStockBatchAction({ request, locals, url }: RequestEvent
 		const existing = await itemService.getItemById(id, activeBusiness.id);
 		if (!existing) {
 			return fail(404, { form, error: 'Ítem no encontrado.' });
+		}
+
+		if (isImmediateShelfLife(existing)) {
+			return message(
+				form,
+				`"${existing.name}" está configurado como Uso inmediato (sin stock físico) y se produce al momento del pedido.`,
+				{ status: 400 }
+			);
 		}
 
 		if (existing.type === 'prepared') {

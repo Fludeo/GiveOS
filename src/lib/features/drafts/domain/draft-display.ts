@@ -1,4 +1,9 @@
 import {
+	formatShelfLifeLabel,
+	SHELF_LIFE_POLICIES,
+	type ShelfLifePolicy
+} from '#lib/features/items/domain/item.entity';
+import {
 	DRAFT_ACTION_LABELS,
 	DRAFT_ENTITY_LABELS,
 	type DraftEntry
@@ -56,7 +61,8 @@ const FIELD_LABELS: Record<string, string> = {
 	prepTimeMinutes: 'Preparación (min)',
 	passiveTimeMinutes: 'Cocción / reposo (min)',
 	batchMode: 'Modalidad de lote',
-	isMakeToOrder: 'Producción a pedido',
+	shelfLifePolicy: 'Vida útil / Conservación',
+	shelfLifeValue: 'Duración de vida útil',
 	ingredients: 'Ingredientes',
 
 	// Línea de receta
@@ -273,12 +279,30 @@ export function formatDraftEntryFields(
 			continue;
 		}
 
-		if (key === 'isMakeToOrder') {
+		if (key === 'shelfLifePolicy') {
+			const policy = (SHELF_LIFE_POLICIES as readonly string[]).includes(String(value))
+				? (String(value) as ShelfLifePolicy)
+				: 'none';
+			const shelfVal =
+				typeof data.shelfLifeValue === 'number' && Number.isFinite(data.shelfLifeValue)
+					? data.shelfLifeValue
+					: null;
 			results.push({
 				key,
 				label,
 				kind: 'badge',
-				text: value ? 'Solo a pedido (sin stock)' : 'Lleva stock'
+				text: formatShelfLifeLabel(policy, shelfVal)
+			});
+			continue;
+		}
+
+		if (key === 'shelfLifeValue') {
+			if (data.shelfLifePolicy) continue;
+			results.push({
+				key,
+				label,
+				kind: 'badge',
+				text: String(value)
 			});
 			continue;
 		}
@@ -346,7 +370,7 @@ const OPTIONAL_HINTS_BY_ENTITY: Record<
 	'item:prepared': [
 		{ key: 'ingredients', label: 'Ingredientes' },
 		{ key: 'batchMode', label: 'Tanda fija o divisible' },
-		{ key: 'isMakeToOrder', label: 'A pedido (sin stock)' },
+		{ key: 'shelfLifePolicy', label: 'Vida útil / conservación' },
 		{ key: 'prepTimeMinutes', label: 'Tiempo activo' },
 		{ key: 'passiveTimeMinutes', label: 'Tiempo pasivo / horno' },
 		{ key: 'currentStock', label: 'Stock inicial' },

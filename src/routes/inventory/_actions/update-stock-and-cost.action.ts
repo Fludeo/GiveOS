@@ -1,6 +1,11 @@
 import { fail, redirect, type RequestEvent } from '@sveltejs/kit';
 import { getServices } from '#lib/server/container';
-import { applyStockConsumption, type UnitOfMeasure } from '#lib/features/items/domain/item.entity';
+import {
+	applyStockConsumption,
+	isImmediateShelfLife,
+	reconcileStockWithBatches,
+	type UnitOfMeasure
+} from '#lib/features/items/domain/item.entity';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 
 export async function updateStockAndCostAction({ request, locals, url }: RequestEvent) {
@@ -30,6 +35,12 @@ export async function updateStockAndCostAction({ request, locals, url }: Request
 		const targetStock = Number.isFinite(currentStock) && currentStock >= 0 ? currentStock : 0;
 		const stockDelta = targetStock - existing.currentStock;
 
+		if (isImmediateShelfLife(existing) && formData.has('currentStock') && (targetStock > 0 || stockDelta > 0)) {
+			return fail(400, {
+				error: `"${existing.name}" es de uso inmediato (sin stock físico) y no admite carga manual de stock.`
+			});
+		}
+
 		// Si es un producto preparado y se incrementa su stock, descontar proporcionalmente sus ingredientes de la receta
 		if (existing.type !== 'raw_material' && stockDelta > 0) {
 			await recipeService.produceItemBatch(activeBusiness.id, id, stockDelta);
@@ -56,11 +67,21 @@ export async function updateStockAndCostAction({ request, locals, url }: Request
 			}
 		}
 
+		const reconciledTargetStock =
+			nextBatches !== existing.batches
+				? reconcileStockWithBatches(
+						existing.currentStock,
+						existing.batches ?? [],
+						nextBatches ?? [],
+						stockDelta
+					)
+				: targetStock;
+
 		const updated = await itemService.updateItem(id, activeBusiness.id, {
 			name: name ? name : undefined,
 			baseUnit: baseUnit ? baseUnit : undefined,
 			currentStock: formData.has('currentStock') && !(existing.type !== 'raw_material' && stockDelta > 0)
-				? targetStock
+				? reconciledTargetStock
 				: undefined,
 			minStock: Number.isFinite(minStock) && minStock >= 0 ? minStock : 0,
 			referenceCost: nextRefCost,

@@ -109,6 +109,33 @@ export async function runMigrations() {
 						);
 						CREATE INDEX IF NOT EXISTS "push_subscriptions_user_idx" ON "push_subscriptions" ("user_id");
 						CREATE UNIQUE INDEX IF NOT EXISTS "push_subscriptions_endpoint_unique" ON "push_subscriptions" ("endpoint");
+
+						CREATE TABLE IF NOT EXISTS "stock_losses" (
+							"id" text PRIMARY KEY NOT NULL,
+							"business_id" text NOT NULL REFERENCES "businesses"("id") ON DELETE CASCADE,
+							"item_id" text REFERENCES "items"("id") ON DELETE SET NULL,
+							"item_code_snapshot" text NOT NULL,
+							"item_name_snapshot" text NOT NULL,
+							"item_type_snapshot" text NOT NULL,
+							"base_unit_snapshot" text NOT NULL,
+							"batch_id" text,
+							"batch_allocations" jsonb DEFAULT '[]'::jsonb NOT NULL,
+							"quantity" double precision NOT NULL,
+							"unit_cost" double precision DEFAULT 0 NOT NULL,
+							"total_loss_cost" double precision DEFAULT 0 NOT NULL,
+							"reason" text NOT NULL,
+							"source" text DEFAULT 'manual' NOT NULL,
+							"idempotency_key" text,
+							"reference_order_id" text REFERENCES "orders"("id") ON DELETE SET NULL,
+							"notes" text,
+							"recorded_by_user_id" text REFERENCES "user"("id") ON DELETE SET NULL,
+							"occurred_at" timestamp DEFAULT now() NOT NULL,
+							"created_at" timestamp DEFAULT now() NOT NULL
+						);
+						CREATE INDEX IF NOT EXISTS "stock_losses_business_occurred_idx" ON "stock_losses" ("business_id", "occurred_at");
+						CREATE INDEX IF NOT EXISTS "stock_losses_business_item_idx" ON "stock_losses" ("business_id", "item_id");
+						CREATE INDEX IF NOT EXISTS "stock_losses_business_reason_idx" ON "stock_losses" ("business_id", "reason");
+						CREATE UNIQUE INDEX IF NOT EXISTS "stock_losses_idempotency_key_unique" ON "stock_losses" ("idempotency_key") WHERE "idempotency_key" IS NOT NULL;
 					`)
 					.catch(() => {});
 			}
@@ -159,6 +186,42 @@ export async function runMigrations() {
 				`.catch(() => {});
 				await migrationClient`
 					CREATE UNIQUE INDEX IF NOT EXISTS "push_subscriptions_endpoint_unique" ON "push_subscriptions" ("endpoint");
+				`.catch(() => {});
+				await migrationClient`
+					CREATE TABLE IF NOT EXISTS "stock_losses" (
+						"id" text PRIMARY KEY NOT NULL,
+						"business_id" text NOT NULL REFERENCES "businesses"("id") ON DELETE CASCADE,
+						"item_id" text REFERENCES "items"("id") ON DELETE SET NULL,
+						"item_code_snapshot" text NOT NULL,
+						"item_name_snapshot" text NOT NULL,
+						"item_type_snapshot" text NOT NULL,
+						"base_unit_snapshot" text NOT NULL,
+						"batch_id" text,
+						"batch_allocations" jsonb DEFAULT '[]'::jsonb NOT NULL,
+						"quantity" double precision NOT NULL,
+						"unit_cost" double precision DEFAULT 0 NOT NULL,
+						"total_loss_cost" double precision DEFAULT 0 NOT NULL,
+						"reason" text NOT NULL,
+						"source" text DEFAULT 'manual' NOT NULL,
+						"idempotency_key" text,
+						"reference_order_id" text REFERENCES "orders"("id") ON DELETE SET NULL,
+						"notes" text,
+						"recorded_by_user_id" text REFERENCES "user"("id") ON DELETE SET NULL,
+						"occurred_at" timestamp DEFAULT now() NOT NULL,
+						"created_at" timestamp DEFAULT now() NOT NULL
+					);
+				`.catch(() => {});
+				await migrationClient`
+					CREATE INDEX IF NOT EXISTS "stock_losses_business_occurred_idx" ON "stock_losses" ("business_id", "occurred_at");
+				`.catch(() => {});
+				await migrationClient`
+					CREATE INDEX IF NOT EXISTS "stock_losses_business_item_idx" ON "stock_losses" ("business_id", "item_id");
+				`.catch(() => {});
+				await migrationClient`
+					CREATE INDEX IF NOT EXISTS "stock_losses_business_reason_idx" ON "stock_losses" ("business_id", "reason");
+				`.catch(() => {});
+				await migrationClient`
+					CREATE UNIQUE INDEX IF NOT EXISTS "stock_losses_idempotency_key_unique" ON "stock_losses" ("idempotency_key") WHERE "idempotency_key" IS NOT NULL;
 				`.catch(() => {});
 				const db = drizzlePostgres(migrationClient);
 

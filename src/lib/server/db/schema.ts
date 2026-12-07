@@ -2,6 +2,7 @@ import type { BusinessSettings } from '#lib/features/businesses/domain/business.
 import type { DraftPayload, DraftStatus } from '#lib/features/drafts/domain/draft.entity';
 // GiveOS PostgreSQL Schema - Drizzle ORM
 import { v7 as uuidv7 } from 'uuid';
+import { sql } from 'drizzle-orm';
 import {
 	boolean,
 	doublePrecision,
@@ -13,6 +14,11 @@ import {
 	timestamp,
 	uniqueIndex
 } from 'drizzle-orm/pg-core';
+import type {
+	StockLossBatchAllocation,
+	StockLossReason,
+	StockLossSource
+} from '#lib/features/items/domain/stock-loss.entity';
 
 // ==========================================
 // Better Auth Schema (PostgreSQL)
@@ -450,5 +456,58 @@ export const pushSubscriptions = pgTable(
 	(table) => [
 		index('push_subscriptions_user_idx').on(table.userId),
 		uniqueIndex('push_subscriptions_endpoint_unique').on(table.endpoint)
+	]
+);
+
+// ==========================================
+// Domain Schema: Stock Losses / Mermas Ledger
+// ==========================================
+
+export const stockLosses = pgTable(
+	'stock_losses',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => uuidv7()),
+		businessId: text('business_id')
+			.notNull()
+			.references(() => businesses.id, { onDelete: 'cascade' }),
+		itemId: text('item_id').references(() => items.id, { onDelete: 'set null' }),
+		itemCodeSnapshot: text('item_code_snapshot').notNull(),
+		itemNameSnapshot: text('item_name_snapshot').notNull(),
+		itemTypeSnapshot: text('item_type_snapshot').$type<ItemType>().notNull(),
+		baseUnitSnapshot: text('base_unit_snapshot').$type<UnitOfMeasure>().notNull(),
+		batchId: text('batch_id'),
+		batchAllocations: jsonb('batch_allocations')
+			.$type<StockLossBatchAllocation[]>()
+			.notNull()
+			.default([]),
+		quantity: doublePrecision('quantity').notNull(),
+		unitCost: doublePrecision('unit_cost').notNull().default(0),
+		totalLossCost: doublePrecision('total_loss_cost').notNull().default(0),
+		reason: text('reason').$type<StockLossReason>().notNull(),
+		source: text('source').$type<StockLossSource>().notNull().default('manual'),
+		idempotencyKey: text('idempotency_key'),
+		referenceOrderId: text('reference_order_id').references(() => orders.id, {
+			onDelete: 'set null'
+		}),
+		notes: text('notes'),
+		recordedByUserId: text('recorded_by_user_id').references(() => user.id, {
+			onDelete: 'set null'
+		}),
+		occurredAt: timestamp('occurred_at', { mode: 'date' })
+			.notNull()
+			.$defaultFn(() => new Date()),
+		createdAt: timestamp('created_at', { mode: 'date' })
+			.notNull()
+			.$defaultFn(() => new Date())
+	},
+	(table) => [
+		index('stock_losses_business_occurred_idx').on(table.businessId, table.occurredAt),
+		index('stock_losses_business_item_idx').on(table.businessId, table.itemId),
+		index('stock_losses_business_reason_idx').on(table.businessId, table.reason),
+		uniqueIndex('stock_losses_idempotency_key_unique')
+			.on(table.idempotencyKey)
+			.where(sql`${table.idempotencyKey} IS NOT NULL`)
 	]
 );

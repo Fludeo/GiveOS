@@ -1,6 +1,8 @@
 import { fail, redirect, type RequestEvent } from '@sveltejs/kit';
 import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { runInTransaction } from '#lib/server/db/index';
+import { isImmediateShelfLife } from '#lib/features/items/domain/item.entity';
 
 export async function produceOrdersBatchAction({ request, locals, url }: RequestEvent) {
 	if (!locals.user) throw redirect(302, '/login');
@@ -9,7 +11,7 @@ export async function produceOrdersBatchAction({ request, locals, url }: Request
 		String(formData.get('businessId') ?? '') || url.searchParams.get('business');
 	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
 
-	const { orderService, recipeService } = getServices();
+	const { itemService, orderService, recipeService } = getServices();
 	const singleOrderId = String(formData.get('orderId') ?? '').trim();
 	const orderIdsJson = String(formData.get('orderIdsJson') ?? '[]');
 	const extraStockJson = String(formData.get('extraStockJson') ?? '{}');
@@ -33,28 +35,70 @@ export async function produceOrdersBatchAction({ request, locals, url }: Request
 		return fail(400, { error: 'Debes seleccionar al menos un pedido pendiente para producir.' });
 	}
 
-	try {
-		const { processedOrdersCount, processedLinesCount } = await orderService.produceOrdersBatch(
-			activeBusiness.id,
-			orderIds,
-			useDisplayStock
-		);
-
-		let extraBatchesCount = 0;
+	let extraEntries: Array<[string, number]> = [];
+	const trimmedExtra = extraStockJson.trim();
+	if (trimmedExtra && trimmedExtra !== '{}') {
+		let parsedExtra: unknown;
 		try {
-			const extraMap = JSON.parse(extraStockJson) as Record<string, number>;
-			if (extraMap && typeof extraMap === 'object') {
-				for (const [itemIdStr, extraQtyVal] of Object.entries(extraMap)) {
-					const extraQty = Number(extraQtyVal);
-					if (itemIdStr && Number.isFinite(extraQty) && extraQty > 0) {
-						await recipeService.produceItemBatch(activeBusiness.id, itemIdStr, extraQty);
-						extraBatchesCount++;
+			parsedExtra = JSON.parse(trimmedExtra);
+		} catch {
+			return fail(400, { error: 'Formato de excedentes de producción inválido.' });
+		}
+		if (!parsedExtra || typeof parsedExtra !== 'object' || Array.isArray(parsedExtra)) {
+			return fail(400, { error: 'Formato de excedentes de producción inválido.' });
+		}
+		for (const [itemIdStr, extraQtyVal] of Object.entries(parsedExtra as Record<string, unknown>)) {
+			const extraQty = Number(extraQtyVal);
+			if (!itemIdStr || !Number.isFinite(extraQty)) {
+				return fail(400, { error: 'Cantidad de excedente inválida.' });
+			}
+			if (extraQty < 0) {
+				return fail(400, { error: 'La cantidad de excedente no puede ser negativa.' });
+			}
+			if (extraQty > 0) {
+				extraEntries.push([itemIdStr, extraQty]);
+			}
+		}
+	}
+
+	try {
+		const { processedOrdersCount, processedLinesCount, extraBatchesCount } =
+			await runInTransaction(async () => {
+				// Validar que ningún excedente extra corresponda a elaboraciones de uso inmediato ('immediate')
+				for (const [itemIdStr] of extraEntries) {
+					const targetItem = await itemService.getItemById(itemIdStr, activeBusiness.id);
+					if (!targetItem) {
+						throw new Error('Uno de los ítems seleccionados para excedente no existe.');
+					}
+					if (isImmediateShelfLife(targetItem)) {
+						throw new Error(
+							`No se puede producir stock extra para "${targetItem.name}" porque es una elaboración de uso inmediato (sin stock físico).`
+						);
 					}
 				}
-			}
-		} catch {
-			// Ignorar si no se enviaron excedentes válidos
-		}
+
+				const batchResult = await orderService.produceOrdersBatch(
+					activeBusiness.id,
+					orderIds,
+					useDisplayStock
+				);
+
+				let producedExtras = 0;
+				for (const [itemIdStr, extraQty] of extraEntries) {
+					await recipeService.produceItemBatch(
+						activeBusiness.id,
+						itemIdStr,
+						extraQty,
+						'Excedente de tanda de producción'
+					);
+					producedExtras++;
+				}
+
+				return {
+					...batchResult,
+					extraBatchesCount: producedExtras
+				};
+			});
 
 		const extraSuffix =
 			extraBatchesCount > 0
