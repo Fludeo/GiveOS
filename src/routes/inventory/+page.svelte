@@ -2,6 +2,7 @@
 	import { replaceState } from '$app/navigation';
 	import type { PageData } from './$types';
 	import type { Item, ItemType } from '#lib/features/items/domain/item.entity';
+	import type { StockLoss } from '#lib/features/items/domain/stock-loss.entity';
 	import {
 		generateNextSalesProductCode,
 		type SalesProductWithItems
@@ -10,14 +11,17 @@
 	import Package from '@lucide/svelte/icons/package';
 	import GraphHub from '@lucide/svelte/icons/graph-hub';
 	import Tag from '@lucide/svelte/icons/tag';
+	import Flame from '@lucide/svelte/icons/flame';
 
 	// Componentes Modulares por Sección
 	import StockSection from './_components/sections/stock-section.svelte';
 	import RecipesSection from './_components/sections/recipes-section.svelte';
 	import ProductsSection from './_components/sections/products-section.svelte';
+	import LossesSection from './_components/sections/losses-section.svelte';
 
 	// Modales Modulares
 	import AddStockModal from './_components/modals/add-stock-modal.svelte';
+	import DiscardStockModal from './_components/modals/discard-stock-modal.svelte';
 	import AdjustItemModal from './_components/modals/adjust-item-modal.svelte';
 	import DeleteItemModal from './_components/modals/delete-item-modal.svelte';
 	import NewItemModal from './_components/modals/new-item-modal.svelte';
@@ -29,13 +33,28 @@
 	import EditSalesProductModal from './_components/modals/edit-sales-product-modal.svelte';
 	import DeleteSalesProductModal from './_components/modals/delete-sales-product-modal.svelte';
 
+	type InventoryTab = 'stock' | 'recipes' | 'products' | 'losses';
+	type MonthlyLossSummary = { totalLossCost: number; count: number; periodKey: string };
+
 	let { data }: { data: PageData } = $props();
 
-	// Pestaña activa: 'stock' (Inventario) | 'recipes' (Estructura de Recetas) | 'products' (Productos para Venta)
-	let activeTab = $state<'stock' | 'recipes' | 'products' | null>(null);
-	const currentTab = $derived<'stock' | 'recipes' | 'products'>(activeTab ?? data.initialTab);
+	const inventoryData = $derived(
+		data as PageData & {
+			initialTab: InventoryTab;
+			stockLosses?: StockLoss[];
+			monthlyLossSummary?: MonthlyLossSummary;
+		}
+	);
+	const stockLosses = $derived<StockLoss[]>(inventoryData.stockLosses ?? []);
+	const monthlyLossSummary = $derived<MonthlyLossSummary>(
+		inventoryData.monthlyLossSummary ?? { totalLossCost: 0, count: 0, periodKey: '' }
+	);
 
-	function switchTab(tab: 'stock' | 'recipes' | 'products') {
+	// Pestaña activa: 'stock' (Inventario) | 'recipes' (Recetas) | 'products' (Productos de Venta) | 'losses' (Mermas)
+	let activeTab = $state<InventoryTab | null>(null);
+	const currentTab = $derived<InventoryTab>(activeTab ?? inventoryData.initialTab);
+
+	function switchTab(tab: InventoryTab) {
 		activeTab = tab;
 		if (typeof window !== 'undefined') {
 			const url = new URL(window.location.href);
@@ -67,6 +86,18 @@
 	function openAddStockModal(item: Item) {
 		selectedStockItemId = item.id;
 		showAddStockModal = true;
+	}
+
+	// 2b. Descartar stock (merma)
+	let showDiscardStockModal = $state(false);
+	let discardingItemId = $state<string | null>(null);
+	const discardingItem = $derived(
+		discardingItemId ? (data.items.find((i) => i.id === discardingItemId) ?? null) : null
+	);
+
+	function openDiscardStockModal(item: Item) {
+		discardingItemId = item.id;
+		showDiscardStockModal = true;
 	}
 
 	// 3. Ajustar ítem
@@ -164,8 +195,8 @@
 	title="Inventario"
 	description="Stock de insumos, recetas y productos de venta"
 >
-	<!-- Barra de Pestañas Unificada (Segmented Control 3 columnas en mobile) -->
-	<div class="sticky top-2 z-20 grid grid-cols-3 gap-1 rounded-2xl border border-border bg-card/95 p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
+	<!-- Barra de Pestañas Unificada (Segmented Control 4 columnas en mobile) -->
+	<div class="sticky top-2 z-20 grid grid-cols-4 gap-1 rounded-2xl border border-border bg-card/95 p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
 		<button
 			type="button"
 			onclick={() => switchTab('stock')}
@@ -200,8 +231,30 @@
 				: 'text-muted-foreground hover:text-foreground'}"
 		>
 			<Tag class="size-3.5 sm:size-4 shrink-0" />
-			<span class="truncate sm:hidden">Productos</span>
+			<span class="truncate sm:hidden">Prod.</span>
 			<span class="hidden sm:inline">Productos de Venta</span>
+		</button>
+
+		<button
+			type="button"
+			onclick={() => switchTab('losses')}
+			class="inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
+			'losses'
+				? 'bg-primary text-primary-foreground shadow-xs font-semibold'
+				: 'text-muted-foreground hover:text-foreground'}"
+		>
+			<Flame class="size-3.5 sm:size-4 shrink-0" />
+			<span class="truncate">Mermas</span>
+			{#if monthlyLossSummary.count > 0}
+				<span
+					class="hidden sm:inline rounded-full px-1.5 py-0.2 text-[10px] font-bold shrink-0 {currentTab ===
+					'losses'
+						? 'bg-primary-foreground/20 text-primary-foreground'
+						: 'bg-amber-500/15 text-amber-700 dark:text-amber-400'}"
+				>
+					{monthlyLossSummary.count}
+				</span>
+			{/if}
 		</button>
 	</div>
 
@@ -211,11 +264,14 @@
 			items={data.items}
 			recipeSummaries={data.recipeSummaries}
 			restockItemId={data.restockItemId}
+			{monthlyLossSummary}
 			onOpenNewItem={() => openNewItemModal('raw_material')}
 			onOpenAddStock={openAddStockModal}
+			onOpenDiscard={openDiscardStockModal}
 			onOpenAdjust={openAdjustModal}
 			onSelectCatalogItem={selectCatalogItem}
 			onViewRecipe={openViewRecipeModal}
+			onOpenLosses={() => switchTab('losses')}
 		/>
 	{:else if currentTab === 'recipes'}
 		<RecipesSection
@@ -238,6 +294,8 @@
 			onOpenDeleteProduct={openDeleteSalesProduct}
 			onSelectCatalogItem={selectCatalogItem}
 		/>
+	{:else if currentTab === 'losses'}
+		<LossesSection {stockLosses} {monthlyLossSummary} />
 	{/if}
 
 	<!-- Modales de Stock e Inventario -->
@@ -270,6 +328,18 @@
 			selectedStockItemId = null;
 		}}
 		onOpenRecipeStructure={selectCatalogItem}
+	/>
+
+	<DiscardStockModal
+		bind:open={showDiscardStockModal}
+		item={discardingItem}
+		businessId={data.activeBusiness.id}
+		estimatedUnitCost={discardingItem
+			? (data.recipeSummaries[discardingItem.id]?.estimatedUnitCost ?? 0)
+			: 0}
+		onClose={() => {
+			discardingItemId = null;
+		}}
 	/>
 
 	<AdjustItemModal

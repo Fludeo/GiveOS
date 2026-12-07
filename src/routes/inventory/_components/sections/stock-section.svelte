@@ -27,6 +27,8 @@
 	import Timer from '@lucide/svelte/icons/timer';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import PackagePlus from '@lucide/svelte/icons/package-plus';
+	import PackageX from '@lucide/svelte/icons/package-x';
+	import Flame from '@lucide/svelte/icons/flame';
 	import BookOpen from '@lucide/svelte/icons/book-open';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import History from '@lucide/svelte/icons/history';
@@ -39,22 +41,28 @@
 		items: Item[];
 		recipeSummaries: Record<string, { directComponentsCount: number; estimatedUnitCost: number }>;
 		restockItemId?: string | null;
+		monthlyLossSummary?: { totalLossCost: number; count: number; periodKey: string };
 		onOpenNewItem: () => void;
 		onOpenAddStock: (item: Item) => void;
+		onOpenDiscard?: (item: Item) => void;
 		onOpenAdjust: (item: Item) => void;
 		onSelectCatalogItem: (itemId: string) => void;
 		onViewRecipe: (itemId: string) => void;
+		onOpenLosses?: () => void;
 	}
 
 	let {
 		items,
 		recipeSummaries,
 		restockItemId,
+		monthlyLossSummary = { totalLossCost: 0, count: 0, periodKey: '' },
 		onOpenNewItem,
 		onOpenAddStock,
+		onOpenDiscard,
 		onOpenAdjust,
 		onSelectCatalogItem,
-		onViewRecipe
+		onViewRecipe,
+		onOpenLosses
 	}: Props = $props();
 
 	let searchQuery = $state('');
@@ -166,6 +174,18 @@
 			<span class="font-mono font-semibold text-muted-foreground truncate">
 				{formatCurrency(totalInventoryValue)}
 			</span>
+			{#if monthlyLossSummary.count > 0}
+				<span class="text-muted-foreground/50">·</span>
+				<button
+					type="button"
+					onclick={() => onOpenLosses?.()}
+					class="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-700 dark:text-amber-400 cursor-pointer"
+					title="Ver historial de mermas del mes"
+				>
+					<Flame class="size-3 shrink-0" />
+					<span>-{formatCurrency(monthlyLossSummary.totalLossCost)}</span>
+				</button>
+			{/if}
 		</div>
 
 		<button
@@ -180,7 +200,7 @@
 	</div>
 </div>
 
-<div class="{showMobileSummary ? 'grid' : 'hidden md:grid'} grid-cols-2 gap-2.5 sm:gap-4 sm:grid-cols-3">
+<div class="{showMobileSummary ? 'grid' : 'hidden md:grid'} grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
 	<!-- KPI 1: Catálogo (Primary / Blue) -->
 	<div class="rounded-2xl border border-border bg-card p-3 sm:p-5 shadow-xs space-y-1.5 sm:space-y-2">
 		<span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
@@ -223,7 +243,7 @@
 	</div>
 
 	<!-- KPI 3: Valor en Stock (Secondary / Indigo) -->
-	<div class="col-span-2 sm:col-span-1 rounded-2xl border border-border bg-card p-3 sm:p-5 shadow-xs space-y-1.5 sm:space-y-2">
+	<div class="rounded-2xl border border-border bg-card p-3 sm:p-5 shadow-xs space-y-1.5 sm:space-y-2">
 		<span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
 			Valor en Stock
 		</span>
@@ -231,17 +251,51 @@
 			<div class="flex size-8 sm:size-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-secondary/15 text-secondary">
 				<Boxes class="size-4 sm:size-6" />
 			</div>
-			<div class="font-mono text-lg sm:text-3xl font-bold tracking-tight text-foreground truncate">
+			<div class="font-mono text-base sm:text-2xl xl:text-3xl font-bold tracking-tight text-foreground truncate">
 				{formatCurrency(totalInventoryValue)}
 			</div>
-			<span class="text-[11px] text-muted-foreground sm:hidden ml-auto">
-				Costo valorizado
-			</span>
 		</div>
-		<p class="hidden sm:block text-xs text-muted-foreground">
-			Costo valorizado total de existencias
+		<p class="text-[11px] sm:text-xs text-muted-foreground truncate">
+			Costo valorizado total
 		</p>
 	</div>
+
+	<!-- KPI 4: Mermas del Mes (Clickable → Pestaña Mermas) -->
+	<button
+		type="button"
+		onclick={() => onOpenLosses?.()}
+		class="text-left rounded-2xl border transition-all p-3 sm:p-5 shadow-xs space-y-1.5 sm:space-y-2 cursor-pointer {monthlyLossSummary.totalLossCost > 0
+			? 'border-amber-500/35 bg-amber-500/5 hover:border-amber-500/60 hover:bg-amber-500/10'
+			: 'border-border bg-card hover:border-primary/40 hover:bg-muted/20'}"
+		title="Ver detalle e historial de mermas"
+	>
+		<span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
+			Mermas del Mes
+		</span>
+		<div class="flex items-center gap-2 sm:gap-3 pt-0.5">
+			<div
+				class="flex size-8 sm:size-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl {monthlyLossSummary.totalLossCost > 0
+					? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+					: 'bg-muted text-muted-foreground'}"
+			>
+				<Flame class="size-4 sm:size-6" />
+			</div>
+			<div
+				class="font-mono text-base sm:text-2xl xl:text-3xl font-bold tracking-tight truncate {monthlyLossSummary.totalLossCost > 0
+					? 'text-destructive'
+					: 'text-foreground'}"
+			>
+				{monthlyLossSummary.totalLossCost > 0 ? '-' : ''}{formatCurrency(monthlyLossSummary.totalLossCost)}
+			</div>
+		</div>
+		<p class="text-[11px] sm:text-xs text-muted-foreground truncate">
+			{#if monthlyLossSummary.count > 0}
+				{monthlyLossSummary.count} {monthlyLossSummary.count === 1 ? 'evento' : 'eventos'} · Ver mermas →
+			{:else}
+				Sin mermas · Ver historial →
+			{/if}
+		</p>
+	</button>
 </div>
 
 <Card>
@@ -477,7 +531,7 @@
 								</div>
 							</div>
 
-							<div class="mt-3.5 flex items-center gap-2 border-t border-border/50 pt-3">
+							<div class="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-border/50 pt-3">
 								{#if isImmediate}
 									<Button
 										type="button"
@@ -501,6 +555,22 @@
 										<PackagePlus class="size-3.5" />
 										<span>Cargar</span>
 									</Button>
+									{#if onOpenDiscard}
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											disabled={item.currentStock <= 0}
+											class="h-9 sm:h-8 px-2.5 text-xs gap-1 cursor-pointer {item.currentStock > 0
+												? 'border-amber-500/35 text-amber-700 hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive dark:text-amber-400'
+												: 'text-muted-foreground opacity-50'}"
+											title={item.currentStock > 0 ? 'Descartar stock como merma' : 'Sin stock disponible para descartar'}
+											onclick={() => onOpenDiscard?.(item)}
+										>
+											<PackageX class="size-3.5" />
+											<span class="hidden sm:inline">Descartar</span>
+										</Button>
+									{/if}
 								{/if}
 								{#if item.type === 'prepared'}
 									<Button
@@ -705,6 +775,22 @@
 													>
 														<BookOpen class="size-3.5 text-secondary" />
 														<span>Receta</span>
+													</Button>
+												{/if}
+												{#if !isImmediate && onOpenDiscard}
+													<Button
+														type="button"
+														size="sm"
+														variant="outline"
+														disabled={item.currentStock <= 0}
+														class="h-8 gap-1 px-2 text-xs cursor-pointer {item.currentStock > 0
+															? 'border-amber-500/35 text-amber-700 hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive dark:text-amber-400'
+															: 'text-muted-foreground opacity-50'}"
+														title={item.currentStock > 0 ? 'Descartar stock como merma' : 'Sin stock disponible para descartar'}
+														onclick={() => onOpenDiscard?.(item)}
+													>
+														<PackageX class="size-3.5" />
+														<span>Descartar</span>
 													</Button>
 												{/if}
 												<Button
