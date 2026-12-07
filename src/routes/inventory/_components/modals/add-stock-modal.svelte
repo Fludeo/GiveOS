@@ -10,7 +10,9 @@
 		getShelfLifePolicy,
 		getShelfLifeValue,
 		isImmediateShelfLife,
-		formatShelfLifeLabel
+		formatShelfLifeLabel,
+		isBatchExpiringSoon,
+		formatExpirationCountdown
 	} from '#lib/features/items/domain/item.entity';
 	import {
 		calculateMaxProducibleQuantity,
@@ -35,6 +37,7 @@
 	import Clock from '@lucide/svelte/icons/clock';
 	import ClockFading from '@lucide/svelte/icons/clock-fading';
 	import Timer from '@lucide/svelte/icons/timer';
+	import Calendar from '@lucide/svelte/icons/calendar';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import DiscardStockModal from './discard-stock-modal.svelte';
 	import { formatCurrency, formatDate, getDaysAgo, formatQuantity } from '../utils';
@@ -82,6 +85,7 @@
 	let stockIntakeQty = $state<number | ''>('');
 	let stockIntakeTotalCost = $state<number | ''>('');
 	let stockIntakeSupplier = $state('');
+	let stockIntakeExpiresAt = $state('');
 	let stockIntakeNotes = $state('');
 	let isSubmittingStock = $state(false);
 	let batchToDelete = $state<ItemStockBatch | null>(null);
@@ -129,6 +133,7 @@
 			}
 			stockIntakeTotalCost = '';
 			stockIntakeSupplier = '';
+			stockIntakeExpiresAt = '';
 			stockIntakeNotes = '';
 			isSubmittingStock = false;
 			batchToDelete = null;
@@ -140,6 +145,7 @@
 
 	function handleClose() {
 		open = false;
+		stockIntakeExpiresAt = '';
 		showDiscardModal = false;
 		discardTargetBatchId = null;
 		reset();
@@ -825,6 +831,39 @@
 						</div>
 					{/if}
 
+					{#if item.type === 'raw_material'}
+						<div class="space-y-1.5 rounded-xl border border-border/70 bg-muted/15 p-3">
+							<div class="flex flex-wrap items-center justify-between gap-2">
+								<Label
+									for="stock-intake-expires-at"
+									class="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground"
+								>
+									<Calendar class="size-3.5 text-muted-foreground" />
+									<span>Fecha de vencimiento (opcional)</span>
+								</Label>
+								{#if stockIntakeExpiresAt}
+									<button
+										type="button"
+										onclick={() => (stockIntakeExpiresAt = '')}
+										class="text-[11px] font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+									>
+										Quitar fecha
+									</button>
+								{/if}
+							</div>
+							<Input
+								id="stock-intake-expires-at"
+								name="expiresAt"
+								type="date"
+								bind:value={stockIntakeExpiresAt}
+								class="h-10 sm:h-9 sm:max-w-xs font-mono text-base sm:text-xs"
+							/>
+							<p class="text-[11px] text-muted-foreground leading-relaxed">
+								Los insumos perecederos alertan cuando están por vencer y se descartan automáticamente como merma al expirar.
+							</p>
+						</div>
+					{/if}
+
 					<div class="grid grid-cols-1 gap-4 {item.type === 'raw_material' ? 'sm:grid-cols-2' : ''}">
 						{#if item.type === 'raw_material'}
 							<div class="space-y-1.5">
@@ -854,7 +893,7 @@
 								type="text"
 								bind:value={stockIntakeNotes}
 								placeholder={item.type === 'raw_material'
-									? 'Ej. Factura A-1234 o Vto 10/2026'
+									? 'Ej. Factura A-1234, lote #8'
 									: 'Ej. Tanda mañana, lote #4'}
 								class="h-10 sm:h-9 text-base sm:text-xs"
 							/>
@@ -938,10 +977,35 @@
 												</span>
 											{/if}
 											{#if batch.expiresAt && batch.remainingQuantity > 0}
-												<span class="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-amber-700 dark:text-amber-400">
-													<Timer class="size-2.5" />
-													Vto: {formatDate(batch.expiresAt)}
-												</span>
+												{@const batchExpMs = new Date(batch.expiresAt).getTime()}
+												{@const isBatchPastExpiry = Number.isFinite(batchExpMs) && batchExpMs <= Date.now()}
+												{@const isBatchSoon = !isBatchPastExpiry && isBatchExpiringSoon(batch.expiresAt)}
+												{@const batchCountdown = formatExpirationCountdown(batch.expiresAt)}
+												{#if isBatchPastExpiry}
+													<span
+														class="inline-flex items-center gap-1 rounded-full border border-destructive/35 bg-destructive/10 px-2 py-0.5 text-[10px] font-bold text-destructive"
+														title={`Vencimiento: ${formatDate(batch.expiresAt)}`}
+													>
+														<TriangleAlert class="size-2.5 shrink-0" />
+														<span>{batchCountdown ?? 'Vencido'}</span>
+													</span>
+												{:else if isBatchSoon}
+													<span
+														class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300"
+														title={`Vencimiento: ${formatDate(batch.expiresAt)}`}
+													>
+														<Clock class="size-2.5 shrink-0" />
+														<span>{batchCountdown ? `Por vencer · ${batchCountdown}` : 'Por vencer'}</span>
+													</span>
+												{:else}
+													<span
+														class="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400"
+														title={`Vencimiento: ${formatDate(batch.expiresAt)}`}
+													>
+														<Timer class="size-2.5 shrink-0" />
+														<span>{batchCountdown ?? `Vto: ${formatDate(batch.expiresAt)}`}</span>
+													</span>
+												{/if}
 											{/if}
 											{#if (batch.discardedQuantity ?? 0) > 0}
 												<span

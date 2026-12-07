@@ -19,6 +19,7 @@
 	import FilterX from '@lucide/svelte/icons/filter-x';
 	import PackageCheck from '@lucide/svelte/icons/package-check';
 	import Calendar from '@lucide/svelte/icons/calendar';
+	import Clock from '@lucide/svelte/icons/clock';
 	import { formatCurrency, formatDate, formatQuantity, getDaysAgo } from '../utils';
 
 	interface Props {
@@ -34,21 +35,22 @@
 	const SOURCE_OPTIONS: Array<{ value: 'all' | StockLossSource; label: string }> = [
 		{ value: 'all', label: 'Todos' },
 		{ value: 'manual', label: 'Manual' },
-		{ value: 'auto_expiry', label: 'Vencimiento' },
+		{ value: 'auto_expiry', label: 'Vencimiento automático' },
 		{ value: 'production_surplus', label: 'Sobrante producción' },
 		{ value: 'order_cancellation', label: 'Cancelación' }
 	];
 
 	const SOURCE_LABELS: Record<StockLossSource, string> = {
 		manual: 'Manual',
-		auto_expiry: 'Vencimiento',
+		auto_expiry: 'Vencimiento automático',
 		production_surplus: 'Sobrante producción',
 		order_cancellation: 'Cancelación'
 	};
 
 	const SOURCE_BADGE_CLASSES: Record<StockLossSource, string> = {
 		manual: 'border-border bg-muted/60 text-foreground',
-		auto_expiry: 'border-destructive/30 bg-destructive/10 text-destructive',
+		auto_expiry:
+			'border-rose-500/40 bg-gradient-to-r from-amber-500/15 to-rose-500/15 text-rose-700 dark:text-rose-300 font-semibold',
 		production_surplus: 'border-secondary/35 bg-secondary/10 text-secondary',
 		order_cancellation: 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-400'
 	};
@@ -74,6 +76,25 @@
 			return Number.isNaN(value.getTime()) ? '' : value.toISOString();
 		}
 		return typeof value === 'string' ? value : '';
+	}
+
+	function formatDateTimeAR(value: Date | string): string {
+		const d = value instanceof Date ? value : new Date(value);
+		if (Number.isNaN(d.getTime())) return '';
+		const dd = String(d.getDate()).padStart(2, '0');
+		const mm = String(d.getMonth() + 1).padStart(2, '0');
+		const yyyy = d.getFullYear();
+		const hh = String(d.getHours()).padStart(2, '0');
+		const min = String(d.getMinutes()).padStart(2, '0');
+		return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
+	}
+
+	function hasBackdatedExpiry(loss: StockLoss): boolean {
+		if (loss.source !== 'auto_expiry') return false;
+		const occurredMs = new Date(loss.occurredAt).getTime();
+		const createdMs = new Date(loss.createdAt).getTime();
+		if (!Number.isFinite(occurredMs) || !Number.isFinite(createdMs)) return false;
+		return Math.abs(createdMs - occurredMs) >= 60_000;
 	}
 
 	const filteredLosses = $derived.by(() => {
@@ -318,6 +339,10 @@
 					{#each paginatedLosses as loss (loss.id)}
 						{@const isoDate = toIsoDate(loss.occurredAt)}
 						{@const unitLabel = formatUnit(loss.baseUnitSnapshot)}
+						{@const isAutoExpiry = loss.source === 'auto_expiry'}
+						{@const isBackdatedExpiry = hasBackdatedExpiry(loss)}
+						{@const expiredAtLabel = isBackdatedExpiry ? formatDateTimeAR(loss.occurredAt) : ''}
+						{@const recordedAtLabel = isBackdatedExpiry ? formatDateTimeAR(loss.createdAt) : ''}
 						<div class="rounded-2xl border border-border bg-card p-3.5 shadow-2xs space-y-2.5">
 							<div class="flex items-start justify-between gap-2">
 								<div class="min-w-0 space-y-1">
@@ -348,9 +373,17 @@
 									{STOCK_LOSS_REASON_LABELS[loss.reason]}
 								</span>
 								<span
-									class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium {SOURCE_BADGE_CLASSES[loss.source]}"
+									class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium {SOURCE_BADGE_CLASSES[loss.source]}"
+									title={isBackdatedExpiry
+										? `Venció el ${expiredAtLabel} · Registrado el ${recordedAtLabel}`
+										: isAutoExpiry
+											? 'Descarte automático al vencimiento del lote'
+											: undefined}
 								>
-									{SOURCE_LABELS[loss.source]}
+									{#if isAutoExpiry}
+										<Clock class="size-2.5 shrink-0" />
+									{/if}
+									<span>{SOURCE_LABELS[loss.source]}</span>
 								</span>
 							</div>
 
@@ -360,12 +393,23 @@
 								</p>
 							{/if}
 
-							<div class="flex items-center justify-between gap-2 text-[11px] text-muted-foreground border-t border-border/40 pt-2">
-								<span class="inline-flex items-center gap-1 font-mono">
-									<Calendar class="size-3 shrink-0" />
-									{formatDate(isoDate)}
-								</span>
-								<span>{getDaysAgo(isoDate)}</span>
+							<div class="space-y-1 border-t border-border/40 pt-2">
+								<div class="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+									<span class="inline-flex items-center gap-1 font-mono">
+										<Calendar class="size-3 shrink-0" />
+										{formatDate(isoDate)}
+									</span>
+									<span>{getDaysAgo(isoDate)}</span>
+								</div>
+								{#if isBackdatedExpiry}
+									<p
+										class="inline-flex items-center gap-1 text-[10px] font-medium text-amber-700 dark:text-amber-400"
+										title={`Registrado automáticamente el ${recordedAtLabel}`}
+									>
+										<Clock class="size-2.5 shrink-0" />
+										<span>Venció el {expiredAtLabel}</span>
+									</p>
+								{/if}
 							</div>
 						</div>
 					{/each}
@@ -389,6 +433,10 @@
 							{#each paginatedLosses as loss (loss.id)}
 								{@const isoDate = toIsoDate(loss.occurredAt)}
 								{@const unitLabel = formatUnit(loss.baseUnitSnapshot)}
+								{@const isAutoExpiry = loss.source === 'auto_expiry'}
+								{@const isBackdatedExpiry = hasBackdatedExpiry(loss)}
+								{@const expiredAtLabel = isBackdatedExpiry ? formatDateTimeAR(loss.occurredAt) : ''}
+								{@const recordedAtLabel = isBackdatedExpiry ? formatDateTimeAR(loss.createdAt) : ''}
 								<tr class="transition-colors hover:bg-muted/20">
 									<td class="py-3.5 pr-4 pl-5 align-middle whitespace-nowrap">
 										<p class="font-mono text-xs font-medium text-foreground">
@@ -397,6 +445,15 @@
 										<p class="text-[11px] text-muted-foreground">
 											{getDaysAgo(isoDate)}
 										</p>
+										{#if isBackdatedExpiry}
+											<p
+												class="mt-0.5 inline-flex items-center gap-1 text-[10px] font-medium text-amber-700 dark:text-amber-400"
+												title={`Detectado y registrado el ${recordedAtLabel}`}
+											>
+												<Clock class="size-2.5 shrink-0" />
+												<span>Venció el {expiredAtLabel}</span>
+											</p>
+										{/if}
 									</td>
 
 									<td class="px-4 py-3.5 align-middle">
@@ -427,9 +484,17 @@
 
 									<td class="px-4 py-3.5 align-middle whitespace-nowrap">
 										<span
-											class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium {SOURCE_BADGE_CLASSES[loss.source]}"
+											class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium {SOURCE_BADGE_CLASSES[loss.source]}"
+											title={isBackdatedExpiry
+												? `Venció el ${expiredAtLabel} · Registrado el ${recordedAtLabel}`
+												: isAutoExpiry
+													? 'Descarte automático al vencimiento del lote'
+													: undefined}
 										>
-											{SOURCE_LABELS[loss.source]}
+											{#if isAutoExpiry}
+												<Clock class="size-3 shrink-0" />
+											{/if}
+											<span>{SOURCE_LABELS[loss.source]}</span>
 										</span>
 									</td>
 
