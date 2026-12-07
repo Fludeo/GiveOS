@@ -272,6 +272,8 @@
 								{@const inProd = isInProduction(order)}
 								{@const balance = getRemainingBalance(order)}
 								{@const hasBalance = hasOrderPendingBalance(order)}
+								{@const doneLinesCount = order.items.filter((i) => i.status === 'ready' || i.status === 'delivered').length}
+								{@const hasPartialProgress = inProd && doneLinesCount > 0 && doneLinesCount < order.items.length}
 								<tr class="transition-colors hover:bg-muted/20">
 									<td class="px-4 py-3 align-middle">
 										<div class="flex items-center gap-2">
@@ -328,9 +330,16 @@
 												Lista
 											</Badge>
 										{:else if order.status === 'pending'}
-											<Badge variant="outline" class="border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-[11px]">
-												{ORDER_STATUS_LABELS.pending}
-											</Badge>
+											<div class="flex flex-col items-start gap-1">
+												<Badge variant="outline" class="border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-[11px]">
+													{ORDER_STATUS_LABELS.pending}
+												</Badge>
+												{#if hasPartialProgress}
+													<span class="text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+														{doneLinesCount}/{order.items.length} avanzados
+													</span>
+												{/if}
+											</div>
 										{:else if order.status === 'completed'}
 											<Badge variant="outline" class="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px]">
 												{ORDER_STATUS_LABELS.completed}
@@ -475,6 +484,8 @@
 						{@const inProd = isInProduction(order)}
 						{@const balance = getRemainingBalance(order)}
 						{@const hasBalance = hasOrderPendingBalance(order)}
+						{@const doneLinesCount = order.items.filter((i) => i.status === 'ready' || i.status === 'delivered').length}
+						{@const hasPartialProgress = inProd && doneLinesCount > 0 && doneLinesCount < order.items.length}
 						<div class="rounded-xl border border-border bg-card p-4 space-y-3">
 							<div class="flex items-start justify-between gap-2">
 								<div class="min-w-0">
@@ -506,9 +517,16 @@
 										Lista
 									</Badge>
 								{:else if order.status === 'pending'}
-									<Badge variant="outline" class="shrink-0 border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-[11px]">
-										{ORDER_STATUS_LABELS.pending}
-									</Badge>
+									<div class="flex flex-col items-end gap-1 shrink-0">
+										<Badge variant="outline" class="shrink-0 border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-[11px]">
+											{ORDER_STATUS_LABELS.pending}
+										</Badge>
+										{#if hasPartialProgress}
+											<span class="text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+												{doneLinesCount}/{order.items.length} avanzados
+											</span>
+										{/if}
+									</div>
 								{:else if order.status === 'completed'}
 									<Badge variant="outline" class="shrink-0 border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px]">
 										{ORDER_STATUS_LABELS.completed}

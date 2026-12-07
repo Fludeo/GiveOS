@@ -35,11 +35,18 @@
 	import Shield from '@lucide/svelte/icons/shield';
 	import type { RecipeTreeNode } from '#lib/features/recipes/domain/recipe.entity';
 
+	interface RawMaterialAtpInfo {
+		activeStock: number;
+		committedQty: number;
+		availableToPromise: number;
+	}
+
 	interface Props {
 		forecast: PreorderForecastSummary;
 		preserveDisplayStock?: boolean;
 		forecastHorizon?: ForecastHorizon;
 		businessId?: string;
+		rawMaterialAtpMap?: Record<string, RawMaterialAtpInfo>;
 		recipeSummaries?: Record<
 			string,
 			{
@@ -56,6 +63,7 @@
 		preserveDisplayStock = false,
 		forecastHorizon = 'all',
 		businessId = '',
+		rawMaterialAtpMap = {},
 		recipeSummaries = {}
 	}: Props = $props();
 
@@ -162,6 +170,8 @@
 		laborMinutesTotalDemand?: number;
 		laborCostForDeficit?: number;
 		laborCostTotalDemand?: number;
+		committedQty?: number;
+		availableToPromise?: number;
 	}
 
 	const allDisplayItems = $derived.by<DisplayItem[]>(() => {
@@ -244,7 +254,13 @@
 		}
 
 		// 2. Materias Primas / Insumos
+		type ForecastLineWithAtp = PreorderForecastLine & {
+			committedQty?: number;
+			availableToPromise?: number;
+		};
 		for (const raw of forecast.rawMaterialForecast ?? []) {
+			const rawWithAtp = raw as ForecastLineWithAtp;
+			const atpFallback = rawMaterialAtpMap[raw.itemId];
 			const req = raw.requiredQuantity ?? 0;
 			const stock = raw.currentStock ?? 0;
 			const projBalance =
@@ -258,6 +274,9 @@
 						? Math.abs(projBalance)
 						: 0;
 			const shortage = Boolean(raw.isShortage);
+			const committedQty = rawWithAtp.committedQty ?? atpFallback?.committedQty;
+			const availableToPromise =
+				rawWithAtp.availableToPromise ?? atpFallback?.availableToPromise;
 
 			items.push({
 				id: raw.itemId,
@@ -274,6 +293,8 @@
 				deficitQuantity: defQty,
 				isShortage: shortage,
 				isBelowMinStock: raw.isBelowMinStock,
+				committedQty,
+				availableToPromise,
 				prepTimeMinutes: 0,
 				laborMinutesForDeficit: 0,
 				laborMinutesTotalDemand: 0
@@ -830,6 +851,25 @@
 								</div>
 							{/if}
 
+							{#if item.category === 'rawmaterial' && (item.committedQty !== undefined || item.availableToPromise !== undefined)}
+								{@const committed = item.committedQty ?? item.requiredQuantity}
+								{@const freeAtp = item.availableToPromise ?? Math.max(0, Number((item.currentStock - committed).toFixed(3)))}
+								{@const isAtpTight = freeAtp <= 0 || (item.minStock > 0 && freeAtp <= item.minStock)}
+								<div
+									class="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-[11px] {isAtpTight
+										? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 font-semibold'
+										: 'border-border/60 bg-muted/30 text-muted-foreground'}"
+									title="Stock comprometido por pedidos confirmados y saldo libre disponible (ATP)"
+								>
+									<span>
+										Comprometido: <strong class="text-foreground">{formatNum(committed)} {formatUnit(item.baseUnit)}</strong>
+									</span>
+									<span>
+										Libre: <strong class="{isAtpTight ? 'text-amber-800 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-400'}">{formatNum(freeAtp)} {formatUnit(item.baseUnit)}</strong>
+									</span>
+								</div>
+							{/if}
+
 							<!-- Pie: Tiempo de trabajo o estado -->
 							<div class="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-0.5 font-mono">
 								{#if isFabricable && (item.isShortage || item.isImmediate || preserveDisplayStock) && (item.laborMinutesForDeficit ?? 0) > 0}
@@ -1039,6 +1079,19 @@
 											<span class="text-muted-foreground font-normal">
 												+{formatNum(item.projectedBalance)} {formatUnit(item.baseUnit)}
 											</span>
+										{/if}
+										{#if item.category === 'rawmaterial' && (item.committedQty !== undefined || item.availableToPromise !== undefined)}
+											{@const committed = item.committedQty ?? item.requiredQuantity}
+											{@const freeAtp = item.availableToPromise ?? Math.max(0, Number((item.currentStock - committed).toFixed(3)))}
+											{@const isAtpTight = freeAtp <= 0 || (item.minStock > 0 && freeAtp <= item.minStock)}
+											<div
+												class="mt-0.5 text-[10px] font-medium {isAtpTight
+													? 'text-amber-700 dark:text-amber-400'
+													: 'text-muted-foreground'}"
+												title="Comprometido: {formatNum(committed)} {formatUnit(item.baseUnit)} · Libre (ATP): {formatNum(freeAtp)} {formatUnit(item.baseUnit)}"
+											>
+												Comp: {formatNum(committed)} · Libre: {formatNum(freeAtp)} {formatUnit(item.baseUnit)}
+											</div>
 										{/if}
 									</td>
 

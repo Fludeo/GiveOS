@@ -26,6 +26,22 @@
 
 	let { data }: PageProps = $props();
 
+	interface ProductAvailabilityInfo {
+		shelfStock: number;
+		maxProducibleNow: number;
+		hasImmediateComponent: boolean;
+		atpWarningMaterials: string[];
+	}
+
+	const newOrderPageData = $derived(
+		data as typeof data & {
+			productAvailabilityMap?: Record<string, ProductAvailabilityInfo>;
+		}
+	);
+	const baseProductAvailabilityMap = $derived<Record<string, ProductAvailabilityInfo>>(
+		newOrderPageData.productAvailabilityMap ?? {}
+	);
+
 	// svelte-ignore state_referenced_locally
 	const { form, errors, enhance, delayed, message } = superForm(data.form, {
 		dataType: 'json',
@@ -162,8 +178,60 @@
 
 	const liveProductsById = $derived(new Map(liveSalesProducts.map((p) => [p.id, p])));
 
+	// Cantidad ya agregada al carrito por producto en modalidad inmediata
+	const immediateQtyInCartByProduct = $derived.by(() => {
+		const map: Record<string, number> = {};
+		for (const line of draftLines) {
+			if (line.fulfillmentType !== 'immediate' || line.quantity <= 0) continue;
+			map[line.salesProductId] = Number(((map[line.salesProductId] ?? 0) + line.quantity).toFixed(4));
+		}
+		return map;
+	});
+
+	// Disponibilidad en vivo (descontando del mostrador y de la capacidad JIT lo ya cargado en carrito)
+	const liveProductAvailabilityMap = $derived.by<Record<string, ProductAvailabilityInfo>>(() => {
+		const map: Record<string, ProductAvailabilityInfo> = {};
+		for (const prod of liveSalesProducts) {
+			const base = baseProductAvailabilityMap[prod.id];
+			const inCart = immediateQtyInCartByProduct[prod.id] ?? 0;
+			if (base) {
+				const remShelf = Math.max(0, Number((base.shelfStock - inCart).toFixed(4)));
+				const jitUsed = Math.max(0, inCart - base.shelfStock);
+				const remProducible = Math.max(0, Number((base.maxProducibleNow - jitUsed).toFixed(4)));
+				map[prod.id] = {
+					shelfStock: Math.floor(remShelf + 1e-9),
+					maxProducibleNow: Math.floor(remProducible + 1e-9),
+					hasImmediateComponent: base.hasImmediateComponent,
+					atpWarningMaterials: base.atpWarningMaterials ?? []
+				};
+			} else {
+				const fallbackShelf = Math.max(0, getProductAvailableStock(prod));
+				map[prod.id] = {
+					shelfStock: fallbackShelf,
+					maxProducibleNow: 0,
+					hasImmediateComponent: false,
+					atpWarningMaterials: []
+				};
+			}
+		}
+		return map;
+	});
+
+	function getMaxImmediateQty(productId: string): number {
+		const liveProd = liveProductsById.get(productId);
+		if (!liveProd || !hasProductStockTracking(liveProd)) return Infinity;
+		const avail = liveProductAvailabilityMap[productId];
+		if (!avail) return getProductAvailableStock(liveProd);
+		return avail.hasImmediateComponent
+			? avail.maxProducibleNow
+			: avail.shelfStock + avail.maxProducibleNow;
+	}
+
 	const configuringProduct = $derived(
 		configuringProductId ? (liveProductsById.get(configuringProductId) ?? null) : null
+	);
+	const configuringProductAvailability = $derived(
+		configuringProductId ? (liveProductAvailabilityMap[configuringProductId] ?? null) : null
 	);
 
 	function handleSelectProduct(product: (typeof data.salesProducts)[number]) {
@@ -173,12 +241,12 @@
 	function handleQuickAddOne(product: (typeof data.salesProducts)[number]) {
 		const liveProduct = liveProductsById.get(product.id) ?? product;
 		const tracksStock = hasProductStockTracking(liveProduct);
-		const remainingStock = getProductAvailableStock(liveProduct);
+		const maxImmediate = getMaxImmediateQty(product.id);
 
-		if (tracksStock && remainingStock < 1) {
+		if (tracksStock && maxImmediate < 1) {
 			toast.info(
-				'Stock máximo en mostrador',
-				`Ya cargaste todo el stock disponible de "${product.name}". Toca la tarjeta para agregarlo por encargo.`
+				'Máximo inmediato alcanzado',
+				`Ya cargaste todo el disponible inmediato de "${product.name}". Toca la tarjeta para agregarlo por encargo.`
 			);
 			return;
 		}
@@ -241,11 +309,11 @@
 	function handleAddImmediate(line: Omit<DraftOrderLine, 'key'>) {
 		const liveProduct = liveProductsById.get(line.salesProductId);
 		if (liveProduct && hasProductStockTracking(liveProduct)) {
-			const remainingStock = getProductAvailableStock(liveProduct);
-			if (line.quantity > remainingStock) {
+			const maxImmediate = getMaxImmediateQty(line.salesProductId);
+			if (line.quantity > maxImmediate) {
 				toast.info(
-					'Stock insuficiente en mostrador',
-					`Solo quedan ${remainingStock} u. disponibles de "${line.productName}" fuera del carrito.`
+					'Disponible inmediato insuficiente',
+					`Solo quedan ${maxImmediate} u. disponibles de "${line.productName}" para venta inmediata.`
 				);
 				return;
 			}
@@ -301,7 +369,7 @@
 		if (line.fulfillmentType !== 'immediate') return true;
 		const liveProduct = liveProductsById.get(line.salesProductId);
 		if (!liveProduct || !hasProductStockTracking(liveProduct)) return true;
-		return getProductAvailableStock(liveProduct) >= 1;
+		return getMaxImmediateQty(line.salesProductId) >= 1;
 	}
 
 	function handleChangeLineQuantity(index: number, delta: number) {
@@ -310,11 +378,11 @@
 
 		const liveProduct = liveProductsById.get(line.salesProductId);
 		if (delta > 0 && line.fulfillmentType === 'immediate' && liveProduct && hasProductStockTracking(liveProduct)) {
-			const remainingStock = getProductAvailableStock(liveProduct);
-			if (delta > remainingStock) {
+			const maxImmediate = getMaxImmediateQty(line.salesProductId);
+			if (delta > maxImmediate) {
 				toast.info(
-					'Stock máximo alcanzado',
-					`No hay más unidades disponibles de "${line.productName}" en mostrador. Puedes sumar más como encargo.`
+					'Máximo inmediato alcanzado',
+					`No hay más unidades disponibles de "${line.productName}" para venta inmediata. Puedes sumar más como encargo.`
 				);
 				return;
 			}
@@ -389,6 +457,7 @@
 				{#if configuringProduct}
 					<PosItemConfig
 						product={configuringProduct}
+						availability={configuringProductAvailability}
 						defaultDeliveryDate={draftDeliveryDate}
 						onAddImmediate={handleAddImmediate}
 						onAddPreorder={handleAddPreorder}
@@ -397,6 +466,7 @@
 				{:else}
 					<PosCatalog
 						salesProducts={liveSalesProducts}
+						productAvailabilityMap={liveProductAvailabilityMap}
 						onSelectProduct={handleSelectProduct}
 						onQuickAddOne={handleQuickAddOne}
 						onToggleShortcut={handleToggleShortcut}
