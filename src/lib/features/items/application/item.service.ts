@@ -1,12 +1,16 @@
 import { v7 as uuidv7 } from 'uuid';
 import { runInTransaction } from '#lib/server/db/index';
 import {
+	applyBatchDiscard,
 	applyStockConsumption,
 	applyStockIntake,
 	computeBatchExpiresAt,
 	generateNextItemCode,
+	getActiveUsableStock,
+	getDirectUnitCost,
 	getShelfLifePolicy,
 	getShelfLifeValue,
+	isBatchExpiredOrClosed,
 	isImmediateShelfLife,
 	reconcileStockWithBatches,
 	removeStockBatch,
@@ -19,9 +23,53 @@ import {
 	type UpdateItemInput
 } from '../domain/item.entity';
 import type { IItemRepository } from '../domain/item.repository';
+import {
+	aggregateStockLossesByPeriod,
+	type CreateStockLossInput,
+	type StockLoss,
+	type StockLossPeriodMetrics,
+	type StockLossReason,
+	type StockLossSource
+} from '../domain/stock-loss.entity';
+import type { IStockLossRepository, StockLossQueryOptions } from '../domain/stock-loss.repository';
+
+export type PreparedUnitCostResolver = (businessId: string, itemId: string) => Promise<number>;
+
+export class StockDiscardValidationError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = 'StockDiscardValidationError';
+	}
+}
+
+export interface DiscardStockServiceInput {
+	businessId: string;
+	itemId: string;
+	batchId?: string | null;
+	quantity: number;
+	reason: StockLossReason;
+	source?: StockLossSource;
+	notes?: string | null;
+	recordedByUserId?: string | null;
+	userId?: string | null;
+	idempotencyKey?: string | null;
+	referenceOrderId?: string | null;
+	occurredAt?: Date;
+	now?: Date;
+}
+
+export interface DiscardStockServiceResult {
+	item: Item;
+	loss: StockLoss | null;
+	skipped: boolean;
+}
 
 export class ItemService {
-	constructor(private readonly itemRepo: IItemRepository) {}
+	constructor(
+		private readonly itemRepo: IItemRepository,
+		private readonly stockLossRepo?: IStockLossRepository,
+		private readonly resolvePreparedUnitCost?: PreparedUnitCostResolver
+	) {}
 
 	async listItems(
 		businessId: string,
@@ -275,5 +323,179 @@ export class ItemService {
 		if (!ok) {
 			throw new Error('No se pudo eliminar el ítem.');
 		}
+	}
+
+	async discardStock(input: DiscardStockServiceInput): Promise<DiscardStockServiceResult> {
+		if (!this.stockLossRepo) {
+			throw new Error('StockLossRepository no configurado en ItemService.');
+		}
+		if (!Number.isFinite(input.quantity) || input.quantity <= 0) {
+			throw new StockDiscardValidationError('La cantidad a descartar debe ser mayor a 0.');
+		}
+
+		const stockLossRepo = this.stockLossRepo;
+
+		return runInTransaction(async () => {
+			const [existing] = await this.itemRepo.findByIdsForUpdate([input.itemId], input.businessId);
+			if (!existing) {
+				throw new StockDiscardValidationError('Ítem no encontrado en este negocio.');
+			}
+
+			const idempotencyKey = input.idempotencyKey?.trim() || null;
+			if (idempotencyKey && stockLossRepo.findByIdempotencyKey) {
+				const alreadyRecorded = await stockLossRepo.findByIdempotencyKey(
+					input.businessId,
+					idempotencyKey
+				);
+				if (alreadyRecorded) {
+					return { item: existing, loss: null, skipped: true };
+				}
+			}
+
+			const now = input.now ?? new Date();
+			const targetBatchId = input.batchId?.trim() || null;
+			const currentBatches = existing.batches ?? [];
+			const qty = roundStockQty(input.quantity) || Math.round(input.quantity * 10000) / 10000;
+
+			let targetBatch: ItemStockBatch | undefined;
+			if (targetBatchId) {
+				targetBatch = currentBatches.find((b) => b.id === targetBatchId);
+				if (!targetBatch) {
+					throw new StockDiscardValidationError('El lote seleccionado no existe.');
+				}
+				if (targetBatch.remainingQuantity <= 0) {
+					throw new StockDiscardValidationError(
+						'El lote seleccionado no tiene stock disponible para descartar.'
+					);
+				}
+				if (qty > targetBatch.remainingQuantity + 1e-4) {
+					throw new StockDiscardValidationError(
+						`La cantidad a descartar (${qty}) supera el saldo disponible del lote (${targetBatch.remainingQuantity}).`
+					);
+				}
+			} else {
+				const available = getActiveUsableStock(existing, now);
+				if (available <= 0) {
+					throw new StockDiscardValidationError(
+						`El ítem "${existing.name}" no tiene stock disponible para descartar.`
+					);
+				}
+				if (qty > available + 1e-4) {
+					throw new StockDiscardValidationError(
+						`La cantidad a descartar (${qty}) supera el stock disponible (${available}).`
+					);
+				}
+			}
+
+			let fallbackUnitCost = 0;
+			if (existing.type === 'raw_material') {
+				fallbackUnitCost = getDirectUnitCost(existing);
+			} else {
+				const activeUsableBatches = currentBatches.filter(
+					(b) => b.remainingQuantity > 0 && !isBatchExpiredOrClosed(b, now)
+				);
+				const activeBatchedQty = activeUsableBatches.reduce(
+					(acc, b) => acc + b.remainingQuantity,
+					0
+				);
+				const needsPreparedFallback = targetBatchId
+					? (targetBatch?.unitCost ?? 0) <= 0
+					: activeUsableBatches.some((b) => b.unitCost <= 0) || qty > activeBatchedQty + 1e-4;
+
+				if (needsPreparedFallback && this.resolvePreparedUnitCost) {
+					const resolved = await this.resolvePreparedUnitCost(input.businessId, existing.id);
+					if (Number.isFinite(resolved) && resolved > 0) {
+						fallbackUnitCost = resolved;
+					}
+				}
+			}
+
+			const discardResult = applyBatchDiscard({
+				batches: currentBatches,
+				currentStock: existing.currentStock,
+				quantity: qty,
+				batchId: targetBatchId,
+				reason: input.reason,
+				fallbackUnitCost,
+				itemType: existing.type,
+				referenceCost: existing.referenceCost,
+				purchaseQuantity: existing.purchaseQuantity,
+				now
+			});
+
+			const resolvedBatchId =
+				targetBatchId ??
+				(discardResult.allocations.length === 1 ? discardResult.allocations[0].batchId : null);
+
+			const lossInput: CreateStockLossInput = {
+				businessId: input.businessId,
+				itemId: existing.id,
+				itemCodeSnapshot: existing.code,
+				itemNameSnapshot: existing.name,
+				itemTypeSnapshot: existing.type,
+				baseUnitSnapshot: existing.baseUnit,
+				batchId: resolvedBatchId,
+				batchAllocations: discardResult.allocations,
+				quantity: discardResult.discardedQuantity,
+				unitCost: discardResult.weightedUnitCost,
+				totalLossCost: discardResult.totalLossCost,
+				reason: input.reason,
+				source: input.source ?? 'manual',
+				idempotencyKey,
+				referenceOrderId: input.referenceOrderId ?? null,
+				notes: input.notes?.trim() || null,
+				recordedByUserId: input.recordedByUserId ?? input.userId ?? null,
+				occurredAt: input.occurredAt ?? now
+			};
+
+			const createdLoss = idempotencyKey
+				? await stockLossRepo.createIfNotExists(lossInput)
+				: await stockLossRepo.create(lossInput);
+
+			if (!createdLoss) {
+				// Conflicto de idempotencia: omitimos la mutación de stock limpiamente
+				return { item: existing, loss: null, skipped: true };
+			}
+
+			const updatePayload: UpdateItemInput = {
+				currentStock: discardResult.newCurrentStock,
+				batches: discardResult.batches,
+				...(existing.type === 'raw_material'
+					? { referenceCost: discardResult.newReferenceCost }
+					: {})
+			};
+
+			const updatedItem = await this.itemRepo.update(existing.id, input.businessId, updatePayload);
+			if (!updatedItem) {
+				throw new Error('No se pudo actualizar el stock del ítem al registrar la pérdida.');
+			}
+
+			return {
+				item: updatedItem,
+				loss: createdLoss,
+				skipped: false
+			};
+		});
+	}
+
+	async listStockLosses(
+		businessId: string,
+		options?: StockLossQueryOptions
+	): Promise<StockLoss[]> {
+		if (!this.stockLossRepo) {
+			return [];
+		}
+		return this.stockLossRepo.findByBusiness(businessId, options);
+	}
+
+	async getLossMetricsByPeriod(
+		businessId: string,
+		timeZone?: string,
+		now: Date = new Date()
+	): Promise<StockLossPeriodMetrics> {
+		const losses = this.stockLossRepo
+			? await this.stockLossRepo.findByBusiness(businessId)
+			: [];
+		return aggregateStockLossesByPeriod(losses, timeZone, now);
 	}
 }

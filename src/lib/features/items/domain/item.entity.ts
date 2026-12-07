@@ -1,4 +1,5 @@
 import { v7 as uuidv7 } from 'uuid';
+import type { StockLossBatchAllocation, StockLossReason } from './stock-loss.entity';
 
 export const ITEM_TYPES = ['raw_material', 'prepared'] as const;
 export type ItemType = (typeof ITEM_TYPES)[number];
@@ -571,6 +572,206 @@ export function removeStockBatch(
 		newStock,
 		newReferenceCost,
 		removedBatch
+	};
+}
+
+export interface ApplyBatchDiscardInput {
+	batches: ItemStockBatch[];
+	currentStock: number;
+	quantity: number;
+	batchId?: string | null;
+	reason: StockLossReason;
+	fallbackUnitCost: number;
+	itemType: ItemType;
+	referenceCost: number;
+	purchaseQuantity: number;
+	now?: Date;
+}
+
+export interface ApplyBatchDiscardResult {
+	batches: ItemStockBatch[];
+	newCurrentStock: number;
+	newReferenceCost: number;
+	allocations: StockLossBatchAllocation[];
+	discardedQuantity: number;
+	totalLossCost: number;
+	weightedUnitCost: number;
+}
+
+/**
+ * Aplica un descarte o vencimiento de stock de forma pura sobre las capas de lotes y el saldo actual:
+ * - Si se especifica `batchId`, descuenta exclusivamente de ese lote (actualizando `remainingQuantity`,
+ *   `discardedQuantity`, `status` y `closedAt` al llegar a 0).
+ * - Si `batchId` es `null`/`undefined`, aplica rotación FEFO/FIFO sobre lotes activos no vencidos
+ *   (primero el `expiresAt` más próximo, `null` al final, desempatando por `createdAt`) y cubre cualquier
+ *   excedente con saldo legado sin lote hasta `currentStock`.
+ * - Recalcula `referenceCost` únicamente para `raw_material` (nunca sobreescribe `referenceCost` de `prepared`).
+ */
+export function applyBatchDiscard(input: ApplyBatchDiscardInput): ApplyBatchDiscardResult {
+	const now = input.now ?? new Date();
+	const nowIso = now.toISOString();
+	const rawQty = Number(input.quantity);
+	if (!Number.isFinite(rawQty) || rawQty <= 0) {
+		throw new Error('La cantidad a descartar debe ser mayor a 0.');
+	}
+
+	const qty = roundStockQty(rawQty) || Math.round(rawQty * 10000) / 10000;
+	const safeFallbackUnitCost =
+		Number.isFinite(input.fallbackUnitCost) && input.fallbackUnitCost > 0
+			? input.fallbackUnitCost
+			: 0;
+	const prevBatches = input.batches ?? [];
+	const updated = prevBatches.map((b) => ({ ...b }));
+	const allocations: StockLossBatchAllocation[] = [];
+	const closedStatus: BatchStatus = input.reason === 'expired' ? 'expired' : 'discarded';
+
+	let totalDiscarded = 0;
+	let rawTotalLossCost = 0;
+
+	const targetBatchId = input.batchId?.trim() || null;
+
+	if (targetBatchId) {
+		const targetIdx = updated.findIndex((b) => b.id === targetBatchId);
+		if (targetIdx === -1) {
+			throw new Error('El lote seleccionado no existe.');
+		}
+		const batch = updated[targetIdx];
+		if (batch.remainingQuantity <= 0) {
+			throw new Error('El lote seleccionado no tiene stock disponible para descartar.');
+		}
+
+		const deduct = Math.min(batch.remainingQuantity, qty);
+		const nextRem = roundStockQty(batch.remainingQuantity - deduct);
+		const actualDeducted = Math.round((batch.remainingQuantity - nextRem) * 10000) / 10000;
+		const nextDiscarded = Math.round(((batch.discardedQuantity ?? 0) + actualDeducted) * 10000) / 10000;
+		const unitCost = batch.unitCost > 0 ? batch.unitCost : safeFallbackUnitCost;
+		const rawCost = actualDeducted * unitCost;
+
+		updated[targetIdx] = {
+			...batch,
+			remainingQuantity: nextRem,
+			discardedQuantity: nextDiscarded,
+			status: nextRem === 0 ? closedStatus : (batch.status ?? 'active'),
+			closedAt: nextRem === 0 ? nowIso : (batch.closedAt ?? null)
+		};
+
+		allocations.push({
+			batchId: batch.id,
+			quantity: actualDeducted,
+			unitCost,
+			totalCost: Math.round(rawCost * 100) / 100
+		});
+		totalDiscarded = actualDeducted;
+		rawTotalLossCost = rawCost;
+	} else {
+		let remainingToDeduct = qty;
+
+		const eligibleIndices = updated
+			.map((batch, index) => ({ batch, index }))
+			.filter(({ batch }) => batch.remainingQuantity > 0 && !isBatchExpiredOrClosed(batch, now))
+			.sort((a, b) => {
+				const aExp = a.batch.expiresAt ? new Date(a.batch.expiresAt).getTime() : Infinity;
+				const bExp = b.batch.expiresAt ? new Date(b.batch.expiresAt).getTime() : Infinity;
+				const aSafe = Number.isFinite(aExp) ? aExp : Infinity;
+				const bSafe = Number.isFinite(bExp) ? bExp : Infinity;
+				if (aSafe !== bSafe) return aSafe - bSafe;
+
+				const aCreated = new Date(a.batch.createdAt).getTime();
+				const bCreated = new Date(b.batch.createdAt).getTime();
+				const aCreatedSafe = Number.isFinite(aCreated) ? aCreated : 0;
+				const bCreatedSafe = Number.isFinite(bCreated) ? bCreated : 0;
+				if (aCreatedSafe !== bCreatedSafe) return aCreatedSafe - bCreatedSafe;
+
+				return a.index - b.index;
+			});
+
+		for (const { index } of eligibleIndices) {
+			if (remainingToDeduct <= 0.0005) break;
+			const batch = updated[index];
+			const deduct = Math.min(batch.remainingQuantity, remainingToDeduct);
+			const nextRem = roundStockQty(batch.remainingQuantity - deduct);
+			const actualDeducted = Math.round((batch.remainingQuantity - nextRem) * 10000) / 10000;
+			if (actualDeducted <= 0) continue;
+
+			const nextDiscarded =
+				Math.round(((batch.discardedQuantity ?? 0) + actualDeducted) * 10000) / 10000;
+			const unitCost = batch.unitCost > 0 ? batch.unitCost : safeFallbackUnitCost;
+			const rawCost = actualDeducted * unitCost;
+
+			updated[index] = {
+				...batch,
+				remainingQuantity: nextRem,
+				discardedQuantity: nextDiscarded,
+				status: nextRem === 0 ? closedStatus : (batch.status ?? 'active'),
+				closedAt: nextRem === 0 ? nowIso : (batch.closedAt ?? null)
+			};
+
+			allocations.push({
+				batchId: batch.id,
+				quantity: actualDeducted,
+				unitCost,
+				totalCost: Math.round(rawCost * 100) / 100
+			});
+			totalDiscarded = Math.round((totalDiscarded + actualDeducted) * 10000) / 10000;
+			rawTotalLossCost += rawCost;
+			remainingToDeduct = Math.max(0, Math.round((remainingToDeduct - actualDeducted) * 10000) / 10000);
+		}
+
+		// Si queda remanente por descartar, consumir del saldo legado sin lote hasta currentStock
+		if (remainingToDeduct > 0.0005) {
+			const prevTotalBatchRem = prevBatches.reduce(
+				(acc, b) => acc + Math.max(0, b.remainingQuantity),
+				0
+			);
+			const rawUnbatched = Math.max(0, input.currentStock - prevTotalBatchRem);
+			const unbatchedAvailable =
+				prevBatches.length === 0
+					? roundStockQty(Math.max(0, input.currentStock))
+					: rawUnbatched >= 0.001
+						? roundStockQty(rawUnbatched)
+						: 0;
+
+			const unbatchedDeduct = roundStockQty(Math.min(remainingToDeduct, unbatchedAvailable));
+			if (unbatchedDeduct > 0) {
+				const rawCost = unbatchedDeduct * safeFallbackUnitCost;
+				allocations.push({
+					batchId: null,
+					quantity: unbatchedDeduct,
+					unitCost: safeFallbackUnitCost,
+					totalCost: Math.round(rawCost * 100) / 100
+				});
+				totalDiscarded = Math.round((totalDiscarded + unbatchedDeduct) * 10000) / 10000;
+				rawTotalLossCost += rawCost;
+			}
+		}
+	}
+
+	const newCurrentStock = reconcileStockWithBatches(
+		input.currentStock,
+		prevBatches,
+		updated,
+		-totalDiscarded
+	);
+
+	let newReferenceCost = input.referenceCost;
+	if (input.itemType === 'raw_material') {
+		const safePurchaseQty = input.purchaseQuantity > 0 ? input.purchaseQuantity : 1;
+		const newUnitCost = calculateWeightedUnitCost(updated, safeFallbackUnitCost, now);
+		newReferenceCost = Math.round(newUnitCost * safePurchaseQty * 10000) / 10000;
+	}
+
+	const totalLossCost = Math.round(rawTotalLossCost * 100) / 100;
+	const weightedUnitCost =
+		totalDiscarded > 0 ? Math.round((rawTotalLossCost / totalDiscarded) * 10000) / 10000 : 0;
+
+	return {
+		batches: updated,
+		newCurrentStock,
+		newReferenceCost,
+		allocations,
+		discardedQuantity: totalDiscarded,
+		totalLossCost,
+		weightedUnitCost
 	};
 }
 

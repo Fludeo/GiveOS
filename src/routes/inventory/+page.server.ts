@@ -9,6 +9,7 @@ import { saveRecipeOperationalCostsSchema } from '#lib/schemas/recipe-operationa
 import { createItemSchema, updateItemSchema } from '#lib/schemas/item.schema';
 import { createSalesProductSchema, updateSalesProductSchema } from '#lib/schemas/sales-product.schema';
 import { addStockBatchSchema } from '#lib/schemas/stock-batch.schema';
+import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/features/orders/domain/order.entity';
 import * as inventoryActions from './_actions';
 
 export const load: PageServerLoad = async ({ url, locals }) => {
@@ -23,11 +24,14 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	);
 
 	const { itemService, recipeService, orderService } = getServices();
+	const timeZone = activeBusiness.settings?.timezone || DEFAULT_BUSINESS_TIMEZONE;
 
-	const [items, recipeSummaries, salesProducts] = await Promise.all([
+	const [items, recipeSummaries, salesProducts, stockLosses, lossMetrics] = await Promise.all([
 		itemService.listItems(activeBusiness.id),
 		recipeService.getAllRecipeSummaries(activeBusiness.id),
-		orderService.listSalesProducts(activeBusiness.id)
+		orderService.listSalesProducts(activeBusiness.id),
+		itemService.listStockLosses(activeBusiness.id, { limit: 200 }),
+		itemService.getLossMetricsByPeriod(activeBusiness.id, timeZone)
 	]);
 
 	const selectedParam = url.searchParams.get('item');
@@ -70,6 +74,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		recipeSummaries,
 		selectedRecipeTree,
 		salesProducts,
+		stockLosses,
+		monthlyLossSummary: lossMetrics.currentMonthSummary,
 		initialTab,
 		restockItemId: url.searchParams.get('restock'),
 		addRecipeLineForm,

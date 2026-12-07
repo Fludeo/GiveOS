@@ -11,12 +11,21 @@ export async function cancelOrderAction({ request, locals, url }: RequestEvent) 
 
 	const { orderService } = getServices();
 	const orderId = String(formData.get('orderId') ?? '');
+	const rawDiscard = String(formData.get('discardProducedStock') ?? '')
+		.trim()
+		.toLowerCase();
+	const discardProducedStock = rawDiscard === 'true' || rawDiscard === 'on';
 
 	try {
-		const updated = await orderService.cancelOrder(activeBusiness.id, orderId);
+		const updated = await orderService.cancelOrder(activeBusiness.id, orderId, {
+			discardProducedStock,
+			recordedByUserId: locals.user.id
+		});
 		return {
 			success: true,
-			message: `Orden ${updated.orderNumber} cancelada.`
+			message: discardProducedStock
+				? `Orden ${updated.orderNumber} cancelada y productos elaborados registrados como merma.`
+				: `Orden ${updated.orderNumber} cancelada.`
 		};
 	} catch (e) {
 		return fail(400, {

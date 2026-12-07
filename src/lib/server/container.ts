@@ -54,12 +54,19 @@ export function getServices() {
 	}
 	const authRepository = new BetterAuthRepository(globalForServices._betterAuth);
 
-	const itemService = new ItemService(itemRepository);
 	const recipeService = new RecipeService(
 		recipeRepository,
 		itemRepository,
 		stockLossRepository,
 		businessRepository
+	);
+	const itemService = new ItemService(
+		itemRepository,
+		stockLossRepository,
+		async (businessId, itemId) => {
+			const tree = await recipeService.getRecipeTree(businessId, itemId);
+			return tree?.estimatedUnitCost ?? 0;
+		}
 	);
 	const authService = new AuthService(authRepository);
 	const businessService = new BusinessService(businessRepository);

@@ -2,7 +2,10 @@ import { redirect } from '@sveltejs/kit';
 import { superValidate } from 'sveltekit-superforms';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import type { Actions, PageServerLoad } from './$types';
-import type { ForecastHorizon } from '#lib/features/orders/domain/order.entity';
+import {
+	DEFAULT_BUSINESS_TIMEZONE,
+	type ForecastHorizon
+} from '#lib/features/orders/domain/order.entity';
 import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import { createOrderSchema, updatePaymentSchema } from '#lib/schemas/order.schema';
@@ -40,13 +43,17 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		? (horizonParam as ForecastHorizon)
 		: 'all';
 
-	const [items, orders, salesProducts, preorderForecast, recipeSummaries] = await Promise.all([
-		itemService.listItems(activeBusiness.id),
-		orderService.listOrders(activeBusiness.id),
-		orderService.listSalesProducts(activeBusiness.id),
-		orderService.getPreorderForecast(activeBusiness.id, preserveDisplayStock, forecastHorizon),
-		recipeService.getAllRecipeSummaries(activeBusiness.id)
-	]);
+	const timeZone = activeBusiness.settings?.timezone || DEFAULT_BUSINESS_TIMEZONE;
+
+	const [items, orders, salesProducts, preorderForecast, recipeSummaries, lossMetrics] =
+		await Promise.all([
+			itemService.listItems(activeBusiness.id),
+			orderService.listOrders(activeBusiness.id),
+			orderService.listSalesProducts(activeBusiness.id),
+			orderService.getPreorderForecast(activeBusiness.id, preserveDisplayStock, forecastHorizon),
+			recipeService.getAllRecipeSummaries(activeBusiness.id),
+			itemService.getLossMetricsByPeriod(activeBusiness.id, timeZone)
+		]);
 
 	const requestedTab = url.searchParams.get('tab');
 	const initialTab: 'orders' | 'forecast' | 'loop' =
@@ -77,6 +84,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		allSalesProducts: salesProducts,
 		preorderForecast,
 		recipeSummaries,
+		monthlyLossesByPeriod: lossMetrics.monthlyLossesByPeriod,
+		totalAllTimeLosses: lossMetrics.totalAllTimeLosses,
 		preserveDisplayStock,
 		forecastHorizon,
 		initialTab,

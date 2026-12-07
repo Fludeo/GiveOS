@@ -856,7 +856,14 @@ export class OrderService {
 		});
 	}
 
-	async cancelOrder(businessId: string, orderId: string): Promise<OrderWithItems> {
+	async cancelOrder(
+		businessId: string,
+		orderId: string,
+		options?: {
+			discardProducedStock?: boolean;
+			recordedByUserId?: string | null;
+		}
+	): Promise<OrderWithItems> {
 		return runInTransaction(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
 		if (!order) {
@@ -867,34 +874,211 @@ export class OrderService {
 		}
 
 		const wasConfirmed = order.status !== 'unconfirmed';
+		const discardProducedStock = Boolean(options?.discardProducedStock);
 		const now = new Date();
 
-		// Pre-cargar y bloquear todos los componentes de las líneas a restituir en orden determinístico (ORDER BY id ASC)
-		const restorableLines = wasConfirmed
+		// Pre-cargar y bloquear todos los componentes de las líneas a restituir o descartar en orden determinístico (ORDER BY id ASC)
+		const affectedLines = wasConfirmed
 			? order.items.filter((l) => l.status === 'delivered' || l.status === 'ready')
 			: [];
-		const allRestorableProductIds = Array.from(new Set(restorableLines.map((l) => l.salesProductId)));
-		const allRestorableComponents =
-			allRestorableProductIds.length > 0
-				? await this.orderRepo.findSalesProductItemsByProductIds(allRestorableProductIds)
+		const allAffectedProductIds = Array.from(new Set(affectedLines.map((l) => l.salesProductId)));
+		const allAffectedComponents =
+			allAffectedProductIds.length > 0
+				? await this.orderRepo.findSalesProductItemsByProductIds(allAffectedProductIds)
 				: [];
-		const componentsByProductId = new Map<string, typeof allRestorableComponents>();
-		for (const comp of allRestorableComponents) {
+		const componentsByProductId = new Map<string, typeof allAffectedComponents>();
+		for (const comp of allAffectedComponents) {
 			const list = componentsByProductId.get(comp.salesProductId) ?? [];
 			list.push(comp);
 			componentsByProductId.set(comp.salesProductId, list);
 		}
 		const lockedItems =
-			allRestorableComponents.length > 0
+			allAffectedComponents.length > 0
 				? await this.itemRepo.findByIdsForUpdate(
-						allRestorableComponents.map((c) => c.itemId),
+						allAffectedComponents.map((c) => c.itemId),
 						businessId
 					)
 				: [];
 		const lockedItemsMap = new Map<string, Item>(lockedItems.map((i) => [i.id, i]));
 
+		let cachedRecipeSummaries: Awaited<
+			ReturnType<RecipeService['getAllRecipeSummaries']>
+		> | null = null;
+		const getRecipeSummaries = async () => {
+			if (!cachedRecipeSummaries) {
+				cachedRecipeSummaries = await this.recipeService.getAllRecipeSummaries(businessId);
+			}
+			return cachedRecipeSummaries;
+		};
+
 		for (const line of order.items) {
-			if (wasConfirmed && (line.status === 'delivered' || line.status === 'ready')) {
+			if (wasConfirmed && line.status === 'ready' && discardProducedStock) {
+				// En lugar de devolver productos terminados al stock, registramos la merma por cancelación
+				if (this.stockLossRepo) {
+					const productComponents = componentsByProductId.get(line.salesProductId) ?? [];
+					const lineTargetTotalCost =
+						line.unitCost !== undefined && line.unitCost > 0
+							? Math.round(line.unitCost * line.quantity * 100) / 100
+							: 0;
+					const cancellationNotes = `Cancelación de orden ${order.orderNumber} (${line.productName})`;
+
+					if (productComponents.length === 0) {
+						const unitCost =
+							line.quantity > 0
+								? Math.round((lineTargetTotalCost / line.quantity) * 10000) / 10000
+								: 0;
+						await this.stockLossRepo.create({
+							businessId,
+							itemId: null,
+							itemCodeSnapshot: order.orderNumber,
+							itemNameSnapshot: line.productName,
+							itemTypeSnapshot: 'prepared',
+							baseUnitSnapshot: 'unit',
+							batchId: null,
+							batchAllocations: [
+								{
+									batchId: null,
+									quantity: roundStockQty(line.quantity),
+									unitCost,
+									totalCost: lineTargetTotalCost
+								}
+							],
+							quantity: roundStockQty(line.quantity),
+							unitCost,
+							totalLossCost: lineTargetTotalCost,
+							reason: 'leftover',
+							source: 'order_cancellation',
+							referenceOrderId: orderId,
+							notes: cancellationNotes,
+							recordedByUserId: options?.recordedByUserId ?? null,
+							occurredAt: now
+						});
+					} else if (productComponents.length === 1) {
+						const comp = productComponents[0];
+						const lossQty = roundStockQty(line.quantity * comp.quantity);
+						if (lossQty > 0) {
+							const targetItem =
+								lockedItemsMap.get(comp.itemId) ??
+								(await this.itemRepo.findById(comp.itemId, businessId));
+							let totalLossCost = lineTargetTotalCost;
+							let unitCost =
+								totalLossCost > 0 ? Math.round((totalLossCost / lossQty) * 10000) / 10000 : 0;
+
+							if (totalLossCost <= 0 && targetItem) {
+								const estimatedUnitCost =
+									targetItem.type === 'prepared'
+										? ((await getRecipeSummaries())[targetItem.id]?.estimatedUnitCost ?? 0)
+										: getDirectUnitCost(targetItem);
+								unitCost = Math.round(Math.max(0, estimatedUnitCost) * 10000) / 10000;
+								totalLossCost = Math.round(lossQty * unitCost * 100) / 100;
+							}
+
+							await this.stockLossRepo.create({
+								businessId,
+								itemId: targetItem?.id ?? null,
+								itemCodeSnapshot: targetItem?.code ?? order.orderNumber,
+								itemNameSnapshot: targetItem?.name ?? line.productName,
+								itemTypeSnapshot: targetItem?.type ?? 'prepared',
+								baseUnitSnapshot: targetItem?.baseUnit ?? 'unit',
+								batchId: null,
+								batchAllocations: [
+									{
+										batchId: null,
+										quantity: lossQty,
+										unitCost,
+										totalCost: totalLossCost
+									}
+								],
+								quantity: lossQty,
+								unitCost,
+								totalLossCost,
+								reason: 'leftover',
+								source: 'order_cancellation',
+								referenceOrderId: orderId,
+								notes: cancellationNotes,
+								recordedByUserId: options?.recordedByUserId ?? null,
+								occurredAt: now
+							});
+						}
+					} else {
+						const summaries = await getRecipeSummaries();
+						const resolvedEntries: Array<{
+							targetItem: Item | null;
+							lossQty: number;
+							estimatedTotalCost: number;
+						}> = [];
+
+						for (const comp of productComponents) {
+							const lossQty = roundStockQty(line.quantity * comp.quantity);
+							if (lossQty <= 0) continue;
+							const targetItem =
+								lockedItemsMap.get(comp.itemId) ??
+								(await this.itemRepo.findById(comp.itemId, businessId));
+							const estimatedUnitCost = targetItem
+								? targetItem.type === 'prepared'
+									? (summaries[targetItem.id]?.estimatedUnitCost ?? 0)
+									: getDirectUnitCost(targetItem)
+								: 0;
+							resolvedEntries.push({
+								targetItem,
+								lossQty,
+								estimatedTotalCost: Math.max(0, estimatedUnitCost) * lossQty
+							});
+						}
+
+						const estimatedSum = resolvedEntries.reduce(
+							(acc, e) => acc + e.estimatedTotalCost,
+							0
+						);
+
+						for (const entry of resolvedEntries) {
+							let totalLossCost = Math.round(entry.estimatedTotalCost * 100) / 100;
+							if (lineTargetTotalCost > 0) {
+								if (estimatedSum > 0) {
+									totalLossCost =
+										Math.round(
+											((entry.estimatedTotalCost / estimatedSum) * lineTargetTotalCost) * 100
+										) / 100;
+								} else if (resolvedEntries.length > 0) {
+									totalLossCost =
+										Math.round((lineTargetTotalCost / resolvedEntries.length) * 100) / 100;
+								}
+							}
+							const unitCost =
+								entry.lossQty > 0
+									? Math.round((totalLossCost / entry.lossQty) * 10000) / 10000
+									: 0;
+
+							await this.stockLossRepo.create({
+								businessId,
+								itemId: entry.targetItem?.id ?? null,
+								itemCodeSnapshot: entry.targetItem?.code ?? order.orderNumber,
+								itemNameSnapshot: entry.targetItem?.name ?? line.productName,
+								itemTypeSnapshot: entry.targetItem?.type ?? 'prepared',
+								baseUnitSnapshot: entry.targetItem?.baseUnit ?? 'unit',
+								batchId: null,
+								batchAllocations: [
+									{
+										batchId: null,
+										quantity: entry.lossQty,
+										unitCost,
+										totalCost: totalLossCost
+									}
+								],
+								quantity: entry.lossQty,
+								unitCost,
+								totalLossCost,
+								reason: 'leftover',
+								source: 'order_cancellation',
+								referenceOrderId: orderId,
+								notes: cancellationNotes,
+								recordedByUserId: options?.recordedByUserId ?? null,
+								occurredAt: now
+							});
+						}
+					}
+				}
+			} else if (wasConfirmed && (line.status === 'delivered' || line.status === 'ready')) {
 				const productComponents = componentsByProductId.get(line.salesProductId) ?? [];
 				for (const comp of productComponents) {
 					const restoreQty = roundStockQty(line.quantity * comp.quantity);

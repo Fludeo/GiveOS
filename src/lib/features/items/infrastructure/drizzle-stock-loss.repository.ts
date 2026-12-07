@@ -3,10 +3,9 @@ import { getActiveDb, type AppDb } from '#lib/server/db/index';
 import * as schema from '#lib/server/db/schema';
 import type {
 	CreateStockLossInput,
-	StockLoss,
-	StockLossReason
+	StockLoss
 } from '../domain/stock-loss.entity';
-import type { IStockLossRepository } from '../domain/stock-loss.repository';
+import type { IStockLossRepository, StockLossQueryOptions } from '../domain/stock-loss.repository';
 
 export class DrizzleStockLossRepository implements IStockLossRepository {
 	constructor(private readonly rootDb: AppDb) {}
@@ -88,32 +87,32 @@ export class DrizzleStockLossRepository implements IStockLossRepository {
 
 	async findByBusiness(
 		businessId: string,
-		filter?: {
-			itemId?: string;
-			reason?: StockLossReason;
-			from?: Date;
-			to?: Date;
-		}
+		options?: StockLossQueryOptions
 	): Promise<StockLoss[]> {
 		const conditions = [eq(schema.stockLosses.businessId, businessId)];
-		if (filter?.itemId) {
-			conditions.push(eq(schema.stockLosses.itemId, filter.itemId));
+		if (options?.itemId) {
+			conditions.push(eq(schema.stockLosses.itemId, options.itemId));
 		}
-		if (filter?.reason) {
-			conditions.push(eq(schema.stockLosses.reason, filter.reason));
+		if (options?.reason) {
+			conditions.push(eq(schema.stockLosses.reason, options.reason));
 		}
-		if (filter?.from) {
-			conditions.push(gte(schema.stockLosses.occurredAt, filter.from));
+		if (options?.from) {
+			conditions.push(gte(schema.stockLosses.occurredAt, options.from));
 		}
-		if (filter?.to) {
-			conditions.push(lte(schema.stockLosses.occurredAt, filter.to));
+		if (options?.to) {
+			conditions.push(lte(schema.stockLosses.occurredAt, options.to));
 		}
 
-		const rows = await this.db
+		const baseQuery = this.db
 			.select()
 			.from(schema.stockLosses)
 			.where(and(...conditions))
 			.orderBy(desc(schema.stockLosses.occurredAt), desc(schema.stockLosses.createdAt));
+
+		const rows =
+			typeof options?.limit === 'number' && options.limit > 0
+				? await baseQuery.limit(options.limit)
+				: await baseQuery;
 
 		return rows.map((row) => this.mapRow(row));
 	}
@@ -123,6 +122,24 @@ export class DrizzleStockLossRepository implements IStockLossRepository {
 			.select()
 			.from(schema.stockLosses)
 			.where(and(eq(schema.stockLosses.id, id), eq(schema.stockLosses.businessId, businessId)))
+			.limit(1);
+
+		return row ? this.mapRow(row) : null;
+	}
+
+	async findByIdempotencyKey(
+		businessId: string,
+		idempotencyKey: string
+	): Promise<StockLoss | null> {
+		const [row] = await this.db
+			.select()
+			.from(schema.stockLosses)
+			.where(
+				and(
+					eq(schema.stockLosses.businessId, businessId),
+					eq(schema.stockLosses.idempotencyKey, idempotencyKey)
+				)
+			)
 			.limit(1);
 
 		return row ? this.mapRow(row) : null;

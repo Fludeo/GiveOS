@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	applyBatchDiscard,
 	applyStockConsumption,
 	applyStockRestoration,
 	computeBatchExpiresAt,
@@ -282,5 +283,200 @@ describe('Batch consumption, restoration, and rounding reconciliation', () => {
 				now
 			)
 		).toBe(3);
+	});
+});
+
+describe('applyBatchDiscard', () => {
+	const now = new Date('2026-03-15T15:00:00.000Z');
+
+	it('applies specific-batch partial and full discard with status, closedAt, and micro-residual snap', () => {
+		const batches: ItemStockBatch[] = [
+			{
+				id: 'b-1',
+				createdAt: '2026-03-14T10:00:00.000Z',
+				initialQuantity: 10,
+				remainingQuantity: 10,
+				totalCost: 200,
+				unitCost: 20,
+				status: 'active',
+				discardedQuantity: 0,
+				closedAt: null
+			},
+			{
+				id: 'b-2',
+				createdAt: '2026-03-15T10:00:00.000Z',
+				initialQuantity: 5,
+				remainingQuantity: 5,
+				totalCost: 150,
+				unitCost: 30,
+				status: 'active',
+				discardedQuantity: 0,
+				closedAt: null
+			}
+		];
+
+		// Partial discard of 4 from b-1
+		const partial = applyBatchDiscard({
+			batches,
+			currentStock: 15,
+			quantity: 4,
+			batchId: 'b-1',
+			reason: 'damaged',
+			fallbackUnitCost: 12,
+			itemType: 'raw_material',
+			referenceCost: 2333.33,
+			purchaseQuantity: 100,
+			now
+		});
+
+		const b1Partial = partial.batches.find((b) => b.id === 'b-1')!;
+		expect(b1Partial.remainingQuantity).toBe(6);
+		expect(b1Partial.discardedQuantity).toBe(4);
+		expect(b1Partial.status).toBe('active');
+		expect(b1Partial.closedAt).toBeNull();
+		expect(partial.newCurrentStock).toBe(11);
+		expect(partial.totalLossCost).toBe(80);
+		expect(partial.allocations).toEqual([
+			{ batchId: 'b-1', quantity: 4, unitCost: 20, totalCost: 80 }
+		]);
+		// Weighted unit cost of remaining active batches: (6*20 + 5*30) / 11 = 270/11 = 24.54545... -> * 100 = 2454.5455
+		expect(partial.newReferenceCost).toBeCloseTo(2454.5455, 3);
+
+		// Full discard of remaining ~6 with micro-residual (5.9996 leaves 0.0004 <= 0.0005 -> snaps to 0)
+		const full = applyBatchDiscard({
+			batches: partial.batches,
+			currentStock: partial.newCurrentStock,
+			quantity: 5.9996,
+			batchId: 'b-1',
+			reason: 'expired',
+			fallbackUnitCost: 12,
+			itemType: 'raw_material',
+			referenceCost: partial.newReferenceCost,
+			purchaseQuantity: 100,
+			now
+		});
+
+		const b1Full = full.batches.find((b) => b.id === 'b-1')!;
+		expect(b1Full.remainingQuantity).toBe(0);
+		expect(b1Full.discardedQuantity).toBe(10);
+		expect(b1Full.status).toBe('expired');
+		expect(b1Full.closedAt).toBe(now.toISOString());
+		expect(full.newCurrentStock).toBe(5);
+		expect(full.totalLossCost).toBe(120);
+		// Only b-2 remains at unitCost 30 -> referenceCost = 30 * 100 = 3000
+		expect(full.newReferenceCost).toBe(3000);
+	});
+
+	it('discards item-level in FEFO/FIFO order (earliest expiresAt first, null last, createdAt tiebreak)', () => {
+		const batches: ItemStockBatch[] = [
+			{
+				id: 'no-exp-newer',
+				createdAt: '2026-03-15T12:00:00.000Z',
+				initialQuantity: 4,
+				remainingQuantity: 4,
+				totalCost: 160,
+				unitCost: 40,
+				expiresAt: null,
+				status: 'active'
+			},
+			{
+				id: 'no-exp-older',
+				createdAt: '2026-03-14T12:00:00.000Z',
+				initialQuantity: 3,
+				remainingQuantity: 3,
+				totalCost: 90,
+				unitCost: 30,
+				expiresAt: null,
+				status: 'active'
+			},
+			{
+				id: 'exp-later',
+				createdAt: '2026-03-15T08:00:00.000Z',
+				initialQuantity: 2,
+				remainingQuantity: 2,
+				totalCost: 40,
+				unitCost: 20,
+				expiresAt: '2026-03-17T10:00:00.000Z',
+				status: 'active'
+			},
+			{
+				id: 'exp-sooner',
+				createdAt: '2026-03-15T09:00:00.000Z',
+				initialQuantity: 2,
+				remainingQuantity: 2,
+				totalCost: 20,
+				unitCost: 10,
+				expiresAt: '2026-03-16T10:00:00.000Z',
+				status: 'active'
+			}
+		];
+
+		// Discard 6 -> 2 from exp-sooner (@10), 2 from exp-later (@20), 2 from no-exp-older (@30)
+		const res = applyBatchDiscard({
+			batches,
+			currentStock: 11,
+			quantity: 6,
+			batchId: null,
+			reason: 'leftover',
+			fallbackUnitCost: 5,
+			itemType: 'prepared',
+			referenceCost: 999,
+			purchaseQuantity: 1,
+			now
+		});
+
+		expect(res.allocations).toEqual([
+			{ batchId: 'exp-sooner', quantity: 2, unitCost: 10, totalCost: 20 },
+			{ batchId: 'exp-later', quantity: 2, unitCost: 20, totalCost: 40 },
+			{ batchId: 'no-exp-older', quantity: 2, unitCost: 30, totalCost: 60 }
+		]);
+		expect(res.totalLossCost).toBe(120);
+		expect(res.weightedUnitCost).toBe(20);
+		expect(res.newCurrentStock).toBe(5);
+		expect(res.batches.find((b) => b.id === 'exp-sooner')?.status).toBe('discarded');
+		expect(res.batches.find((b) => b.id === 'exp-later')?.status).toBe('discarded');
+		expect(res.batches.find((b) => b.id === 'no-exp-older')?.remainingQuantity).toBe(1);
+		expect(res.batches.find((b) => b.id === 'no-exp-older')?.status).toBe('active');
+		// Prepared item referenceCost MUST NOT be overwritten
+		expect(res.newReferenceCost).toBe(999);
+	});
+
+	it('allocates unbatched legacy remainder and falls back to fallbackUnitCost for zero-cost batches', () => {
+		const batches: ItemStockBatch[] = [
+			{
+				id: 'zero-cost-batch',
+				createdAt: '2026-03-15T08:00:00.000Z',
+				initialQuantity: 3,
+				remainingQuantity: 3,
+				totalCost: 0,
+				unitCost: 0,
+				status: 'active'
+			}
+		];
+
+		// currentStock is 8 (3 batched + 5 unbatched legacy), discard 5
+		const res = applyBatchDiscard({
+			batches,
+			currentStock: 8,
+			quantity: 5,
+			batchId: null,
+			reason: 'quality',
+			fallbackUnitCost: 25,
+			itemType: 'prepared',
+			referenceCost: 0,
+			purchaseQuantity: 1,
+			now
+		});
+
+		expect(res.allocations).toEqual([
+			{ batchId: 'zero-cost-batch', quantity: 3, unitCost: 25, totalCost: 75 },
+			{ batchId: null, quantity: 2, unitCost: 25, totalCost: 50 }
+		]);
+		expect(res.discardedQuantity).toBe(5);
+		expect(res.totalLossCost).toBe(125);
+		expect(res.newCurrentStock).toBe(3);
+		expect(res.batches[0].remainingQuantity).toBe(0);
+		expect(res.batches[0].discardedQuantity).toBe(3);
+		expect(res.batches[0].status).toBe('discarded');
 	});
 });

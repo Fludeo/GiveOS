@@ -409,4 +409,170 @@ describe('OrderService Phase 1 fixes', () => {
 		const milkLine = forecast.rawMaterialForecast.find((r) => r.itemId === rawMilk.id);
 		expect(milkLine?.requiredQuantity).toBe(1000); // 2 batches * 500 ml
 	});
+
+	it('cancelOrder with discardProducedStock: true books order_cancellation loss without returning ready stock', async () => {
+		const customCake = makeItem({
+			id: 'cake-custom',
+			name: 'Torta Personalizada',
+			type: 'prepared',
+			baseUnit: 'unit',
+			yieldQuantity: 1,
+			currentStock: 0,
+			batches: []
+		});
+		const itemsMap = new Map<string, Item>([[customCake.id, structuredClone(customCake)]]);
+		const losses: StockLoss[] = [];
+
+		const itemRepo: IItemRepository = {
+			async findAllByBusiness() {
+				return Array.from(itemsMap.values()).map((i) => structuredClone(i));
+			},
+			async findById(id) {
+				const found = itemsMap.get(id);
+				return found ? structuredClone(found) : null;
+			},
+			async findByIdsForUpdate(ids) {
+				return Array.from(new Set(ids))
+					.sort()
+					.map((id) => itemsMap.get(id))
+					.filter((i): i is Item => Boolean(i))
+					.map((i) => structuredClone(i));
+			},
+			async findByCode() {
+				return null;
+			},
+			async create() {
+				throw new Error('not used');
+			},
+			async update(id, _biz, input: UpdateItemInput) {
+				const existing = itemsMap.get(id);
+				if (!existing) return null;
+				const updated = { ...existing, ...input };
+				itemsMap.set(id, updated);
+				return structuredClone(updated);
+			},
+			async delete() {
+				return false;
+			}
+		};
+
+		const stockLossRepo: IStockLossRepository = {
+			async create(input: CreateStockLossInput) {
+				const row: StockLoss = {
+					id: `loss-${losses.length + 1}`,
+					businessId: input.businessId,
+					itemId: input.itemId ?? null,
+					itemCodeSnapshot: input.itemCodeSnapshot,
+					itemNameSnapshot: input.itemNameSnapshot,
+					itemTypeSnapshot: input.itemTypeSnapshot,
+					baseUnitSnapshot: input.baseUnitSnapshot,
+					batchId: input.batchId ?? null,
+					batchAllocations: input.batchAllocations ?? [],
+					quantity: input.quantity,
+					unitCost: input.unitCost,
+					totalLossCost: input.totalLossCost,
+					reason: input.reason,
+					source: input.source ?? 'manual',
+					idempotencyKey: input.idempotencyKey ?? null,
+					referenceOrderId: input.referenceOrderId ?? null,
+					notes: input.notes ?? null,
+					recordedByUserId: input.recordedByUserId ?? null,
+					occurredAt: input.occurredAt ?? new Date(),
+					createdAt: new Date()
+				};
+				losses.push(row);
+				return row;
+			},
+			async createIfNotExists(input) {
+				return this.create(input);
+			},
+			async findByBusiness() {
+				return losses;
+			},
+			async findById() {
+				return null;
+			}
+		};
+
+		let storedOrder: OrderWithItems = {
+			id: 'ord-cancel-1',
+			businessId: 'biz-1',
+			orderNumber: 'ORD-0042',
+			customerName: 'María',
+			status: 'pending',
+			paymentStatus: 'partially_paid',
+			totalAmount: 10000,
+			paidAmount: 5000,
+			deliveryDate: new Date('2026-03-20T18:00:00.000Z'),
+			notes: null,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+			items: [
+				{
+					id: 'oi-ready-1',
+					orderId: 'ord-cancel-1',
+					salesProductId: 'sp-custom',
+					productName: 'Torta Cumpleaños María',
+					quantity: 2,
+					unitPrice: 5000,
+					unitCost: 1850,
+					fulfillmentType: 'preorder',
+					status: 'ready',
+					notes: null
+				}
+			]
+		};
+
+		const orderRepo = {
+			async findOrderById() {
+				return structuredClone(storedOrder);
+			},
+			async findSalesProductItemsByProductIds(): Promise<SalesProductItemRow[]> {
+				return [
+					{ id: 'spi-c1', salesProductId: 'sp-custom', itemId: customCake.id, quantity: 1 }
+				];
+			},
+			async updateOrderItemStatus(itemId: string, status: any) {
+				storedOrder = {
+					...storedOrder,
+					items: storedOrder.items.map((i) => (i.id === itemId ? { ...i, status } : i))
+				};
+			},
+			async updateOrder(_orderId: string, _biz: string, patch: any) {
+				storedOrder = { ...storedOrder, ...patch };
+				return storedOrder;
+			}
+		} as unknown as IOrderRepository;
+
+		const recipeRepo = {
+			async findAllLinesByBusiness() {
+				return [];
+			}
+		} as unknown as IRecipeRepository;
+
+		const recipeService = new RecipeService(recipeRepo, itemRepo, stockLossRepo);
+		const orderService = new OrderService(orderRepo, itemRepo, recipeService, stockLossRepo);
+
+		const cancelled = await orderService.cancelOrder('biz-1', 'ord-cancel-1', {
+			discardProducedStock: true,
+			recordedByUserId: 'user-1'
+		});
+
+		expect(cancelled.status).toBe('cancelled');
+		expect(cancelled.items[0].status).toBe('cancelled');
+		// Stock MUST NOT be inflated back to 2
+		expect(itemsMap.get(customCake.id)?.currentStock).toBe(0);
+		// Stock loss booked with source: 'order_cancellation', reason: 'leftover', referenceOrderId
+		expect(losses).toHaveLength(1);
+		expect(losses[0]).toMatchObject({
+			itemId: customCake.id,
+			quantity: 2,
+			unitCost: 1850,
+			totalLossCost: 3700,
+			reason: 'leftover',
+			source: 'order_cancellation',
+			referenceOrderId: 'ord-cancel-1',
+			recordedByUserId: 'user-1'
+		});
+	});
 });
