@@ -7,7 +7,8 @@
 		PreorderForecastLine
 	} from '#lib/features/orders/domain/order.entity';
 	import { toast } from '#lib/components/ui/toast';
-	import type { ItemType } from '#lib/features/items/domain/item.entity';
+	import type { ItemType, ShelfLifePolicy } from '#lib/features/items/domain/item.entity';
+	import { convertQuantity, formatShelfLifeLabel } from '#lib/features/items/domain/item.entity';
 	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
 	import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '#lib/components/ui/card';
 	import { Badge } from '#lib/components/ui/badge';
@@ -32,7 +33,6 @@
 	import GraphHub from '@lucide/svelte/icons/graph-hub';
 	import Store from '@lucide/svelte/icons/store';
 	import Shield from '@lucide/svelte/icons/shield';
-	import { convertQuantity } from '#lib/features/items/domain/item.entity';
 	import type { RecipeTreeNode } from '#lib/features/recipes/domain/recipe.entity';
 
 	interface Props {
@@ -149,7 +149,9 @@
 		deficitQuantity: number;
 		isShortage: boolean;
 		isBelowMinStock?: boolean;
-		isMakeToOrder?: boolean;
+		shelfLifePolicy?: ShelfLifePolicy;
+		shelfLifeValue?: number | null;
+		isImmediate?: boolean;
 		subIngredients?: SubIngredientBreakdown[];
 		prepTimeMinutes?: number;
 		passiveTimeMinutes?: number;
@@ -179,11 +181,12 @@
 					: projBalance < 0
 						? Math.abs(projBalance)
 						: 0;
-			const shortage = defQty > 0;
+			const shortage = Boolean(sub.isShortage);
+			const isImmediate = sub.shelfLifePolicy === 'immediate';
 
-			// Si es a demanda, precalculamos el desglose de sus insumos
+			// Si es de uso inmediato, precalculamos el desglose de sus insumos
 			let subIngredients: SubIngredientBreakdown[] | undefined;
-			if (sub.isMakeToOrder && req > 0) {
+			if (isImmediate && req > 0) {
 				const summary = recipeSummaries[sub.itemId];
 				const nodes = summary?.nodes ?? [];
 				const yieldQty = sub.yieldQuantity && sub.yieldQuantity > 0 ? sub.yieldQuantity : 1;
@@ -222,7 +225,9 @@
 				deficitQuantity: defQty,
 				isShortage: shortage,
 				isBelowMinStock: sub.isBelowMinStock,
-				isMakeToOrder: sub.isMakeToOrder,
+				shelfLifePolicy: sub.shelfLifePolicy,
+				shelfLifeValue: sub.shelfLifeValue,
+				isImmediate,
 				subIngredients,
 				prepTimeMinutes: sub.prepTimeMinutes ?? 0,
 				passiveTimeMinutes: sub.passiveTimeMinutes ?? 0,
@@ -252,7 +257,7 @@
 					: projBalance < 0
 						? Math.abs(projBalance)
 						: 0;
-			const shortage = defQty > 0;
+			const shortage = Boolean(raw.isShortage);
 
 			items.push({
 				id: raw.itemId,
@@ -289,7 +294,8 @@
 					: projBalance < 0
 						? Math.abs(projBalance)
 						: 0;
-			const shortage = defQty > 0;
+			const shortage = Boolean(prod.isShortage);
+			const isImmediate = prod.shelfLifePolicy === 'immediate';
 
 			items.push({
 				id: prod.itemId,
@@ -305,7 +311,9 @@
 				projectedBalance: projBalance,
 				deficitQuantity: defQty,
 				isShortage: shortage,
-				isMakeToOrder: prod.isMakeToOrder,
+				shelfLifePolicy: prod.shelfLifePolicy,
+				shelfLifeValue: prod.shelfLifeValue,
+				isImmediate,
 				prepTimeMinutes: prod.prepTimeMinutes ?? 0,
 				passiveTimeMinutes: prod.passiveTimeMinutes ?? 0,
 				isPrepTimeScalable: prod.isPrepTimeScalable,
@@ -710,18 +718,23 @@
 												Venta
 											</span>
 										{/if}
-										{#if item.isMakeToOrder}
+										{#if item.isImmediate}
 											<span class="rounded border border-secondary/40 bg-secondary/15 px-1.5 py-0.2 text-[10px] font-bold text-secondary">
-												A Demanda
+												{formatShelfLifeLabel(item.shelfLifePolicy ?? 'immediate', item.shelfLifeValue)}
+											</span>
+										{:else if item.shelfLifePolicy && item.shelfLifePolicy !== 'none'}
+											<span class="inline-flex items-center gap-0.5 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.2 text-[10px] font-bold text-amber-700 dark:text-amber-400">
+												<Timer class="size-2.5" />
+												{formatShelfLifeLabel(item.shelfLifePolicy, item.shelfLifeValue)}
 											</span>
 										{/if}
 									</div>
 
 									<!-- Píldora de Estado / Faltante -->
-									{#if item.isMakeToOrder}
+									{#if item.isImmediate}
 										<span class="inline-flex items-center gap-1 rounded-md bg-secondary/15 border border-secondary/30 px-2 py-0.5 font-mono text-[11px] font-bold text-secondary dark:text-secondary-foreground">
 											<Sparkles class="size-3" />
-											Fabricar {formatNum(item.deficitQuantity)} {formatUnit(item.baseUnit)}
+											Al momento {formatNum(item.requiredQuantity)} {formatUnit(item.baseUnit)}
 										</span>
 									{:else if preserveDisplayStock && isFabricable}
 										<span class="inline-flex items-center gap-1 rounded-md bg-red-500/15 border border-red-500/30 px-2 py-0.5 font-mono text-[11px] font-bold text-red-600 dark:text-red-400">
@@ -751,8 +764,8 @@
 							</div>
 
 							<!-- BARRAS VERTICALES COMPARATIVAS (BAR CHART) -->
-							{#if item.isMakeToOrder && item.subIngredients && item.subIngredients.length > 0}
-								<!-- Desglose de Insumos para ítems a Demanda -->
+							{#if item.isImmediate && item.subIngredients && item.subIngredients.length > 0}
+								<!-- Desglose de Insumos para ítems de uso inmediato -->
 								<div class="rounded-lg border border-secondary/30 bg-secondary/5 p-3 space-y-2">
 									<div class="flex items-center justify-between text-[11px] font-bold text-secondary uppercase tracking-wider">
 										<span class="flex items-center gap-1">
@@ -819,7 +832,7 @@
 
 							<!-- Pie: Tiempo de trabajo o estado -->
 							<div class="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-0.5 font-mono">
-								{#if isFabricable && item.isShortage && (item.laborMinutesForDeficit ?? 0) > 0}
+								{#if isFabricable && (item.isShortage || item.isImmediate || preserveDisplayStock) && (item.laborMinutesForDeficit ?? 0) > 0}
 									<div class="inline-flex items-center gap-2">
 										{#if (item.passiveTimeMinutes ?? 0) > 0}
 											<span class="inline-flex items-center gap-0.5 text-secondary font-semibold" title="Mano de obra activa">
@@ -852,7 +865,7 @@
 									</span>
 								{/if}
 
-								{#if isFabricable && !item.isMakeToOrder && businessId}
+								{#if isFabricable && !item.isImmediate && businessId}
 									<form
 										method="POST"
 										action="?/produceForecastItem"
@@ -944,8 +957,8 @@
 
 									<!-- Stock Actual -->
 									<td class="py-3 px-3 align-middle text-right font-mono font-medium whitespace-nowrap">
-										{#if item.isMakeToOrder}
-											<span class="text-muted-foreground/60 italic text-[11px]">A demanda</span>
+										{#if item.isImmediate}
+											<span class="text-secondary/90 italic text-[11px]">Al momento</span>
 										{:else}
 											<span class="text-blue-600 dark:text-blue-400 font-bold">{formatNum(item.currentStock)} {formatUnit(item.baseUnit)}</span>
 										{/if}
@@ -958,7 +971,7 @@
 
 									<!-- Dos Barras Horizontales Comparativas (Stock vs Demanda) o Desglose de Insumos -->
 									<td class="py-3 px-3 align-middle min-w-[200px]">
-										{#if item.isMakeToOrder && item.subIngredients && item.subIngredients.length > 0}
+										{#if item.isImmediate && item.subIngredients && item.subIngredients.length > 0}
 											<div class="space-y-1 font-mono text-[10px]">
 												<div class="flex items-center gap-1 text-[9px] font-bold text-secondary uppercase">
 													<Sparkles class="size-2.5" />
@@ -1010,9 +1023,9 @@
 
 									<!-- Balance -->
 									<td class="py-3 px-3 align-middle text-right font-mono font-bold whitespace-nowrap">
-										{#if item.isMakeToOrder}
+										{#if item.isImmediate}
 											<span class="text-secondary dark:text-secondary-foreground font-semibold text-xs">
-												A demanda ({formatNum(item.deficitQuantity)} {formatUnit(item.baseUnit)})
+												Al momento ({formatNum(item.requiredQuantity)} {formatUnit(item.baseUnit)})
 											</span>
 										{:else if preserveDisplayStock && isFabricable}
 											<span class="text-red-600 dark:text-red-400">
@@ -1033,7 +1046,7 @@
 									<td class="py-3 px-3 align-middle text-right whitespace-nowrap font-mono">
 										{#if isFabricable}
 											<div class="inline-flex items-center justify-end gap-2">
-												{#if item.isShortage}
+												{#if item.isShortage || item.isImmediate || preserveDisplayStock}
 													{#if (item.laborMinutesForDeficit ?? 0) > 0}
 														<span class="inline-flex items-center gap-1 rounded bg-secondary/15 px-2 py-0.5 text-[11px] font-bold text-secondary dark:text-secondary-foreground">
 															<Clock class="size-3" />
@@ -1046,7 +1059,7 @@
 													<span class="text-[11px] text-emerald-600 dark:text-success/90 font-medium">0 min</span>
 												{/if}
 
-												{#if !item.isMakeToOrder && businessId}
+												{#if !item.isImmediate && businessId}
 													<form
 														method="POST"
 														action="?/produceForecastItem"

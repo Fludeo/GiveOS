@@ -1,6 +1,12 @@
 <script lang="ts">
-	import type { Item } from '#lib/features/items/domain/item.entity';
-	import { getDirectUnitCost } from '#lib/features/items/domain/item.entity';
+	import {
+		getDirectUnitCost,
+		getShelfLifePolicy,
+		getShelfLifeValue,
+		isImmediateShelfLife,
+		formatShelfLifeLabel,
+		type Item
+	} from '#lib/features/items/domain/item.entity';
 	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
 	import TablePagination from '#lib/components/ui/pagination/table-pagination.svelte';
 	import { Card, CardHeader, CardContent } from '#lib/components/ui/card';
@@ -18,6 +24,8 @@
 	import List from '@lucide/svelte/icons/list';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Clock from '@lucide/svelte/icons/clock';
+	import Timer from '@lucide/svelte/icons/timer';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import PackagePlus from '@lucide/svelte/icons/package-plus';
 	import BookOpen from '@lucide/svelte/icons/book-open';
 	import Pencil from '@lucide/svelte/icons/pencil';
@@ -77,12 +85,16 @@
 		}
 	});
 
-	const lowStockCount = $derived(
-		items.filter((i) => i.minStock > 0 && i.currentStock <= i.minStock).length
-	);
+	function isLowStockItem(item: Item): boolean {
+		if (isImmediateShelfLife(item)) return false;
+		return item.minStock > 0 && item.currentStock <= item.minStock;
+	}
+
+	const lowStockCount = $derived(items.filter((i) => isLowStockItem(i)).length);
 
 	const totalInventoryValue = $derived(
 		items.reduce((sum, item) => {
+			if (isImmediateShelfLife(item)) return sum;
 			const unitCost = recipeSummaries[item.id]?.estimatedUnitCost ?? getDirectUnitCost(item);
 			return sum + item.currentStock * unitCost;
 		}, 0)
@@ -91,7 +103,7 @@
 	const filteredItems = $derived(
 		items.filter((item) => {
 			if (filterType !== 'all' && item.type !== filterType) return false;
-			if (onlyLowStock && !(item.minStock > 0 && item.currentStock <= item.minStock)) {
+			if (onlyLowStock && !isLowStockItem(item)) {
 				return false;
 			}
 			if (searchQuery.trim()) {
@@ -333,7 +345,10 @@
 				<!-- VISTA DE TARJETAS (Siempre activa en mobile < sm, o en desktop si stockViewMode === 'cards') -->
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 {stockViewMode === 'table' ? 'sm:hidden' : ''}">
 					{#each paginatedItems as item (item.id)}
-						{@const isLow = item.minStock > 0 && item.currentStock <= item.minStock}
+						{@const isImmediate = isImmediateShelfLife(item)}
+						{@const shelfPolicy = item.type === 'prepared' ? getShelfLifePolicy(item) : 'none'}
+						{@const shelfValue = item.type === 'prepared' ? getShelfLifeValue(item) : null}
+						{@const isLow = isLowStockItem(item)}
 						{@const recipeSummary = recipeSummaries[item.id]}
 						{@const latestBatch = item.batches && item.batches.length > 0 ? item.batches[item.batches.length - 1] : null}
 						<div
@@ -346,9 +361,20 @@
 									<span class="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-tight bg-muted text-muted-foreground">
 										{item.code}
 									</span>
-									<div class="flex items-center gap-1.5">
+									<div class="flex flex-wrap items-center justify-end gap-1.5">
 										{#if isLow}
 											<Badge variant="destructive" class="text-[10px] px-1.5 py-0">Reponer</Badge>
+										{/if}
+										{#if shelfPolicy === 'immediate'}
+											<span class="inline-flex items-center gap-1 rounded-full border border-secondary/40 bg-secondary/15 px-2 py-0.5 text-[10px] font-bold text-secondary">
+												<Sparkles class="size-2.5" />
+												<span>{formatShelfLifeLabel(shelfPolicy, shelfValue)}</span>
+											</span>
+										{:else if shelfPolicy !== 'none'}
+											<span class="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400">
+												<Timer class="size-2.5" />
+												<span>{formatShelfLifeLabel(shelfPolicy, shelfValue)}</span>
+											</span>
 										{/if}
 										<ItemTypeBadge type={item.type} short={true} />
 									</div>
@@ -369,33 +395,52 @@
 								</div>
 
 								<!-- HERO: Stock Actual Protagonista Grande -->
-								<div class="mt-3.5 flex items-center justify-between rounded-xl border border-border/70 bg-muted/20 p-3">
-									<div>
-										<span class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
-											Stock Disponible
-										</span>
-										<div class="flex items-baseline gap-1.5 font-mono">
-											<span class="text-2xl sm:text-3xl font-black tracking-tight {isLow ? 'text-destructive' : 'text-foreground'}">
-												{formatQuantity(item.currentStock)}
+								{#if isImmediate}
+									<div class="mt-3.5 flex items-center justify-between rounded-xl border border-secondary/30 bg-secondary/5 p-3">
+										<div>
+											<span class="text-[10px] font-semibold uppercase tracking-wider text-secondary block">
+												Producción al Momento
 											</span>
-											<span class="text-xs font-semibold text-muted-foreground uppercase font-sans">
-												{item.baseUnit === 'unit' ? 'un' : item.baseUnit}
+											<p class="mt-0.5 text-sm font-bold text-foreground">
+												Se produce al momento
+											</p>
+										</div>
+										<div class="text-right">
+											<span class="inline-flex items-center gap-1 rounded-md border border-secondary/30 bg-secondary/10 px-2 py-1 text-[10px] font-semibold text-secondary">
+												<Sparkles class="size-3" />
+												Sin stock físico
 											</span>
 										</div>
 									</div>
+								{:else}
+									<div class="mt-3.5 flex items-center justify-between rounded-xl border border-border/70 bg-muted/20 p-3">
+										<div>
+											<span class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
+												Stock Disponible
+											</span>
+											<div class="flex items-baseline gap-1.5 font-mono">
+												<span class="text-2xl sm:text-3xl font-black tracking-tight {isLow ? 'text-destructive' : 'text-foreground'}">
+													{formatQuantity(item.currentStock)}
+												</span>
+												<span class="text-xs font-semibold text-muted-foreground uppercase font-sans">
+													{item.baseUnit === 'unit' ? 'un' : item.baseUnit}
+												</span>
+											</div>
+										</div>
 
-									<div class="text-right">
-										<div class="flex items-center justify-end gap-1 font-mono text-[11px] {isLow ? 'text-destructive font-bold' : 'text-muted-foreground'}">
-											<AlertTriangle class="size-3.5 {isLow ? 'text-destructive' : 'text-muted-foreground/70'}" />
-											<span>Mín: {formatQuantity(item.minStock)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
+										<div class="text-right">
+											<div class="flex items-center justify-end gap-1 font-mono text-[11px] {isLow ? 'text-destructive font-bold' : 'text-muted-foreground'}">
+												<AlertTriangle class="size-3.5 {isLow ? 'text-destructive' : 'text-muted-foreground/70'}" />
+												<span>Mín: {formatQuantity(item.minStock)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
+											</div>
+											{#if isLow}
+												<span class="text-[10px] text-destructive font-semibold">Stock Crítico</span>
+											{:else}
+												<span class="text-[10px] text-muted-foreground/70">Al día</span>
+											{/if}
 										</div>
-										{#if isLow}
-											<span class="text-[10px] text-destructive font-semibold">Stock Crítico</span>
-										{:else}
-											<span class="text-[10px] text-muted-foreground/70">Al día</span>
-										{/if}
 									</div>
-								</div>
+								{/if}
 
 								<!-- Metadata Secundaria: Costo Unitario y Última Carga -->
 								<div class="mt-2.5 flex items-center justify-between gap-2 px-1 text-xs">
@@ -433,16 +478,30 @@
 							</div>
 
 							<div class="mt-3.5 flex items-center gap-2 border-t border-border/50 pt-3">
-								<Button
-									type="button"
-									variant={isLow ? 'default' : 'secondary'}
-									size="sm"
-									class="h-9 sm:h-8 flex-1 sm:flex-none text-xs font-semibold gap-1.5 cursor-pointer"
-									onclick={() => onOpenAddStock(item)}
-								>
-									<PackagePlus class="size-3.5" />
-									<span>Cargar</span>
-								</Button>
+								{#if isImmediate}
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										disabled
+										class="h-9 sm:h-8 flex-1 sm:flex-none text-xs font-medium gap-1.5 opacity-65"
+										title="Se produce al momento (no requiere carga manual de stock)"
+									>
+										<Sparkles class="size-3.5 text-secondary" />
+										<span>Se produce al momento</span>
+									</Button>
+								{:else}
+									<Button
+										type="button"
+										variant={isLow ? 'default' : 'secondary'}
+										size="sm"
+										class="h-9 sm:h-8 flex-1 sm:flex-none text-xs font-semibold gap-1.5 cursor-pointer"
+										onclick={() => onOpenAddStock(item)}
+									>
+										<PackagePlus class="size-3.5" />
+										<span>Cargar</span>
+									</Button>
+								{/if}
 								{#if item.type === 'prepared'}
 									<Button
 										type="button"
@@ -486,13 +545,15 @@
 							</thead>
 							<tbody class="divide-y divide-border/60">
 								{#each paginatedItems as item (item.id)}
-									{@const isLow = item.minStock > 0 && item.currentStock <= item.minStock}
+									{@const isImmediate = isImmediateShelfLife(item)}
+									{@const shelfPolicy = item.type === 'prepared' ? getShelfLifePolicy(item) : 'none'}
+									{@const shelfValue = item.type === 'prepared' ? getShelfLifeValue(item) : null}
+									{@const isLow = isLowStockItem(item)}
 									{@const recipeSummary = recipeSummaries[item.id]}
 									{@const latestBatch = item.batches && item.batches.length > 0 ? item.batches[item.batches.length - 1] : null}
-									{@const activeBatches = item.batches ? item.batches.filter((b) => b.remainingQuantity > 0) : []}
 									<tr class="transition-colors hover:bg-muted/20">
 										<td class="py-4 pr-4 pl-5 align-middle">
-											<div class="flex items-center gap-2.5">
+											<div class="flex flex-wrap items-center gap-2">
 												<span class="shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-tight bg-muted text-muted-foreground">
 													{item.code}
 												</span>
@@ -506,6 +567,17 @@
 												{#if isLow}
 													<Badge variant="destructive" class="shrink-0 text-[10px]">Reponer</Badge>
 												{/if}
+												{#if shelfPolicy === 'immediate'}
+													<span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-secondary/40 bg-secondary/15 px-2 py-0.5 text-[10px] font-bold text-secondary">
+														<Sparkles class="size-2.5" />
+														<span>{formatShelfLifeLabel(shelfPolicy, shelfValue)}</span>
+													</span>
+												{:else if shelfPolicy !== 'none'}
+													<span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400">
+														<Timer class="size-2.5" />
+														<span>{formatShelfLifeLabel(shelfPolicy, shelfValue)}</span>
+													</span>
+												{/if}
 											</div>
 											{#if item.notes}
 												<p class="mt-1 text-xs text-muted-foreground">{item.notes}</p>
@@ -517,20 +589,29 @@
 										</td>
 
 										<td class="px-4 py-4 align-middle whitespace-nowrap">
-											<div class="space-y-0.5">
-												<p class="font-mono text-xs font-semibold {isLow ? 'text-destructive' : 'text-foreground'}">
-													{formatQuantity(item.currentStock)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit}
-												</p>
-												<div class="flex items-center gap-1 font-mono text-[11px] text-muted-foreground">
-													<AlertTriangle class="size-3 text-muted-foreground/70" />
-													<span>{formatQuantity(item.minStock)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
+											{#if isImmediate}
+												<div class="space-y-0.5">
+													<p class="text-xs font-semibold text-secondary">Se produce al momento</p>
+													<p class="text-[10px] text-muted-foreground">Sin stock físico</p>
 												</div>
-											</div>
+											{:else}
+												<div class="space-y-0.5">
+													<p class="font-mono text-xs font-semibold {isLow ? 'text-destructive' : 'text-foreground'}">
+														{formatQuantity(item.currentStock)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit}
+													</p>
+													<div class="flex items-center gap-1 font-mono text-[11px] text-muted-foreground">
+														<AlertTriangle class="size-3 text-muted-foreground/70" />
+														<span>{formatQuantity(item.minStock)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
+													</div>
+												</div>
+											{/if}
 										</td>
 
 										<td class="px-4 py-4 align-middle whitespace-nowrap">
 											<div class="space-y-0.5 text-xs">
-												{#if latestBatch}
+												{#if isImmediate}
+													<span class="text-muted-foreground/70 italic text-[11px]">No aplica</span>
+												{:else if latestBatch}
 													<div class="flex items-center gap-1.5 text-foreground font-medium">
 														<History class="size-3 text-muted-foreground shrink-0" />
 														<span>{getDaysAgo(latestBatch.createdAt)}</span>
@@ -589,17 +670,31 @@
 														<span>Cargar Stock</span>
 													</Button>
 												{:else}
-													<Button
-														type="button"
-														size="sm"
-														variant="outline"
-														class="h-8 gap-1.5 px-2.5 text-xs"
-														title="Cargar stock elaborado"
-														onclick={() => onOpenAddStock(item)}
-													>
-														<PackagePlus class="size-3.5 text-secondary" />
-														<span>Cargar Stock</span>
-													</Button>
+													{#if isImmediate}
+														<Button
+															type="button"
+															size="sm"
+															variant="outline"
+															disabled
+															class="h-8 gap-1.5 px-2.5 text-xs opacity-65"
+															title="Se produce al momento (no requiere carga manual de stock)"
+														>
+															<Sparkles class="size-3.5 text-secondary" />
+															<span>Al momento</span>
+														</Button>
+													{:else}
+														<Button
+															type="button"
+															size="sm"
+															variant="outline"
+															class="h-8 gap-1.5 px-2.5 text-xs"
+															title="Cargar stock elaborado"
+															onclick={() => onOpenAddStock(item)}
+														>
+															<PackagePlus class="size-3.5 text-secondary" />
+															<span>Cargar Stock</span>
+														</Button>
+													{/if}
 													<Button
 														type="button"
 														size="sm"

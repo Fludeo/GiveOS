@@ -5,6 +5,10 @@
 	import {
 		UNITS_OF_MEASURE,
 		UNIT_LABELS,
+		getShelfLifePolicy,
+		getShelfLifeValue,
+		isImmediateShelfLife,
+		isRecipeDivisible,
 		type Item
 	} from '#lib/features/items/domain/item.entity';
 	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
@@ -50,8 +54,11 @@
 			$form.minStock = item.minStock;
 			$form.prepTimeMinutes = item.prepTimeMinutes ?? 0;
 			$form.passiveTimeMinutes = item.passiveTimeMinutes ?? 0;
-			$form.isPrepTimeScalable = item.isPrepTimeScalable ?? false;
-			$form.notes = item.notes;
+			$form.isPrepTimeScalable =
+				item.type === 'prepared' ? isRecipeDivisible(item) : (item.isPrepTimeScalable ?? false);
+			$form.shelfLifePolicy = getShelfLifePolicy(item);
+			$form.shelfLifeValue = getShelfLifeValue(item);
+			$form.notes = item.notes ?? '';
 		}
 	});
 
@@ -110,6 +117,11 @@
 				<input type="hidden" name="purchaseQuantity" value={$form.purchaseQuantity} />
 				<input type="hidden" name="yieldQuantity" value={$form.yieldQuantity} />
 				<input type="hidden" name="prepTimeMinutes" value={$form.prepTimeMinutes} />
+				<input type="hidden" name="passiveTimeMinutes" value={$form.passiveTimeMinutes} />
+				<input type="hidden" name="isPrepTimeScalable" value={$form.isPrepTimeScalable ? 'true' : ''} />
+				<input type="hidden" name="shelfLifePolicy" value={$form.shelfLifePolicy ?? 'none'} />
+				<input type="hidden" name="shelfLifeValue" value={$form.shelfLifeValue ?? ''} />
+				<input type="hidden" name="notes" value={$form.notes ?? ''} />
 
 				<!-- Nombre -->
 				<div class="space-y-1.5">
@@ -159,28 +171,38 @@
 				</div>
 
 				<!-- Alerta de Stock Mínimo -->
-				<div class="space-y-1.5">
-					<Label for="adjust-item-min-stock" class="flex items-center gap-1.5 font-semibold text-foreground">
-						<AlertTriangle class="size-3.5 text-destructive" />
-						<span>Alerta de Stock Mínimo ({$form.baseUnit ?? item.baseUnit})</span>
-					</Label>
-					<Input
-						id="adjust-item-min-stock"
-						name="minStock"
-						type="number"
-						step="any"
-						min="0"
-						bind:value={$form.minStock}
-						placeholder="0 (alerta al bajar de este valor)"
-						class="h-10 font-mono text-sm"
-					/>
-					{#if $errors.minStock}
-						<p class="text-xs text-destructive">{$errors.minStock}</p>
-					{/if}
-					<p class="text-[11px] text-muted-foreground">
-						El ítem se marcará con alerta visual cuando las existencias desciendan a este número o menos.
-					</p>
-				</div>
+				{#if isImmediateShelfLife(item)}
+					<input type="hidden" name="minStock" value="0" />
+					<div class="rounded-xl border border-secondary/30 bg-secondary/5 p-3 text-xs text-muted-foreground">
+						<p class="font-semibold text-foreground">Elaboración de uso inmediato (sin stock físico)</p>
+						<p class="mt-0.5 text-[11px] leading-relaxed">
+							Esta elaboración se produce al momento para cada pedido, por lo que no requiere alertas de stock mínimo. Puedes modificar su política de vida útil desde la edición de receta.
+						</p>
+					</div>
+				{:else}
+					<div class="space-y-1.5">
+						<Label for="adjust-item-min-stock" class="flex items-center gap-1.5 font-semibold text-foreground">
+							<AlertTriangle class="size-3.5 text-destructive" />
+							<span>Alerta de Stock Mínimo ({$form.baseUnit ?? item.baseUnit})</span>
+						</Label>
+						<Input
+							id="adjust-item-min-stock"
+							name="minStock"
+							type="number"
+							step="any"
+							min="0"
+							bind:value={$form.minStock}
+							placeholder="0 (alerta al bajar de este valor)"
+							class="h-10 font-mono text-sm"
+						/>
+						{#if $errors.minStock}
+							<p class="text-xs text-destructive">{$errors.minStock}</p>
+						{/if}
+						<p class="text-[11px] text-muted-foreground">
+							El ítem se marcará con alerta visual cuando las existencias desciendan a este número o menos.
+						</p>
+					</div>
+				{/if}
 			</form>
 
 			<!-- Footer -->

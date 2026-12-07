@@ -4,10 +4,18 @@
 		OrderWithItems,
 		SalesProductWithItems
 	} from '#lib/features/orders/domain/order.entity';
+	import {
+		isImmediateShelfLife,
+		getShelfLifePolicy,
+		getShelfLifeValue,
+		formatShelfLifeLabel,
+		type ShelfLifePolicy
+	} from '#lib/features/items/domain/item.entity';
 	import { Button } from '#lib/components/ui/button';
 	import { Badge } from '#lib/components/ui/badge';
 	import ChefHat from '@lucide/svelte/icons/chef-hat';
 	import Store from '@lucide/svelte/icons/store';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import X from '@lucide/svelte/icons/x';
 	import PackageCheck from '@lucide/svelte/icons/package-check';
 	import { toast } from '#lib/components/ui/toast';
@@ -74,6 +82,9 @@
 				itemId: string | null;
 				componentMultiplier: number;
 				recipeStep: number;
+				isImmediate: boolean;
+				shelfLifePolicy: ShelfLifePolicy;
+				shelfLifeValue: number | null;
 			}
 		>();
 
@@ -92,13 +103,19 @@
 					let itemId: string | null = null;
 					let componentMultiplier = 1;
 					let recipeStep = 1;
+					let isImmediate = false;
+					let shelfLifePolicy: ShelfLifePolicy = 'none';
+					let shelfLifeValue: number | null = null;
 					if (sp && sp.components.length === 1 && sp.components[0].item) {
 						const comp = sp.components[0];
 						const compItem = comp.item!;
-						const isMto =
-							compItem.type === 'prepared' && Boolean(compItem.recipeConfig?.isMakeToOrder);
+						isImmediate = compItem.type === 'prepared' && isImmediateShelfLife(compItem);
+						if (compItem.type === 'prepared') {
+							shelfLifePolicy = getShelfLifePolicy(compItem);
+							shelfLifeValue = getShelfLifeValue(compItem);
+						}
 						componentMultiplier = comp.quantity || 1;
-						displayStock = isMto
+						displayStock = isImmediate
 							? 0
 							: Math.floor((compItem.currentStock ?? 0) / componentMultiplier);
 						if (compItem.type === 'prepared') {
@@ -118,7 +135,10 @@
 						availableDisplayStock: displayStock,
 						itemId,
 						componentMultiplier,
-						recipeStep
+						recipeStep,
+						isImmediate,
+						shelfLifePolicy,
+						shelfLifeValue
 					});
 				}
 			}
@@ -145,6 +165,9 @@
 
 	function getProducedQty(prod: (typeof consolidatedProducts)[number]): number {
 		const minQty = getMinKitchenQty(prod);
+		if (prod.isImmediate) {
+			return minQty;
+		}
 		const custom = customProducedByProduct[prod.salesProductId];
 		if (custom === undefined || Number.isNaN(custom) || custom < minQty) {
 			return minQty;
@@ -167,7 +190,7 @@
 	const extraStockMap = $derived.by(() => {
 		const extra: Record<string, number> = {};
 		for (const prod of consolidatedProducts) {
-			if (!prod.itemId) continue;
+			if (!prod.itemId || prod.isImmediate) continue;
 			const minQty = getMinKitchenQty(prod);
 			const actual = getProducedQty(prod);
 			const diff = actual - minQty;
@@ -362,9 +385,17 @@
 								<div class="p-3.5 space-y-3 text-xs">
 									<div class="flex items-start justify-between gap-3">
 										<div class="space-y-1 min-w-0">
-											<p class="font-bold text-sm text-foreground truncate">
-												{prod.productName}
-											</p>
+											<div class="flex flex-wrap items-center gap-1.5">
+												<p class="font-bold text-sm text-foreground truncate">
+													{prod.productName}
+												</p>
+												{#if prod.isImmediate}
+													<span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-secondary/35 bg-secondary/15 px-2 py-0.5 text-[10px] font-bold text-secondary">
+														<Sparkles class="size-2.5" />
+														{formatShelfLifeLabel(prod.shelfLifePolicy, prod.shelfLifeValue)}
+													</span>
+												{/if}
+											</div>
 											<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
 												<span>
 													Pedido: <strong class="font-mono text-foreground">{prod.totalQty} u.</strong>
@@ -374,7 +405,7 @@
 														En stock: <strong class="font-mono text-foreground">{prod.availableDisplayStock} u.</strong>
 													</span>
 												{/if}
-												{#if prod.recipeStep > 1}
+												{#if !prod.isImmediate && prod.recipeStep > 1}
 													<span>
 														1 tanda = <strong class="font-mono text-foreground">{prod.recipeStep} u.</strong>
 													</span>
@@ -383,7 +414,7 @@
 										</div>
 
 										<!-- Control de cantidad a producir -->
-										{#if prod.itemId}
+										{#if prod.itemId && !prod.isImmediate}
 											<div class="flex flex-col items-end gap-1 shrink-0">
 												<span class="text-[10px] font-medium text-muted-foreground">
 													A producir:
@@ -421,6 +452,11 @@
 													</button>
 												</div>
 											</div>
+										{:else if prod.isImmediate}
+											<div class="flex flex-col items-end gap-0.5 shrink-0">
+												<span class="font-mono text-sm font-bold text-foreground">{prod.totalQty} u.</span>
+												<span class="text-[10px] text-secondary font-medium">Exacto (sin stock)</span>
+											</div>
 										{:else}
 											<span class="font-mono font-bold text-foreground">{prod.totalQty} u.</span>
 										{/if}
@@ -434,7 +470,11 @@
 													• Se separan <strong class="font-mono">{takenFromDisplay} u.</strong> del stock disponible (quedarán <strong class="font-mono">{(prod.availableDisplayStock ?? 0) - takenFromDisplay} u.</strong> libres).
 												</p>
 											{/if}
-											{#if actualQty > 0}
+											{#if prod.isImmediate}
+												<p class="text-foreground">
+													• Se producen <strong class="font-mono">{actualQty} u.</strong> al momento (uso inmediato, sin excedente a stock).
+												</p>
+											{:else if actualQty > 0}
 												<p class="text-foreground">
 													• Se producen <strong class="font-mono">{actualQty} u.</strong> ({minKitchenQty} u. para el pedido{#if extraQty > 0} + <strong class="font-mono text-emerald-600 dark:text-emerald-400">{extraQty} u. sobrantes a stock</strong>{/if}).
 												</p>
@@ -446,7 +486,7 @@
 										</div>
 
 										<!-- Botón opcional para redondear a tandas completas de receta -->
-										{#if prod.itemId && prod.recipeStep > 1 && suggestedBatchQty > minKitchenQty}
+										{#if prod.itemId && !prod.isImmediate && prod.recipeStep > 1 && suggestedBatchQty > minKitchenQty}
 											{#if actualQty !== suggestedBatchQty}
 												<button
 													type="button"

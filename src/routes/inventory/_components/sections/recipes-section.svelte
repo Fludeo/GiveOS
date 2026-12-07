@@ -1,6 +1,11 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import type { Item } from '#lib/features/items/domain/item.entity';
+	import {
+		getShelfLifePolicy,
+		getShelfLifeValue,
+		formatShelfLifeLabel,
+		type Item
+	} from '#lib/features/items/domain/item.entity';
 	import type { RecipeTreeNode } from '#lib/features/recipes/domain/recipe.entity';
 	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
 	import RecipeTreeRow from '#lib/features/recipes/ui/recipe-tree-row.svelte';
@@ -20,6 +25,7 @@
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import Timer from '@lucide/svelte/icons/timer';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -196,6 +202,8 @@
 						{#each paginatedCatalogItems as item (item.id)}
 							{@const summary = recipeSummaries[item.id]}
 							{@const isSelected = selectedRoot?.id === item.id}
+							{@const itemShelfPolicy = getShelfLifePolicy(item)}
+							{@const itemShelfValue = getShelfLifeValue(item)}
 							<button
 								type="button"
 								onclick={() => selectCatalogItem(item.id)}
@@ -204,9 +212,22 @@
 									: 'border-border bg-card hover:border-secondary/40 hover:bg-muted/30'}"
 							>
 								<div class="flex items-center justify-between gap-1">
-									<span class="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px] font-bold text-muted-foreground">
-										{item.code}
-									</span>
+									<div class="flex items-center gap-1 min-w-0">
+										<span class="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px] font-bold text-muted-foreground shrink-0">
+											{item.code}
+										</span>
+										{#if itemShelfPolicy === 'immediate'}
+											<span class="inline-flex items-center gap-0.5 rounded-full border border-secondary/40 bg-secondary/15 px-1.5 py-0.2 text-[9px] font-bold text-secondary truncate">
+												<Sparkles class="size-2.5 shrink-0" />
+												<span>{formatShelfLifeLabel(itemShelfPolicy, itemShelfValue)}</span>
+											</span>
+										{:else if itemShelfPolicy !== 'none'}
+											<span class="inline-flex items-center gap-0.5 rounded-full border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.2 text-[9px] font-bold text-amber-700 dark:text-amber-400 truncate">
+												<Timer class="size-2.5 shrink-0" />
+												<span>{formatShelfLifeLabel(itemShelfPolicy, itemShelfValue)}</span>
+											</span>
+										{/if}
+									</div>
 									<div class="flex items-center gap-2">
 										<span class="inline-flex items-center gap-1 font-semibold text-[11px] text-secondary">
 											<Layers class="size-3" />
@@ -312,13 +333,20 @@
 					<div class="flex flex-wrap items-center justify-between gap-4">
 						<div class="space-y-1">
 							<div class="flex items-center gap-2">
+								{@const selectedShelfPolicy = getShelfLifePolicy(selectedRoot)}
+								{@const selectedShelfValue = getShelfLifeValue(selectedRoot)}
 								<span class="rounded-md bg-muted px-2 py-0.5 font-mono text-xs font-bold text-muted-foreground">
 									{selectedRoot.code}
 								</span>
-								{#if selectedRoot.recipeConfig?.isMakeToOrder}
+								{#if selectedShelfPolicy === 'immediate'}
 									<span class="inline-flex items-center gap-1 rounded-full border border-secondary/40 bg-secondary/15 px-2.5 py-0.5 text-[11px] font-bold text-secondary dark:text-secondary-foreground">
 										<Sparkles class="size-3" />
-										<span>A Demanda (Sin Stock)</span>
+										<span>{formatShelfLifeLabel(selectedShelfPolicy, selectedShelfValue)} (Sin stock)</span>
+									</span>
+								{:else if selectedShelfPolicy !== 'none'}
+									<span class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+										<Timer class="size-3" />
+										<span>Vida útil: {formatShelfLifeLabel(selectedShelfPolicy, selectedShelfValue)}</span>
 									</span>
 								{/if}
 								<Button
