@@ -18,7 +18,9 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		requestedBusinessId
 	);
 
-	const { orderService } = getServices();
+	const { itemService, orderService } = getServices();
+
+	await itemService.reconcileBusinessExpiredStock(activeBusiness.id);
 
 	const salesProducts = await orderService.listSalesProducts(activeBusiness.id);
 

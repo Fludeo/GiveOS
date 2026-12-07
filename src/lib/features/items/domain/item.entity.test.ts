@@ -4,11 +4,17 @@ import {
 	applyStockConsumption,
 	applyStockRestoration,
 	computeBatchExpiresAt,
+	formatExpirationCountdown,
 	formatShelfLifeLabel,
 	getActiveUsableStock,
+	getBatchedInventoryValue,
+	getNextExpiringBatch,
 	getShelfLifePolicy,
 	getShelfLifeValue,
+	getUsableStockAtDate,
+	isBatchExpiringSoon,
 	isImmediateShelfLife,
+	parseExpirationDateInput,
 	reconcileStockWithBatches,
 	removeStockBatch,
 	roundStockQty,
@@ -478,5 +484,254 @@ describe('applyBatchDiscard', () => {
 		expect(res.batches[0].remainingQuantity).toBe(0);
 		expect(res.batches[0].discardedQuantity).toBe(3);
 		expect(res.batches[0].status).toBe('discarded');
+	});
+});
+
+describe('Phase 3 expiration, FEFO, valuation & horizon helpers', () => {
+	const now = new Date('2026-03-15T15:00:00.000Z');
+
+	it('parseExpirationDateInput converts YYYY-MM-DD to 23:59:59.999 in business timezone and passes ISO through', () => {
+		expect(parseExpirationDateInput(null)).toBeNull();
+		expect(parseExpirationDateInput('')).toBeNull();
+		expect(parseExpirationDateInput('2026-02-31')).toBeNull();
+		// 2026-03-15 23:59:59.999 ART (UTC-3) = 2026-03-16T02:59:59.999Z
+		expect(parseExpirationDateInput('2026-03-15', 'America/Argentina/Buenos_Aires')).toBe(
+			'2026-03-16T02:59:59.999Z'
+		);
+		expect(parseExpirationDateInput('2026-03-15', 'UTC')).toBe('2026-03-15T23:59:59.999Z');
+		expect(parseExpirationDateInput('2026-03-20T18:30:00.000Z')).toBe('2026-03-20T18:30:00.000Z');
+	});
+
+	it('applyStockConsumption follows strict FEFO (earliest expiresAt, null last, createdAt tie-break) skipping expired/discarded', () => {
+		const batches: ItemStockBatch[] = [
+			{
+				id: 'no-exp-newer',
+				createdAt: '2026-03-15T10:00:00.000Z',
+				initialQuantity: 3,
+				remainingQuantity: 3,
+				totalCost: 90,
+				unitCost: 30,
+				expiresAt: null,
+				status: 'active'
+			},
+			{
+				id: 'no-exp-older',
+				createdAt: '2026-03-14T10:00:00.000Z',
+				initialQuantity: 3,
+				remainingQuantity: 3,
+				totalCost: 60,
+				unitCost: 20,
+				expiresAt: null,
+				status: 'active'
+			},
+			{
+				id: 'expired-past',
+				createdAt: '2026-03-13T10:00:00.000Z',
+				initialQuantity: 5,
+				remainingQuantity: 5,
+				totalCost: 50,
+				unitCost: 10,
+				expiresAt: '2026-03-15T14:00:00.000Z',
+				status: 'active'
+			},
+			{
+				id: 'exp-same-newer',
+				createdAt: '2026-03-15T12:00:00.000Z',
+				initialQuantity: 2,
+				remainingQuantity: 2,
+				totalCost: 30,
+				unitCost: 15,
+				expiresAt: '2026-03-16T10:00:00.000Z',
+				status: 'active'
+			},
+			{
+				id: 'exp-same-older',
+				createdAt: '2026-03-15T08:00:00.000Z',
+				initialQuantity: 2,
+				remainingQuantity: 2,
+				totalCost: 20,
+				unitCost: 10,
+				expiresAt: '2026-03-16T10:00:00.000Z',
+				status: 'active'
+			}
+		];
+
+		// Consume 5: takes 2 from exp-same-older (@10), 2 from exp-same-newer (@15), 1 from no-exp-older (@20) => cost 70
+		const res = applyStockConsumption(batches, 5, 10, 1, now);
+		expect(res.consumedCost).toBe(70);
+		expect(res.batches.find((b) => b.id === 'expired-past')?.remainingQuantity).toBe(5);
+		expect(res.batches.find((b) => b.id === 'exp-same-older')?.remainingQuantity).toBe(0);
+		expect(res.batches.find((b) => b.id === 'exp-same-newer')?.remainingQuantity).toBe(0);
+		expect(res.batches.find((b) => b.id === 'no-exp-older')?.remainingQuantity).toBe(2);
+		expect(res.batches.find((b) => b.id === 'no-exp-newer')?.remainingQuantity).toBe(3);
+	});
+
+	it('getBatchedInventoryValue values active FIFO batches, falls back for zero-cost/unbatched stock, and skips expired/immediate', () => {
+		const item = {
+			currentStock: 10, // 2 + 3 + 2 (expired) = 7 batched -> +3 unbatched remainder
+			recipeConfig: null,
+			batches: [
+				{
+					id: 'b1',
+					createdAt: '2026-03-15T08:00:00.000Z',
+					initialQuantity: 2,
+					remainingQuantity: 2,
+					totalCost: 40,
+					unitCost: 20,
+					expiresAt: '2026-03-16T10:00:00.000Z',
+					status: 'active' as const
+				},
+				{
+					id: 'b2-zero',
+					createdAt: '2026-03-15T09:00:00.000Z',
+					initialQuantity: 3,
+					remainingQuantity: 3,
+					totalCost: 0,
+					unitCost: 0,
+					expiresAt: null,
+					status: 'active' as const
+				},
+				{
+					id: 'b3-expired',
+					createdAt: '2026-03-14T09:00:00.000Z',
+					initialQuantity: 2,
+					remainingQuantity: 2,
+					totalCost: 100,
+					unitCost: 50,
+					expiresAt: '2026-03-15T12:00:00.000Z',
+					status: 'active' as const
+				}
+			]
+		};
+
+		// b1: 2 * 20 = 40; b2-zero: 3 * 10 (fallback) = 30; b3-expired: 0; unbatched: 3 * 10 = 30 => total 100
+		expect(getBatchedInventoryValue(item, 10, now)).toBe(100);
+
+		// Immediate shelf-life always values at 0
+		expect(
+			getBatchedInventoryValue(
+				{
+					currentStock: 5,
+					batches: [],
+					recipeConfig: { yieldQuantity: 1, activeTimeMinutes: 5, shelfLifePolicy: 'immediate' }
+				},
+				50,
+				now
+			)
+		).toBe(0);
+	});
+
+	it('getNextExpiringBatch, isBatchExpiringSoon, and formatExpirationCountdown work across all thresholds', () => {
+		const item = {
+			batches: [
+				{
+					id: 'discarded-earliest',
+					createdAt: '2026-03-14T08:00:00.000Z',
+					initialQuantity: 3,
+					remainingQuantity: 3,
+					totalCost: 30,
+					unitCost: 10,
+					expiresAt: '2026-03-15T16:00:00.000Z',
+					status: 'discarded' as const
+				},
+				{
+					id: 'later',
+					createdAt: '2026-03-15T08:00:00.000Z',
+					initialQuantity: 4,
+					remainingQuantity: 4,
+					totalCost: 40,
+					unitCost: 10,
+					expiresAt: '2026-03-18T15:00:00.000Z',
+					status: 'active' as const
+				},
+				{
+					id: 'soonest',
+					createdAt: '2026-03-15T09:00:00.000Z',
+					initialQuantity: 2,
+					remainingQuantity: 2,
+					totalCost: 20,
+					unitCost: 10,
+					expiresAt: '2026-03-15T20:00:00.000Z',
+					status: 'active' as const
+				}
+			]
+		};
+
+		const next = getNextExpiringBatch(item, now);
+		expect(next?.batch.id).toBe('soonest');
+		expect(next?.hoursRemaining).toBe(5);
+
+		expect(getNextExpiringBatch({ batches: [] }, now)).toBeNull();
+
+		expect(isBatchExpiringSoon('2026-03-15T20:00:00.000Z', now)).toBe(true); // 5h <= 24h
+		expect(isBatchExpiringSoon('2026-03-16T15:00:00.000Z', now)).toBe(true); // exactly 24h
+		expect(isBatchExpiringSoon('2026-03-16T16:00:00.000Z', now)).toBe(false); // 25h > 24h
+		expect(isBatchExpiringSoon('2026-03-15T15:00:00.000Z', now)).toBe(false); // expired (0h)
+		expect(isBatchExpiringSoon('2026-03-15T18:00:00.000Z', now, 2)).toBe(false); // 3h > 2h custom
+		expect(isBatchExpiringSoon(null, now)).toBe(false);
+
+		expect(formatExpirationCountdown(null, now)).toBeNull();
+		expect(formatExpirationCountdown('2026-03-15T14:59:59.000Z', now)).toBe('Vencido');
+		expect(formatExpirationCountdown('2026-03-15T15:00:00.000Z', now)).toBe('Vencido');
+		expect(formatExpirationCountdown('2026-03-15T15:25:00.000Z', now)).toBe('Vence en 25 min');
+		expect(formatExpirationCountdown('2026-03-15T16:15:00.000Z', now)).toBe('Vence en 1 h');
+		expect(formatExpirationCountdown('2026-03-15T20:00:00.000Z', now)).toBe('Vence en 5 hs');
+		expect(formatExpirationCountdown('2026-03-16T18:00:00.000Z', now)).toBe('Vence en 1 día');
+		expect(formatExpirationCountdown('2026-03-18T18:00:00.000Z', now)).toBe('Vence en 3 días');
+	});
+
+	it('getUsableStockAtDate filters batches expiring before targetDate while keeping valid and unbatched stock', () => {
+		const item = {
+			currentStock: 8, // 2 (tonight) + 3 (next week) + 1 (already expired) = 6 batched + 2 unbatched
+			recipeConfig: null,
+			batches: [
+				{
+					id: 'tonight',
+					createdAt: '2026-03-15T08:00:00.000Z',
+					initialQuantity: 2,
+					remainingQuantity: 2,
+					totalCost: 20,
+					unitCost: 10,
+					expiresAt: '2026-03-15T21:00:00.000Z',
+					status: 'active' as const
+				},
+				{
+					id: 'next-week',
+					createdAt: '2026-03-15T09:00:00.000Z',
+					initialQuantity: 3,
+					remainingQuantity: 3,
+					totalCost: 30,
+					unitCost: 10,
+					expiresAt: '2026-03-22T21:00:00.000Z',
+					status: 'active' as const
+				},
+				{
+					id: 'already-expired',
+					createdAt: '2026-03-14T08:00:00.000Z',
+					initialQuantity: 1,
+					remainingQuantity: 1,
+					totalCost: 10,
+					unitCost: 10,
+					expiresAt: '2026-03-15T10:00:00.000Z',
+					status: 'active' as const
+				}
+			]
+		};
+
+		// Today at 18:00 -> tonight (2) + next-week (3) + unbatched (2) = 7
+		expect(getUsableStockAtDate(item, new Date('2026-03-15T18:00:00.000Z'), now)).toBe(7);
+		// Friday at 15:00 -> next-week (3) + unbatched (2) = 5 (tonight excluded!)
+		expect(getUsableStockAtDate(item, new Date('2026-03-20T15:00:00.000Z'), now)).toBe(5);
+		// Immediate always returns 0
+		expect(
+			getUsableStockAtDate(
+				{
+					...item,
+					recipeConfig: { yieldQuantity: 1, activeTimeMinutes: 5, shelfLifePolicy: 'immediate' }
+				},
+				new Date('2026-03-15T18:00:00.000Z'),
+				now
+			)
+		).toBe(0);
 	});
 });

@@ -45,6 +45,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 
 	const timeZone = activeBusiness.settings?.timezone || DEFAULT_BUSINESS_TIMEZONE;
 
+	await itemService.reconcileBusinessExpiredStock(activeBusiness.id);
+
 	const [items, orders, salesProducts, preorderForecast, recipeSummaries, lossMetrics] =
 		await Promise.all([
 			itemService.listItems(activeBusiness.id),

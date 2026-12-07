@@ -54,19 +54,25 @@ export function getServices() {
 	}
 	const authRepository = new BetterAuthRepository(globalForServices._betterAuth);
 
+	let itemService!: ItemService;
+	const reconcileExpiredStock = (businessId: string, now?: Date) =>
+		itemService.reconcileBusinessExpiredStock(businessId, now);
+
 	const recipeService = new RecipeService(
 		recipeRepository,
 		itemRepository,
 		stockLossRepository,
-		businessRepository
+		businessRepository,
+		reconcileExpiredStock
 	);
-	const itemService = new ItemService(
+	itemService = new ItemService(
 		itemRepository,
 		stockLossRepository,
 		async (businessId, itemId) => {
 			const tree = await recipeService.getRecipeTree(businessId, itemId);
 			return tree?.estimatedUnitCost ?? 0;
-		}
+		},
+		businessRepository
 	);
 	const authService = new AuthService(authRepository);
 	const businessService = new BusinessService(businessRepository);
@@ -75,7 +81,8 @@ export function getServices() {
 		itemRepository,
 		recipeService,
 		stockLossRepository,
-		businessRepository
+		businessRepository,
+		reconcileExpiredStock
 	);
 	const draftService = new DraftService(draftRepository, itemService, recipeService, orderService);
 	const chatService = getChatService();

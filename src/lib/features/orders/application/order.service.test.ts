@@ -575,4 +575,311 @@ describe('OrderService Phase 1 fixes', () => {
 			recordedByUserId: 'user-1'
 		});
 	});
+
+	it('getPreorderForecast is horizon-aware: batch expiring tonight covers today order but reports deficit for Friday order (products, sub-assemblies & raw materials)', async () => {
+		const now = new Date('2026-03-16T12:00:00.000Z'); // Monday 12:00Z
+		const todayDelivery = new Date('2026-03-16T15:00:00.000Z'); // Monday 15:00Z
+		const fridayDelivery = new Date('2026-03-20T15:00:00.000Z'); // Friday 15:00Z
+
+		// Raw milk: 500ml expiring Monday 18:00Z (covers Monday, NOT Friday!)
+		const rawMilk = makeItem({
+			id: 'raw-milk',
+			name: 'Leche Fresca',
+			type: 'raw_material',
+			baseUnit: 'ml',
+			currentStock: 500,
+			batches: [
+				{
+					id: 'milk-tonight',
+					createdAt: '2026-03-16T08:00:00.000Z',
+					initialQuantity: 500,
+					remainingQuantity: 500,
+					totalCost: 500,
+					unitCost: 1,
+					expiresAt: '2026-03-16T18:00:00.000Z',
+					status: 'active'
+				}
+			]
+		});
+
+		// Sub-assembly Chantilly: 500g expiring Monday 18:00Z (covers Monday 300g, NOT Friday 300g!)
+		const subChantilly = makeItem({
+			id: 'sub-chantilly',
+			name: 'Crema Chantilly',
+			type: 'prepared',
+			baseUnit: 'g',
+			yieldQuantity: 300,
+			currentStock: 500,
+			recipeConfig: {
+				yieldQuantity: 300,
+				activeTimeMinutes: 15,
+				batchMode: 'divisible',
+				shelfLifePolicy: 'hours',
+				shelfLifeValue: 6
+			},
+			batches: [
+				{
+					id: 'chantilly-tonight',
+					createdAt: '2026-03-16T10:00:00.000Z',
+					initialQuantity: 500,
+					remainingQuantity: 500,
+					totalCost: 1000,
+					unitCost: 2,
+					expiresAt: '2026-03-16T18:00:00.000Z',
+					status: 'active'
+				}
+			]
+		});
+
+		// Product A (Torta Chantilly): 0 finished stock, needs 300g subChantilly per cake
+		const cakeChantilly = makeItem({
+			id: 'prod-cake',
+			name: 'Torta Chantilly',
+			type: 'prepared',
+			baseUnit: 'unit',
+			yieldQuantity: 1,
+			currentStock: 0,
+			recipeConfig: {
+				yieldQuantity: 1,
+				activeTimeMinutes: 20,
+				batchMode: 'divisible',
+				shelfLifePolicy: 'hours',
+				shelfLifeValue: 12
+			}
+		});
+
+		// Product B (Postre en Vaso): 2 units in display expiring Monday 18:00Z (covers Monday 1u, NOT Friday 1u!)
+		const cupDessert = makeItem({
+			id: 'prod-cup',
+			name: 'Postre en Vaso',
+			type: 'prepared',
+			baseUnit: 'unit',
+			yieldQuantity: 1,
+			currentStock: 2,
+			recipeConfig: {
+				yieldQuantity: 1,
+				activeTimeMinutes: 10,
+				batchMode: 'divisible',
+				shelfLifePolicy: 'end_of_day',
+				shelfLifeValue: null
+			},
+			batches: [
+				{
+					id: 'cup-tonight',
+					createdAt: '2026-03-16T09:00:00.000Z',
+					initialQuantity: 2,
+					remainingQuantity: 2,
+					totalCost: 400,
+					unitCost: 200,
+					expiresAt: '2026-03-16T18:00:00.000Z',
+					status: 'active'
+				}
+			]
+		});
+
+		const allItems = [rawMilk, subChantilly, cakeChantilly, cupDessert];
+		const lines: RecipeLine[] = [
+			{
+				id: 'rl-cake-ch',
+				parentItemId: cakeChantilly.id,
+				componentItemId: subChantilly.id,
+				quantity: 300,
+				unit: 'g',
+				notes: null,
+				sortOrder: 0
+			},
+			{
+				id: 'rl-ch-milk',
+				parentItemId: subChantilly.id,
+				componentItemId: rawMilk.id,
+				quantity: 300,
+				unit: 'ml',
+				notes: null,
+				sortOrder: 0
+			}
+		];
+
+		const itemRepo = {
+			async findAllByBusiness() {
+				return allItems;
+			}
+		} as unknown as IItemRepository;
+
+		const recipeRepo = {
+			async findAllLinesByBusiness() {
+				return lines;
+			}
+		} as unknown as IRecipeRepository;
+
+		const salesProducts: SalesProduct[] = [
+			{
+				id: 'sp-cake',
+				businessId: 'biz-1',
+				code: 'VTA-001',
+				name: 'Torta Chantilly',
+				salePrice: 5000,
+				description: null,
+				isActive: true,
+				isShortcut: false,
+				createdAt: now
+			},
+			{
+				id: 'sp-cup',
+				businessId: 'biz-1',
+				code: 'VTA-002',
+				name: 'Postre en Vaso',
+				salePrice: 1200,
+				description: null,
+				isActive: true,
+				isShortcut: false,
+				createdAt: now
+			}
+		];
+
+		const orderRepo = {
+			async findSalesProductsByBusiness() {
+				return salesProducts;
+			},
+			async findSalesProductItemsByProductIds(): Promise<SalesProductItemRow[]> {
+				return [
+					{ id: 'spi-1', salesProductId: 'sp-cake', itemId: cakeChantilly.id, quantity: 1 },
+					{ id: 'spi-2', salesProductId: 'sp-cup', itemId: cupDessert.id, quantity: 1 }
+				];
+			},
+			async findOrdersByBusiness(): Promise<OrderWithItems[]> {
+				// Deliberately unsorted (Friday before Monday) to verify chronological processing!
+				return [
+					{
+						id: 'ord-friday',
+						businessId: 'biz-1',
+						orderNumber: 'ORD-0002',
+						customerName: 'Cliente Viernes',
+						status: 'pending',
+						paymentStatus: 'pending',
+						totalAmount: 6200,
+						paidAmount: 0,
+						deliveryDate: fridayDelivery,
+						notes: null,
+						createdAt: now,
+						updatedAt: now,
+						items: [
+							{
+								id: 'oi-fri-cake',
+								orderId: 'ord-friday',
+								salesProductId: 'sp-cake',
+								productName: 'Torta Chantilly',
+								quantity: 1,
+								unitPrice: 5000,
+								fulfillmentType: 'preorder',
+								status: 'pending_delivery',
+								notes: null
+							},
+							{
+								id: 'oi-fri-cup',
+								orderId: 'ord-friday',
+								salesProductId: 'sp-cup',
+								productName: 'Postre en Vaso',
+								quantity: 1,
+								unitPrice: 1200,
+								fulfillmentType: 'preorder',
+								status: 'pending_delivery',
+								notes: null
+							}
+						]
+					},
+					{
+						id: 'ord-today',
+						businessId: 'biz-1',
+						orderNumber: 'ORD-0001',
+						customerName: 'Cliente Hoy',
+						status: 'pending',
+						paymentStatus: 'pending',
+						totalAmount: 6200,
+						paidAmount: 0,
+						deliveryDate: todayDelivery,
+						notes: null,
+						createdAt: now,
+						updatedAt: now,
+						items: [
+							{
+								id: 'oi-tod-cake',
+								orderId: 'ord-today',
+								salesProductId: 'sp-cake',
+								productName: 'Torta Chantilly',
+								quantity: 1,
+								unitPrice: 5000,
+								fulfillmentType: 'preorder',
+								status: 'pending_delivery',
+								notes: null
+							},
+							{
+								id: 'oi-tod-cup',
+								orderId: 'ord-today',
+								salesProductId: 'sp-cup',
+								productName: 'Postre en Vaso',
+								quantity: 1,
+								unitPrice: 1200,
+								fulfillmentType: 'preorder',
+								status: 'pending_delivery',
+								notes: null
+							}
+						]
+					}
+				];
+			}
+		} as unknown as IOrderRepository;
+
+		const recipeService = new RecipeService(recipeRepo, itemRepo);
+		const orderService = new OrderService(orderRepo, itemRepo, recipeService);
+
+		const forecast = await orderService.getPreorderForecast('biz-1', false, 'all', now);
+
+		// Postre en Vaso: 2 units in display expiring Monday 18:00 covers Monday (1u), NOT Friday (1u) -> deficit = 1!
+		const cupDemand = forecast.productDemands.find((p) => p.itemId === cupDessert.id)!;
+		expect(cupDemand.totalOrderedQty).toBe(2);
+		expect(cupDemand.currentProductStock).toBe(2);
+		expect(cupDemand.deficitQuantity).toBe(1);
+		expect(cupDemand.isShortage).toBe(true);
+
+		// Crema Chantilly: 500g expiring Monday 18:00 covers Monday cake (300g), NOT Friday cake (300g) -> deficit = 300g!
+		const chantillyLine = forecast.subAssemblyForecast.find((s) => s.itemId === subChantilly.id)!;
+		expect(chantillyLine.requiredQuantity).toBe(600);
+		expect(chantillyLine.currentStock).toBe(500);
+		expect(chantillyLine.deficitQuantity).toBe(300);
+		expect(chantillyLine.isShortage).toBe(true);
+
+		// Leche Fresca: 300ml needed for Friday's Chantilly deficit; current 500ml expires Monday 18:00 -> deficit = 300ml!
+		const milkLine = forecast.rawMaterialForecast.find((r) => r.itemId === rawMilk.id)!;
+		expect(milkLine.requiredQuantity).toBe(300);
+		expect(milkLine.currentStock).toBe(500);
+		expect(milkLine.deficitQuantity).toBe(300);
+		expect(milkLine.isShortage).toBe(true);
+	});
+
+	it('triggers reconcileExpiredStock at write entry points (confirmOrder & produceOrdersBatch)', async () => {
+		const reconcileSpy = vi.fn(async () => ({ expiredBatchCount: 0, totalLossCost: 0 }));
+		const orderRepo = {
+			async findOrderById() {
+				return null;
+			}
+		} as unknown as IOrderRepository;
+		const itemRepo = {} as unknown as IItemRepository;
+		const recipeRepo = { async findAllLinesByBusiness() { return []; } } as unknown as IRecipeRepository;
+		const recipeService = new RecipeService(recipeRepo, itemRepo);
+		const orderService = new OrderService(
+			orderRepo,
+			itemRepo,
+			recipeService,
+			undefined,
+			undefined,
+			reconcileSpy
+		);
+
+		await orderService.produceOrdersBatch('biz-1', []);
+		expect(reconcileSpy).toHaveBeenCalledTimes(1);
+		expect(reconcileSpy).toHaveBeenCalledWith('biz-1');
+
+		await expect(orderService.confirmOrder('biz-1', 'missing-order')).rejects.toThrow();
+		expect(reconcileSpy).toHaveBeenCalledTimes(2);
+	});
 });

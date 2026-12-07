@@ -17,6 +17,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 
 	const { itemService, recipeService, orderService } = getServices();
 
+	await itemService.reconcileBusinessExpiredStock(activeBusiness.id);
+
 	const [items, recipeSummaries, preorderForecast, salesProducts, orders] = await Promise.all([
 		itemService.listItems(activeBusiness.id),
 		recipeService.getAllRecipeSummaries(activeBusiness.id),

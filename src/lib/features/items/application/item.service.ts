@@ -12,6 +12,7 @@ import {
 	getShelfLifeValue,
 	isBatchExpiredOrClosed,
 	isImmediateShelfLife,
+	parseExpirationDateInput,
 	reconcileStockWithBatches,
 	removeStockBatch,
 	roundStockQty,
@@ -23,6 +24,8 @@ import {
 	type UpdateItemInput
 } from '../domain/item.entity';
 import type { IItemRepository } from '../domain/item.repository';
+import type { IBusinessRepository } from '#lib/features/businesses/domain/business.repository';
+import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/features/orders/domain/order.entity';
 import {
 	aggregateStockLossesByPeriod,
 	type CreateStockLossInput,
@@ -34,6 +37,43 @@ import {
 import type { IStockLossRepository, StockLossQueryOptions } from '../domain/stock-loss.repository';
 
 export type PreparedUnitCostResolver = (businessId: string, itemId: string) => Promise<number>;
+
+export interface ReconcileExpiredStockResult {
+	expiredBatchCount: number;
+	totalLossCost: number;
+}
+
+export type ReconcileExpiredStockFn = (
+	businessId: string,
+	now?: Date
+) => Promise<ReconcileExpiredStockResult>;
+
+const globalExpiryState = globalThis as unknown as {
+	_inFlightExpiryReconciliations?: Map<string, Promise<ReconcileExpiredStockResult>>;
+	_nextEarliestExpiresAtCache?: Map<string, number | null>;
+	_expiryCacheVersion?: Map<string, number>;
+};
+
+const inFlightReconciliations = (globalExpiryState._inFlightExpiryReconciliations ??= new Map());
+const nextEarliestExpiresAtCache = (globalExpiryState._nextEarliestExpiresAtCache ??= new Map());
+const expiryCacheVersion = (globalExpiryState._expiryCacheVersion ??= new Map());
+
+/**
+ * Invalida el caché en memoria del próximo vencimiento (`nextEarliestExpiresAt`) para un negocio.
+ * Debe invocarse tras cualquier mutación que cree, modifique, consuma, descarte o elimine lotes.
+ */
+export function invalidateBusinessExpiryCache(businessId: string): void {
+	nextEarliestExpiresAtCache.delete(businessId);
+	expiryCacheVersion.set(businessId, (expiryCacheVersion.get(businessId) ?? 0) + 1);
+}
+
+/**
+ * Limpia todos los cachés de vencimiento en memoria (útil en suites de pruebas).
+ */
+export function clearAllExpiryCaches(): void {
+	nextEarliestExpiresAtCache.clear();
+	expiryCacheVersion.clear();
+}
 
 export class StockDiscardValidationError extends Error {
 	constructor(message: string) {
@@ -56,6 +96,8 @@ export interface DiscardStockServiceInput {
 	referenceOrderId?: string | null;
 	occurredAt?: Date;
 	now?: Date;
+	/** Interno: evita invalidar caché cuando es llamado desde reconcileBusinessExpiredStock */
+	skipCacheInvalidation?: boolean;
 }
 
 export interface DiscardStockServiceResult {
@@ -68,8 +110,13 @@ export class ItemService {
 	constructor(
 		private readonly itemRepo: IItemRepository,
 		private readonly stockLossRepo?: IStockLossRepository,
-		private readonly resolvePreparedUnitCost?: PreparedUnitCostResolver
+		private readonly resolvePreparedUnitCost?: PreparedUnitCostResolver,
+		private readonly businessRepo?: IBusinessRepository
 	) {}
+
+	invalidateExpiryCache(businessId: string): void {
+		invalidateBusinessExpiryCache(businessId);
+	}
 
 	async listItems(
 		businessId: string,
@@ -128,6 +175,7 @@ export class ItemService {
 		if (!updated) {
 			throw new Error('No se pudo actualizar el ítem.');
 		}
+		this.invalidateExpiryCache(businessId);
 		return updated;
 	}
 
@@ -140,9 +188,10 @@ export class ItemService {
 			supplier?: string | null;
 			notes?: string | null;
 			expiresAt?: string | null;
+			timezone?: string;
 		}
 	): Promise<{ item: Item; addedBatch: ItemStockBatch }> {
-		return runInTransaction(async () => {
+		const result = await runInTransaction(async () => {
 			const [existing] = await this.itemRepo.findByIdsForUpdate([id], businessId);
 			if (!existing) {
 				throw new Error('Ítem no encontrado en este negocio.');
@@ -157,15 +206,26 @@ export class ItemService {
 			}
 
 			const now = new Date();
+			let timezone = intake.timezone?.trim() || '';
+			if (!timezone && this.businessRepo) {
+				const business = await this.businessRepo.findById(businessId);
+				timezone = business?.settings?.timezone?.trim() || '';
+			}
+			if (!timezone) {
+				timezone = DEFAULT_BUSINESS_TIMEZONE;
+			}
+
+			const parsedExpiresAt = parseExpirationDateInput(intake.expiresAt, timezone);
 
 			if (existing.type === 'prepared') {
 				const qty = Math.max(0.0001, Math.round(intake.quantity * 10000) / 10000);
 				const computedExpiresAt =
-					intake.expiresAt ??
+					parsedExpiresAt ??
 					computeBatchExpiresAt(
 						getShelfLifePolicy(existing),
 						getShelfLifeValue(existing),
-						now
+						now,
+						timezone
 					);
 				const newBatch: ItemStockBatch = {
 					id: uuidv7(),
@@ -209,7 +269,10 @@ export class ItemService {
 			const currentBatches = existing.batches ?? [];
 			const { batches: newBatches, newReferenceCost, addedBatch } = applyStockIntake(
 				currentBatches,
-				intake
+				{
+					...intake,
+					expiresAt: parsedExpiresAt
+				}
 			);
 
 			const newStock = reconcileStockWithBatches(
@@ -233,6 +296,9 @@ export class ItemService {
 
 			return { item: updated, addedBatch };
 		});
+
+		this.invalidateExpiryCache(businessId);
+		return result;
 	}
 
 	async consumeStock(
@@ -240,7 +306,7 @@ export class ItemService {
 		businessId: string,
 		quantityToConsume: number
 	): Promise<{ item: Item; consumedCost: number }> {
-		return runInTransaction(async () => {
+		const result = await runInTransaction(async () => {
 			const [existing] = await this.itemRepo.findByIdsForUpdate([id], businessId);
 			if (!existing) {
 				throw new Error('Ítem no encontrado en este negocio.');
@@ -278,6 +344,9 @@ export class ItemService {
 
 			return { item: updated, consumedCost };
 		});
+
+		this.invalidateExpiryCache(businessId);
+		return result;
 	}
 
 	async deleteStockBatch(
@@ -285,7 +354,7 @@ export class ItemService {
 		businessId: string,
 		batchId: string
 	): Promise<{ item: Item; removedBatch: ItemStockBatch }> {
-		return runInTransaction(async () => {
+		const result = await runInTransaction(async () => {
 			const [existing] = await this.itemRepo.findByIdsForUpdate([id], businessId);
 			if (!existing) {
 				throw new Error('Ítem no encontrado en este negocio.');
@@ -316,6 +385,9 @@ export class ItemService {
 
 			return { item: updated, removedBatch };
 		});
+
+		this.invalidateExpiryCache(businessId);
+		return result;
 	}
 
 	async deleteItem(id: string, businessId: string): Promise<void> {
@@ -323,6 +395,7 @@ export class ItemService {
 		if (!ok) {
 			throw new Error('No se pudo eliminar el ítem.');
 		}
+		this.invalidateExpiryCache(businessId);
 	}
 
 	async discardStock(input: DiscardStockServiceInput): Promise<DiscardStockServiceResult> {
@@ -335,7 +408,7 @@ export class ItemService {
 
 		const stockLossRepo = this.stockLossRepo;
 
-		return runInTransaction(async () => {
+		const result = await runInTransaction(async () => {
 			const [existing] = await this.itemRepo.findByIdsForUpdate([input.itemId], input.businessId);
 			if (!existing) {
 				throw new StockDiscardValidationError('Ítem no encontrado en este negocio.');
@@ -476,6 +549,152 @@ export class ItemService {
 				skipped: false
 			};
 		});
+
+		if (!result.skipped && !input.skipCacheInvalidation) {
+			this.invalidateExpiryCache(input.businessId);
+		}
+
+		return result;
+	}
+
+	/**
+	 * Conciliación lazy e idempotente de lotes vencidos del negocio:
+	 * - Protegida por single-flight (`inFlightReconciliations`) y caché `nextEarliestExpiresAt` en memoria.
+	 * - Para cada lote activo cuyo `expiresAt <= now`, registra el vencimiento en `stock_losses`
+	 *   con `source: 'auto_expiry'`, `reason: 'expired'`, `idempotencyKey: auto_expiry:${itemId}:${batchId}`
+	 *   y `occurredAt = min(batch.expiresAt, now)` para respetar el corte mensual del P&L.
+	 */
+	async reconcileBusinessExpiredStock(
+		businessId: string,
+		now: Date = new Date()
+	): Promise<ReconcileExpiredStockResult> {
+		if (!this.stockLossRepo) {
+			return { expiredBatchCount: 0, totalLossCost: 0 };
+		}
+
+		const nowMs = now.getTime();
+		if (nextEarliestExpiresAtCache.has(businessId)) {
+			const nextEarliest = nextEarliestExpiresAtCache.get(businessId);
+			if (nextEarliest === null || (typeof nextEarliest === 'number' && nowMs < nextEarliest)) {
+				return { expiredBatchCount: 0, totalLossCost: 0 };
+			}
+		}
+
+		const existingInFlight = inFlightReconciliations.get(businessId);
+		if (existingInFlight) {
+			return existingInFlight;
+		}
+
+		const runPromise = (async (): Promise<ReconcileExpiredStockResult> => {
+			const startVersion = expiryCacheVersion.get(businessId) ?? 0;
+			const items = await this.itemRepo.findAllByBusiness(businessId);
+
+			const expiredTargets: Array<{
+				itemId: string;
+				batchId: string;
+				remainingQuantity: number;
+				expiresAtMs: number;
+			}> = [];
+			let earliestFutureExpMs: number | null = null;
+
+			for (const item of items) {
+				const batches = item.batches ?? [];
+				for (const batch of batches) {
+					if (batch.remainingQuantity <= 0) continue;
+					if (batch.status === 'expired' || batch.status === 'discarded') continue;
+					if (!batch.expiresAt) continue;
+
+					const expMs = new Date(batch.expiresAt).getTime();
+					if (!Number.isFinite(expMs)) continue;
+
+					if (expMs <= nowMs) {
+						expiredTargets.push({
+							itemId: item.id,
+							batchId: batch.id,
+							remainingQuantity: batch.remainingQuantity,
+							expiresAtMs: expMs
+						});
+					} else if (earliestFutureExpMs === null || expMs < earliestFutureExpMs) {
+						earliestFutureExpMs = expMs;
+					}
+				}
+			}
+
+			let expiredBatchCount = 0;
+			let totalLossCost = 0;
+
+			for (const target of expiredTargets) {
+				const occurredAt = new Date(Math.min(target.expiresAtMs, nowMs));
+				const idempotencyKey = `auto_expiry:${target.itemId}:${target.batchId}`;
+
+				try {
+					const res = await this.discardStock({
+						businessId,
+						itemId: target.itemId,
+						batchId: target.batchId,
+						quantity: target.remainingQuantity,
+						reason: 'expired',
+						source: 'auto_expiry',
+						idempotencyKey,
+						occurredAt,
+						now,
+						notes: 'Vencimiento automático del lote',
+						skipCacheInvalidation: true
+					});
+					if (!res.skipped && res.loss) {
+						expiredBatchCount += 1;
+						totalLossCost = Math.round((totalLossCost + res.loss.totalLossCost) * 100) / 100;
+					}
+				} catch (err) {
+					if (err instanceof StockDiscardValidationError) {
+						const freshItem = await this.itemRepo.findById(target.itemId, businessId);
+						const freshBatch = freshItem?.batches?.find((b) => b.id === target.batchId);
+						if (
+							freshBatch &&
+							freshBatch.remainingQuantity > 0 &&
+							freshBatch.status !== 'expired' &&
+							freshBatch.status !== 'discarded'
+						) {
+							const retryRes = await this.discardStock({
+								businessId,
+								itemId: target.itemId,
+								batchId: target.batchId,
+								quantity: freshBatch.remainingQuantity,
+								reason: 'expired',
+								source: 'auto_expiry',
+								idempotencyKey,
+								occurredAt,
+								now,
+								notes: 'Vencimiento automático del lote',
+								skipCacheInvalidation: true
+							});
+							if (!retryRes.skipped && retryRes.loss) {
+								expiredBatchCount += 1;
+								totalLossCost =
+									Math.round((totalLossCost + retryRes.loss.totalLossCost) * 100) / 100;
+							}
+						}
+						continue;
+					}
+					throw err;
+				}
+			}
+
+			if ((expiryCacheVersion.get(businessId) ?? 0) === startVersion) {
+				nextEarliestExpiresAtCache.set(businessId, earliestFutureExpMs);
+			}
+
+			return { expiredBatchCount, totalLossCost };
+		})();
+
+		inFlightReconciliations.set(businessId, runPromise);
+		try {
+			return await runPromise;
+		} finally {
+			if (inFlightReconciliations.get(businessId) === runPromise) {
+				inFlightReconciliations.delete(businessId);
+			}
+		}
 	}
 
 	async listStockLosses(

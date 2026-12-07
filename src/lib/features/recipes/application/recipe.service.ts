@@ -21,6 +21,10 @@ import {
 } from '#lib/features/items/domain/item.entity';
 import type { IItemRepository } from '#lib/features/items/domain/item.repository';
 import type { IStockLossRepository } from '#lib/features/items/domain/stock-loss.repository';
+import {
+	invalidateBusinessExpiryCache,
+	type ReconcileExpiredStockFn
+} from '#lib/features/items/application/item.service';
 import type { IBusinessRepository } from '#lib/features/businesses/domain/business.repository';
 import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/features/orders/domain/order.entity';
 import {
@@ -38,7 +42,8 @@ export class RecipeService {
 		private readonly recipeRepo: IRecipeRepository,
 		private readonly itemRepo: IItemRepository,
 		private readonly stockLossRepo?: IStockLossRepository,
-		private readonly businessRepo?: IBusinessRepository
+		private readonly businessRepo?: IBusinessRepository,
+		private readonly reconcileExpiredStock?: ReconcileExpiredStockFn
 	) {}
 
 	async addLine(businessId: string, input: CreateRecipeLineInput): Promise<RecipeLine> {
@@ -339,7 +344,9 @@ export class RecipeService {
 
 		const now = options?.now ?? new Date();
 
-		return runInTransaction(async () => {
+		await this.reconcileExpiredStock?.(businessId, now);
+
+		const result = await runInTransaction(async () => {
 		const [allItems, allLines, business] = await Promise.all([
 			this.itemRepo.findAllByBusiness(businessId),
 			this.recipeRepo.findAllLinesByBusiness(businessId),
@@ -639,6 +646,9 @@ export class RecipeService {
 			addedBatch: newBatch
 		};
 		});
+
+		invalidateBusinessExpiryCache(businessId);
+		return result;
 	}
 
 	/**
@@ -657,7 +667,7 @@ export class RecipeService {
 		removedBatch: ItemStockBatch;
 	}> {
 		const now = new Date();
-		return runInTransaction(async () => {
+		const result = await runInTransaction(async () => {
 		const [allItems, allLines] = await Promise.all([
 			this.itemRepo.findAllByBusiness(businessId),
 			this.recipeRepo.findAllLinesByBusiness(businessId)
@@ -881,6 +891,9 @@ export class RecipeService {
 			removedBatch: batchToDelete
 		};
 		});
+
+		invalidateBusinessExpiryCache(businessId);
+		return result;
 	}
 
 	private wouldCreateCycle(

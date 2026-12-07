@@ -428,6 +428,11 @@ export function applyStockConsumption(
 			const aSafe = Number.isFinite(aExp) ? aExp : Infinity;
 			const bSafe = Number.isFinite(bExp) ? bExp : Infinity;
 			if (aSafe !== bSafe) return aSafe - bSafe;
+			const aCreated = new Date(a.batch.createdAt).getTime();
+			const bCreated = new Date(b.batch.createdAt).getTime();
+			const aCreatedSafe = Number.isFinite(aCreated) ? aCreated : 0;
+			const bCreatedSafe = Number.isFinite(bCreated) ? bCreated : 0;
+			if (aCreatedSafe !== bCreatedSafe) return aCreatedSafe - bCreatedSafe;
 			return a.index - b.index;
 		});
 
@@ -1028,4 +1033,217 @@ export function computeBatchExpiresAt(
 		return new Date(candidateMs).toISOString();
 	}
 	return null;
+}
+
+/**
+ * Convierte una fecha de vencimiento ingresada por formulario (`YYYY-MM-DD` o ISO 8601)
+ * a una marca de tiempo ISO 8601 UTC.
+ * Si recibe `YYYY-MM-DD`, la resuelve a las `23:59:59.999` de ese día en la zona horaria del negocio.
+ */
+export function parseExpirationDateInput(
+	raw: string | null | undefined,
+	timezone: string = DEFAULT_SHELF_LIFE_TIMEZONE
+): string | null {
+	const trimmed = raw?.trim();
+	if (!trimmed) return null;
+
+	const dateOnlyMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+	if (dateOnlyMatch) {
+		const year = Number(dateOnlyMatch[1]);
+		const month = Number(dateOnlyMatch[2]);
+		const day = Number(dateOnlyMatch[3]);
+		const calendarCheck = new Date(Date.UTC(year, month - 1, day));
+		if (
+			calendarCheck.getUTCFullYear() !== year ||
+			calendarCheck.getUTCMonth() !== month - 1 ||
+			calendarCheck.getUTCDate() !== day
+		) {
+			return null;
+		}
+
+		const tz = timezone?.trim() || DEFAULT_SHELF_LIFE_TIMEZONE;
+		const desiredWallMs = Date.UTC(year, month - 1, day, 23, 59, 59);
+		let candidateMs = desiredWallMs;
+		for (let i = 0; i < 2; i++) {
+			const parts = getTimeZoneDateParts(new Date(candidateMs), tz);
+			if (!parts) break;
+			const actualWallMs = Date.UTC(
+				parts.year,
+				parts.month - 1,
+				parts.day,
+				parts.hour,
+				parts.minute,
+				parts.second
+			);
+			const diff = desiredWallMs - actualWallMs;
+			if (diff === 0) break;
+			candidateMs += diff;
+		}
+		return new Date(candidateMs + 999).toISOString();
+	}
+
+	const parsed = new Date(trimmed);
+	if (Number.isNaN(parsed.getTime())) return null;
+	return parsed.toISOString();
+}
+
+/**
+ * Valora el inventario físico activo de un ítem usando el costo real FIFO de cada lote activo no vencido
+ * (`sum(b.remainingQuantity * (b.unitCost > 0 ? b.unitCost : fallbackUnitCost))`), más cualquier
+ * saldo positivo heredado sin lote valuado al `fallbackUnitCost`.
+ */
+export function getBatchedInventoryValue(
+	item: Pick<Item, 'currentStock' | 'batches' | 'recipeConfig'>,
+	fallbackUnitCost: number,
+	now: Date = new Date()
+): number {
+	if (isImmediateShelfLife(item)) {
+		return 0;
+	}
+	const safeFallback =
+		Number.isFinite(fallbackUnitCost) && fallbackUnitCost > 0 ? fallbackUnitCost : 0;
+	const batches = item.batches ?? [];
+	if (batches.length === 0) {
+		const qty = Math.max(0, item.currentStock ?? 0);
+		return Math.round(qty * safeFallback * 100) / 100;
+	}
+
+	let batchedValue = 0;
+	for (const batch of batches) {
+		if (batch.remainingQuantity <= 0 || isBatchExpiredOrClosed(batch, now)) continue;
+		const unitCost = batch.unitCost > 0 ? batch.unitCost : safeFallback;
+		batchedValue += batch.remainingQuantity * unitCost;
+	}
+
+	const totalBatchRem = batches.reduce((acc, b) => acc + Math.max(0, b.remainingQuantity), 0);
+	const rawUnbatched = (item.currentStock ?? 0) - totalBatchRem;
+	const unbatchedRemainder = rawUnbatched >= 0.001 ? rawUnbatched : 0;
+	const unbatchedValue = unbatchedRemainder * safeFallback;
+
+	return Math.round((batchedValue + unbatchedValue) * 100) / 100;
+}
+
+/**
+ * Devuelve el lote activo (`remainingQuantity > 0 && status !== 'expired' && status !== 'discarded'`)
+ * con la fecha de vencimiento (`expiresAt`) más próxima, o `null` si ninguno vence.
+ */
+export function getNextExpiringBatch(
+	item: Pick<Item, 'batches'>,
+	now: Date = new Date()
+): { batch: ItemStockBatch; expiresAt: Date; hoursRemaining: number } | null {
+	const batches = item.batches ?? [];
+	let best: { batch: ItemStockBatch; expiresAt: Date; expMs: number } | null = null;
+
+	for (const batch of batches) {
+		if (batch.remainingQuantity <= 0) continue;
+		if (batch.status === 'expired' || batch.status === 'discarded') continue;
+		if (!batch.expiresAt) continue;
+
+		const expDate = new Date(batch.expiresAt);
+		const expMs = expDate.getTime();
+		if (!Number.isFinite(expMs)) continue;
+
+		if (!best || expMs < best.expMs) {
+			best = { batch, expiresAt: expDate, expMs };
+		}
+	}
+
+	if (!best) return null;
+
+	return {
+		batch: best.batch,
+		expiresAt: best.expiresAt,
+		hoursRemaining: (best.expMs - now.getTime()) / 3_600_000
+	};
+}
+
+/**
+ * Indica si una fecha `expiresAt` es válida, aún no venció (`expiresAt > now`) y vence dentro de `thresholdHours` horas.
+ */
+export function isBatchExpiringSoon(
+	expiresAt: string | null | undefined,
+	now: Date = new Date(),
+	thresholdHours: number = 24
+): boolean {
+	if (!expiresAt) return false;
+	const expMs = new Date(expiresAt).getTime();
+	if (!Number.isFinite(expMs)) return false;
+	const diffMs = expMs - now.getTime();
+	return diffMs > 0 && diffMs <= thresholdHours * 3_600_000;
+}
+
+/**
+ * Formatea una cuenta regresiva legible en español para `expiresAt`:
+ * - `'Vencido'` si `<= now`
+ * - `'Vence en X min'` si `< 1 h`
+ * - `'Vence en 1 h'` / `'Vence en X hs'` si `< 24 h`
+ * - `'Vence en 1 día'` / `'Vence en X días'` si `>= 24 h`
+ * - `null` si no tiene `expiresAt` válido
+ */
+export function formatExpirationCountdown(
+	expiresAt: string | null | undefined,
+	now: Date = new Date()
+): string | null {
+	if (!expiresAt) return null;
+	const expMs = new Date(expiresAt).getTime();
+	if (!Number.isFinite(expMs)) return null;
+
+	const diffMs = expMs - now.getTime();
+	if (diffMs <= 0) return 'Vencido';
+
+	if (diffMs < 3_600_000) {
+		const mins = Math.max(1, Math.floor(diffMs / 60_000));
+		return `Vence en ${mins} min`;
+	}
+
+	if (diffMs < 86_400_000) {
+		const hrs = Math.max(1, Math.floor(diffMs / 3_600_000));
+		return hrs === 1 ? 'Vence en 1 h' : `Vence en ${hrs} hs`;
+	}
+
+	const days = Math.max(1, Math.floor(diffMs / 86_400_000));
+	return days === 1 ? 'Vence en 1 día' : `Vence en ${days} días`;
+}
+
+/**
+ * Devuelve el stock físico utilizable para cubrir un pedido con fecha objetivo `targetDate`.
+ * - Para ítems `'immediate'` siempre devuelve `0`.
+ * - Solo cuenta lotes activos no vencidos a `now` cuya fecha `expiresAt` sea `null` o `>= targetDate`.
+ * - Incluye saldo positivo heredado sin lote (`currentStock > sum(batches)`).
+ */
+export function getUsableStockAtDate(
+	item: Pick<Item, 'currentStock' | 'batches' | 'recipeConfig'>,
+	targetDate: Date | null,
+	now: Date = new Date()
+): number {
+	if (isImmediateShelfLife(item)) {
+		return 0;
+	}
+	const batches = item.batches ?? [];
+	if (batches.length === 0) {
+		return roundStockQty(Math.max(0, item.currentStock ?? 0));
+	}
+
+	const totalBatchRem = batches.reduce((acc, b) => acc + Math.max(0, b.remainingQuantity), 0);
+	const rawUnbatched = (item.currentStock ?? 0) - totalBatchRem;
+	const unbatchedRemainder = rawUnbatched >= 0.001 ? rawUnbatched : 0;
+
+	const nowMs = now.getTime();
+	const targetMs =
+		targetDate && Number.isFinite(targetDate.getTime()) ? targetDate.getTime() : null;
+
+	const usableBatchRem = batches
+		.filter((b) => {
+			if (b.remainingQuantity <= 0) return false;
+			if (b.status === 'expired' || b.status === 'discarded') return false;
+			if (!b.expiresAt) return true;
+			const expMs = new Date(b.expiresAt).getTime();
+			if (!Number.isFinite(expMs)) return true;
+			if (expMs <= nowMs) return false;
+			if (targetMs !== null && expMs < targetMs) return false;
+			return true;
+		})
+		.reduce((acc, b) => acc + b.remainingQuantity, 0);
+
+	return roundStockQty(usableBatchRem + unbatchedRemainder);
 }

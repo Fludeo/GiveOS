@@ -4,7 +4,11 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import { addStockBatchSchema } from '#lib/schemas/stock-batch.schema';
-import { isImmediateShelfLife } from '#lib/features/items/domain/item.entity';
+import {
+	isImmediateShelfLife,
+	parseExpirationDateInput
+} from '#lib/features/items/domain/item.entity';
+import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/features/orders/domain/order.entity';
 
 export async function addStockBatchAction({ request, locals, url }: RequestEvent) {
 	if (!locals.user) throw redirect(302, '/login');
@@ -24,6 +28,8 @@ export async function addStockBatchAction({ request, locals, url }: RequestEvent
 	const totalCost = form.data.totalCost;
 	const supplier = form.data.supplier?.trim() || null;
 	const notes = form.data.notes?.trim() || null;
+	const timezone = activeBusiness.settings?.timezone || DEFAULT_BUSINESS_TIMEZONE;
+	const parsedExpiresAt = parseExpirationDateInput(form.data.expiresAt, timezone);
 
 	try {
 		const existing = await itemService.getItemById(id, activeBusiness.id);
@@ -53,7 +59,9 @@ export async function addStockBatchAction({ request, locals, url }: RequestEvent
 				quantity,
 				totalCost,
 				supplier,
-				notes
+				notes,
+				expiresAt: parsedExpiresAt,
+				timezone
 			});
 			const formattedUnitCost = new Intl.NumberFormat('es-AR', {
 				minimumFractionDigits: 2,

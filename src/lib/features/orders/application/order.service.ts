@@ -3,11 +3,13 @@ import { getPushNotificationService } from '#lib/features/notifications/applicat
 import {
 	applyStockConsumption,
 	applyStockRestoration,
+	computeBatchExpiresAt,
 	convertQuantity,
 	getActiveUsableStock,
 	getDirectUnitCost,
 	getShelfLifePolicy,
 	getShelfLifeValue,
+	getUsableStockAtDate,
 	isImmediateShelfLife,
 	isRecipeDivisible,
 	reconcileStockWithBatches,
@@ -16,6 +18,10 @@ import {
 } from '#lib/features/items/domain/item.entity';
 import type { IItemRepository } from '#lib/features/items/domain/item.repository';
 import type { IStockLossRepository } from '#lib/features/items/domain/stock-loss.repository';
+import {
+	invalidateBusinessExpiryCache,
+	type ReconcileExpiredStockFn
+} from '#lib/features/items/application/item.service';
 import type { IBusinessRepository } from '#lib/features/businesses/domain/business.repository';
 import type { RecipeService } from '#lib/features/recipes/application/recipe.service';
 import {
@@ -50,7 +56,8 @@ export class OrderService {
 		private readonly itemRepo: IItemRepository,
 		private readonly recipeService: RecipeService,
 		private readonly stockLossRepo?: IStockLossRepository,
-		private readonly businessRepo?: IBusinessRepository
+		private readonly businessRepo?: IBusinessRepository,
+		private readonly reconcileExpiredStock?: ReconcileExpiredStockFn
 	) {}
 
 	async listSalesProducts(businessId: string): Promise<SalesProductWithItems[]> {
@@ -274,6 +281,8 @@ export class OrderService {
 		if (!input.lines || input.lines.length === 0) {
 			throw new Error('La orden debe contener al menos un producto.');
 		}
+
+		await this.reconcileExpiredStock?.(input.businessId);
 
 		const created = await runInTransaction(async () => {
 		const [existingOrders, salesProducts, allItems] = await Promise.all([
@@ -606,6 +615,8 @@ export class OrderService {
 				}
 			}
 		}
+
+		invalidateBusinessExpiryCache(businessId);
 	}
 
 	/**
@@ -618,6 +629,8 @@ export class OrderService {
 		lineId: string,
 		useDisplayStock: boolean = true
 	): Promise<OrderWithItems> {
+		await this.reconcileExpiredStock?.(businessId);
+
 		return runInTransaction(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
 		if (!order) {
@@ -651,6 +664,8 @@ export class OrderService {
 		orderIds: string[],
 		useDisplayStock: boolean = true
 	): Promise<{ processedOrdersCount: number; processedLinesCount: number }> {
+		await this.reconcileExpiredStock?.(businessId);
+
 		return runInTransaction(async () => {
 		let processedOrdersCount = 0;
 		let processedLinesCount = 0;
@@ -689,6 +704,8 @@ export class OrderService {
 		useDisplayStock: boolean = true,
 		markAsPaid: boolean = true
 	): Promise<OrderWithItems> {
+		await this.reconcileExpiredStock?.(businessId);
+
 		return runInTransaction(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
 		if (!order) {
@@ -742,6 +759,8 @@ export class OrderService {
 		useDisplayStock: boolean = true,
 		markAsPaid: boolean = true
 	): Promise<OrderWithItems> {
+		await this.reconcileExpiredStock?.(businessId);
+
 		return runInTransaction(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
 		if (!order) {
@@ -815,6 +834,8 @@ export class OrderService {
 			transactionId?: string | null;
 		}
 	): Promise<OrderWithItems> {
+		await this.reconcileExpiredStock?.(businessId);
+
 		return runInTransaction(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
 		if (!order) {
@@ -1129,6 +1150,8 @@ export class OrderService {
 			status: 'cancelled'
 		});
 
+		invalidateBusinessExpiryCache(businessId);
+
 		return (await this.orderRepo.findOrderById(orderId, businessId))!;
 		});
 	}
@@ -1145,7 +1168,8 @@ export class OrderService {
 	async getPreorderForecast(
 		businessId: string,
 		preserveDisplayStock: boolean = false,
-		horizon: ForecastHorizon = 'all'
+		horizon: ForecastHorizon = 'all',
+		now: Date = new Date()
 	): Promise<PreorderForecastSummary> {
 		const [orders, allItems, recipeSummaries, salesProducts, business] = await Promise.all([
 			this.orderRepo.findOrdersByBusiness(businessId),
@@ -1158,19 +1182,122 @@ export class OrderService {
 		const itemsById = new Map<string, Item>(allItems.map((i) => [i.id, i]));
 		const salesProductsById = new Map(salesProducts.map((sp) => [sp.id, sp]));
 
-		const now = new Date();
 		const timeZone = business?.settings?.timezone || DEFAULT_BUSINESS_TIMEZONE;
+		const nowMs = now.getTime();
 
-		const pendingOrders = orders.filter((o) => {
-			if (o.status !== 'pending') return false;
-			if (!o.items.some((i) => i.status === 'pending_delivery')) return false;
-			return doesOrderMatchHorizon(o.deliveryDate, horizon, now, timeZone);
-		});
+		interface WorkingBatch {
+			expiresAtMs: number;
+			createdAtMs: number;
+			remaining: number;
+		}
 
-		const productDemandMap = new Map<string, number>();
+		interface WorkingStockPool {
+			batches: WorkingBatch[];
+			unbatchedRemaining: number;
+		}
+
+		const createWorkingStockPool = (item: Item): WorkingStockPool => {
+			if (isImmediateShelfLife(item)) {
+				return { batches: [], unbatchedRemaining: 0 };
+			}
+			const allBatches = item.batches ?? [];
+			if (allBatches.length === 0) {
+				return {
+					batches: [],
+					unbatchedRemaining: getUsableStockAtDate(item, null, now)
+				};
+			}
+
+			const totalBatchRem = allBatches.reduce((acc, b) => acc + Math.max(0, b.remainingQuantity), 0);
+			const rawUnbatched = (item.currentStock ?? 0) - totalBatchRem;
+			const unbatchedRemaining = rawUnbatched >= 0.001 ? roundStockQty(rawUnbatched) : 0;
+
+			const activeBatches: WorkingBatch[] = [];
+			for (const b of allBatches) {
+				if (b.remainingQuantity <= 0) continue;
+				if (b.status === 'expired' || b.status === 'discarded') continue;
+				let expiresAtMs = Infinity;
+				if (b.expiresAt) {
+					const parsed = new Date(b.expiresAt).getTime();
+					if (Number.isFinite(parsed)) {
+						if (parsed <= nowMs) continue;
+						expiresAtMs = parsed;
+					}
+				}
+				const createdMs = new Date(b.createdAt).getTime();
+				activeBatches.push({
+					expiresAtMs,
+					createdAtMs: Number.isFinite(createdMs) ? createdMs : 0,
+					remaining: b.remainingQuantity
+				});
+			}
+
+			// FEFO: earliest expiresAt first, Infinity (no expiry) last, tie-broken by createdAt
+			activeBatches.sort((a, b) => {
+				if (a.expiresAtMs !== b.expiresAtMs) return a.expiresAtMs - b.expiresAtMs;
+				return a.createdAtMs - b.createdAtMs;
+			});
+
+			return { batches: activeBatches, unbatchedRemaining };
+		};
+
+		const consumeFromWorkingPool = (
+			pool: WorkingStockPool,
+			qtyNeeded: number,
+			targetDate: Date | null
+		): { covered: number; deficit: number } => {
+			let remainingNeed = Math.max(0, qtyNeeded);
+			if (remainingNeed <= 1e-9) return { covered: 0, deficit: 0 };
+
+			const targetMs =
+				targetDate && Number.isFinite(targetDate.getTime()) ? targetDate.getTime() : null;
+
+			for (const batch of pool.batches) {
+				if (remainingNeed <= 1e-9) break;
+				if (batch.remaining <= 1e-9) continue;
+				if (targetMs !== null && batch.expiresAtMs < targetMs) continue;
+
+				const take = Math.min(batch.remaining, remainingNeed);
+				batch.remaining = Math.max(0, batch.remaining - take);
+				remainingNeed = Math.max(0, remainingNeed - take);
+			}
+
+			if (remainingNeed > 1e-9 && pool.unbatchedRemaining > 1e-9) {
+				const take = Math.min(pool.unbatchedRemaining, remainingNeed);
+				pool.unbatchedRemaining = Math.max(0, pool.unbatchedRemaining - take);
+				remainingNeed = Math.max(0, remainingNeed - take);
+			}
+
+			const covered = Math.max(0, qtyNeeded - remainingNeed);
+			return { covered, deficit: remainingNeed };
+		};
+
+		const getDateSortKey = (d: Date | null): number => {
+			if (!d) return nowMs;
+			const ms = d.getTime();
+			return Number.isFinite(ms) ? ms : nowMs;
+		};
+
+		const pendingOrders = orders
+			.filter((o) => {
+				if (o.status !== 'pending') return false;
+				if (!o.items.some((i) => i.status === 'pending_delivery')) return false;
+				return doesOrderMatchHorizon(o.deliveryDate, horizon, now, timeZone);
+			})
+			.sort((a, b) => {
+				const aDate = a.deliveryDate ? new Date(a.deliveryDate) : null;
+				const bDate = b.deliveryDate ? new Date(b.deliveryDate) : null;
+				return getDateSortKey(aDate) - getDateSortKey(bDate);
+			});
+
+		const productOrderDemandsMap = new Map<
+			string,
+			Array<{ deliveryDate: Date | null; qty: number }>
+		>();
 		let pendingPreorderLinesCount = 0;
 
 		for (const order of pendingOrders) {
+			const orderDeliveryDate = order.deliveryDate ? new Date(order.deliveryDate) : null;
 			for (const line of order.items) {
 				if (line.status === 'pending_delivery') {
 					pendingPreorderLinesCount++;
@@ -1179,18 +1306,30 @@ export class OrderService {
 
 					for (const comp of sp.components) {
 						const itemQty = line.quantity * comp.quantity;
-						productDemandMap.set(
-							comp.itemId,
-							(productDemandMap.get(comp.itemId) ?? 0) + itemQty
-						);
+						const list = productOrderDemandsMap.get(comp.itemId) ?? [];
+						list.push({ deliveryDate: orderDeliveryDate, qty: itemQty });
+						productOrderDemandsMap.set(comp.itemId, list);
 					}
 				}
 			}
 		}
 
 		const productDemands: PreorderForecastSummary['productDemands'] = [];
-		const subAssemblyRequiredMap = new Map<string, number>();
-		const directRawRequiredMap = new Map<string, number>();
+		const initialSubAssemblyDemands: Array<{
+			itemId: string;
+			reqQty: number;
+			deliveryDate: Date | null;
+		}> = [];
+		const rawMaterialDemandsMap = new Map<
+			string,
+			Array<{ deliveryDate: Date | null; qty: number }>
+		>();
+		const pushRawDemand = (itemId: string, qty: number, deliveryDate: Date | null) => {
+			if (qty <= 1e-9) return;
+			const list = rawMaterialDemandsMap.get(itemId) ?? [];
+			list.push({ deliveryDate, qty });
+			rawMaterialDemandsMap.set(itemId, list);
+		};
 
 		const calcLaborLegacy = (
 			qty: number,
@@ -1291,8 +1430,10 @@ export class OrderService {
 			};
 		};
 
-		// 1. Explotar cada Producto Final demandado en pedidos futuros
-		for (const [itemId, totalOrderedQty] of productDemandMap.entries()) {
+		const productExplicitBatchesMap = new Map<string, number>();
+
+		// 1. Explotar cada Producto Final demandado en pedidos futuros (respetando vencimientos por fecha de entrega)
+		for (const [itemId, demandEntries] of productOrderDemandsMap.entries()) {
 			const productItem = itemsById.get(itemId);
 			if (!productItem) continue;
 
@@ -1302,19 +1443,118 @@ export class OrderService {
 			// Si preserveDisplayStock es true, no gastamos el stock físico del mostrador/vidriera.
 			const isEffectiveImmediate = isImmediate || preserveDisplayStock;
 			const usableStock = isImmediate ? 0 : getActiveUsableStock(productItem, now);
+			const totalOrderedQty = demandEntries.reduce((acc, e) => acc + e.qty, 0);
+
+			const deficitEntries: Array<{ deliveryDate: Date | null; qty: number }> = [];
+			let totalDeficitQty = 0;
+
+			if (isEffectiveImmediate) {
+				for (const entry of demandEntries) {
+					if (entry.qty > 1e-9) {
+						deficitEntries.push({ deliveryDate: entry.deliveryDate, qty: entry.qty });
+						totalDeficitQty += entry.qty;
+					}
+				}
+			} else {
+				const pool = createWorkingStockPool(productItem);
+				for (const entry of demandEntries) {
+					const { deficit } = consumeFromWorkingPool(pool, entry.qty, entry.deliveryDate);
+					if (deficit > 1e-6) {
+						deficitEntries.push({ deliveryDate: entry.deliveryDate, qty: deficit });
+						totalDeficitQty += deficit;
+					}
+				}
+			}
+
+			const deficitQuantity = Number(totalDeficitQty.toFixed(3));
 			const projectedBalance = isEffectiveImmediate
 				? usableStock
-				: Number((usableStock - totalOrderedQty).toFixed(3));
-			const deficitQuantity = isEffectiveImmediate
-				? totalOrderedQty
-				: (projectedBalance < 0 ? Math.abs(projectedBalance) : 0);
+				: deficitQuantity > 0
+					? Number((-deficitQuantity).toFixed(3))
+					: Number((usableStock - totalOrderedQty).toFixed(3));
 			const isShortage = !isEffectiveImmediate && deficitQuantity > 0;
+
+			const summary = recipeSummaries[productItem.id];
+			const nodes = summary?.nodes ?? [];
+			const yieldQty = productItem.yieldQuantity > 0 ? productItem.yieldQuantity : 1;
+			const prodDivisible = isRecipeDivisible(productItem);
+
+			// Calcular tandas necesarias por horizonte de entrega, reutilizando sobrantes de tandas fijas
+			// solo mientras no venzan antes de la siguiente entrega (y nunca en 'immediate').
+			let totalBatchesForProduct = 0;
+			const productSurplusBatches: Array<{ remaining: number; expiresAtMs: number }> = [];
+
+			for (const defEntry of deficitEntries) {
+				let remDeficit = defEntry.qty;
+				const entryTargetMs =
+					defEntry.deliveryDate && Number.isFinite(defEntry.deliveryDate.getTime())
+						? defEntry.deliveryDate.getTime()
+						: null;
+
+				if (!isImmediate && !prodDivisible) {
+					for (const sb of productSurplusBatches) {
+						if (remDeficit <= 1e-9) break;
+						if (sb.remaining <= 1e-9) continue;
+						if (entryTargetMs !== null && sb.expiresAtMs < entryTargetMs) continue;
+						const take = Math.min(sb.remaining, remDeficit);
+						sb.remaining = Math.max(0, sb.remaining - take);
+						remDeficit = Math.max(0, remDeficit - take);
+					}
+				}
+
+				if (remDeficit <= 1e-6) continue;
+
+				const batchesForEntry = prodDivisible
+					? remDeficit / yieldQty
+					: Math.ceil((remDeficit - 1e-9) / yieldQty);
+				totalBatchesForProduct += batchesForEntry;
+
+				if (!isImmediate && !prodDivisible) {
+					const surplus = Math.max(0, batchesForEntry * yieldQty - remDeficit);
+					if (surplus > 1e-6) {
+						const surplusExpIso = computeBatchExpiresAt(
+							shelfLifePolicy,
+							shelfLifeValue,
+							defEntry.deliveryDate ?? now,
+							timeZone
+						);
+						const surplusExpMs = surplusExpIso ? new Date(surplusExpIso).getTime() : Infinity;
+						productSurplusBatches.push({
+							remaining: surplus,
+							expiresAtMs: Number.isFinite(surplusExpMs) ? surplusExpMs : Infinity
+						});
+					}
+				}
+
+				if (batchesForEntry > 0) {
+					for (const node of nodes) {
+						const comp = node.component;
+						const reqInBase = convertQuantity(
+							node.quantity * batchesForEntry,
+							node.unit,
+							comp.baseUnit
+						);
+
+						if (comp.type === 'prepared') {
+							initialSubAssemblyDemands.push({
+								itemId: comp.id,
+								reqQty: reqInBase,
+								deliveryDate: defEntry.deliveryDate
+							});
+						} else {
+							pushRawDemand(comp.id, reqInBase, defEntry.deliveryDate);
+						}
+					}
+				}
+			}
+
+			productExplicitBatchesMap.set(productItem.id, totalBatchesForProduct);
 
 			const {
 				laborMinutes: laborDeficit,
 				batchesNeeded: batchesDeficit,
 				laborCost: costDeficit
-			} = calcLaborForItem(productItem, deficitQuantity);
+			} = calcLaborForItem(productItem, deficitQuantity, totalBatchesForProduct);
 
 			const {
 				laborMinutes: laborDemand,
@@ -1329,7 +1569,7 @@ export class OrderService {
 				totalOrderedQty: Number(totalOrderedQty.toFixed(3)),
 				currentProductStock: usableStock,
 				projectedBalance,
-				deficitQuantity: Number(deficitQuantity.toFixed(3)),
+				deficitQuantity,
 				isShortage,
 				shelfLifePolicy,
 				shelfLifeValue,
@@ -1343,62 +1583,29 @@ export class OrderService {
 				laborCostForDeficit: costDeficit,
 				laborCostTotalDemand: costDemand
 			});
-
-			const summary = recipeSummaries[productItem.id];
-			const nodes = summary?.nodes ?? [];
-			const yieldQty = productItem.yieldQuantity > 0 ? productItem.yieldQuantity : 1;
-			// Solo necesitamos fabricar y explotar la receta de la cantidad en DÉFICIT.
-			// Si no está activado "Mantener Vidriera", las unidades cubiertas por el stock disponible
-			// ya están hechas en el mostrador, por lo que NO deben volver a descontar harina, huevos ni sub-ensambles.
-			const qtyToExplode = deficitQuantity;
-			const prodDivisible = isRecipeDivisible(productItem);
-			const batchesNeeded =
-				qtyToExplode > 0
-					? prodDivisible
-						? qtyToExplode / yieldQty
-						: Math.ceil((qtyToExplode - 1e-9) / yieldQty)
-					: 0;
-
-			if (batchesNeeded > 0) {
-				for (const node of nodes) {
-					const comp = node.component;
-					const reqInBase = convertQuantity(
-						node.quantity * batchesNeeded,
-						node.unit,
-						comp.baseUnit
-					);
-
-					if (comp.type === 'prepared') {
-						subAssemblyRequiredMap.set(
-							comp.id,
-							(subAssemblyRequiredMap.get(comp.id) ?? 0) + reqInBase
-						);
-					} else {
-						directRawRequiredMap.set(
-							comp.id,
-							(directRawRequiredMap.get(comp.id) ?? 0) + reqInBase
-						);
-					}
-				}
-			}
 		}
 
-		// 2. Construir previsión de Sub-ensambles multinivel (N-niveles) y Materias Primas
+		// 2. Construir previsión de Sub-ensambles multinivel (N-niveles) y Materias Primas (respetando vencimientos por entrega)
 		const subAssemblyForecast: PreorderForecastLine[] = [];
 		const subAssemblyTotalDemandMap = new Map<string, number>();
-		const subAssemblyRemainingStock = new Map<string, number>();
+		const subAssemblyWorkingPools = new Map<string, WorkingStockPool>();
 		// Sobrantes generados por tandas fijas dentro de esta misma corrida de producción
-		// (se reutilizan entre pedidos del lote incluso con preserveDisplayStock activo, sin tocar el mostrador).
-		const subAssemblyBatchSurplus = new Map<string, number>();
+		// (se reutilizan entre pedidos mientras no venzan antes de la entrega destino).
+		const subAssemblyBatchSurplus = new Map<
+			string,
+			Array<{ remaining: number; expiresAtMs: number }>
+		>();
 		const subAssemblyTotalDeficitMap = new Map<string, number>();
 		const subAssemblyBatchesMap = new Map<string, number>();
-		const totalRawRequiredMap = new Map<string, number>(directRawRequiredMap);
 
-		// Cola para explosión multinivel (BFS)
-		const subAssemblyQueue: Array<{ itemId: string; reqQty: number }> = [];
-		for (const [subId, reqQty] of subAssemblyRequiredMap.entries()) {
-			subAssemblyQueue.push({ itemId: subId, reqQty });
-		}
+		// Cola cronológica para explosión multinivel (BFS priorizando entregas más tempranas)
+		const subAssemblyQueue: Array<{
+			itemId: string;
+			reqQty: number;
+			deliveryDate: Date | null;
+		}> = [...initialSubAssemblyDemands].sort(
+			(a, b) => getDateSortKey(a.deliveryDate) - getDateSortKey(b.deliveryDate)
+		);
 
 		let safetyLoopCounter = 0;
 		const MAX_EXPLOSION_ITERATIONS = 1000;
@@ -1407,7 +1614,7 @@ export class OrderService {
 			safetyLoopCounter++;
 			const itemToProcess = subAssemblyQueue.shift();
 			if (!itemToProcess) break;
-			const { itemId, reqQty } = itemToProcess;
+			const { itemId, reqQty, deliveryDate } = itemToProcess;
 			const subItem = itemsById.get(itemId);
 			if (!subItem) continue;
 
@@ -1417,39 +1624,42 @@ export class OrderService {
 				(subAssemblyTotalDemandMap.get(itemId) ?? 0) + reqQty
 			);
 
-			// Si es una elaboración de uso inmediato ('immediate') o si preserveDisplayStock es true,
-			// no consumimos el stock físico previo del mostrador, pero SÍ reutilizamos el sobrante de tandas fijas
-			// generadas dentro de este mismo lote de pedidos (salvo en 'immediate', donde el sobrante no se reutiliza entre pedidos).
-			const isImmediate = isImmediateShelfLife(subItem);
+			const subShelfLifePolicy = getShelfLifePolicy(subItem);
+			const subShelfLifeValue = getShelfLifeValue(subItem);
+			const isImmediate = subShelfLifePolicy === 'immediate';
 			const isEffectiveImmediate = isImmediate || preserveDisplayStock;
+			const targetMs =
+				deliveryDate && Number.isFinite(deliveryDate.getTime()) ? deliveryDate.getTime() : null;
 
 			let remainingNeed = reqQty;
 
-			// 1) Reutilizar primero sobrante de tanda fija ya planificada en esta misma corrida (solo si no es 'immediate')
+			// 1) Reutilizar primero sobrante de tanda fija ya planificada en esta misma corrida (solo si no es 'immediate' y sigue vigente a deliveryDate)
 			if (!isImmediate) {
-				const existingSurplus = subAssemblyBatchSurplus.get(itemId) ?? 0;
-				if (existingSurplus > 0) {
-					const usedSurplus = Math.min(existingSurplus, remainingNeed);
-					subAssemblyBatchSurplus.set(itemId, Math.max(0, existingSurplus - usedSurplus));
-					remainingNeed = Math.max(0, remainingNeed - usedSurplus);
+				const surplusList = subAssemblyBatchSurplus.get(itemId);
+				if (surplusList && surplusList.length > 0) {
+					for (const sb of surplusList) {
+						if (remainingNeed <= 1e-9) break;
+						if (sb.remaining <= 1e-9) continue;
+						if (targetMs !== null && sb.expiresAtMs < targetMs) continue;
+						const usedSurplus = Math.min(sb.remaining, remainingNeed);
+						sb.remaining = Math.max(0, sb.remaining - usedSurplus);
+						remainingNeed = Math.max(0, remainingNeed - usedSurplus);
+					}
 				}
 			}
 
-			// 2) Si no es 'immediate' / Mantener vidriera, consumir del stock existente utilizable de mostrador
+			// 2) Si no es 'immediate' / Mantener vidriera, consumir FEFO del stock físico vigente en deliveryDate
 			let deficitPortion = 0;
 			if (isEffectiveImmediate) {
 				deficitPortion = remainingNeed;
-			} else if (remainingNeed > 0) {
-				const availableStock = subAssemblyRemainingStock.has(itemId)
-					? subAssemblyRemainingStock.get(itemId)!
-					: getActiveUsableStock(subItem, now);
-
-				if (availableStock >= remainingNeed) {
-					subAssemblyRemainingStock.set(itemId, availableStock - remainingNeed);
-				} else {
-					deficitPortion = remainingNeed - availableStock;
-					subAssemblyRemainingStock.set(itemId, 0);
+			} else if (remainingNeed > 1e-9) {
+				let pool = subAssemblyWorkingPools.get(itemId);
+				if (!pool) {
+					pool = createWorkingStockPool(subItem);
+					subAssemblyWorkingPools.set(itemId, pool);
 				}
+				const { deficit } = consumeFromWorkingPool(pool, remainingNeed, deliveryDate);
+				deficitPortion = deficit;
 			}
 
 			// Si hay déficit, necesitamos fabricar esta porción y por tanto explotar su receta
@@ -1473,12 +1683,22 @@ export class OrderService {
 				const autoProducedSub = batchesForDeficit * subYield;
 				const surplusSub = Math.max(0, autoProducedSub - deficitPortion);
 				if (!isImmediate && surplusSub > 1e-6) {
-					subAssemblyBatchSurplus.set(
-						itemId,
-						(subAssemblyBatchSurplus.get(itemId) ?? 0) + surplusSub
+					const surplusExpIso = computeBatchExpiresAt(
+						subShelfLifePolicy,
+						subShelfLifeValue,
+						deliveryDate ?? now,
+						timeZone
 					);
+					const surplusExpMs = surplusExpIso ? new Date(surplusExpIso).getTime() : Infinity;
+					const list = subAssemblyBatchSurplus.get(itemId) ?? [];
+					list.push({
+						remaining: surplusSub,
+						expiresAtMs: Number.isFinite(surplusExpMs) ? surplusExpMs : Infinity
+					});
+					subAssemblyBatchSurplus.set(itemId, list);
 				}
 
+				let insertedSub = false;
 				for (const node of subNodes) {
 					const childComp = node.component;
 					const childReqInBase = convertQuantity(
@@ -1488,17 +1708,21 @@ export class OrderService {
 					);
 
 					if (childComp.type === 'raw_material') {
-						totalRawRequiredMap.set(
-							childComp.id,
-							(totalRawRequiredMap.get(childComp.id) ?? 0) + childReqInBase
-						);
+						pushRawDemand(childComp.id, childReqInBase, deliveryDate);
 					} else if (childComp.type === 'prepared') {
-						// Sub-ensamble anidado (Nivel 2, Nivel 3...): se encola para calcular stock, demanda y mano de obra
+						// Sub-ensamble anidado (Nivel 2, Nivel 3...): hereda la fecha de entrega del pedido padre
 						subAssemblyQueue.push({
 							itemId: childComp.id,
-							reqQty: childReqInBase
+							reqQty: childReqInBase,
+							deliveryDate
 						});
+						insertedSub = true;
 					}
+				}
+				if (insertedSub && subAssemblyQueue.length > 1) {
+					subAssemblyQueue.sort(
+						(a, b) => getDateSortKey(a.deliveryDate) - getDateSortKey(b.deliveryDate)
+					);
 				}
 			}
 		}
@@ -1512,12 +1736,14 @@ export class OrderService {
 			const isImmediate = shelfLifePolicy === 'immediate';
 			const isEffectiveImmediate = isImmediate || preserveDisplayStock;
 			const usableStock = isImmediate ? 0 : getActiveUsableStock(subItem, now);
+			const deficitQuantity = isEffectiveImmediate
+				? Number(reqQty.toFixed(3))
+				: Number((subAssemblyTotalDeficitMap.get(subId) ?? 0).toFixed(3));
 			const projectedBalance = isEffectiveImmediate
 				? usableStock
-				: Number((usableStock - reqQty).toFixed(3));
-			const deficitQuantity = isEffectiveImmediate
-				? reqQty
-				: (subAssemblyTotalDeficitMap.get(subId) ?? (projectedBalance < 0 ? Math.abs(projectedBalance) : 0));
+				: deficitQuantity > 0
+					? Number((-deficitQuantity).toFixed(3))
+					: Number((usableStock - reqQty).toFixed(3));
 			const isShortage = !isEffectiveImmediate && deficitQuantity > 0;
 			const accumulatedBatches = subAssemblyBatchesMap.get(subId) ?? 0;
 
@@ -1542,7 +1768,7 @@ export class OrderService {
 				minStock: isImmediate ? 0 : subItem.minStock,
 				requiredQuantity: Number(reqQty.toFixed(3)),
 				projectedBalance,
-				deficitQuantity: Number(deficitQuantity.toFixed(3)),
+				deficitQuantity,
 				isShortage,
 				isBelowMinStock:
 					!isImmediate && !isShortage && subItem.minStock > 0 && projectedBalance <= subItem.minStock,
@@ -1567,13 +1793,29 @@ export class OrderService {
 		});
 
 		const rawMaterialForecast: PreorderForecastLine[] = [];
-		for (const [rawId, reqQty] of totalRawRequiredMap.entries()) {
+		for (const [rawId, rawDemands] of rawMaterialDemandsMap.entries()) {
 			const rawItem = itemsById.get(rawId);
 			if (!rawItem) continue;
 
 			const usableRawStock = getActiveUsableStock(rawItem, now);
-			const projectedBalance = Number((usableRawStock - reqQty).toFixed(3));
-			const deficitQuantity = projectedBalance < 0 ? Math.abs(projectedBalance) : 0;
+			const reqQty = rawDemands.reduce((acc, d) => acc + d.qty, 0);
+			const sortedDemands = [...rawDemands].sort(
+				(a, b) => getDateSortKey(a.deliveryDate) - getDateSortKey(b.deliveryDate)
+			);
+			const rawPool = createWorkingStockPool(rawItem);
+			let totalRawDeficit = 0;
+			for (const entry of sortedDemands) {
+				const { deficit } = consumeFromWorkingPool(rawPool, entry.qty, entry.deliveryDate);
+				if (deficit > 1e-6) {
+					totalRawDeficit += deficit;
+				}
+			}
+
+			const deficitQuantity = Number(totalRawDeficit.toFixed(3));
+			const projectedBalance =
+				deficitQuantity > 0
+					? Number((-deficitQuantity).toFixed(3))
+					: Number((usableRawStock - reqQty).toFixed(3));
 
 			rawMaterialForecast.push({
 				itemId: rawItem.id,
@@ -1585,7 +1827,7 @@ export class OrderService {
 				minStock: rawItem.minStock,
 				requiredQuantity: Number(reqQty.toFixed(3)),
 				projectedBalance,
-				deficitQuantity: Number(deficitQuantity.toFixed(3)),
+				deficitQuantity,
 				isShortage: deficitQuantity > 0,
 				isBelowMinStock:
 					deficitQuantity <= 0 && rawItem.minStock > 0 && projectedBalance <= rawItem.minStock,
@@ -1610,14 +1852,16 @@ export class OrderService {
 
 		for (const p of productDemands) {
 			const item = itemsById.get(p.itemId);
+			const explicitBatches = productExplicitBatchesMap.get(p.itemId);
 			const { activeMinutes, passiveMinutes } = item
-				? calcLaborForItem(item, p.deficitQuantity)
+				? calcLaborForItem(item, p.deficitQuantity, explicitBatches)
 				: calcLaborLegacy(
 						p.deficitQuantity,
 						p.prepTimeMinutes,
 						p.passiveTimeMinutes,
 						p.yieldQuantity,
-						p.isPrepTimeScalable
+						p.isPrepTimeScalable,
+						explicitBatches
 					);
 			totalActiveMinutesForDeficit += activeMinutes;
 			totalPassiveMinutesForDeficit += passiveMinutes;

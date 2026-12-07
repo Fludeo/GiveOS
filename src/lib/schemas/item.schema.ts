@@ -129,3 +129,4 @@ export const updateItemSchema = z
 
 export type CreateItemSchema = typeof createItemSchema;
 export type UpdateItemSchema = typeof updateItemSchema;
+export { addStockBatchSchema, type AddStockBatchSchema } from './stock-batch.schema';
