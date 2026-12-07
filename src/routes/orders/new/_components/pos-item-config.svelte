@@ -279,7 +279,7 @@
 			<Input
 				type="number"
 				step="any"
-				min="0.01"
+				min="0"
 				bind:value={itemConfigQuantity}
 				class="h-11 w-28 rounded-none text-center font-mono text-base font-bold shadow-none"
 			/>

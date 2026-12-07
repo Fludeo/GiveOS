@@ -419,7 +419,7 @@
 								name="quantity"
 								type="number"
 								step="any"
-								min="0.0001"
+								min="0"
 								max={maxAvailableQty}
 								bind:value={quantityInput}
 								placeholder="0"

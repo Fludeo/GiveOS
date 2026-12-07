@@ -936,7 +936,7 @@
 										<input
 											type="number"
 											name="quantity"
-											min="0.01"
+											min="0"
 											step="any"
 											value={Number((item.deficitQuantity > 0 ? item.deficitQuantity : item.requiredQuantity || 1).toFixed(2))}
 											class="w-14 rounded-lg border border-border bg-background px-1 py-1 text-center font-mono text-[11px] font-bold text-foreground focus:border-primary focus:outline-none"
@@ -1143,7 +1143,7 @@
 														<input
 															type="number"
 															name="quantity"
-															min="0.01"
+															min="0"
 															step="any"
 															value={Number((item.deficitQuantity > 0 ? item.deficitQuantity : item.requiredQuantity || 1).toFixed(2))}
 															class="w-14 rounded-lg border border-border bg-background px-1.5 py-0.5 text-center font-mono text-[11px] font-bold text-foreground focus:border-primary focus:outline-none"

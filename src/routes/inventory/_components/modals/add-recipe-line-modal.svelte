@@ -171,7 +171,7 @@
 								name="quantity"
 								type="number"
 								step="any"
-								min="0.0001"
+								min="0"
 								bind:value={$form.quantity}
 								class="h-10 font-mono text-base sm:text-sm"
 								placeholder="Ej. 250"

@@ -280,7 +280,7 @@
 									<Input
 										type="number"
 										step="any"
-										min="0.001"
+										min="0"
 										bind:value={comp.quantity}
 										class="h-10 font-mono text-sm"
 										required

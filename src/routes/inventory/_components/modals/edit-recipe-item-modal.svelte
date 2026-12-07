@@ -145,7 +145,7 @@
 						name="yieldQuantity"
 						type="number"
 						step="any"
-						min="0.001"
+						min="0"
 						bind:value={$form.yieldQuantity}
 						class="h-10 font-mono text-sm"
 						required
