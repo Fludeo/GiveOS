@@ -5,6 +5,8 @@
 		getDirectUnitCost,
 		formatUnit,
 		roundStockQty,
+		isBatchExpiringSoon,
+		formatExpirationCountdown,
 		type Item,
 		type ItemStockBatch
 	} from '#lib/features/items/domain/item.entity';
@@ -59,6 +61,7 @@
 	let selectedBatchId = $state<string>('');
 	let quantityInput = $state<string>('');
 	let selectedReason = $state<ManualDiscardReason | ''>('');
+	let hasUserSelectedReason = $state(false);
 	let notes = $state<string>('');
 	let isSubmitting = $state(false);
 	let submitError = $state<string | null>(null);
@@ -169,13 +172,30 @@
 			selectedBatchId = matchedBatch;
 			quantityInput = '';
 			const targetBatch = matchedBatch ? batches.find((b) => b.id === matchedBatch) : null;
-			const isTargetExpired = Boolean(
-				targetBatch?.expiresAt && new Date(targetBatch.expiresAt).getTime() <= Date.now()
+			const now = new Date();
+			const shouldDefaultExpired = Boolean(
+				targetBatch?.expiresAt &&
+					(new Date(targetBatch.expiresAt).getTime() <= now.getTime() ||
+						isBatchExpiringSoon(targetBatch.expiresAt, now, 6))
 			);
-			selectedReason = isTargetExpired ? 'expired' : '';
+			selectedReason = shouldDefaultExpired ? 'expired' : '';
+			hasUserSelectedReason = false;
 			notes = '';
 			submitError = null;
 			isSubmitting = false;
+		}
+	});
+
+	// Sugerir motivo 'expired' si el usuario elige un lote vencido o a <= 6 hs de vencer y aún no eligió motivo manualmente
+	$effect(() => {
+		if (open && !hasUserSelectedReason && selectedReason === '' && selectedBatch?.expiresAt) {
+			const now = new Date();
+			if (
+				new Date(selectedBatch.expiresAt).getTime() <= now.getTime() ||
+				isBatchExpiringSoon(selectedBatch.expiresAt, now, 6)
+			) {
+				selectedReason = 'expired';
+			}
 		}
 	});
 
@@ -207,7 +227,12 @@
 	function formatBatchOptionLabel(batch: ItemStockBatch): string {
 		const datePart = `${formatDate(batch.createdAt)} (${getDaysAgo(batch.createdAt)})`;
 		const qtyPart = `${formatQuantity(batch.remainingQuantity)} ${unitLabel} disp.`;
-		const expPart = batch.expiresAt ? ` · Vto: ${formatDate(batch.expiresAt)}` : '';
+		const countdown = batch.expiresAt ? formatExpirationCountdown(batch.expiresAt) : null;
+		const expPart = batch.expiresAt
+			? countdown
+				? ` · ${countdown}`
+				: ` · Vto: ${formatDate(batch.expiresAt)}`
+			: '';
 		const costPart =
 			batch.unitCost > 0
 				? ` · ${formatCurrency(batch.unitCost)}/${unitLabel}`
@@ -354,9 +379,21 @@
 							{/each}
 						</select>
 						{#if selectedBatch?.expiresAt}
-							<p class="inline-flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-400">
+							{@const selectedExpMs = new Date(selectedBatch.expiresAt).getTime()}
+							{@const isSelectedPast = Number.isFinite(selectedExpMs) && selectedExpMs <= Date.now()}
+							{@const isSelectedSoon = !isSelectedPast && isBatchExpiringSoon(selectedBatch.expiresAt)}
+							{@const selectedCountdown = formatExpirationCountdown(selectedBatch.expiresAt)}
+							<p
+								class="inline-flex items-center gap-1 text-[11px] font-medium {isSelectedPast
+									? 'text-destructive'
+									: isSelectedSoon
+										? 'text-amber-700 dark:text-amber-400'
+										: 'text-muted-foreground'}"
+							>
 								<Timer class="size-3 shrink-0" />
-								<span>Vencimiento del lote: {formatDate(selectedBatch.expiresAt)}</span>
+								<span>
+									Vencimiento del lote: {formatDate(selectedBatch.expiresAt)}{#if selectedCountdown} · {selectedCountdown}{/if}
+								</span>
 							</p>
 						{/if}
 					</div>
@@ -437,7 +474,10 @@
 							{@const isActive = selectedReason === r.value}
 							<button
 								type="button"
-								onclick={() => (selectedReason = r.value)}
+								onclick={() => {
+									selectedReason = r.value;
+									hasUserSelectedReason = true;
+								}}
 								class="rounded-xl border px-3 py-2 text-left text-xs font-medium transition-all cursor-pointer {isActive
 									? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300 font-semibold ring-1 ring-amber-500/40'
 									: 'border-border bg-card text-muted-foreground hover:border-foreground/30 hover:text-foreground'}"

@@ -1,6 +1,10 @@
 <script lang="ts">
 	import {
 		getDirectUnitCost,
+		getBatchedInventoryValue,
+		getNextExpiringBatch,
+		isBatchExpiringSoon,
+		formatExpirationCountdown,
 		getShelfLifePolicy,
 		getShelfLifeValue,
 		isImmediateShelfLife,
@@ -35,7 +39,7 @@
 	import CirclePile from '@lucide/svelte/icons/circle-pile';
 	import FilterX from '@lucide/svelte/icons/filter-x';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import { formatCurrency, formatQuantity, getDaysAgo } from '../utils';
+	import { formatCurrency, formatDate, formatQuantity, getDaysAgo } from '../utils';
 
 	interface Props {
 		items: Item[];
@@ -68,6 +72,7 @@
 	let searchQuery = $state('');
 	let filterType = $state<'all' | 'raw_material' | 'prepared'>('all');
 	let onlyLowStock = $state(false);
+	let onlyExpiringSoon = $state(false);
 	let stockViewMode = $state<'cards' | 'table'>('cards');
 	let showMobileSummary = $state(false);
 	let currentPage = $state(1);
@@ -98,13 +103,22 @@
 		return item.minStock > 0 && item.currentStock <= item.minStock;
 	}
 
+	function isExpiringSoonItem(item: Item): boolean {
+		if (isImmediateShelfLife(item)) return false;
+		const next = getNextExpiringBatch(item);
+		if (!next) return false;
+		return isBatchExpiringSoon(next.batch.expiresAt) || next.hoursRemaining <= 0;
+	}
+
 	const lowStockCount = $derived(items.filter((i) => isLowStockItem(i)).length);
+	const expiringSoonCount = $derived(items.filter((i) => isExpiringSoonItem(i)).length);
 
 	const totalInventoryValue = $derived(
 		items.reduce((sum, item) => {
 			if (isImmediateShelfLife(item)) return sum;
-			const unitCost = recipeSummaries[item.id]?.estimatedUnitCost ?? getDirectUnitCost(item);
-			return sum + item.currentStock * unitCost;
+			const fallbackUnitCost =
+				recipeSummaries[item.id]?.estimatedUnitCost ?? getDirectUnitCost(item);
+			return sum + getBatchedInventoryValue(item, fallbackUnitCost);
 		}, 0)
 	);
 
@@ -112,6 +126,9 @@
 		items.filter((item) => {
 			if (filterType !== 'all' && item.type !== filterType) return false;
 			if (onlyLowStock && !isLowStockItem(item)) {
+				return false;
+			}
+			if (onlyExpiringSoon && !isExpiringSoonItem(item)) {
 				return false;
 			}
 			if (searchQuery.trim()) {
@@ -126,6 +143,7 @@
 		void searchQuery;
 		void filterType;
 		void onlyLowStock;
+		void onlyExpiringSoon;
 		currentPage = 1;
 	});
 
@@ -169,6 +187,20 @@
 				</button>
 			{:else}
 				<span class="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">Stock OK</span>
+			{/if}
+			{#if expiringSoonCount > 0}
+				<span class="text-muted-foreground/50">·</span>
+				<button
+					type="button"
+					onclick={() => (onlyExpiringSoon = !onlyExpiringSoon)}
+					class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold transition-colors cursor-pointer {onlyExpiringSoon
+						? 'bg-amber-600 text-white'
+						: 'bg-amber-500/15 text-amber-700 dark:text-amber-400'}"
+					title="Filtrar ítems próximos a vencer"
+				>
+					<Clock class="size-3 shrink-0" />
+					<span>{expiringSoonCount} por vencer</span>
+				</button>
 			{/if}
 			<span class="text-muted-foreground/50">·</span>
 			<span class="font-mono font-semibold text-muted-foreground truncate">
@@ -365,6 +397,24 @@
 					</span>
 				{/if}
 			</Button>
+			<Button
+				size="sm"
+				variant={onlyExpiringSoon ? 'default' : 'outline'}
+				class="h-9 sm:h-8 shrink-0 whitespace-nowrap gap-1.5 cursor-pointer {onlyExpiringSoon
+					? 'border-amber-600 bg-amber-600 text-white hover:bg-amber-600/90 dark:bg-amber-500 dark:text-slate-950'
+					: expiringSoonCount > 0
+						? 'border-amber-500/40 text-amber-800 hover:bg-amber-500/10 dark:text-amber-300'
+						: ''}"
+				onclick={() => (onlyExpiringSoon = !onlyExpiringSoon)}
+			>
+				<Clock class="size-3.5 {onlyExpiringSoon ? 'text-white dark:text-slate-950' : 'text-amber-600 dark:text-amber-400'}" />
+				<span>Por vencer</span>
+				{#if expiringSoonCount > 0}
+					<span class="rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold {onlyExpiringSoon ? 'bg-white/20 text-white dark:bg-slate-950/20 dark:text-slate-950' : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'}">
+						{expiringSoonCount}
+					</span>
+				{/if}
+			</Button>
 
 			<div class="ml-auto hidden sm:flex items-center gap-1 rounded-xl border border-border bg-muted/30 p-0.5">
 				<Button
@@ -403,12 +453,18 @@
 						{@const shelfPolicy = item.type === 'prepared' ? getShelfLifePolicy(item) : 'none'}
 						{@const shelfValue = item.type === 'prepared' ? getShelfLifeValue(item) : null}
 						{@const isLow = isLowStockItem(item)}
+						{@const nextExpiring = !isImmediate ? getNextExpiringBatch(item) : null}
+						{@const isPastExpiry = Boolean(nextExpiring && nextExpiring.hoursRemaining <= 0)}
+						{@const isExpiringSoon = Boolean(nextExpiring && !isPastExpiry && isBatchExpiringSoon(nextExpiring.batch.expiresAt))}
+						{@const expirationCountdown = nextExpiring ? formatExpirationCountdown(nextExpiring.batch.expiresAt) : null}
 						{@const recipeSummary = recipeSummaries[item.id]}
 						{@const latestBatch = item.batches && item.batches.length > 0 ? item.batches[item.batches.length - 1] : null}
 						<div
 							class="flex flex-col justify-between rounded-2xl border p-4 transition-all shadow-2xs {isLow
 								? 'border-destructive/40 bg-card hover:border-destructive/60'
-								: 'border-border bg-card hover:border-border/80'}"
+								: isExpiringSoon || isPastExpiry
+									? 'border-amber-500/45 bg-card hover:border-amber-500/70'
+									: 'border-border bg-card hover:border-border/80'}"
 						>
 							<div>
 								<div class="flex items-center justify-between gap-2">
@@ -445,6 +501,35 @@
 									</button>
 									{#if item.notes}
 										<p class="mt-0.5 text-xs text-muted-foreground line-clamp-1">{item.notes}</p>
+									{/if}
+									{#if nextExpiring && expirationCountdown}
+										<div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+											{#if isPastExpiry}
+												<span
+													class="inline-flex items-center gap-1 rounded-full border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-[10px] font-bold text-destructive"
+													title={`Lote vencido: ${formatDate(nextExpiring.batch.expiresAt ?? '')}`}
+												>
+													<AlertTriangle class="size-2.5 shrink-0" />
+													<span>{expirationCountdown}</span>
+												</span>
+											{:else if isExpiringSoon}
+												<span
+													class="inline-flex items-center gap-1 rounded-full border border-amber-500/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300"
+													title={`Próximo lote vence: ${formatDate(nextExpiring.batch.expiresAt ?? '')}`}
+												>
+													<Clock class="size-2.5 shrink-0" />
+													<span>{expirationCountdown}</span>
+												</span>
+											{:else}
+												<span
+													class="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+													title={`Próximo lote vence: ${formatDate(nextExpiring.batch.expiresAt ?? '')}`}
+												>
+													<Clock class="size-2.5 shrink-0 opacity-75" />
+													<span>{expirationCountdown}</span>
+												</span>
+											{/if}
+										</div>
 									{/if}
 								</div>
 
@@ -619,6 +704,10 @@
 									{@const shelfPolicy = item.type === 'prepared' ? getShelfLifePolicy(item) : 'none'}
 									{@const shelfValue = item.type === 'prepared' ? getShelfLifeValue(item) : null}
 									{@const isLow = isLowStockItem(item)}
+									{@const nextExpiring = !isImmediate ? getNextExpiringBatch(item) : null}
+									{@const isPastExpiry = Boolean(nextExpiring && nextExpiring.hoursRemaining <= 0)}
+									{@const isExpiringSoon = Boolean(nextExpiring && !isPastExpiry && isBatchExpiringSoon(nextExpiring.batch.expiresAt))}
+									{@const expirationCountdown = nextExpiring ? formatExpirationCountdown(nextExpiring.batch.expiresAt) : null}
 									{@const recipeSummary = recipeSummaries[item.id]}
 									{@const latestBatch = item.batches && item.batches.length > 0 ? item.batches[item.batches.length - 1] : null}
 									<tr class="transition-colors hover:bg-muted/20">
@@ -636,6 +725,33 @@
 												</button>
 												{#if isLow}
 													<Badge variant="destructive" class="shrink-0 text-[10px]">Reponer</Badge>
+												{/if}
+												{#if nextExpiring && expirationCountdown}
+													{#if isPastExpiry}
+														<span
+															class="inline-flex shrink-0 items-center gap-1 rounded-full border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-[10px] font-bold text-destructive"
+															title={`Lote vencido: ${formatDate(nextExpiring.batch.expiresAt ?? '')}`}
+														>
+															<AlertTriangle class="size-2.5 shrink-0" />
+															<span>{expirationCountdown}</span>
+														</span>
+													{:else if isExpiringSoon}
+														<span
+															class="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300"
+															title={`Próximo lote vence: ${formatDate(nextExpiring.batch.expiresAt ?? '')}`}
+														>
+															<Clock class="size-2.5 shrink-0" />
+															<span>{expirationCountdown}</span>
+														</span>
+													{:else}
+														<span
+															class="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+															title={`Próximo lote vence: ${formatDate(nextExpiring.batch.expiresAt ?? '')}`}
+														>
+															<Clock class="size-2.5 shrink-0 opacity-75" />
+															<span>{expirationCountdown}</span>
+														</span>
+													{/if}
 												{/if}
 												{#if shelfPolicy === 'immediate'}
 													<span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-secondary/40 bg-secondary/15 px-2 py-0.5 text-[10px] font-bold text-secondary">
@@ -820,7 +936,7 @@
 				/>
 			</div>
 		{:else}
-			{@const hasActiveFilters = searchQuery.trim() !== '' || filterType !== 'all' || onlyLowStock}
+			{@const hasActiveFilters = searchQuery.trim() !== '' || filterType !== 'all' || onlyLowStock || onlyExpiringSoon}
 			<div class="rounded-xl border border-dashed border-border p-12 text-center">
 				{#if hasActiveFilters}
 					<FilterX class="mx-auto size-10 text-muted-foreground/60" />
@@ -837,6 +953,7 @@
 							searchQuery = '';
 							filterType = 'all';
 							onlyLowStock = false;
+							onlyExpiringSoon = false;
 						}}
 					>
 						<FilterX class="size-4" />
