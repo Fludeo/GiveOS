@@ -62,6 +62,8 @@ export async function produceOrdersBatchAction({ request, locals, url }: Request
 	}
 
 	try {
+		await itemService.reconcileBusinessExpiredStock(activeBusiness.id);
+
 		const { processedOrdersCount, processedLinesCount, extraBatchesCount } =
 			await runInTransaction(async () => {
 				// Validar que ningún excedente extra corresponda a elaboraciones de uso inmediato ('immediate')

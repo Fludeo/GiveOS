@@ -249,6 +249,10 @@ export class RecipeService {
 		return this.buildRecipeTreeFromMaps(rootItemId, itemsById, linesByParent);
 	}
 
+	async getAllRecipeLines(businessId: string): Promise<RecipeLine[]> {
+		return this.recipeRepo.findAllLinesByBusiness(businessId);
+	}
+
 	/**
 	 * Devuelve un resumen rápido del conteo de ingredientes directos y costo estimado para todos los ítems del negocio.
 	 */

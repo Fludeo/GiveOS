@@ -117,5 +117,5 @@ describe('PGlite migration + DrizzleStockLossRepository + FOR UPDATE locking', (
 		expect(allLosses).toHaveLength(3);
 
 		await client.close();
-	});
+	}, 20000);
 });

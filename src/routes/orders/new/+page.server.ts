@@ -20,9 +20,18 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 
 	const { itemService, orderService } = getServices();
 
-	await itemService.reconcileBusinessExpiredStock(activeBusiness.id);
+	const now = new Date();
+	await itemService.reconcileBusinessExpiredStock(activeBusiness.id, now);
 
-	const salesProducts = await orderService.listSalesProducts(activeBusiness.id);
+	const [salesProducts, rawMaterialAtpMap] = await Promise.all([
+		orderService.listSalesProducts(activeBusiness.id),
+		orderService.getRawMaterialAtpMap(activeBusiness.id, now)
+	]);
+	const productAvailabilityMap = await orderService.getProductAvailabilityMap(
+		activeBusiness.id,
+		now,
+		rawMaterialAtpMap
+	);
 
 	const form = await superValidate(
 		{
@@ -41,6 +50,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		activeBusiness,
 		businesses: memberships.map((m) => ({ ...m.business, role: m.role })),
 		salesProducts: salesProducts.filter((p) => p.isActive),
+		productAvailabilityMap,
+		rawMaterialAtpMap,
 		form
 	};
 };

@@ -10,9 +10,15 @@ export async function completeOrderAction({ request, locals, url }: RequestEvent
 	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
 
 	const { orderService } = getServices();
-	const orderId = String(formData.get('orderId') ?? '');
+	const orderId = String(formData.get('orderId') ?? '').trim();
 	const useDisplayStock = formData.get('useDisplayStock') !== 'false';
 	const markAsPaid = formData.get('markAsPaid') !== 'false';
+
+	if (!orderId) {
+		return fail(400, {
+			error: 'Falta el identificador de la orden.'
+		});
+	}
 
 	try {
 		const updated = await orderService.completeOrderJustInTime(

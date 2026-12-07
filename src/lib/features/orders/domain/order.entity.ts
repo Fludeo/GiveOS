@@ -290,6 +290,19 @@ export interface UpdateSalesProductInput {
 	components?: SalesProductComponentInput[];
 }
 
+export interface ProductAvailabilityInfo {
+	shelfStock: number;
+	maxProducibleNow: number;
+	hasImmediateComponent: boolean;
+	atpWarningMaterials: string[];
+}
+
+export interface RawMaterialAtpInfo {
+	activeStock: number;
+	committedQty: number;
+	availableToPromise: number;
+}
+
 export interface OrderItem {
 	id: string;
 	orderId: string;
@@ -300,6 +313,7 @@ export interface OrderItem {
 	unitCost?: number;
 	fulfillmentType: OrderItemFulfillmentType;
 	status: OrderItemStatus;
+	deliveryDate?: Date | null;
 	notes: string | null;
 }
 
@@ -368,9 +382,12 @@ export interface PreorderForecastLine {
 	laborMinutesTotalDemand?: number;
 	laborCostForDeficit?: number;
 	laborCostTotalDemand?: number;
+	committedQty?: number;
+	availableToPromise?: number;
 }
 
 export type PreorderSubAssemblyLine = PreorderForecastLine;
+export type PreorderRawMaterialLine = PreorderForecastLine;
 
 export interface PreorderForecastSummary {
 	horizon?: ForecastHorizon;
@@ -399,7 +416,7 @@ export interface PreorderForecastSummary {
 		laborCostTotalDemand?: number;
 	}>;
 	subAssemblyForecast: PreorderForecastLine[];
-	rawMaterialForecast: PreorderForecastLine[];
+	rawMaterialForecast: PreorderRawMaterialLine[];
 	totalLaborMinutesForDeficit: number;
 	totalLaborMinutesTotalDemand: number;
 	totalActiveMinutesForDeficit: number;

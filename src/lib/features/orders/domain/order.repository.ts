@@ -51,6 +51,7 @@ export interface IOrderRepository {
 			unitCost?: number;
 			fulfillmentType: OrderItemFulfillmentType;
 			status: OrderItemStatus;
+			deliveryDate?: Date | null;
 			notes: string | null;
 		}>
 	): Promise<OrderWithItems>;
@@ -66,5 +67,10 @@ export interface IOrderRepository {
 			transactionId?: string | null;
 		}
 	): Promise<Order | null>;
-	updateOrderItemStatus(lineId: string, status: OrderItemStatus): Promise<OrderItem | null>;
+	updateOrderItemStatus(
+		lineId: string,
+		status: OrderItemStatus,
+		unitCost?: number
+	): Promise<OrderItem | null>;
+	updateOrderItemUnitCost(lineId: string, unitCost: number): Promise<OrderItem | null>;
 }

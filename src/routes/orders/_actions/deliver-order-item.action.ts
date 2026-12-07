@@ -10,16 +10,24 @@ export async function deliverOrderItemAction({ request, locals, url }: RequestEv
 	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
 
 	const { orderService } = getServices();
-	const orderId = String(formData.get('orderId') ?? '');
-	const lineId = String(formData.get('lineId') ?? '');
+	const orderId = String(formData.get('orderId') ?? '').trim();
+	const orderItemId = String(
+		formData.get('orderItemId') ?? formData.get('lineId') ?? ''
+	).trim();
 	const useDisplayStock = formData.get('useDisplayStock') !== 'false';
 	const markAsPaid = formData.get('markAsPaid') !== 'false';
+
+	if (!orderId || !orderItemId) {
+		return fail(400, {
+			error: 'Faltan datos de la orden o línea para entregar.'
+		});
+	}
 
 	try {
 		const updated = await orderService.deliverOrderItemJustInTime(
 			activeBusiness.id,
 			orderId,
-			lineId,
+			orderItemId,
 			useDisplayStock,
 			markAsPaid
 		);

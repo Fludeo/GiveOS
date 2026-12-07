@@ -297,6 +297,7 @@ export const orderItems = pgTable('order_items', {
 		.notNull()
 		.default('immediate'),
 	status: text('status').$type<OrderItemStatus>().notNull().default('delivered'),
+	deliveryDate: timestamp('delivery_date', { mode: 'date' }),
 	notes: text('notes')
 });
 

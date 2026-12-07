@@ -45,17 +45,32 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 
 	const timeZone = activeBusiness.settings?.timezone || DEFAULT_BUSINESS_TIMEZONE;
 
-	await itemService.reconcileBusinessExpiredStock(activeBusiness.id);
+	const now = new Date();
+	await itemService.reconcileBusinessExpiredStock(activeBusiness.id, now);
 
-	const [items, orders, salesProducts, preorderForecast, recipeSummaries, lossMetrics] =
-		await Promise.all([
-			itemService.listItems(activeBusiness.id),
-			orderService.listOrders(activeBusiness.id),
-			orderService.listSalesProducts(activeBusiness.id),
-			orderService.getPreorderForecast(activeBusiness.id, preserveDisplayStock, forecastHorizon),
-			recipeService.getAllRecipeSummaries(activeBusiness.id),
-			itemService.getLossMetricsByPeriod(activeBusiness.id, timeZone)
-		]);
+	const [
+		items,
+		orders,
+		salesProducts,
+		preorderForecast,
+		recipeSummaries,
+		lossMetrics,
+		rawMaterialAtpMap
+	] = await Promise.all([
+		itemService.listItems(activeBusiness.id),
+		orderService.listOrders(activeBusiness.id),
+		orderService.listSalesProducts(activeBusiness.id),
+		orderService.getPreorderForecast(activeBusiness.id, preserveDisplayStock, forecastHorizon, now),
+		recipeService.getAllRecipeSummaries(activeBusiness.id),
+		itemService.getLossMetricsByPeriod(activeBusiness.id, timeZone),
+		orderService.getRawMaterialAtpMap(activeBusiness.id, now)
+	]);
+
+	const productAvailabilityMap = await orderService.getProductAvailabilityMap(
+		activeBusiness.id,
+		now,
+		rawMaterialAtpMap
+	);
 
 	const requestedTab = url.searchParams.get('tab');
 	const initialTab: 'orders' | 'forecast' | 'loop' =
@@ -86,6 +101,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		allSalesProducts: salesProducts,
 		preorderForecast,
 		recipeSummaries,
+		productAvailabilityMap,
+		rawMaterialAtpMap,
 		monthlyLossesByPeriod: lossMetrics.monthlyLossesByPeriod,
 		totalAllTimeLosses: lossMetrics.totalAllTimeLosses,
 		preserveDisplayStock,

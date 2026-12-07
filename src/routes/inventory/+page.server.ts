@@ -26,15 +26,18 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const { itemService, recipeService, orderService } = getServices();
 	const timeZone = activeBusiness.settings?.timezone || DEFAULT_BUSINESS_TIMEZONE;
 
-	await itemService.reconcileBusinessExpiredStock(activeBusiness.id);
+	const now = new Date();
+	await itemService.reconcileBusinessExpiredStock(activeBusiness.id, now);
 
-	const [items, recipeSummaries, salesProducts, stockLosses, lossMetrics] = await Promise.all([
-		itemService.listItems(activeBusiness.id),
-		recipeService.getAllRecipeSummaries(activeBusiness.id),
-		orderService.listSalesProducts(activeBusiness.id),
-		itemService.listStockLosses(activeBusiness.id, { limit: 200 }),
-		itemService.getLossMetricsByPeriod(activeBusiness.id, timeZone)
-	]);
+	const [items, recipeSummaries, salesProducts, stockLosses, lossMetrics, rawMaterialAtpMap] =
+		await Promise.all([
+			itemService.listItems(activeBusiness.id),
+			recipeService.getAllRecipeSummaries(activeBusiness.id),
+			orderService.listSalesProducts(activeBusiness.id),
+			itemService.listStockLosses(activeBusiness.id, { limit: 200 }),
+			itemService.getLossMetricsByPeriod(activeBusiness.id, timeZone),
+			orderService.getRawMaterialAtpMap(activeBusiness.id, now)
+		]);
 
 	const selectedParam = url.searchParams.get('item');
 	const defaultItem =
@@ -79,6 +82,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		selectedRecipeTree,
 		salesProducts,
 		stockLosses,
+		rawMaterialAtpMap,
 		monthlyLossSummary: lossMetrics.currentMonthSummary,
 		initialTab,
 		restockItemId: url.searchParams.get('restock'),

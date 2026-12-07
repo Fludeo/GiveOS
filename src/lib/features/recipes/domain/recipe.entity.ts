@@ -383,8 +383,9 @@ export function calculateMaxProducibleQuantity(input: {
 		string,
 		Array<{ componentItemId: string; quantity: number; unit: UnitOfMeasure }>
 	>;
+	now?: Date;
 }): { maxQuantity: number; bottleneckNames: string[] } {
-	const { rootItemId, itemsById, linesByParent } = input;
+	const { rootItemId, itemsById, linesByParent, now = new Date() } = input;
 	const rootItem = itemsById.get(rootItemId);
 	const rootLines = linesByParent.get(rootItemId) ?? [];
 	if (!rootItem || rootLines.length === 0) {
@@ -399,7 +400,8 @@ export function calculateMaxProducibleQuantity(input: {
 		rootItemId,
 		producedQty: step,
 		itemsById,
-		linesByParent
+		linesByParent,
+		now
 	});
 
 	if (!firstSim.canProduce) {
@@ -417,7 +419,8 @@ export function calculateMaxProducibleQuantity(input: {
 			rootItemId,
 			producedQty: Number((highSteps * step).toFixed(4)),
 			itemsById,
-			linesByParent
+			linesByParent,
+			now
 		});
 		if (!sim.canProduce) break;
 		lowSteps = highSteps;
@@ -433,7 +436,8 @@ export function calculateMaxProducibleQuantity(input: {
 			rootItemId,
 			producedQty: Number((mid * step).toFixed(4)),
 			itemsById,
-			linesByParent
+			linesByParent,
+			now
 		});
 		if (sim.canProduce) {
 			bestSteps = mid;
@@ -447,7 +451,8 @@ export function calculateMaxProducibleQuantity(input: {
 		rootItemId,
 		producedQty: Number(((bestSteps + 1) * step).toFixed(4)),
 		itemsById,
-		linesByParent
+		linesByParent,
+		now
 	});
 	const bottlenecks = [
 		...nextSim.subAssemblies.filter((s) => s.missingRecipeError).map((s) => s.item.name),

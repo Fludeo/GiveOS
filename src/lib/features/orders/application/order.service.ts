@@ -10,11 +10,13 @@ import {
 	getShelfLifePolicy,
 	getShelfLifeValue,
 	getUsableStockAtDate,
+	isBatchExpiredOrClosed,
 	isImmediateShelfLife,
 	isRecipeDivisible,
 	reconcileStockWithBatches,
 	roundStockQty,
-	type Item
+	type Item,
+	type ItemStockBatch
 } from '#lib/features/items/domain/item.entity';
 import type { IItemRepository } from '#lib/features/items/domain/item.repository';
 import type { IStockLossRepository } from '#lib/features/items/domain/stock-loss.repository';
@@ -24,6 +26,10 @@ import {
 } from '#lib/features/items/application/item.service';
 import type { IBusinessRepository } from '#lib/features/businesses/domain/business.repository';
 import type { RecipeService } from '#lib/features/recipes/application/recipe.service';
+import {
+	simulateMultiLevelProduction,
+	type RecipeLine
+} from '#lib/features/recipes/domain/recipe.entity';
 import {
 	computeOrderStatusFromItems,
 	computePaymentStatus,
@@ -42,6 +48,9 @@ import {
 	type PaymentStatus,
 	type PreorderForecastLine,
 	type PreorderForecastSummary,
+	type PreorderRawMaterialLine,
+	type ProductAvailabilityInfo,
+	type RawMaterialAtpInfo,
 	type SalesProduct,
 	type SalesProductComponentInput,
 	type SalesProductComponentWithItem,
@@ -277,6 +286,169 @@ export class OrderService {
 		return this.orderRepo.findOrdersByBusiness(businessId);
 	}
 
+	private computeStockConsumptionFifoCost(
+		item: Item,
+		prevBatches: ItemStockBatch[],
+		qtyConsumed: number,
+		batchedConsumedCost: number,
+		now: Date
+	): number {
+		if (qtyConsumed <= 0) return 0;
+		if (prevBatches.length === 0) {
+			return qtyConsumed * getDirectUnitCost(item);
+		}
+		const activeBatchedRem = prevBatches
+			.filter((b) => b.remainingQuantity > 0 && !isBatchExpiredOrClosed(b, now))
+			.reduce((sum, b) => sum + b.remainingQuantity, 0);
+		const batchedTaken = Math.min(qtyConsumed, activeBatchedRem);
+		const unbatchedTaken = Math.max(0, qtyConsumed - batchedTaken);
+		return batchedConsumedCost + unbatchedTaken * getDirectUnitCost(item);
+	}
+
+	private buildLinesByParentMap(allRecipeLines: RecipeLine[]): Map<string, RecipeLine[]> {
+		const linesByParent = new Map<string, RecipeLine[]>();
+		for (const rl of allRecipeLines) {
+			const list = linesByParent.get(rl.parentItemId) ?? [];
+			list.push(rl);
+			linesByParent.set(rl.parentItemId, list);
+		}
+		return linesByParent;
+	}
+
+	/**
+	 * Simula la entrega inmediata (mostrador + producción JIT en el acto) de un conjunto de líneas de venta,
+	 * consumiendo primero stock físico vigente (no vencido, salvo 'immediate') y luego auto-produciendo
+	 * los elaborados faltantes contra un pool compartido de stock en memoria.
+	 */
+	private simulateImmediateLinesFulfillment(
+		lines: Array<{ product: SalesProductWithItems; quantity: number }>,
+		itemsById: Map<string, Item>,
+		linesByParent: Map<string, RecipeLine[]>,
+		now: Date
+	): {
+		canFulfill: boolean;
+		error: string | null;
+		rawConsumedMap: Map<string, number>;
+	} {
+		const workingStock = new Map<string, number>();
+		for (const [id, it] of itemsById.entries()) {
+			workingStock.set(id, isImmediateShelfLife(it) ? 0 : getActiveUsableStock(it, now));
+		}
+
+		const rawConsumedMap = new Map<string, number>();
+
+		const buildVirtualItemsById = (): Map<string, Item> => {
+			const map = new Map<string, Item>();
+			for (const [id, it] of itemsById.entries()) {
+				map.set(id, {
+					...it,
+					currentStock: workingStock.get(id) ?? 0,
+					batches: []
+				});
+			}
+			return map;
+		};
+
+		for (const { product, quantity } of lines) {
+			if (!hasProductStockTracking(product) || quantity <= 0) continue;
+
+			for (const comp of product.components) {
+				if (comp.quantity <= 0) continue;
+				const targetItem = itemsById.get(comp.itemId);
+				if (!targetItem) {
+					return {
+						canFulfill: false,
+						error: `Uno de los componentes de "${product.name}" no existe en el inventario.`,
+						rawConsumedMap
+					};
+				}
+
+				const totalItemQty = roundStockQty(quantity * comp.quantity);
+				if (totalItemQty <= 0) continue;
+
+				const isImmediate = targetItem.type === 'prepared' && isImmediateShelfLife(targetItem);
+				const availStock = isImmediate ? 0 : Math.max(0, workingStock.get(targetItem.id) ?? 0);
+				const fromStockQty = Math.min(availStock, totalItemQty);
+
+				if (fromStockQty > 0) {
+					workingStock.set(targetItem.id, roundStockQty(Math.max(0, availStock - fromStockQty)));
+					if (targetItem.type === 'raw_material') {
+						rawConsumedMap.set(
+							targetItem.id,
+							roundStockQty((rawConsumedMap.get(targetItem.id) ?? 0) + fromStockQty)
+						);
+					}
+				}
+
+				const toProduceQty = roundStockQty(totalItemQty - fromStockQty);
+				if (toProduceQty <= 0) continue;
+
+				if (targetItem.type !== 'prepared') {
+					return {
+						canFulfill: false,
+						error: `Stock insuficiente de "${targetItem.name}" para venta inmediata de "${product.name}". Disponible: ${availStock} ${targetItem.baseUnit}, solicitado: ${totalItemQty} ${targetItem.baseUnit}.`,
+						rawConsumedMap
+					};
+				}
+
+				const compRecipeLines = linesByParent.get(targetItem.id) ?? [];
+				if (compRecipeLines.length === 0) {
+					const availShelf = getProductAvailableStock(product, now);
+					return {
+						canFulfill: false,
+						error: `Stock insuficiente para venta de "${product.name}". Disponible en mostrador: ${availShelf} u, solicitado: ${quantity} u, y "${targetItem.name}" no tiene receta configurada para producirse al momento.`,
+						rawConsumedMap
+					};
+				}
+
+				const divisible = isRecipeDivisible(targetItem);
+				const targetYield = targetItem.yieldQuantity > 0 ? targetItem.yieldQuantity : 1;
+				const batchQtyToProduce = divisible
+					? toProduceQty
+					: Number((Math.ceil((toProduceQty - 1e-9) / targetYield) * targetYield).toFixed(4));
+				const surplusQty = roundStockQty(Math.max(0, batchQtyToProduce - toProduceQty));
+
+				const sim = simulateMultiLevelProduction({
+					rootItemId: targetItem.id,
+					producedQty: batchQtyToProduce,
+					itemsById: buildVirtualItemsById(),
+					linesByParent,
+					now
+				});
+
+				for (const raw of sim.rawMaterials) {
+					rawConsumedMap.set(
+						raw.item.id,
+						roundStockQty((rawConsumedMap.get(raw.item.id) ?? 0) + raw.requiredQty)
+					);
+				}
+
+				if (!sim.canProduce) {
+					return {
+						canFulfill: false,
+						error: `Stock insuficiente para venta inmediata de "${product.name}": ${sim.blockingErrors.join(' ')}`,
+						rawConsumedMap
+					};
+				}
+
+				for (const sub of sim.subAssemblies) {
+					workingStock.set(sub.item.id, sub.projectedFinalStock);
+				}
+				for (const raw of sim.rawMaterials) {
+					workingStock.set(raw.item.id, raw.projectedFinalStock);
+				}
+				if (!isImmediate && surplusQty > 0) {
+					workingStock.set(
+						targetItem.id,
+						roundStockQty((workingStock.get(targetItem.id) ?? 0) + surplusQty)
+					);
+				}
+			}
+		}
+
+		return { canFulfill: true, error: null, rawConsumedMap };
+	}
+
 	async createOrder(input: CreateOrderInput): Promise<OrderWithItems> {
 		if (!input.lines || input.lines.length === 0) {
 			throw new Error('La orden debe contener al menos un producto.');
@@ -285,14 +457,16 @@ export class OrderService {
 		await this.reconcileExpiredStock?.(input.businessId);
 
 		const created = await runInTransaction(async () => {
-		const [existingOrders, salesProducts, allItems] = await Promise.all([
+		const [existingOrders, salesProducts, allItems, allRecipeLines] = await Promise.all([
 			this.orderRepo.findOrdersByBusiness(input.businessId),
 			this.listSalesProducts(input.businessId),
-			this.itemRepo.findAllByBusiness(input.businessId)
+			this.itemRepo.findAllByBusiness(input.businessId),
+			this.recipeService.getAllRecipeLines(input.businessId)
 		]);
 
 		const productsById = new Map(salesProducts.map((p) => [p.id, p]));
 		const itemsById = new Map(allItems.map((i) => [i.id, i]));
+		const linesByParent = this.buildLinesByParentMap(allRecipeLines);
 
 		const orderNumber = generateNextOrderNumber(existingOrders.map((o) => o.orderNumber));
 
@@ -304,12 +478,17 @@ export class OrderService {
 			unitCost: number;
 			fulfillmentType: 'immediate' | 'preorder';
 			status: 'delivered' | 'pending_delivery';
+			deliveryDate: Date | null;
 			notes: string | null;
 		}> = [];
 
 		let totalAmount = 0;
 		const now = new Date();
-		const immediateComponentUsage = new Map<string, { item: Item; requiredQty: number }>();
+		const immediateLinesToValidate: Array<{ product: SalesProductWithItems; quantity: number }> = [];
+		const fallbackOrderDeliveryDate =
+			input.deliveryDate && Number.isFinite(new Date(input.deliveryDate).getTime())
+				? new Date(input.deliveryDate)
+				: null;
 
 		for (const line of input.lines) {
 			if (line.quantity <= 0) {
@@ -331,28 +510,15 @@ export class OrderService {
 				line.fulfillmentType === 'preorder' ? 'preorder' : 'immediate';
 			const status = fulfillmentType === 'preorder' ? 'pending_delivery' : 'delivered';
 
-			if (fulfillmentType === 'immediate' && hasProductStockTracking(salesProduct)) {
-				const availableStock = getProductAvailableStock(salesProduct, now);
-				if (availableStock < line.quantity) {
-					throw new Error(
-						`Stock insuficiente para venta de "${salesProduct.name}". Disponible en mostrador: ${availableStock} u, solicitado: ${line.quantity} u. Debe registrarse como orden por encargo o producirse stock primero.`
-					);
-				}
+			const parsedLineDate =
+				line.deliveryDate && Number.isFinite(new Date(line.deliveryDate).getTime())
+					? new Date(line.deliveryDate)
+					: null;
+			const lineDeliveryDate =
+				parsedLineDate ?? (fulfillmentType === 'preorder' ? fallbackOrderDeliveryDate : null);
 
-				// Acumular demanda de componentes compartidos entre varias líneas inmediatas de la misma orden
-				for (const comp of salesProduct.components) {
-					if (!comp.item || comp.quantity <= 0) continue;
-					const usableStock = getActiveUsableStock(comp.item, now);
-					const existingUsage = immediateComponentUsage.get(comp.itemId);
-					const addedQty = Number((line.quantity * comp.quantity).toFixed(4));
-					const nextQty = Number(((existingUsage?.requiredQty ?? 0) + addedQty).toFixed(4));
-					if (nextQty > usableStock + 1e-4) {
-						throw new Error(
-							`Stock insuficiente de "${comp.item.name}" al combinar los productos de esta orden. Disponible: ${usableStock}, solicitado en total: ${nextQty}.`
-						);
-					}
-					immediateComponentUsage.set(comp.itemId, { item: comp.item, requiredQty: nextQty });
-				}
+			if (fulfillmentType === 'immediate' && hasProductStockTracking(salesProduct)) {
+				immediateLinesToValidate.push({ product: salesProduct, quantity: line.quantity });
 			}
 
 			totalAmount += line.quantity * unitPrice;
@@ -365,8 +531,25 @@ export class OrderService {
 				unitCost,
 				fulfillmentType,
 				status,
+				deliveryDate: lineDeliveryDate,
 				notes: line.notes?.trim() || null
 			});
+		}
+
+		// Validar disponibilidad acumulada de todas las líneas inmediatas (stock en mostrador + producción JIT al momento)
+		if (immediateLinesToValidate.length > 0) {
+			const simResult = this.simulateImmediateLinesFulfillment(
+				immediateLinesToValidate,
+				itemsById,
+				linesByParent,
+				now
+			);
+			if (!simResult.canFulfill) {
+				throw new Error(
+					simResult.error ||
+						'Stock insuficiente para venta inmediata. Debe registrarse como orden por encargo o reponer insumos primero.'
+				);
+			}
 		}
 
 		// Si la orden nace como no confirmada ('unconfirmed'), NO descuenta stock en este momento.
@@ -381,10 +564,11 @@ export class OrderService {
 			input.paymentStatus
 		);
 
-		const effectiveDeliveryDate =
-			input.deliveryDate ??
-			input.lines.find((l) => l.deliveryDate)?.deliveryDate ??
-			null;
+		const sortedLineDates = preparedLines
+			.map((l) => l.deliveryDate)
+			.filter((d): d is Date => d instanceof Date && Number.isFinite(d.getTime()))
+			.sort((a, b) => a.getTime() - b.getTime());
+		const effectiveDeliveryDate = sortedLineDates[0] ?? fallbackOrderDeliveryDate ?? null;
 
 		const createdOrder = await this.orderRepo.createOrderWithItems(
 			{
@@ -403,13 +587,22 @@ export class OrderService {
 		);
 
 		if (initialStatus !== 'unconfirmed') {
-			// Descontar stock directamente para todos los componentes de las líneas inmediatas dentro de la misma transacción
-			for (const line of preparedLines) {
-				if (line.fulfillmentType === 'immediate') {
-					await this.fulfillOrderLineInventory(input.businessId, line, true, {
-						orderId: createdOrder.id,
-						now
-					});
+			// Descontar stock (o producir al momento vía Counter JIT) y sincronizar costo FIFO real en cada línea inmediata
+			for (const createdLine of createdOrder.items) {
+				if (createdLine.fulfillmentType === 'immediate') {
+					const { actualUnitCost } = await this.fulfillOrderLineInventory(
+						input.businessId,
+						createdLine,
+						true,
+						{
+							orderId: createdOrder.id,
+							now
+						}
+					);
+					if (actualUnitCost > 0) {
+						await this.orderRepo.updateOrderItemUnitCost?.(createdLine.id, actualUnitCost);
+						createdLine.unitCost = actualUnitCost;
+					}
 				}
 			}
 		}
@@ -431,7 +624,7 @@ export class OrderService {
 	}
 
 	/**
-	 * Ejecuta el descuento de inventario real para una línea de orden:
+	 * Ejecuta el descuento de inventario real para una línea de orden y devuelve su costo FIFO real:
 	 * - Si `useDisplayStock` es true (ej. venta inmediata o usar estantería/vidriera), primero consume del stock actual disponible del ítem.
 	 * - Por la cantidad restante (o el 100% si es producción dedicada para encargo / Make-to-Order), ejecuta `produceItemBatch` (+Q de receta) y consume el lote (-Q).
 	 */
@@ -440,12 +633,14 @@ export class OrderService {
 		line: { salesProductId: string; quantity: number },
 		useDisplayStock: boolean = false,
 		options?: { orderId?: string | null; now?: Date }
-	): Promise<void> {
+	): Promise<{ totalActualCost: number; actualUnitCost: number }> {
 		const now = options?.now ?? new Date();
 		const productComponents = await this.orderRepo.findSalesProductItemsByProductIds([
 			line.salesProductId
 		]);
-		if (productComponents.length === 0) return;
+		if (productComponents.length === 0) {
+			return { totalActualCost: 0, actualUnitCost: 0 };
+		}
 
 		// Bloquear todos los ítems componentes en orden determinístico (ORDER BY id ASC) dentro de la transacción
 		const lockedComponents = await this.itemRepo.findByIdsForUpdate(
@@ -453,6 +648,7 @@ export class OrderService {
 			businessId
 		);
 		const lockedMap = new Map<string, Item>(lockedComponents.map((i) => [i.id, i]));
+		let totalActualCost = 0;
 
 		for (const comp of productComponents) {
 			const totalItemQty = roundStockQty(line.quantity * comp.quantity);
@@ -476,6 +672,7 @@ export class OrderService {
 				const prevBatches = targetItem.batches ?? [];
 				let newBatches = prevBatches;
 				let newRefCost = targetItem.referenceCost;
+				let batchedConsumedCost = 0;
 				if (prevBatches.length > 0) {
 					const res = applyStockConsumption(
 						prevBatches,
@@ -486,7 +683,15 @@ export class OrderService {
 					);
 					newBatches = res.batches;
 					newRefCost = res.newReferenceCost;
+					batchedConsumedCost = res.consumedCost;
 				}
+				totalActualCost += this.computeStockConsumptionFifoCost(
+					targetItem,
+					prevBatches,
+					fromStockQty,
+					batchedConsumedCost,
+					now
+				);
 				const nextStock = reconcileStockWithBatches(
 					targetItem.currentStock,
 					prevBatches,
@@ -517,6 +722,14 @@ export class OrderService {
 						'Producción orden',
 						{ referenceOrderId: options?.orderId ?? null, now }
 					);
+
+					if (batchQtyToProduce > 0) {
+						const producedPortionCost =
+							addedBatch.totalCost > 0
+								? (addedBatch.totalCost * toProduceQty) / batchQtyToProduce
+								: toProduceQty * addedBatch.unitCost;
+						totalActualCost += producedPortionCost;
+					}
 
 					const afterBatches = afterProduce.batches ?? [];
 
@@ -588,6 +801,7 @@ export class OrderService {
 						const prevBatches = currentRaw.batches ?? [];
 						let newBatches = prevBatches;
 						let newRefCost = currentRaw.referenceCost;
+						let batchedConsumedCost = 0;
 						if (prevBatches.length > 0) {
 							const res = applyStockConsumption(
 								prevBatches,
@@ -598,7 +812,15 @@ export class OrderService {
 							);
 							newBatches = res.batches;
 							newRefCost = res.newReferenceCost;
+							batchedConsumedCost = res.consumedCost;
 						}
+						totalActualCost += this.computeStockConsumptionFifoCost(
+							currentRaw,
+							prevBatches,
+							toProduceQty,
+							batchedConsumedCost,
+							now
+						);
 						const nextStock = reconcileStockWithBatches(
 							currentRaw.currentStock,
 							prevBatches,
@@ -617,11 +839,17 @@ export class OrderService {
 		}
 
 		invalidateBusinessExpiryCache(businessId);
+		const roundedTotalCost = Math.round(totalActualCost * 100) / 100;
+		const actualUnitCost =
+			line.quantity > 0 && totalActualCost > 0
+				? Math.round((totalActualCost / line.quantity) * 100) / 100
+				: 0;
+		return { totalActualCost: roundedTotalCost, actualUnitCost };
 	}
 
 	/**
 	 * Marca una línea de encargo como "Lista para entregar" (`ready`), descontando en este instante
-	 * sus insumos/sub-ensambles (o stock de estantería si `useDisplayStock` es true).
+	 * sus insumos/sub-ensambles (o stock de estantería si `useDisplayStock` es true) y sincronizando su costo FIFO real.
 	 */
 	async markOrderItemReady(
 		businessId: string,
@@ -648,16 +876,35 @@ export class OrderService {
 			return order;
 		}
 
-		await this.fulfillOrderLineInventory(businessId, line, useDisplayStock, { orderId: order.id });
-		await this.orderRepo.updateOrderItemStatus(line.id, 'ready');
+		const { actualUnitCost } = await this.fulfillOrderLineInventory(
+			businessId,
+			line,
+			useDisplayStock,
+			{ orderId: order.id }
+		);
+		const syncedUnitCost = actualUnitCost > 0 ? actualUnitCost : (line.unitCost ?? 0);
+		await this.orderRepo.updateOrderItemStatus(line.id, 'ready', syncedUnitCost);
+
+		const updatedItems = order.items.map((i) =>
+			i.id === line.id ? { ...i, status: 'ready' as const, unitCost: syncedUnitCost } : i
+		);
+		const nextOrderStatus = computeOrderStatusFromItems(updatedItems, order.status);
+		if (nextOrderStatus !== order.status) {
+			await this.orderRepo.updateOrder?.(order.id, businessId, { status: nextOrderStatus });
+		}
 
 		return (await this.orderRepo.findOrderById(order.id, businessId))!;
 		});
 	}
 
 	/**
-	 * Produce en lote todas las líneas pendientes (`pending_delivery`) de un conjunto de órdenes,
-	 * descontando los insumos/sub-ensambles y pasando las órdenes al estado "Listo para entregar" (`ready`).
+	 * Produce en lote consolidado todas las líneas pendientes (`pending_delivery`) de un conjunto de órdenes
+	 * dentro de una única transacción:
+	 * - Agrega la demanda total por componente (`itemId`) a través de todas las órdenes seleccionadas.
+	 * - Si `useDisplayStock = true`, consume primero el stock físico FEFO vigente y produce UNA sola vez el déficit consolidado.
+	 * - Si `useDisplayStock = false` ("Fabricar desde cero"), ignora el stock de mostrador y produce UNA sola vez la demanda consolidada
+	 *   (evitando multiplicar sobrantes en recetas de tanda fija).
+	 * - Asigna el costo FIFO real proporcional de vuelta a cada `order_item` (`unit_cost`) y actualiza `status = 'ready'`.
 	 */
 	async produceOrdersBatch(
 		businessId: string,
@@ -667,26 +914,339 @@ export class OrderService {
 		await this.reconcileExpiredStock?.(businessId);
 
 		return runInTransaction(async () => {
-		let processedOrdersCount = 0;
-		let processedLinesCount = 0;
-
+		const now = new Date();
 		const uniqueIds = Array.from(new Set(orderIds.filter(Boolean)));
+		if (uniqueIds.length === 0) {
+			return { processedOrdersCount: 0, processedLinesCount: 0 };
+		}
+
+		const participatingOrders: Array<{
+			order: OrderWithItems;
+			pendingLines: OrderWithItems['items'];
+		}> = [];
+
 		for (const orderId of uniqueIds) {
 			const order = await this.orderRepo.findOrderById(orderId, businessId);
 			if (!order || order.status !== 'pending') continue;
-
 			const pendingLines = order.items.filter((i) => i.status === 'pending_delivery');
 			if (pendingLines.length === 0) continue;
+			participatingOrders.push({ order, pendingLines });
+		}
 
-			for (const line of pendingLines) {
-				await this.fulfillOrderLineInventory(businessId, line, useDisplayStock, {
-					orderId: order.id
-				});
-				await this.orderRepo.updateOrderItemStatus(line.id, 'ready');
-				processedLinesCount++;
+		if (participatingOrders.length === 0) {
+			return { processedOrdersCount: 0, processedLinesCount: 0 };
+		}
+
+		const allPendingLines = participatingOrders.flatMap((entry) =>
+			entry.pendingLines.map((line) => ({ order: entry.order, line }))
+		);
+		const distinctProductIds = Array.from(
+			new Set(allPendingLines.map((e) => e.line.salesProductId))
+		);
+
+		const [allProductComponents, allRecipeLines] = await Promise.all([
+			this.orderRepo.findSalesProductItemsByProductIds(distinctProductIds),
+			this.recipeService.getAllRecipeLines(businessId)
+		]);
+
+		const componentsByProductId = new Map<string, typeof allProductComponents>();
+		for (const comp of allProductComponents) {
+			const list = componentsByProductId.get(comp.salesProductId) ?? [];
+			list.push(comp);
+			componentsByProductId.set(comp.salesProductId, list);
+		}
+
+		const linesByParent = this.buildLinesByParentMap(allRecipeLines);
+
+		// Agregar demanda total por componente (`itemId`) y registrar el desglose por línea
+		const totalDemandByItemId = new Map<string, number>();
+		const lineRequirements: Array<{
+			order: OrderWithItems;
+			line: OrderWithItems['items'][number];
+			components: Array<{ itemId: string; qty: number }>;
+		}> = [];
+
+		for (const { order, line } of allPendingLines) {
+			const comps = componentsByProductId.get(line.salesProductId) ?? [];
+			const reqComps: Array<{ itemId: string; qty: number }> = [];
+			for (const comp of comps) {
+				const qty = roundStockQty(line.quantity * comp.quantity);
+				if (qty <= 0) continue;
+				reqComps.push({ itemId: comp.itemId, qty });
+				totalDemandByItemId.set(
+					comp.itemId,
+					roundStockQty((totalDemandByItemId.get(comp.itemId) ?? 0) + qty)
+				);
 			}
+			lineRequirements.push({ order, line, components: reqComps });
+		}
+
+		// Recolectar TODOS los ítems relevantes (componentes directos + sub-ensambles/insumos alcanzables en BOM)
+		// y bloquearlos en orden determinístico (id ASC) para prevenir deadlocks.
+		const reachableItemIds = new Set<string>(totalDemandByItemId.keys());
+		const bfsQueue = Array.from(reachableItemIds);
+		while (bfsQueue.length > 0) {
+			const curr = bfsQueue.shift()!;
+			for (const rl of linesByParent.get(curr) ?? []) {
+				if (!reachableItemIds.has(rl.componentItemId)) {
+					reachableItemIds.add(rl.componentItemId);
+					bfsQueue.push(rl.componentItemId);
+				}
+			}
+		}
+
+		if (reachableItemIds.size > 0) {
+			await this.itemRepo.findByIdsForUpdate(Array.from(reachableItemIds).sort(), businessId);
+		}
+
+		// Ordenar componentes de producción: primero los padres (ítems que no son ingrediente de otro componente demandado)
+		// y desempatar por itemId ASC para orden determinístico.
+		const demandedIds = Array.from(totalDemandByItemId.keys()).sort();
+		const childComponentSet = new Set<string>();
+		for (const id of demandedIds) {
+			for (const rl of linesByParent.get(id) ?? []) {
+				childComponentSet.add(rl.componentItemId);
+			}
+		}
+		demandedIds.sort((a, b) => {
+			const aIsChild = childComponentSet.has(a) ? 1 : 0;
+			const bIsChild = childComponentSet.has(b) ? 1 : 0;
+			if (aIsChild !== bIsChild) return aIsChild - bIsChild;
+			return a.localeCompare(b);
+		});
+
+		const singleRefOrderId =
+			participatingOrders.length === 1 ? participatingOrders[0].order.id : null;
+		const componentUnitFifoCostMap = new Map<string, number>();
+
+		for (const itemId of demandedIds) {
+			const totalReqQty = totalDemandByItemId.get(itemId) ?? 0;
+			if (totalReqQty <= 0) continue;
+
+			const targetItem = await this.itemRepo.findById(itemId, businessId);
+			if (!targetItem) continue;
+
+			const isImmediate = targetItem.type === 'prepared' && isImmediateShelfLife(targetItem);
+
+			let fromStockQty = 0;
+			if (useDisplayStock && !isImmediate) {
+				const usableStock = getActiveUsableStock(targetItem, now);
+				if (usableStock > 0) {
+					fromStockQty = Math.min(usableStock, totalReqQty);
+				}
+			}
+			const toProduceQty = roundStockQty(totalReqQty - fromStockQty);
+			let componentTotalFifoCost = 0;
+
+			if (fromStockQty > 0) {
+				const prevBatches = targetItem.batches ?? [];
+				let newBatches = prevBatches;
+				let newRefCost = targetItem.referenceCost;
+				let batchedConsumedCost = 0;
+				if (prevBatches.length > 0) {
+					const res = applyStockConsumption(
+						prevBatches,
+						fromStockQty,
+						targetItem.referenceCost,
+						targetItem.purchaseQuantity,
+						now
+					);
+					newBatches = res.batches;
+					newRefCost = res.newReferenceCost;
+					batchedConsumedCost = res.consumedCost;
+				}
+				componentTotalFifoCost += this.computeStockConsumptionFifoCost(
+					targetItem,
+					prevBatches,
+					fromStockQty,
+					batchedConsumedCost,
+					now
+				);
+				const nextStock = reconcileStockWithBatches(
+					targetItem.currentStock,
+					prevBatches,
+					newBatches,
+					-fromStockQty
+				);
+				await this.itemRepo.update(targetItem.id, businessId, {
+					currentStock: nextStock,
+					referenceCost: newRefCost,
+					batches: newBatches
+				});
+			}
+
+			if (toProduceQty > 0) {
+				if (targetItem.type === 'prepared') {
+					const divisible = isRecipeDivisible(targetItem);
+					const targetYield = targetItem.yieldQuantity > 0 ? targetItem.yieldQuantity : 1;
+					const batchQtyToProduce = divisible
+						? toProduceQty
+						: Number((Math.ceil((toProduceQty - 1e-9) / targetYield) * targetYield).toFixed(4));
+					const surplusQty = roundStockQty(Math.max(0, batchQtyToProduce - toProduceQty));
+
+					const { parent: afterProduce, addedBatch } = await this.recipeService.produceItemBatch(
+						businessId,
+						itemId,
+						batchQtyToProduce,
+						participatingOrders.length > 1
+							? `Producción consolidada (${participatingOrders.length} pedidos)`
+							: 'Producción orden',
+						{ referenceOrderId: singleRefOrderId, now }
+					);
+
+					if (batchQtyToProduce > 0) {
+						const producedPortionCost =
+							addedBatch.totalCost > 0
+								? (addedBatch.totalCost * toProduceQty) / batchQtyToProduce
+								: toProduceQty * addedBatch.unitCost;
+						componentTotalFifoCost += producedPortionCost;
+					}
+
+					const afterBatches = afterProduce.batches ?? [];
+
+					if (isImmediate) {
+						const cleanedBatches = afterBatches.filter((b) => b.id !== addedBatch.id);
+						await this.itemRepo.update(itemId, businessId, {
+							currentStock: 0,
+							batches: cleanedBatches
+						});
+
+						if (surplusQty > 0 && this.stockLossRepo) {
+							const unitCost =
+								addedBatch.unitCost > 0 ? addedBatch.unitCost : getDirectUnitCost(targetItem);
+							await this.stockLossRepo.create({
+								businessId,
+								itemId: targetItem.id,
+								itemCodeSnapshot: targetItem.code,
+								itemNameSnapshot: targetItem.name,
+								itemTypeSnapshot: targetItem.type,
+								baseUnitSnapshot: targetItem.baseUnit,
+								batchId: null,
+								batchAllocations: [],
+								quantity: surplusQty,
+								unitCost: Math.round(unitCost * 10000) / 10000,
+								totalLossCost: Math.round(surplusQty * unitCost * 100) / 100,
+								reason: 'production_surplus',
+								source: 'production_surplus',
+								referenceOrderId: singleRefOrderId,
+								notes: 'Excedente de tanda fija en producción consolidada de uso inmediato',
+								occurredAt: now
+							});
+						}
+					} else {
+						let cleanedBatches = afterBatches;
+						if (cleanedBatches.length > 0) {
+							if (surplusQty > 0) {
+								cleanedBatches = cleanedBatches.map((b) =>
+									b.id === addedBatch.id ? { ...b, remainingQuantity: surplusQty } : b
+								);
+							} else {
+								cleanedBatches = cleanedBatches.filter((b) => b.id !== addedBatch.id);
+							}
+						}
+
+						const finalStock = reconcileStockWithBatches(
+							afterProduce.currentStock,
+							afterBatches,
+							cleanedBatches,
+							-toProduceQty
+						);
+
+						await this.itemRepo.update(itemId, businessId, {
+							currentStock: finalStock,
+							batches: cleanedBatches
+						});
+					}
+				} else {
+					const currentRaw = await this.itemRepo.findById(itemId, businessId);
+					if (currentRaw) {
+						const usableRawStock = getActiveUsableStock(currentRaw, now);
+						if (usableRawStock + 1e-4 < toProduceQty) {
+							throw new Error(
+								`Stock insuficiente de "${currentRaw.name}": necesitas ${toProduceQty} ${currentRaw.baseUnit} y hay ${usableRawStock} ${currentRaw.baseUnit} disponibles.`
+							);
+						}
+						const prevBatches = currentRaw.batches ?? [];
+						let newBatches = prevBatches;
+						let newRefCost = currentRaw.referenceCost;
+						let batchedConsumedCost = 0;
+						if (prevBatches.length > 0) {
+							const res = applyStockConsumption(
+								prevBatches,
+								toProduceQty,
+								currentRaw.referenceCost,
+								currentRaw.purchaseQuantity,
+								now
+							);
+							newBatches = res.batches;
+							newRefCost = res.newReferenceCost;
+							batchedConsumedCost = res.consumedCost;
+						}
+						componentTotalFifoCost += this.computeStockConsumptionFifoCost(
+							currentRaw,
+							prevBatches,
+							toProduceQty,
+							batchedConsumedCost,
+							now
+						);
+						const nextStock = reconcileStockWithBatches(
+							currentRaw.currentStock,
+							prevBatches,
+							newBatches,
+							-toProduceQty
+						);
+						await this.itemRepo.update(currentRaw.id, businessId, {
+							currentStock: nextStock,
+							referenceCost: newRefCost,
+							batches: newBatches
+						});
+					}
+				}
+			}
+
+			componentUnitFifoCostMap.set(
+				itemId,
+				totalReqQty > 0 ? componentTotalFifoCost / totalReqQty : 0
+			);
+		}
+
+		// Asignar el costo FIFO real proporcional a cada línea producida y actualizar estado a 'ready'
+		let processedLinesCount = 0;
+		const updatedLineStatusByOrder = new Map<string, Map<string, number>>();
+		for (const req of lineRequirements) {
+			let lineTotalActualCost = 0;
+			for (const comp of req.components) {
+				lineTotalActualCost += comp.qty * (componentUnitFifoCostMap.get(comp.itemId) ?? 0);
+			}
+			const actualUnitCost =
+				req.line.quantity > 0 && lineTotalActualCost > 0
+					? Math.round((lineTotalActualCost / req.line.quantity) * 100) / 100
+					: 0;
+			const syncedUnitCost = actualUnitCost > 0 ? actualUnitCost : (req.line.unitCost ?? 0);
+
+			await this.orderRepo.updateOrderItemStatus(req.line.id, 'ready', syncedUnitCost);
+			processedLinesCount++;
+
+			const orderMap = updatedLineStatusByOrder.get(req.order.id) ?? new Map<string, number>();
+			orderMap.set(req.line.id, syncedUnitCost);
+			updatedLineStatusByOrder.set(req.order.id, orderMap);
+		}
+
+		// Recalcular el estado de cada orden afectada
+		let processedOrdersCount = 0;
+		for (const { order } of participatingOrders) {
+			const producedLineIds = updatedLineStatusByOrder.get(order.id);
+			const updatedItems = order.items.map((item) =>
+				producedLineIds?.has(item.id)
+					? { ...item, status: 'ready' as const, unitCost: producedLineIds.get(item.id) }
+					: item
+			);
+			const nextOrderStatus = computeOrderStatusFromItems(updatedItems, order.status);
+			await this.orderRepo.updateOrder?.(order.id, businessId, { status: nextOrderStatus });
 			processedOrdersCount++;
 		}
+
+		invalidateBusinessExpiryCache(businessId);
 
 		return { processedOrdersCount, processedLinesCount };
 		});
@@ -694,7 +1254,7 @@ export class OrderService {
 
 	/**
 	 * Completa/entrega una línea por encargo:
-	 * - Si la línea aún estaba en `pending_delivery` (no había sido marcada como `ready`), ejecuta el descuento de inventario en este acto.
+	 * - Si la línea aún estaba en `pending_delivery` (no había sido marcada como `ready`), ejecuta el descuento de inventario en este acto y sincroniza costo FIFO.
 	 * - Si la línea ya estaba en `ready`, los insumos ya fueron descontados cuando se produjo, por lo que solo pasa a `delivered`.
 	 */
 	async deliverOrderItemJustInTime(
@@ -724,13 +1284,20 @@ export class OrderService {
 		}
 
 		// Solo descontar inventario si no fue producido previamente (es decir, si sigue en 'pending_delivery')
+		let syncedUnitCost: number | undefined = undefined;
 		if (line.status === 'pending_delivery') {
-			await this.fulfillOrderLineInventory(businessId, line, useDisplayStock, {
-				orderId: order.id
-			});
+			const { actualUnitCost } = await this.fulfillOrderLineInventory(
+				businessId,
+				line,
+				useDisplayStock,
+				{
+					orderId: order.id
+				}
+			);
+			syncedUnitCost = actualUnitCost > 0 ? actualUnitCost : (line.unitCost ?? 0);
 		}
 
-		await this.orderRepo.updateOrderItemStatus(line.id, 'delivered');
+		await this.orderRepo.updateOrderItemStatus(line.id, 'delivered', syncedUnitCost);
 
 		const updatedItems = order.items.map((i) =>
 			i.id === line.id ? { ...i, status: 'delivered' as const } : i
@@ -845,10 +1412,15 @@ export class OrderService {
 			throw new Error('Esta orden ya fue confirmada previamente o está cancelada.');
 		}
 
-		// Descontar stock para las líneas inmediatas al momento de confirmar
+		// Descontar stock para las líneas inmediatas al momento de confirmar y sincronizar costo FIFO
 		for (const line of order.items) {
 			if (line.fulfillmentType === 'immediate' && line.status !== 'cancelled') {
-				await this.fulfillOrderLineInventory(businessId, line, true, { orderId: order.id });
+				const { actualUnitCost } = await this.fulfillOrderLineInventory(businessId, line, true, {
+					orderId: order.id
+				});
+				if (actualUnitCost > 0) {
+					await this.orderRepo.updateOrderItemUnitCost?.(line.id, actualUnitCost);
+				}
 			}
 		}
 
@@ -1278,17 +1850,14 @@ export class OrderService {
 			return Number.isFinite(ms) ? ms : nowMs;
 		};
 
-		const pendingOrders = orders
-			.filter((o) => {
-				if (o.status !== 'pending') return false;
-				if (!o.items.some((i) => i.status === 'pending_delivery')) return false;
-				return doesOrderMatchHorizon(o.deliveryDate, horizon, now, timeZone);
-			})
-			.sort((a, b) => {
-				const aDate = a.deliveryDate ? new Date(a.deliveryDate) : null;
-				const bDate = b.deliveryDate ? new Date(b.deliveryDate) : null;
-				return getDateSortKey(aDate) - getDateSortKey(bDate);
-			});
+		const pendingOrders = orders.filter((o) => {
+			if (o.status !== 'pending') return false;
+			return o.items.some(
+				(line) =>
+					line.status === 'pending_delivery' &&
+					doesOrderMatchHorizon(line.deliveryDate ?? o.deliveryDate, horizon, now, timeZone)
+			);
+		});
 
 		const productOrderDemandsMap = new Map<
 			string,
@@ -1299,19 +1868,30 @@ export class OrderService {
 		for (const order of pendingOrders) {
 			const orderDeliveryDate = order.deliveryDate ? new Date(order.deliveryDate) : null;
 			for (const line of order.items) {
-				if (line.status === 'pending_delivery') {
-					pendingPreorderLinesCount++;
-					const sp = salesProductsById.get(line.salesProductId);
-					if (!sp) continue;
+				if (line.status !== 'pending_delivery') continue;
+				const effectiveLineDeliveryDate = line.deliveryDate
+					? new Date(line.deliveryDate)
+					: orderDeliveryDate;
+				if (!doesOrderMatchHorizon(effectiveLineDeliveryDate, horizon, now, timeZone)) {
+					continue;
+				}
 
-					for (const comp of sp.components) {
-						const itemQty = line.quantity * comp.quantity;
-						const list = productOrderDemandsMap.get(comp.itemId) ?? [];
-						list.push({ deliveryDate: orderDeliveryDate, qty: itemQty });
-						productOrderDemandsMap.set(comp.itemId, list);
-					}
+				pendingPreorderLinesCount++;
+				const sp = salesProductsById.get(line.salesProductId);
+				if (!sp) continue;
+
+				for (const comp of sp.components) {
+					const itemQty = line.quantity * comp.quantity;
+					const list = productOrderDemandsMap.get(comp.itemId) ?? [];
+					list.push({ deliveryDate: effectiveLineDeliveryDate, qty: itemQty });
+					productOrderDemandsMap.set(comp.itemId, list);
 				}
 			}
+		}
+
+		// Ordenar cronológicamente las demandas de cada componente por su fecha efectiva por línea
+		for (const demandList of productOrderDemandsMap.values()) {
+			demandList.sort((a, b) => getDateSortKey(a.deliveryDate) - getDateSortKey(b.deliveryDate));
 		}
 
 		const productDemands: PreorderForecastSummary['productDemands'] = [];
@@ -1792,7 +2372,7 @@ export class OrderService {
 			return a.projectedBalance - b.projectedBalance;
 		});
 
-		const rawMaterialForecast: PreorderForecastLine[] = [];
+		const rawMaterialForecast: PreorderRawMaterialLine[] = [];
 		for (const [rawId, rawDemands] of rawMaterialDemandsMap.entries()) {
 			const rawItem = itemsById.get(rawId);
 			if (!rawItem) continue;
@@ -1812,6 +2392,8 @@ export class OrderService {
 			}
 
 			const deficitQuantity = Number(totalRawDeficit.toFixed(3));
+			const committedQty = Number(reqQty.toFixed(3));
+			const availableToPromise = roundStockQty(Math.max(0, usableRawStock - committedQty));
 			const projectedBalance =
 				deficitQuantity > 0
 					? Number((-deficitQuantity).toFixed(3))
@@ -1825,7 +2407,7 @@ export class OrderService {
 				baseUnit: rawItem.baseUnit,
 				currentStock: usableRawStock,
 				minStock: rawItem.minStock,
-				requiredQuantity: Number(reqQty.toFixed(3)),
+				requiredQuantity: committedQty,
 				projectedBalance,
 				deficitQuantity,
 				isShortage: deficitQuantity > 0,
@@ -1836,7 +2418,9 @@ export class OrderService {
 				yieldQuantity: rawItem.yieldQuantity,
 				batchesNeededForDeficit: 0,
 				laborMinutesForDeficit: 0,
-				laborMinutesTotalDemand: 0
+				laborMinutesTotalDemand: 0,
+				committedQty,
+				availableToPromise
 			});
 		}
 
@@ -1930,5 +2514,152 @@ export class OrderService {
 			totalLaborCostForDeficit: Math.round(totalLaborCostForDeficit * 100) / 100,
 			totalLaborCostTotalDemand: Math.round(totalLaborCostTotalDemand * 100) / 100
 		};
+	}
+
+	/**
+	 * Calcula la asignación blanda (ATP / Available-to-Promise) por materia prima (`raw_material`):
+	 * - `activeStock`: stock físico vigente (no vencido ni descartado).
+	 * - `committedQty`: cantidad comprometida para cubrir todos los pedidos confirmados pendientes (`horizon: 'all'`).
+	 * - `availableToPromise`: `max(0, activeStock - committedQty)`.
+	 */
+	async getRawMaterialAtpMap(
+		businessId: string,
+		now: Date = new Date()
+	): Promise<Record<string, RawMaterialAtpInfo>> {
+		const [allItems, forecast] = await Promise.all([
+			this.itemRepo.findAllByBusiness(businessId),
+			this.getPreorderForecast(businessId, false, 'all', now)
+		]);
+
+		const rawForecastById = new Map(forecast.rawMaterialForecast.map((r) => [r.itemId, r]));
+		const directProductDemandById = new Map(forecast.productDemands.map((p) => [p.itemId, p]));
+
+		const atpMap: Record<string, RawMaterialAtpInfo> = {};
+		for (const item of allItems) {
+			if (item.type !== 'raw_material') continue;
+			const activeStock = getActiveUsableStock(item, now);
+			const fromRecipes = rawForecastById.get(item.id)?.requiredQuantity ?? 0;
+			const fromDirectSales = directProductDemandById.get(item.id)?.totalOrderedQty ?? 0;
+			const committedQty = roundStockQty(fromRecipes + fromDirectSales);
+			const availableToPromise = roundStockQty(Math.max(0, activeStock - committedQty));
+			atpMap[item.id] = {
+				activeStock,
+				committedQty,
+				availableToPromise
+			};
+		}
+
+		return atpMap;
+	}
+
+	/**
+	 * Calcula la disponibilidad comercial en mostrador + capacidad Counter JIT ("Venta al momento")
+	 * y alertas ATP de materias primas comprometidas para cada producto comercial del negocio.
+	 */
+	async getProductAvailabilityMap(
+		businessId: string,
+		now: Date = new Date(),
+		existingRawAtpMap?: Record<string, RawMaterialAtpInfo>
+	): Promise<Record<string, ProductAvailabilityInfo>> {
+		const [salesProducts, allItems, allRecipeLines, rawMaterialAtpMap] = await Promise.all([
+			this.listSalesProducts(businessId),
+			this.itemRepo.findAllByBusiness(businessId),
+			this.recipeService.getAllRecipeLines(businessId),
+			existingRawAtpMap
+				? Promise.resolve(existingRawAtpMap)
+				: this.getRawMaterialAtpMap(businessId, now)
+		]);
+
+		const itemsById = new Map<string, Item>(allItems.map((i) => [i.id, i]));
+		const linesByParent = this.buildLinesByParentMap(allRecipeLines);
+		const availabilityMap: Record<string, ProductAvailabilityInfo> = {};
+
+		for (const product of salesProducts) {
+			if (!hasProductStockTracking(product)) {
+				availabilityMap[product.id] = {
+					shelfStock: 0,
+					maxProducibleNow: 0,
+					hasImmediateComponent: false,
+					atpWarningMaterials: []
+				};
+				continue;
+			}
+
+			const shelfStock = getProductAvailableStock(product, now);
+			const hasImmediateComponent = product.components.some(
+				(c) => c.item?.type === 'prepared' && isImmediateShelfLife(c.item)
+			);
+			const hasPreparedComponent = product.components.some((c) => c.item?.type === 'prepared');
+
+			let maxProducibleNow = 0;
+			if (hasPreparedComponent) {
+				const firstExtraSim = this.simulateImmediateLinesFulfillment(
+					[{ product, quantity: shelfStock + 1 }],
+					itemsById,
+					linesByParent,
+					now
+				);
+				if (firstExtraSim.canFulfill) {
+					let low = 1;
+					let high = 2;
+					while (high < 10000) {
+						const sim = this.simulateImmediateLinesFulfillment(
+							[{ product, quantity: shelfStock + high }],
+							itemsById,
+							linesByParent,
+							now
+						);
+						if (!sim.canFulfill) break;
+						low = high;
+						high *= 2;
+					}
+					let best = low;
+					let left = low;
+					let right = Math.min(high - 1, 10000);
+					while (left <= right) {
+						const mid = Math.floor((left + right) / 2);
+						const sim = this.simulateImmediateLinesFulfillment(
+							[{ product, quantity: shelfStock + mid }],
+							itemsById,
+							linesByParent,
+							now
+						);
+						if (sim.canFulfill) {
+							best = mid;
+							left = mid + 1;
+						} else {
+							right = mid - 1;
+						}
+					}
+					maxProducibleNow = best;
+				}
+			}
+
+			// Evaluar si vender 1 unidad inmediata hoy consume materias primas con ATP insuficiente frente a encargos confirmados
+			const oneUnitSim = this.simulateImmediateLinesFulfillment(
+				[{ product, quantity: 1 }],
+				itemsById,
+				linesByParent,
+				now
+			);
+			const warningNamesSet = new Set<string>();
+			for (const [rawId, reqQty] of oneUnitSim.rawConsumedMap.entries()) {
+				if (reqQty <= 1e-9) continue;
+				const atp = rawMaterialAtpMap[rawId];
+				if (atp && atp.committedQty > 1e-9 && atp.availableToPromise + 1e-6 < reqQty) {
+					const rawItem = itemsById.get(rawId);
+					if (rawItem) warningNamesSet.add(rawItem.name);
+				}
+			}
+
+			availabilityMap[product.id] = {
+				shelfStock,
+				maxProducibleNow,
+				hasImmediateComponent,
+				atpWarningMaterials: Array.from(warningNamesSet)
+			};
+		}
+
+		return availabilityMap;
 	}
 }

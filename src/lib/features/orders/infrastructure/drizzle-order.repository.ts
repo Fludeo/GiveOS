@@ -228,6 +228,7 @@ export class DrizzleOrderRepository implements IOrderRepository {
 			unitCost?: number;
 			fulfillmentType: OrderItemFulfillmentType;
 			status: OrderItemStatus;
+			deliveryDate?: Date | null;
 			notes: string | null;
 		}>
 	): Promise<OrderWithItems> {
@@ -260,6 +261,7 @@ export class DrizzleOrderRepository implements IOrderRepository {
 					unitCost: line.unitCost ?? 0,
 					fulfillmentType: line.fulfillmentType,
 					status: line.status,
+					deliveryDate: line.deliveryDate ?? null,
 					notes: line.notes
 				})
 				.returning();
@@ -303,10 +305,29 @@ export class DrizzleOrderRepository implements IOrderRepository {
 		return updated ?? null;
 	}
 
-	async updateOrderItemStatus(lineId: string, status: OrderItemStatus): Promise<OrderItem | null> {
+	async updateOrderItemStatus(
+		lineId: string,
+		status: OrderItemStatus,
+		unitCost?: number
+	): Promise<OrderItem | null> {
+		const updateData: Partial<typeof schema.orderItems.$inferInsert> = { status };
+		if (unitCost !== undefined && Number.isFinite(unitCost) && unitCost >= 0) {
+			updateData.unitCost = Math.round(unitCost * 100) / 100;
+		}
 		const [updated] = await this.db
 			.update(schema.orderItems)
-			.set({ status })
+			.set(updateData)
+			.where(eq(schema.orderItems.id, lineId))
+			.returning();
+		return updated ?? null;
+	}
+
+	async updateOrderItemUnitCost(lineId: string, unitCost: number): Promise<OrderItem | null> {
+		const normalizedCost =
+			Number.isFinite(unitCost) && unitCost >= 0 ? Math.round(unitCost * 100) / 100 : 0;
+		const [updated] = await this.db
+			.update(schema.orderItems)
+			.set({ unitCost: normalizedCost })
 			.where(eq(schema.orderItems.id, lineId))
 			.returning();
 		return updated ?? null;

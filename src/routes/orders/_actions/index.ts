@@ -1,4 +1,5 @@
 export { createOrderAction as createOrder } from './create-order.action';
+export { markOrderItemReadyAction as markOrderItemReady } from './mark-order-item-ready.action';
 export { deliverOrderItemAction as deliverOrderItem } from './deliver-order-item.action';
 export { completeOrderAction as completeOrder } from './complete-order.action';
 export { confirmOrderAction as confirmOrder } from './confirm-order.action';

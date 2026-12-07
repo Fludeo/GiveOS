@@ -33,6 +33,11 @@ export async function runMigrations() {
 						'ALTER TABLE "order_items" ADD COLUMN IF NOT EXISTS "unit_cost" double precision DEFAULT 0 NOT NULL;'
 					)
 					.catch(() => {});
+				await existingClient
+					.exec(
+						'ALTER TABLE "order_items" ADD COLUMN IF NOT EXISTS "delivery_date" timestamp;'
+					)
+					.catch(() => {});
 
 				await existingClient
 					.exec(`
@@ -158,6 +163,9 @@ export async function runMigrations() {
 			console.log('[db:migrate] Connecting to Postgres for migrations...');
 			const migrationClient = postgres(dbUrl, { max: 1 });
 			try {
+				await migrationClient`
+					ALTER TABLE IF EXISTS "order_items" ADD COLUMN IF NOT EXISTS "delivery_date" timestamp;
+				`.catch(() => {});
 				await migrationClient`
 					ALTER TABLE IF EXISTS "chat_messages" ADD COLUMN IF NOT EXISTS "is_bot" boolean DEFAULT false NOT NULL;
 				`.catch(() => {});
