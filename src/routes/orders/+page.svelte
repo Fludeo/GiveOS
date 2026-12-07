@@ -27,6 +27,17 @@
 
 	let { data }: PageProps = $props();
 
+	const ordersPageData = $derived(
+		data as typeof data & {
+			monthlyLossesByPeriod?: Record<string, number>;
+			totalAllTimeLosses?: number;
+		}
+	);
+	const monthlyLossesByPeriod = $derived<Record<string, number>>(
+		ordersPageData.monthlyLossesByPeriod ?? {}
+	);
+	const totalAllTimeLosses = $derived<number>(ordersPageData.totalAllTimeLosses ?? 0);
+
 	type TabType = 'orders' | 'forecast' | 'loop';
 	// Pestaña activa: 'orders' | 'forecast' | 'loop'
 	let activeTab = $state<TabType | null>(null);
@@ -208,6 +219,8 @@
 		<OrdersSummaryCards
 			orders={data.orders}
 			salesProducts={data.allSalesProducts ?? data.salesProducts}
+			{monthlyLossesByPeriod}
+			{totalAllTimeLosses}
 		/>
 
 		<!-- 2. Listado, Filtros y Paginación de Órdenes -->

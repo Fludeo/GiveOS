@@ -24,6 +24,7 @@
 	import X from '@lucide/svelte/icons/x';
 	import Package from '@lucide/svelte/icons/package';
 	import PackagePlus from '@lucide/svelte/icons/package-plus';
+	import PackageX from '@lucide/svelte/icons/package-x';
 	import History from '@lucide/svelte/icons/history';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
@@ -35,6 +36,7 @@
 	import ClockFading from '@lucide/svelte/icons/clock-fading';
 	import Timer from '@lucide/svelte/icons/timer';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+	import DiscardStockModal from './discard-stock-modal.svelte';
 	import { formatCurrency, formatDate, getDaysAgo, formatQuantity } from '../utils';
 
 	interface Props {
@@ -84,6 +86,8 @@
 	let isSubmittingStock = $state(false);
 	let batchToDelete = $state<ItemStockBatch | null>(null);
 	let isDeletingBatch = $state(false);
+	let showDiscardModal = $state(false);
+	let discardTargetBatchId = $state<string | null>(null);
 
 	// svelte-ignore state_referenced_locally
 	const { form, errors, message, enhance, submitting, reset } = superForm(formData, {
@@ -129,11 +133,15 @@
 			isSubmittingStock = false;
 			batchToDelete = null;
 			isDeletingBatch = false;
+			showDiscardModal = false;
+			discardTargetBatchId = null;
 		}
 	});
 
 	function handleClose() {
 		open = false;
+		showDiscardModal = false;
+		discardTargetBatchId = null;
 		reset();
 		onClose();
 	}
@@ -935,9 +943,18 @@
 													Vto: {formatDate(batch.expiresAt)}
 												</span>
 											{/if}
+											{#if (batch.discardedQuantity ?? 0) > 0}
+												<span
+													class="inline-flex items-center gap-1 rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-destructive"
+													title="Cantidad descartada o vencida de este lote"
+												>
+													<PackageX class="size-2.5" />
+													Merma: -{formatQuantity(batch.discardedQuantity ?? 0)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit}
+												</span>
+											{/if}
 										</div>
 
-										<div class="flex items-center gap-3">
+										<div class="flex items-center gap-2">
 											<div class="text-right">
 												{#if item.type === 'raw_material'}
 													{@const totalCostVal = batch.totalCost != null && batch.totalCost > 0
@@ -964,20 +981,39 @@
 												{/if}
 											</div>
 
-											{#if canRevertBatch}
-												<Button
-													type="button"
-													size="icon"
-													variant="ghost"
-													class="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-													title="Revertir carga"
-													onclick={() => {
-														batchToDelete = batch;
-													}}
-												>
-													<Trash2 class="size-3.5" />
-												</Button>
-											{/if}
+											<div class="flex items-center gap-1">
+												{#if batch.remainingQuantity > 0}
+													<Button
+														type="button"
+														size="sm"
+														variant="outline"
+														class="h-7 gap-1 border-amber-500/40 bg-amber-500/10 px-2 text-[11px] font-semibold text-amber-700 hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive dark:text-amber-400 cursor-pointer"
+														title="Descartar como pérdida"
+														onclick={() => {
+															discardTargetBatchId = batch.id;
+															showDiscardModal = true;
+														}}
+													>
+														<PackageX class="size-3.5 shrink-0" />
+														<span class="hidden sm:inline">Descartar</span>
+													</Button>
+												{/if}
+
+												{#if canRevertBatch}
+													<Button
+														type="button"
+														size="icon"
+														variant="ghost"
+														class="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+														title="Revertir carga"
+														onclick={() => {
+															batchToDelete = batch;
+														}}
+													>
+														<Trash2 class="size-3.5" />
+													</Button>
+												{/if}
+											</div>
 										</div>
 									</div>
 
@@ -1162,4 +1198,18 @@
 			</div>
 		</div>
 	{/if}
+
+	<!-- Modal de descarte / merma sobre lote específico -->
+	<DiscardStockModal
+		bind:open={showDiscardModal}
+		{item}
+		{businessId}
+		initialBatchId={discardTargetBatchId}
+		estimatedUnitCost={item.type === 'prepared' ? estimatedUnitCost : getDirectUnitCost(item)}
+		zIndexClass="z-60"
+		onClose={() => {
+			showDiscardModal = false;
+			discardTargetBatchId = null;
+		}}
+	/>
 {/if}
