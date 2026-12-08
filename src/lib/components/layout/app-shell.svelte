@@ -36,6 +36,7 @@
 	import Tag from '@lucide/svelte/icons/tag';
 	import GraphHub from '@lucide/svelte/icons/graph-hub';
 	import Flame from '@lucide/svelte/icons/flame';
+	import DollarSign from '@lucide/svelte/icons/dollar-sign';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { toast } from '#lib/components/ui/toast';
 	import { draftOrderStore } from '#lib/features/orders/ui/draft-order.svelte';
@@ -85,10 +86,8 @@
 	let isCollapsed = $state(false);
 	let liveUnconfirmedCount = $state(0);
 	let collapsedFlyoutId = $state<string | null>(null);
-	let openGroups = $state<Record<string, boolean>>({
-		orders: true,
-		inventory: true
-	});
+	let collapsedFlyoutTop = $state(96);
+	let openGroupId = $state<string | null>('orders');
 
 	$effect(() => {
 		if (unconfirmedOrdersCount > 0) {
@@ -203,9 +202,9 @@
 
 	$effect(() => {
 		if (currentSection === 'orders' || currentSection === 'products') {
-			openGroups.orders = true;
+			openGroupId = 'orders';
 		} else if (currentSection === 'inventory' || currentSection === 'recipes') {
-			openGroups.inventory = true;
+			openGroupId = 'inventory';
 		}
 	});
 
@@ -222,7 +221,7 @@
 			label: 'Ventas',
 			mobileLabel: 'Órdenes',
 			href: '/orders',
-			icon: ShoppingBag,
+			icon: DollarSign,
 			isActive: currentSection === 'orders' || currentSection === 'products',
 			subItems: [
 				{
@@ -232,7 +231,7 @@
 					active: page.url.pathname === '/orders'
 				},
 				{
-					label: 'Nueva Orden / POS',
+					label: 'Nueva Orden',
 					href: '/orders/new',
 					icon: ShoppingCart,
 					active: page.url.pathname.startsWith('/orders/new')
@@ -377,7 +376,7 @@
 			<div class="pb-2 space-y-2">
 				{#if !isCollapsed}
 					<p class="px-3 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-						Acciones Rápidas
+						Atajos
 					</p>
 					<Button
 						href="/orders/new"
@@ -445,7 +444,7 @@
 				{@const active = 'isActive' in item ? Boolean(item.isActive) : currentSection === item.id}
 				{@const hasSubItems = 'subItems' in item && Array.isArray(item.subItems) && item.subItems.length > 0}
 				{@const hasSubs = hasSubItems && !isCollapsed}
-				{@const isGroupOpen = Boolean(openGroups[item.id])}
+				{@const isGroupOpen = openGroupId === item.id}
 				<div class="space-y-1">
 					<div class="flex items-center gap-1">
 						{#if isCollapsed && hasSubItems}
@@ -453,8 +452,18 @@
 								type="button"
 								title={item.label}
 								aria-expanded={collapsedFlyoutId === item.id}
-								onclick={() =>
-									(collapsedFlyoutId = collapsedFlyoutId === item.id ? null : item.id)}
+								onclick={(e) => {
+									if (collapsedFlyoutId === item.id) {
+										collapsedFlyoutId = null;
+										return;
+									}
+									const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+									collapsedFlyoutTop = Math.max(
+										12,
+										Math.min(rect.top, window.innerHeight - 200)
+									);
+									collapsedFlyoutId = item.id;
+								}}
 								class="flex flex-1 min-w-0 items-center justify-center rounded-xl py-2.5 px-0 text-sm font-medium transition-colors cursor-pointer {active || collapsedFlyoutId === item.id
 									? 'bg-primary text-primary-foreground shadow-xs'
 									: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
@@ -499,7 +508,7 @@
 						{#if hasSubs}
 							<button
 								type="button"
-								onclick={() => (openGroups[item.id] = !isGroupOpen)}
+								onclick={() => (openGroupId = isGroupOpen ? null : item.id)}
 								aria-label="Alternar submenú de {item.label}"
 								class="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
 							>
@@ -540,7 +549,8 @@
 					class="fixed inset-0 z-40 cursor-default bg-transparent"
 				></button>
 				<div
-					class="fixed left-[5.25rem] top-24 z-50 w-56 rounded-2xl border border-border bg-card p-2 shadow-xl space-y-1"
+					style="top: {collapsedFlyoutTop}px;"
+					class="fixed left-[5.25rem] z-50 w-56 rounded-2xl border border-border bg-card p-2 shadow-xl space-y-1"
 				>
 					<p class="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/60">
 						{flyoutItem.label}

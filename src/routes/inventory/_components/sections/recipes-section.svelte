@@ -332,9 +332,10 @@
 
 			<Card class="border-border shadow-xs">
 				<CardHeader class="border-b border-border/60 p-4 sm:p-6 pb-4">
-					<div class="flex flex-wrap items-center justify-between gap-4">
-						<div class="space-y-1">
-							<div class="flex items-center gap-2">
+					<div class="flex items-start justify-between gap-3">
+						<div class="space-y-1 min-w-0 flex-1">
+							<div class="flex flex-wrap items-center gap-2">
+								<CardTitle class="text-xl sm:text-2xl leading-tight font-bold">{selectedRoot.name}</CardTitle>
 								<span class="rounded-md bg-muted px-2 py-0.5 font-mono text-xs font-bold text-muted-foreground">
 									{selectedRoot.code}
 								</span>
@@ -349,21 +350,20 @@
 										<span>Vida útil: {formatShelfLifeLabel(selectedShelfPolicy, selectedShelfValue)}</span>
 									</span>
 								{/if}
-								<Button
-									variant="ghost"
-									size="icon"
-									class="size-8 sm:size-7 rounded-lg text-muted-foreground hover:bg-secondary/15 hover:text-secondary cursor-pointer"
-									onclick={onEditItem}
-									title="Editar elaboración (ficha técnica, rendimiento y tiempo)"
-								>
-									<Pencil class="size-3.5" />
-								</Button>
 							</div>
-							<CardTitle class="text-xl sm:text-2xl leading-tight font-bold">{selectedRoot.name}</CardTitle>
 							{#if selectedRoot.notes}
 								<CardDescription class="text-xs">{selectedRoot.notes}</CardDescription>
 							{/if}
 						</div>
+						<Button
+							variant="ghost"
+							size="icon"
+							class="size-8 shrink-0 rounded-lg text-muted-foreground hover:bg-secondary/15 hover:text-secondary cursor-pointer"
+							onclick={onEditItem}
+							title="Editar elaboración (ficha técnica, rendimiento y tiempo)"
+						>
+							<Pencil class="size-3.5" />
+						</Button>
 					</div>
 
 					<!-- TARJETAS RENDIMIENTO, TIEMPO Y COSTO (Compactas 2x2 en mobile) -->
@@ -437,22 +437,9 @@
 
 						<!-- Tarjeta 3: Costo Estimado (Primary) -->
 						<div class="col-span-2 sm:col-span-1 rounded-2xl border border-border bg-card p-3 sm:p-5 shadow-xs space-y-1.5 sm:space-y-2">
-							<div class="flex items-center justify-between">
-								<span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
-									Costo Estimado
-								</span>
-								{#if onEditCosts}
-									<Button
-										variant="ghost"
-										size="icon"
-										class="size-8 sm:size-7 rounded-lg text-muted-foreground hover:bg-primary/15 hover:text-primary cursor-pointer"
-										onclick={onEditCosts}
-										title="Configurar tarifas operativas"
-									>
-										<Pencil class="size-3.5 sm:size-3" />
-									</Button>
-								{/if}
-							</div>
+							<span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
+								Costo Estimado
+							</span>
 							<div class="flex items-center gap-2 sm:gap-3 pt-0.5">
 								<div class="flex size-8 sm:size-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-primary/10 text-primary">
 									<Calculator class="size-4 sm:size-6" />
