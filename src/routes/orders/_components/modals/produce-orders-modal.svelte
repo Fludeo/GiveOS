@@ -20,6 +20,7 @@
 	import Layers from '@lucide/svelte/icons/layers';
 	import X from '@lucide/svelte/icons/x';
 	import PackageCheck from '@lucide/svelte/icons/package-check';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { toast } from '#lib/components/ui/toast';
 
 	interface Props {
@@ -45,6 +46,8 @@
 	let isSubmitting = $state(false);
 	let customProducedByProduct = $state<Record<string, number>>({});
 	let customProducedByComponent = $state<Record<string, number>>({});
+	let showOrdersList = $state(false);
+	let expandedCombos = $state<Record<string, boolean>>({});
 
 	$effect(() => {
 		if (orders && orders.length > 0) {
@@ -53,6 +56,8 @@
 			isSubmitting = false;
 			customProducedByProduct = {};
 			customProducedByComponent = {};
+			showOrdersList = false;
+			expandedCombos = {};
 		}
 	});
 
@@ -400,59 +405,75 @@
 						</span>
 					</div>
 				{:else}
-					<div class="space-y-2">
-						<div class="flex items-center justify-between">
-							<span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-								Pedidos incluidos ({selectedOrders.length} de {orders.length})
-							</span>
+					<div class="rounded-xl border border-border bg-muted/20">
+						<div class="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
+							<div class="flex items-center gap-2 min-w-0">
+								<span class="font-semibold text-foreground">
+									{selectedOrders.length} de {orders.length} pedidos seleccionados
+								</span>
+								<span class="font-mono text-[11px] text-muted-foreground hidden sm:inline">
+									· {consolidatedProducts.reduce((acc, p) => acc + p.totalQty, 0)} u.
+								</span>
+							</div>
 							<button
 								type="button"
-								onclick={toggleAll}
-								class="text-xs font-semibold text-primary hover:underline cursor-pointer"
+								onclick={() => (showOrdersList = !showOrdersList)}
+								class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-primary hover:bg-primary/10 transition-colors cursor-pointer shrink-0"
 							>
-								{selectedIds.length === orders.length ? 'Desmarcar todos' : 'Seleccionar todos'}
+								<span>{showOrdersList ? 'Ocultar' : 'Cambiar'}</span>
+								<ChevronDown class="size-3.5 transition-transform {showOrdersList ? 'rotate-180' : ''}" />
 							</button>
 						</div>
 
-						<div class="max-h-40 space-y-1.5 overflow-y-auto rounded-xl border border-border bg-muted/15 p-2.5">
-							{#each orders as order (order.id)}
-								{@const isChecked = selectedIds.includes(order.id)}
-								{@const pendingItems = order.items.filter((i) => i.status === 'pending_delivery')}
-								<label
-									class="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs transition-colors cursor-pointer {isChecked
-										? 'border-primary/40 bg-card shadow-2xs'
-										: 'border-transparent bg-transparent opacity-60 hover:bg-card/50'}"
-								>
-									<div class="flex items-center gap-2.5 min-w-0">
-										<input
-											type="checkbox"
-											checked={isChecked}
-											onchange={() => toggleOrder(order.id)}
-											class="size-4 rounded border-border text-primary focus:ring-primary cursor-pointer"
-										/>
-										<span class="font-mono font-bold text-foreground shrink-0">
-											{order.orderNumber}
-										</span>
-										<span class="font-semibold text-foreground truncate">
-											{order.customerName}
-										</span>
-									</div>
-									<span class="font-mono text-[11px] text-muted-foreground shrink-0">
-										{pendingItems.reduce((acc, i) => acc + i.quantity, 0)} u.
-									</span>
-								</label>
-							{/each}
-						</div>
+						{#if showOrdersList}
+							<div class="border-t border-border/70 p-2.5 space-y-1.5">
+								<div class="flex justify-end px-1">
+									<button
+										type="button"
+										onclick={toggleAll}
+										class="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+									>
+										{selectedIds.length === orders.length ? 'Desmarcar todos' : 'Seleccionar todos'}
+									</button>
+								</div>
+								<div class="max-h-36 space-y-1 overflow-y-auto">
+									{#each orders as order (order.id)}
+										{@const isChecked = selectedIds.includes(order.id)}
+										{@const pendingItems = order.items.filter((i) => i.status === 'pending_delivery')}
+										<label
+											class="flex items-center justify-between gap-3 rounded-lg border px-2.5 py-1.5 text-xs transition-colors cursor-pointer {isChecked
+												? 'border-primary/40 bg-card shadow-2xs'
+												: 'border-transparent bg-transparent opacity-60 hover:bg-card/50'}"
+										>
+											<div class="flex items-center gap-2 min-w-0">
+												<input
+													type="checkbox"
+													checked={isChecked}
+													onchange={() => toggleOrder(order.id)}
+													class="size-3.5 rounded border-border text-primary focus:ring-primary cursor-pointer"
+												/>
+												<span class="font-mono font-bold text-foreground shrink-0">
+													{order.orderNumber}
+												</span>
+												<span class="font-medium text-foreground truncate">
+													{order.customerName}
+												</span>
+											</div>
+											<span class="font-mono text-[11px] text-muted-foreground shrink-0">
+												{pendingItems.reduce((acc, i) => acc + i.quantity, 0)} u.
+											</span>
+										</label>
+									{/each}
+								</div>
+							</div>
+						{/if}
 					</div>
 				{/if}
 
 				<!-- Elección rápida: Cubrir con vidriera vs Fabricar desde cero -->
 				{#if hasAnyDisplayStock}
-					<div class="space-y-2">
-						<span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">
-							¿Cómo quieres cubrir este pedido?
-						</span>
-						<div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Origen del stock para producción">
+					<div class="space-y-1.5">
+						<div class="grid grid-cols-2 rounded-xl border border-border bg-muted/30 p-1 gap-1" role="radiogroup" aria-label="Origen del stock para producción">
 							<button
 								type="button"
 								role="radio"
@@ -462,17 +483,12 @@
 									customProducedByProduct = {};
 									customProducedByComponent = {};
 								}}
-								class="flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-all cursor-pointer {useDisplayStock
-									? 'border-emerald-500/60 bg-emerald-500/10 ring-1 ring-emerald-500/30'
-									: 'border-border bg-muted/15 hover:bg-muted/30'}"
+								class="flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-all cursor-pointer {useDisplayStock
+									? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-500/40 shadow-2xs'
+									: 'text-muted-foreground hover:text-foreground'}"
 							>
-								<div class="flex items-center gap-1.5 text-xs font-bold {useDisplayStock ? 'text-emerald-800 dark:text-emerald-300' : 'text-foreground'}">
-									<Store class="size-4 shrink-0 {useDisplayStock ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'}" />
-									<span>Cubrir con vidriera</span>
-								</div>
-								<p class="text-[11px] leading-snug text-muted-foreground">
-									Usa stock disponible primero y fabrica solo el faltante.
-								</p>
+								<Store class="size-3.5 shrink-0" />
+								<span>Cubrir con vidriera</span>
 							</button>
 
 							<button
@@ -484,19 +500,19 @@
 									customProducedByProduct = {};
 									customProducedByComponent = {};
 								}}
-								class="flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-all cursor-pointer {!useDisplayStock
-									? 'border-amber-500/60 bg-amber-500/10 ring-1 ring-amber-500/30'
-									: 'border-border bg-muted/15 hover:bg-muted/30'}"
+								class="flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-all cursor-pointer {!useDisplayStock
+									? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 ring-1 ring-amber-500/40 shadow-2xs'
+									: 'text-muted-foreground hover:text-foreground'}"
 							>
-								<div class="flex items-center gap-1.5 text-xs font-bold {!useDisplayStock ? 'text-amber-800 dark:text-amber-300' : 'text-foreground'}">
-									<ChefHat class="size-4 shrink-0 {!useDisplayStock ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}" />
-									<span>Fabricar desde cero</span>
-								</div>
-								<p class="text-[11px] leading-snug text-muted-foreground">
-									Deja la vidriera intacta y fabrica el 100% para pedidos.
-								</p>
+								<ChefHat class="size-3.5 shrink-0" />
+								<span>Fabricar desde cero</span>
 							</button>
 						</div>
+						<p class="text-[11px] text-muted-foreground px-1">
+							{useDisplayStock
+								? 'Usa stock disponible primero y fabrica solo el faltante.'
+								: 'Deja la vidriera intacta y fabrica el 100% para pedidos.'}
+						</p>
 					</div>
 				{/if}
 
@@ -611,12 +627,24 @@
 									</div>
 
 									{#if prod.isCombo}
-										<!-- Desglose compacto por componente para combos -->
-										<div class="space-y-1.5 rounded-lg border border-border/70 bg-muted/20 p-2.5">
-											<span class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
-												Componentes del combo
-											</span>
-											<div class="divide-y divide-border/50">
+										{@const isComboExpanded = Boolean(expandedCombos[prod.salesProductId])}
+										<!-- Desglose compacto colapsable por componente para combos -->
+										<div class="rounded-lg border border-border/70 bg-muted/20">
+											<button
+												type="button"
+												onclick={() =>
+													(expandedCombos = {
+														...expandedCombos,
+														[prod.salesProductId]: !isComboExpanded
+													})}
+												class="flex w-full items-center justify-between gap-2 px-3 py-2 text-[11px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+											>
+												<span>Ver/ajustar {prod.components.length} componentes del combo</span>
+												<ChevronDown class="size-3.5 transition-transform {isComboExpanded ? 'rotate-180' : ''}" />
+											</button>
+
+											{#if isComboExpanded}
+												<div class="border-t border-border/50 px-2.5 pb-2 divide-y divide-border/50">
 												{#each prod.components as comp (comp.itemId)}
 													{@const compTaken = getCompTakenFromDisplay(comp)}
 													{@const compMinKitchen = getCompMinKitchenQty(comp)}
@@ -721,31 +749,26 @@
 														{/if}
 													</div>
 												{/each}
-											</div>
+												</div>
+											{/if}
 										</div>
 									{:else}
-										<!-- Resumen claro de qué ocurre con este producto simple -->
+										<!-- Resumen compacto de qué ocurre con este producto simple -->
 										<div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/25 px-3 py-2 text-[11px]">
-											<div class="space-y-0.5">
-												{#if takenFromDisplay > 0}
-													<p class="text-foreground">
-														• Se separan <strong class="font-mono">{formatQty(takenFromDisplay)} u.</strong> del stock disponible (quedarán <strong class="font-mono">{formatQty((prod.availableDisplayStock ?? 0) - takenFromDisplay)} u.</strong> libres).
-													</p>
+											<p class="text-foreground">
+												{#if takenFromDisplay >= prod.totalQty && actualQty === 0}
+													<span class="text-emerald-700 dark:text-emerald-400 font-medium">✓ Cubierto 100% con vidriera ({formatQty(takenFromDisplay)} u.)</span>
+												{:else}
+													{#if takenFromDisplay > 0}
+														<span>Vidriera: <strong class="font-mono">{formatQty(takenFromDisplay)} u.</strong> · </span>
+													{/if}
+													{#if prod.isImmediate}
+														<span>Producir al momento: <strong class="font-mono">{formatQty(actualQty)} u.</strong> (sin stock)</span>
+													{:else if actualQty > 0}
+														<span>Producir: <strong class="font-mono">{formatQty(actualQty)} u.</strong>{#if extraQty > 0} (<strong class="font-mono text-emerald-600 dark:text-emerald-400">+{formatQty(extraQty)} a stock</strong>){/if}</span>
+													{/if}
 												{/if}
-												{#if prod.isImmediate}
-													<p class="text-foreground">
-														• Se producen <strong class="font-mono">{formatQty(actualQty)} u.</strong> al momento (uso inmediato, sin excedente a stock).
-													</p>
-												{:else if actualQty > 0}
-													<p class="text-foreground">
-														• Se producen <strong class="font-mono">{formatQty(actualQty)} u.</strong> ({formatQty(minKitchenQty)} u. para el pedido{#if extraQty > 0} + <strong class="font-mono text-emerald-600 dark:text-emerald-400">{formatQty(extraQty)} u. sobrantes a stock</strong>{/if}).
-													</p>
-												{:else if takenFromDisplay >= prod.totalQty}
-													<p class="text-emerald-700 dark:text-emerald-400 font-medium">
-														✓ Pedido cubierto 100% con stock disponible (no requiere producción).
-													</p>
-												{/if}
-											</div>
+											</p>
 
 											<!-- Botón opcional para redondear a tandas completas de receta -->
 											{#if prod.itemId && !prod.isImmediate && prod.recipeStep > 1 && suggestedBatchQty > minKitchenQty}

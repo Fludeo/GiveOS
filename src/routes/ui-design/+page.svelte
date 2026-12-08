@@ -8,6 +8,8 @@
 	import TablePagination from '#lib/components/ui/pagination/table-pagination.svelte';
 	import { toast } from '#lib/components/ui/toast/toast.svelte';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
+	import ShelfLifeSelector from '../inventory/_components/shelf-life-selector.svelte';
+	import type { ShelfLifePolicy } from '#lib/features/items/domain/item.entity';
 
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
@@ -32,6 +34,7 @@
 	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import X from '@lucide/svelte/icons/x';
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+	import PackageX from '@lucide/svelte/icons/package-x';
 
 	// Estado interactivo para controles de demostración
 	let demoInputText = $state('Torta Ópera 24cm');
@@ -49,10 +52,15 @@
 	const demoTotalItems = 45;
 
 	// Estado interactivo para Tabs
-	let activeDemoTab = $state<'stock' | 'recipes' | 'products'>('stock');
+	let activeDemoTab = $state<'stock' | 'recipes' | 'products' | 'losses'>('stock');
 
 	// Estado interactivo para Modal
 	let showDemoModal = $state(false);
+
+	// Estado interactivo para JIT, Vida Útil y Mermas
+	let demoShelfLifePolicy = $state<ShelfLifePolicy>('hours');
+	let demoShelfLifeValue = $state<number | null>(12);
+	let demoSkipCostImpact = $state(false);
 
 	const sections = [
 		{ id: 'colors', label: 'Colores y Tokens' },
@@ -63,7 +71,8 @@
 		{ id: 'tabs', label: 'Pestañas y Navegación' },
 		{ id: 'tables', label: 'Tablas y Paginación' },
 		{ id: 'feedback', label: 'Feedback y Toasts' },
-		{ id: 'modals', label: 'Modales y Diálogos' }
+		{ id: 'modals', label: 'Modales y Diálogos' },
+		{ id: 'jit-inventory', label: 'JIT, Vida Útil y Mermas' }
 	];
 </script>
 
@@ -85,7 +94,7 @@
 					<h1 class="text-base font-bold text-foreground flex items-center gap-2">
 						<span>GiveOS Design System</span>
 						<Badge variant="outline" class="font-mono text-[10px] text-primary border-primary/30 bg-primary/5">
-							v1.0 • Runes Mode
+							v2.0 • Runes Mode
 						</Badge>
 					</h1>
 					<p class="text-xs text-muted-foreground">
@@ -914,6 +923,17 @@
 						<Tag class="size-4" />
 						<span>Productos de Venta</span>
 					</button>
+
+					<button
+						type="button"
+						onclick={() => (activeDemoTab = 'losses')}
+						class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium transition-colors cursor-pointer {activeDemoTab === 'losses'
+							? 'bg-primary text-primary-foreground shadow-xs font-semibold'
+							: 'text-muted-foreground hover:text-foreground'}"
+					>
+						<PackageX class="size-4" />
+						<span>Mermas</span>
+					</button>
 				</div>
 
 				<!-- Contenido de la Pestaña Activa -->
@@ -922,8 +942,10 @@
 						<p>📦 <strong>Vista Inventario activa:</strong> Supervisión de insumos básicos (harina, huevos, manteca), unidades de medida y alertas de reposición.</p>
 					{:else if activeDemoTab === 'recipes'}
 						<p>🥣 <strong>Vista Recetas activa:</strong> Árbol multinivel de elaboraciones y sub-recetas (bizcochuelo, ganache, crema pastelera).</p>
-					{:else}
+					{:else if activeDemoTab === 'products'}
 						<p>🏷️ <strong>Vista Productos de Venta activa:</strong> Catálogo comercial para el módulo de facturación, precios y combos promocionales.</p>
+					{:else}
+						<p>📉 <strong>Vista Mermas activa:</strong> Historial permanente de descartes manuales, ajustes sin costo y vencimientos automáticos por lote.</p>
 					{/if}
 				</div>
 			</div>
@@ -1184,6 +1206,151 @@
 					</div>
 				</div>
 			{/if}
+		</section>
+
+		<!-- ==================================================================== -->
+		<!-- 10. PATRONES DE INVENTARIO JIT, VIDA ÚTIL Y MERMAS                   -->
+		<!-- ==================================================================== -->
+		<section id="jit-inventory" class="space-y-6 scroll-mt-24 pb-16">
+			<div class="border-b border-border pb-2">
+				<h2 class="text-lg font-bold text-foreground">10. Patrones de Inventario JIT, Vida Útil y Mermas</h2>
+				<p class="text-xs text-muted-foreground">Componentes y estados introducidos para trazabilidad por lotes FEFO, producción al momento, disponibilidad ATP y registro de mermas.</p>
+			</div>
+
+			<div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+				<!-- Sub-bloque A: Selector de Vida Útil -->
+				<div class="rounded-2xl border border-border bg-card p-5 space-y-3">
+					<div class="space-y-0.5">
+						<h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+							Selector de Vida Útil (ShelfLifeSelector)
+						</h3>
+						<p class="text-[11px] text-muted-foreground">
+							Estado actual: <code class="rounded bg-muted px-1 py-0.5 font-mono text-foreground">{demoShelfLifePolicy}</code>
+							{#if demoShelfLifeValue}
+								· <code class="rounded bg-muted px-1 py-0.5 font-mono text-foreground">{demoShelfLifeValue}</code>
+							{/if}
+						</p>
+					</div>
+
+					<ShelfLifeSelector
+						policy={demoShelfLifePolicy}
+						value={demoShelfLifeValue}
+						onPolicyChange={(nextPolicy) => (demoShelfLifePolicy = nextPolicy)}
+						onValueChange={(nextValue) => (demoShelfLifeValue = nextValue)}
+						idPrefix="ui-design-shelf-life"
+					/>
+				</div>
+
+				<!-- Sub-bloques B, C y D -->
+				<div class="space-y-6">
+					<!-- Sub-bloque B: Badges de Vencimiento, POS Al Momento y ATP -->
+					<div class="rounded-2xl border border-border bg-card p-5 space-y-4">
+						<h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+							Badges de Vencimiento, POS JIT y Chips ATP
+						</h3>
+
+						<div class="space-y-3">
+							<div class="flex flex-wrap items-center gap-2">
+								<span class="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+									<Clock class="size-3" />
+									Vence en 3 hs
+								</span>
+								<span class="inline-flex items-center gap-1 rounded-full border border-destructive/30 bg-destructive/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-destructive">
+									<AlertTriangle class="size-3" />
+									Vencido
+								</span>
+								<span class="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+									<Check class="size-3" />
+									Fresco · 4 días
+								</span>
+							</div>
+
+							<div class="flex flex-wrap items-center gap-2">
+								<Badge variant="secondary" class="gap-1 text-[11px] font-semibold">
+									<Sparkles class="size-3" />
+									Al momento (hasta 8 u)
+								</Badge>
+								<span class="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+									Comprometido: 120 g
+								</span>
+								<span class="inline-flex items-center rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+									Libre: 380 g
+								</span>
+							</div>
+						</div>
+					</div>
+
+					<!-- Sub-bloque C: KPI de Ganancia Neta Operativa -->
+					<div class="rounded-2xl border border-border bg-card p-5 space-y-3">
+						<h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+							KPI Ganancia Neta Operativa
+						</h3>
+						<div class="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4 space-y-2">
+							<div class="flex items-center justify-between">
+								<span class="text-xs font-semibold text-muted-foreground">Ganancia Neta Operativa</span>
+								<span class="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+									Mes actual
+								</span>
+							</div>
+							<p class="font-mono text-2xl font-black tracking-tight text-emerald-700 dark:text-emerald-300">
+								$ 172.600,00
+							</p>
+							<p class="font-mono text-[11px] text-muted-foreground">
+								Ganancia Bruta ($ 185.000) − Mermas ($ 12.400)
+							</p>
+						</div>
+					</div>
+
+					<!-- Sub-bloque D: Toggle de Ajuste sin Impacto en Costos -->
+					<div class="rounded-2xl border border-border bg-card p-5 space-y-3">
+						<h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+							Descarte vs Ajuste Sin Impacto en Costos
+						</h3>
+
+						<label
+							class="flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition-colors {demoSkipCostImpact
+								? 'border-primary/40 bg-primary/5'
+								: 'border-border bg-muted/20 hover:bg-muted/35'}"
+						>
+							<input
+								type="checkbox"
+								bind:checked={demoSkipCostImpact}
+								class="mt-0.5 size-4 rounded border-border accent-primary cursor-pointer"
+							/>
+							<div class="space-y-0.5">
+								<span class="block text-xs font-semibold text-foreground">
+									Solo ajustar stock (sin impacto en costos)
+								</span>
+								<span class="block text-[11px] text-muted-foreground leading-snug">
+									Descuenta las unidades para acomodar el inventario sin generar pérdida económica ($ 0,00).
+								</span>
+							</div>
+						</label>
+
+						<div
+							class="flex items-center justify-between gap-3 rounded-xl border p-3.5 {demoSkipCostImpact
+								? 'border-border bg-muted/30'
+								: 'border-destructive/35 bg-destructive/5'}"
+						>
+							<div class="space-y-0.5">
+								<span class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
+									{demoSkipCostImpact ? 'Ajuste de Inventario (Sin Costo)' : 'Pérdida Económica Estimada'}
+								</span>
+								<p class="text-[11px] text-muted-foreground">
+									{demoSkipCostImpact ? 'Se descontarán 3 un sin imputar costos' : '3 un × $ 1.500,00/un'}
+								</p>
+							</div>
+							<div
+								class="font-mono text-lg font-black tracking-tight {demoSkipCostImpact
+									? 'text-foreground'
+									: 'text-destructive'}"
+							>
+								{demoSkipCostImpact ? '$ 0,00' : '- $ 4.500,00'}
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
 		</section>
 
 	</main>
