@@ -34,6 +34,8 @@
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Tag from '@lucide/svelte/icons/tag';
+	import GraphHub from '@lucide/svelte/icons/graph-hub';
+	import Flame from '@lucide/svelte/icons/flame';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { toast } from '#lib/components/ui/toast';
 	import { draftOrderStore } from '#lib/features/orders/ui/draft-order.svelte';
@@ -82,6 +84,7 @@
 	let isSigningOut = $state(false);
 	let isCollapsed = $state(false);
 	let liveUnconfirmedCount = $state(0);
+	let collapsedFlyoutId = $state<string | null>(null);
 	let openGroups = $state<Record<string, boolean>>({
 		orders: true,
 		inventory: true
@@ -191,6 +194,14 @@
 	const shouldHideMobileDock = $derived(hideMobileDock);
 
 	$effect(() => {
+		const _path = page.url.pathname;
+		const _search = page.url.search;
+		if (!isCollapsed || _path || _search) {
+			collapsedFlyoutId = null;
+		}
+	});
+
+	$effect(() => {
 		if (currentSection === 'orders' || currentSection === 'products') {
 			openGroups.orders = true;
 		} else if (currentSection === 'inventory' || currentSection === 'recipes') {
@@ -217,16 +228,19 @@
 				{
 					label: 'Órdenes',
 					href: '/orders',
+					icon: ShoppingBag,
 					active: page.url.pathname === '/orders'
 				},
 				{
 					label: 'Nueva Orden / POS',
 					href: '/orders/new',
+					icon: ShoppingCart,
 					active: page.url.pathname.startsWith('/orders/new')
 				},
 				{
 					label: 'Productos',
 					href: '/products',
+					icon: Tag,
 					active: page.url.pathname.startsWith('/products')
 				}
 			]
@@ -247,16 +261,18 @@
 			isActive: currentSection === 'inventory' || currentSection === 'recipes',
 			subItems: [
 				{
-					label: 'Stock y Lotes',
+					label: 'Stock',
 					href: '/inventory?tab=stock',
+					icon: Package,
 					active:
 						page.url.pathname === '/inventory' &&
 						(page.url.searchParams.get('tab') === 'stock' ||
 							(!page.url.searchParams.get('tab') && !page.url.searchParams.get('item')))
 				},
 				{
-					label: 'Recetas (BOM)',
+					label: 'Recetas',
 					href: '/inventory?tab=recipes',
+					icon: GraphHub,
 					active:
 						page.url.pathname === '/inventory' &&
 						(page.url.searchParams.get('tab') === 'recipes' ||
@@ -266,6 +282,7 @@
 				{
 					label: 'Mermas',
 					href: '/inventory?tab=losses',
+					icon: Flame,
 					active:
 						page.url.pathname === '/inventory' &&
 						page.url.searchParams.get('tab') === 'losses'
@@ -353,75 +370,15 @@
 				</Button>
 			</div>
 
-			<!-- Tarjeta del Negocio (modo expandido vs colapsado) -->
-			{#if !isCollapsed}
-				<div class="mt-4 space-y-2.5 rounded-xl border border-border bg-muted/30 p-3.5">
-					<div class="flex items-center justify-between gap-2">
-						<span
-							class="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
-						>
-							<Store class="size-3.5" />
-							Mi Negocio
-						</span>
-
-						<span
-							class="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground"
-							title={openStatus.isOpen
-								? `Abierto ahora (${openStatus.activeBlock?.open}–${openStatus.activeBlock?.close})`
-								: 'Cerrado en este momento'}
-						>
-							<span
-								class="size-2 rounded-full {openStatus.isOpen ? 'bg-emerald-500' : 'bg-red-500'}"
-							></span>
-							<span>{openStatus.isOpen ? 'Abierto' : 'Cerrado'}</span>
-						</span>
-					</div>
-
-					<p class="truncate text-sm font-semibold text-foreground">{activeBusiness.name}</p>
-
-					{#if activeBusiness.whatsapp}
-						<p class="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-							<Phone class="size-3 shrink-0" />
-							<span>{activeBusiness.whatsapp}</span>
-						</p>
-					{/if}
-
-					<div class="flex items-center justify-between border-t border-border/60 pt-2">
-						<span class="inline-flex items-center gap-1 text-xs text-muted-foreground">
-							<Clock class="size-3" />
-							<span>Horarios</span>
-						</span>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							class="h-6 px-2.5 text-xs"
-							onclick={() => (showScheduleModal = true)}
-						>
-							Ver
-						</Button>
-					</div>
-				</div>
-			{:else}
-				<div class="mt-3 flex justify-center">
-					<button
-						type="button"
-						onclick={() => (showScheduleModal = true)}
-						class="flex size-8 items-center justify-center rounded-lg border border-border bg-muted/40 hover:bg-muted text-foreground transition-colors"
-						title="{activeBusiness.name} — {openStatus.isOpen ? 'Abierto' : 'Cerrado'} (Clic para ver horarios)"
-					>
-						<span
-							class="size-2.5 rounded-full {openStatus.isOpen ? 'bg-emerald-500 ring-2 ring-success/20' : 'bg-red-500 ring-2 ring-red-500/20'}"
-						></span>
-					</button>
-				</div>
-			{/if}
 		</div>
 
 		<!-- Menú de Navegación Principal -->
 		<nav class="flex-1 space-y-1.5 overflow-y-auto {isCollapsed ? 'p-2' : 'p-4'}">
 			<div class="pb-2 space-y-2">
 				{#if !isCollapsed}
+					<p class="px-3 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+						Acciones Rápidas
+					</p>
 					<Button
 						href="/orders/new"
 						variant="tertiary"
@@ -445,7 +402,7 @@
 						class="w-full justify-center gap-2 shadow-xs font-semibold cursor-pointer {isLoopRoute ? 'bg-tertiary text-tertiary-foreground hover:bg-tertiary/90' : 'bg-secondary text-secondary-foreground hover:bg-secondary/90'}"
 					>
 						<Repeat class="size-4" />
-						<span>Modo Loop</span>
+						<span>Flujo Operativo</span>
 					</Button>
 				{:else}
 					<div class="relative w-full">
@@ -470,7 +427,7 @@
 						href="/orders?tab=loop"
 						size="icon"
 						class="w-full h-10 justify-center shadow-xs cursor-pointer {isLoopRoute ? 'bg-tertiary text-tertiary-foreground hover:bg-tertiary/90' : 'bg-secondary text-secondary-foreground hover:bg-secondary/90'}"
-						title="Modo Loop Operativo"
+						title="Flujo Operativo"
 					>
 						<Repeat class="size-4" />
 					</Button>
@@ -486,42 +443,58 @@
 			{#each navItems as item (item.id)}
 				{@const Icon = item.icon}
 				{@const active = 'isActive' in item ? Boolean(item.isActive) : currentSection === item.id}
-				{@const hasSubs = 'subItems' in item && Array.isArray(item.subItems) && !isCollapsed}
+				{@const hasSubItems = 'subItems' in item && Array.isArray(item.subItems) && item.subItems.length > 0}
+				{@const hasSubs = hasSubItems && !isCollapsed}
 				{@const isGroupOpen = Boolean(openGroups[item.id])}
 				<div class="space-y-1">
 					<div class="flex items-center gap-1">
-						<a
-							href={item.href}
-							title={item.label}
-							class="flex flex-1 min-w-0 items-center gap-3 rounded-xl py-2.5 text-sm font-medium transition-colors {isCollapsed
-								? 'justify-center px-0'
-								: 'px-3.5'} {active
-								? 'bg-primary text-primary-foreground shadow-xs'
-								: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
-						>
-							<div class="relative">
+						{#if isCollapsed && hasSubItems}
+							<button
+								type="button"
+								title={item.label}
+								aria-expanded={collapsedFlyoutId === item.id}
+								onclick={() =>
+									(collapsedFlyoutId = collapsedFlyoutId === item.id ? null : item.id)}
+								class="flex flex-1 min-w-0 items-center justify-center rounded-xl py-2.5 px-0 text-sm font-medium transition-colors cursor-pointer {active || collapsedFlyoutId === item.id
+									? 'bg-primary text-primary-foreground shadow-xs'
+									: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
+							>
 								<Icon class="size-4 shrink-0" />
-								{#if item.id === 'messages' && liveUnconfirmedCount > 0 && isCollapsed}
-									<span
-										class="absolute -top-2 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
-										title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar`}
-									>
-										{liveUnconfirmedCount > 9 ? '9+' : liveUnconfirmedCount}
-									</span>
+							</button>
+						{:else}
+							<a
+								href={item.href}
+								title={item.label}
+								class="flex flex-1 min-w-0 items-center gap-3 rounded-xl py-2.5 text-sm font-medium transition-colors {isCollapsed
+									? 'justify-center px-0'
+									: 'px-3.5'} {active
+									? 'bg-primary text-primary-foreground shadow-xs'
+									: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
+							>
+								<div class="relative">
+									<Icon class="size-4 shrink-0" />
+									{#if item.id === 'messages' && liveUnconfirmedCount > 0 && isCollapsed}
+										<span
+											class="absolute -top-2 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+											title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar`}
+										>
+											{liveUnconfirmedCount > 9 ? '9+' : liveUnconfirmedCount}
+										</span>
+									{/if}
+								</div>
+								{#if !isCollapsed}
+									<span class="truncate flex-1">{item.label}</span>
+									{#if item.id === 'messages' && liveUnconfirmedCount > 0}
+										<span
+											class="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 text-white font-bold text-[10px] px-1.5 shadow-xs"
+											title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar`}
+										>
+											{liveUnconfirmedCount > 99 ? '99+' : liveUnconfirmedCount}
+										</span>
+									{/if}
 								{/if}
-							</div>
-							{#if !isCollapsed}
-								<span class="truncate flex-1">{item.label}</span>
-								{#if item.id === 'messages' && liveUnconfirmedCount > 0}
-									<span
-										class="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 text-white font-bold text-[10px] px-1.5 shadow-xs"
-										title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar`}
-									>
-										{liveUnconfirmedCount > 99 ? '99+' : liveUnconfirmedCount}
-									</span>
-								{/if}
-							{/if}
-						</a>
+							</a>
+						{/if}
 
 						{#if hasSubs}
 							<button
@@ -538,12 +511,14 @@
 					{#if hasSubs && isGroupOpen && item.subItems}
 						<div class="ml-4 border-l border-border pl-2.5 space-y-0.5">
 							{#each item.subItems as sub (sub.href)}
+								{@const SubIcon = sub.icon}
 								<a
 									href={sub.href}
-									class="flex items-center rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors {sub.active
+									class="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors {sub.active
 										? 'bg-muted font-semibold text-foreground'
 										: 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
 								>
+									<SubIcon class="size-3.5 shrink-0" />
 									<span class="truncate">{sub.label}</span>
 								</a>
 							{/each}
@@ -552,6 +527,40 @@
 				</div>
 			{/each}
 		</nav>
+
+		{#if isCollapsed && collapsedFlyoutId}
+			{@const flyoutItem = navItems.find(
+				(n) => n.id === collapsedFlyoutId && 'subItems' in n && Array.isArray(n.subItems)
+			)}
+			{#if flyoutItem && 'subItems' in flyoutItem && flyoutItem.subItems}
+				<button
+					type="button"
+					aria-label="Cerrar menú"
+					onclick={() => (collapsedFlyoutId = null)}
+					class="fixed inset-0 z-40 cursor-default bg-transparent"
+				></button>
+				<div
+					class="fixed left-[5.25rem] top-24 z-50 w-56 rounded-2xl border border-border bg-card p-2 shadow-xl space-y-1"
+				>
+					<p class="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/60">
+						{flyoutItem.label}
+					</p>
+					{#each flyoutItem.subItems as sub (sub.href)}
+						{@const SubIcon = sub.icon}
+						<a
+							href={sub.href}
+							onclick={() => (collapsedFlyoutId = null)}
+							class="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors {sub.active
+								? 'bg-primary text-primary-foreground font-semibold'
+								: 'text-foreground hover:bg-muted'}"
+						>
+							<SubIcon class="size-3.5 shrink-0" />
+							<span class="truncate">{sub.label}</span>
+						</a>
+					{/each}
+				</div>
+			{/if}
+		{/if}
 
 		<!-- Pie del Sidebar: Usuario y Cerrar sesión -->
 		<div class="shrink-0 border-t border-border {isCollapsed ? 'p-2' : 'p-4'}">

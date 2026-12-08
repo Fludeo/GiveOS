@@ -204,8 +204,8 @@
 	title="Inventario"
 	description="Stock de insumos, recetas y productos de venta"
 >
-	<!-- Barra de Pestañas Unificada (Segmented Control 4 columnas en mobile) -->
-	<div class="sticky top-2 z-20 grid grid-cols-4 gap-1 rounded-2xl border border-border bg-card/95 p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
+	<!-- Barra de Pestañas Unificada (solo visible en mobile/tablet; en desktop se usa el directorio del sidebar) -->
+	<div class="sticky top-2 z-20 grid grid-cols-3 gap-1 rounded-2xl border border-border bg-card/95 p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5 lg:hidden">
 		<button
 			type="button"
 			onclick={() => switchTab('stock')}
@@ -229,19 +229,6 @@
 		>
 			<GraphHub class="size-3.5 sm:size-4 shrink-0" />
 			<span class="truncate">Recetas</span>
-		</button>
-
-		<button
-			type="button"
-			onclick={() => switchTab('products')}
-			class="inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
-			'products'
-				? 'bg-primary text-primary-foreground shadow-xs font-semibold'
-				: 'text-muted-foreground hover:text-foreground'}"
-		>
-			<Tag class="size-3.5 sm:size-4 shrink-0" />
-			<span class="truncate sm:hidden">Prod.</span>
-			<span class="hidden sm:inline">Productos de Venta</span>
 		</button>
 
 		<button
