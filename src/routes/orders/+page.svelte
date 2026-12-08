@@ -159,15 +159,17 @@
 	user={data.user}
 	activeBusiness={data.activeBusiness}
 	businesses={data.businesses}
-	currentSection="orders"
-	title="Pedidos y Ventas"
-	description="Gestión de pedidos, producción, entregas y demanda de materiales"
+	currentSection={currentTab === 'forecast' ? 'inventory' : 'orders'}
+	title={currentTab === 'forecast' ? 'Demanda y Materiales' : 'Pedidos y Ventas'}
+	description={currentTab === 'forecast'
+		? 'Explosión de materiales, insumos comprometidos y órdenes de producción'
+		: 'Gestión de pedidos, producción, entregas y cobranzas'}
 	hideMobileDock={currentTab === 'loop'}
 	hideMobileHeader={currentTab === 'loop'}
 >
 	{#if currentTab !== 'loop'}
-		<!-- Barra de 2 Pestañas Unificadas: Pedidos y Demanda -->
-		<div class="sticky top-2 z-20 grid grid-cols-2 gap-1 rounded-2xl border border-border bg-card/95 p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
+		<!-- Barra de 2 Pestañas Unificadas (solo mobile/tablet; en desktop se navega desde el sidebar) -->
+		<div class="sticky top-2 z-20 grid grid-cols-2 gap-1 rounded-2xl border border-border bg-card/95 p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5 lg:hidden">
 			<button
 				type="button"
 				onclick={() => switchTab('orders')}

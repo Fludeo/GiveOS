@@ -37,6 +37,7 @@
 	import GraphHub from '@lucide/svelte/icons/graph-hub';
 	import Flame from '@lucide/svelte/icons/flame';
 	import DollarSign from '@lucide/svelte/icons/dollar-sign';
+	import Boxes from '@lucide/svelte/icons/boxes';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { toast } from '#lib/components/ui/toast';
 	import { draftOrderStore } from '#lib/features/orders/ui/draft-order.svelte';
@@ -228,7 +229,9 @@
 					label: 'Órdenes',
 					href: '/orders',
 					icon: ShoppingBag,
-					active: page.url.pathname === '/orders'
+					active:
+						page.url.pathname === '/orders' &&
+						page.url.searchParams.get('tab') !== 'forecast'
 				},
 				{
 					label: 'Nueva Orden',
@@ -277,6 +280,14 @@
 						(page.url.searchParams.get('tab') === 'recipes' ||
 							page.url.searchParams.get('tab') === 'bom' ||
 							Boolean(page.url.searchParams.get('item')))
+				},
+				{
+					label: 'Demanda y Materiales',
+					href: '/orders?tab=forecast',
+					icon: Boxes,
+					active:
+						page.url.pathname === '/orders' &&
+						page.url.searchParams.get('tab') === 'forecast'
 				},
 				{
 					label: 'Mermas',
@@ -679,7 +690,7 @@
 					</span>
 				</a>
 
-				<!-- 2. Modo Loop -->
+				<!-- 2. Flujo Operativo -->
 				<a
 					href="/orders?tab=loop"
 					class="group flex flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {isLoopRoute
@@ -694,7 +705,7 @@
 						<Repeat class="size-4.5 shrink-0" />
 					</div>
 					<span class="text-[10px] leading-none {isLoopRoute ? 'font-bold' : 'font-medium'}">
-						Loop
+						Flujo
 					</span>
 				</a>
 
