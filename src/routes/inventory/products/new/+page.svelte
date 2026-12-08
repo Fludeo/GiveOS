@@ -42,12 +42,8 @@
 		$form.code = initialCode;
 	}
 	// svelte-ignore state_referenced_locally
-	if (!$form.components || $form.components.length === 0) {
-		if (data.items.length > 0) {
-			$form.components = [{ itemId: data.items[0].id, quantity: 1 }];
-		} else {
-			$form.components = [];
-		}
+	if (!$form.components) {
+		$form.components = [];
 	}
 	if (!$form.pricingTiers) {
 		$form.pricingTiers = [];
@@ -63,7 +59,6 @@
 	}
 
 	function removeComponentLine(index: number) {
-		if ($form.components.length <= 1) return;
 		$form.components = $form.components.filter((_, idx) => idx !== index);
 	}
 
@@ -298,19 +293,17 @@
 								</span>
 							</div>
 
-							{#if $form.components.length > 1}
-								<div class="pt-2 sm:pt-4">
-									<Button
-										type="button"
-										size="icon"
-										variant="ghost"
-										class="size-9 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-										onclick={() => removeComponentLine(idx)}
-									>
-										<Trash2 class="size-4" />
-									</Button>
-								</div>
-							{/if}
+							<div class="pt-2 sm:pt-4">
+								<Button
+									type="button"
+									size="icon"
+									variant="ghost"
+									class="size-9 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+									onclick={() => removeComponentLine(idx)}
+								>
+									<Trash2 class="size-4" />
+								</Button>
+							</div>
 						</div>
 					{/each}
 				</div>

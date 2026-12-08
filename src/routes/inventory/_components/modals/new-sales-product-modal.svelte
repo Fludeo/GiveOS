@@ -56,14 +56,8 @@
 			reset();
 			$form.businessId = businessId;
 			$form.code = nextCode;
-			if (linkableItems.length > 0) {
-				const first = linkableItems[0];
-				$form.components = [{ itemId: first.id, quantity: 1 }];
-				$form.name = first.name;
-			} else {
-				$form.components = [];
-				$form.name = '';
-			}
+			$form.components = [];
+			$form.name = '';
 			$form.salePrice = 0;
 			$form.description = '';
 			$form.isShortcut = false;
@@ -85,7 +79,6 @@
 	}
 
 	function removeNewSalesComponentLine(index: number) {
-		if ($form.components.length <= 1) return;
 		$form.components = $form.components.filter((_, i) => i !== index);
 	}
 
@@ -137,32 +130,6 @@
 				</div>
 			</div>
 
-			{#if linkableItems.length === 0}
-				<div class="space-y-4 p-8 text-center">
-					<CakeSlice class="mx-auto size-10 text-muted-foreground" />
-					<p class="text-base font-semibold text-foreground">
-						Sin ítems en el Inventario
-					</p>
-					<p class="mx-auto max-w-md text-sm text-muted-foreground">
-						Necesitas al menos un ítem registrado para crear un producto de venta.
-					</p>
-					<div class="flex justify-center gap-3 pt-2">
-						<Button variant="outline" onclick={handleClose}>
-							Cancelar
-						</Button>
-						<Button
-							type="button"
-							onclick={() => {
-								handleClose();
-								if (onOpenNewItem) onOpenNewItem();
-							}}
-						>
-							<Plus class="size-4" />
-							<span>Crear Ítem</span>
-						</Button>
-					</div>
-				</div>
-			{:else}
 				<form
 					method="POST"
 					action="?/createSalesProduct"
@@ -170,7 +137,7 @@
 				>
 					<div class="p-6">
 						{#if newSalesStep === 1}
-							<!-- PASO 1: Nombre y Componentes -->
+							<!-- PASO 1: Nombre y Componentes (Opcional) -->
 							<div class="space-y-4">
 								<div class="space-y-2">
 									<Label for="sp-step-name">Nombre Comercial</Label>
@@ -189,79 +156,94 @@
 								</div>
 
 								<div class="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3.5">
-									<div class="flex items-center justify-between">
-										<Label class="text-xs font-semibold text-foreground">
-											Ítem de Inventario que Descuenta
-										</Label>
-										{#if !newSalesIsCombo}
+									<div class="flex items-center justify-between gap-2">
+										<div class="space-y-0.5">
+											<Label class="text-xs font-semibold text-foreground">
+												Vincular con Inventario / Receta (opcional)
+											</Label>
+											<p class="text-[11px] text-muted-foreground">
+												Puedes vender este producto sin vincular insumos ni recetas.
+											</p>
+										</div>
+										{#if linkableItems.length > 0 && $form.components.length === 0}
+											<Button
+												type="button"
+												variant="outline"
+												size="sm"
+												class="h-7 px-2.5 text-xs shrink-0"
+												onclick={() => {
+													addNewSalesComponentLine();
+													newSalesIsCombo = true;
+												}}
+											>
+												<Plus class="size-3.5" />
+												<span>Vincular</span>
+											</Button>
+										{:else if linkableItems.length === 0 && onOpenNewItem}
 											<button
 												type="button"
-												onclick={() => (newSalesIsCombo = true)}
-												class="text-xs font-medium text-primary hover:underline"
+												onclick={() => {
+													handleClose();
+													onOpenNewItem();
+												}}
+												class="text-xs font-medium text-primary hover:underline shrink-0"
 											>
-												+ Es un combo
+												+ Crear ítem
 											</button>
 										{/if}
 									</div>
 
-									<div class="space-y-2">
-										{#each $form.components as comp, idx (idx)}
-											{@const selectedItem = linkableItems.find((i) => i.id === comp.itemId)}
-											<div class="flex items-center gap-2 rounded-lg border border-border bg-background p-2">
-												<div class="min-w-0 flex-1">
-													<select
-														aria-label="Ítem {idx + 1}"
-														bind:value={comp.itemId}
-														onchange={() => {
-															if ($form.components.length === 1 && !$form.name) {
-																const found = linkableItems.find((i) => i.id === comp.itemId);
-																if (found) $form.name = found.name;
-															}
-														}}
-														class="flex h-9 w-full rounded-md border border-input bg-background px-2.5 py-1 text-xs shadow-2xs"
-														required
-													>
-														{#each linkableItems as candidate (candidate.id)}
-															<option value={candidate.id}>
-																[{candidate.code}] {candidate.name} ({ITEM_TYPE_LABELS[candidate.type]} · {formatQuantity(candidate.currentStock)} {candidate.baseUnit === 'unit' ? 'un' : candidate.baseUnit})
-															</option>
-														{/each}
-													</select>
-												</div>
+									{#if $form.components.length > 0}
+										<div class="space-y-2">
+											{#each $form.components as comp, idx (idx)}
+												{@const selectedItem = linkableItems.find((i) => i.id === comp.itemId)}
+												<div class="flex items-center gap-2 rounded-lg border border-border bg-background p-2">
+													<div class="min-w-0 flex-1">
+														<select
+															aria-label="Ítem {idx + 1}"
+															bind:value={comp.itemId}
+															class="flex h-9 w-full rounded-md border border-input bg-background px-2.5 py-1 text-xs shadow-2xs"
+															required
+														>
+															{#each linkableItems as candidate (candidate.id)}
+																<option value={candidate.id}>
+																	[{candidate.code}] {candidate.name} ({ITEM_TYPE_LABELS[candidate.type]} · {formatQuantity(candidate.currentStock)} {candidate.baseUnit === 'unit' ? 'un' : candidate.baseUnit})
+																</option>
+															{/each}
+														</select>
+													</div>
 
-												<div class="flex items-center gap-1.5">
-													<Input
-														type="number"
-														step="any"
-														min="0"
-														bind:value={comp.quantity}
-														class="h-9 w-18 text-right font-mono text-xs"
-														required
-													/>
-													<span class="w-7 text-[11px] text-muted-foreground">
-														{selectedItem?.baseUnit ?? 'u'}
-													</span>
-												</div>
+													<div class="flex items-center gap-1.5">
+														<Input
+															type="number"
+															step="any"
+															min="0"
+															bind:value={comp.quantity}
+															class="h-9 w-18 text-right font-mono text-xs"
+															required
+														/>
+														<span class="w-7 text-[11px] text-muted-foreground">
+															{selectedItem?.baseUnit ?? 'u'}
+														</span>
+													</div>
 
-												{#if $form.components.length > 1}
 													<Button
 														type="button"
 														size="icon"
 														variant="ghost"
 														class="size-8 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+														title="Quitar vínculo"
 														onclick={() => removeNewSalesComponentLine(idx)}
 													>
 														<Trash2 class="size-3.5" />
 													</Button>
-												{/if}
-											</div>
-										{/each}
+												</div>
+											{/each}
 
-										{#if $errors.components}
-											<p class="text-xs text-destructive">{$errors.components}</p>
-										{/if}
+											{#if $errors.components}
+												<p class="text-xs text-destructive">{$errors.components}</p>
+											{/if}
 
-										{#if newSalesIsCombo}
 											<Button
 												type="button"
 												variant="outline"
@@ -270,10 +252,10 @@
 												onclick={addNewSalesComponentLine}
 											>
 												<Plus class="size-3.5" />
-												<span>Agregar otro ítem al combo</span>
+												<span>Agregar otro ítem (combo)</span>
 											</Button>
-										{/if}
-									</div>
+										</div>
+									{/if}
 								</div>
 							</div>
 						{:else}
@@ -382,7 +364,6 @@
 						{/if}
 					</div>
 				</form>
-			{/if}
 		</div>
 	</div>
 {/if}

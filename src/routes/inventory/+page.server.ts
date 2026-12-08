@@ -18,6 +18,13 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	}
 
 	const requestedBusinessId = url.searchParams.get('business');
+	if (url.searchParams.get('tab') === 'products') {
+		const target = requestedBusinessId
+			? `/products?business=${encodeURIComponent(requestedBusinessId)}`
+			: '/products';
+		throw redirect(302, target);
+	}
+
 	const { memberships, activeBusiness } = await resolveBusinessOrRedirect(
 		locals.user.id,
 		requestedBusinessId

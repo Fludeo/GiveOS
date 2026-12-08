@@ -52,8 +52,8 @@ export const createSalesProductSchema = z
 			.describe('Si se muestra como acceso rápido en la pantalla de toma de pedidos'),
 		components: z
 			.array(salesProductComponentSchema)
-			.min(1, 'Debe incluir al menos un componente')
-			.describe('Lista de ítems de inventario o elaboraciones que componen este producto de venta'),
+			.default([])
+			.describe('Lista opcional de ítems de inventario o elaboraciones que componen este producto de venta'),
 		pricingTiers: z
 			.array(priceTierSchema)
 			.default([])
@@ -69,7 +69,7 @@ export const updateSalesProductSchema = z.object({
 	salePrice: z.number().min(0, 'El precio no puede ser negativo'),
 	isActive: z.boolean().default(true),
 	isShortcut: z.boolean().default(false),
-	components: z.array(salesProductComponentSchema).min(1, 'Debe incluir al menos un componente'),
+	components: z.array(salesProductComponentSchema).default([]),
 	pricingTiers: z.array(priceTierSchema).default([])
 });
 

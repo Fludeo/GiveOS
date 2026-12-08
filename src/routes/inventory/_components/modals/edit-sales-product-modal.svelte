@@ -58,8 +58,6 @@
 					itemId: c.itemId,
 					quantity: c.quantity
 				}));
-			} else if (linkableItems.length > 0) {
-				$form.components = [{ itemId: linkableItems[0].id, quantity: 1 }];
 			} else {
 				$form.components = [];
 			}
@@ -81,7 +79,6 @@
 	}
 
 	function removeEditSalesComponentLine(index: number) {
-		if ($form.components.length <= 1) return;
 		$form.components = $form.components.filter((_, i) => i !== index);
 	}
 
@@ -193,18 +190,16 @@
 										</span>
 									</div>
 
-									{#if $form.components.length > 1}
-										<Button
-											type="button"
-											size="icon"
-											variant="ghost"
-											class="size-8 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-											title="Quitar ítem del combo"
-											onclick={() => removeEditSalesComponentLine(idx)}
-										>
-											<Trash2 class="size-3.5" />
-										</Button>
-									{/if}
+									<Button
+										type="button"
+										size="icon"
+										variant="ghost"
+										class="size-8 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+										title="Quitar ítem"
+										onclick={() => removeEditSalesComponentLine(idx)}
+									>
+										<Trash2 class="size-3.5" />
+									</Button>
 								</div>
 							{/each}
 						</div>

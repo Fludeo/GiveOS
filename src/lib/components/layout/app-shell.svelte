@@ -32,6 +32,8 @@
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import Tag from '@lucide/svelte/icons/tag';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { toast } from '#lib/components/ui/toast';
 	import { draftOrderStore } from '#lib/features/orders/ui/draft-order.svelte';
@@ -57,6 +59,7 @@
 		currentSection:
 			| 'dashboard'
 			| 'orders'
+			| 'products'
 			| 'recipes'
 			| 'inventory'
 			| 'assistant'
@@ -79,6 +82,10 @@
 	let isSigningOut = $state(false);
 	let isCollapsed = $state(false);
 	let liveUnconfirmedCount = $state(0);
+	let openGroups = $state<Record<string, boolean>>({
+		orders: true,
+		inventory: true
+	});
 
 	$effect(() => {
 		if (unconfirmedOrdersCount > 0) {
@@ -183,6 +190,14 @@
 	);
 	const shouldHideMobileDock = $derived(hideMobileDock);
 
+	$effect(() => {
+		if (currentSection === 'orders' || currentSection === 'products') {
+			openGroups.orders = true;
+		} else if (currentSection === 'inventory' || currentSection === 'recipes') {
+			openGroups.inventory = true;
+		}
+	});
+
 	const navItems = $derived([
 		{
 			id: 'dashboard' as const,
@@ -193,10 +208,28 @@
 		},
 		{
 			id: 'orders' as const,
-			label: 'Órdenes',
+			label: 'Ventas',
 			mobileLabel: 'Órdenes',
 			href: '/orders',
-			icon: ShoppingBag
+			icon: ShoppingBag,
+			isActive: currentSection === 'orders' || currentSection === 'products',
+			subItems: [
+				{
+					label: 'Órdenes',
+					href: '/orders',
+					active: page.url.pathname === '/orders'
+				},
+				{
+					label: 'Nueva Orden / POS',
+					href: '/orders/new',
+					active: page.url.pathname.startsWith('/orders/new')
+				},
+				{
+					label: 'Productos',
+					href: '/products',
+					active: page.url.pathname.startsWith('/products')
+				}
+			]
 		},
 		{
 			id: 'messages' as const,
@@ -210,7 +243,34 @@
 			label: 'Inventario y Recetas',
 			mobileLabel: 'Inventario',
 			href: '/inventory',
-			icon: Package
+			icon: Package,
+			isActive: currentSection === 'inventory' || currentSection === 'recipes',
+			subItems: [
+				{
+					label: 'Stock y Lotes',
+					href: '/inventory?tab=stock',
+					active:
+						page.url.pathname === '/inventory' &&
+						(page.url.searchParams.get('tab') === 'stock' ||
+							(!page.url.searchParams.get('tab') && !page.url.searchParams.get('item')))
+				},
+				{
+					label: 'Recetas (BOM)',
+					href: '/inventory?tab=recipes',
+					active:
+						page.url.pathname === '/inventory' &&
+						(page.url.searchParams.get('tab') === 'recipes' ||
+							page.url.searchParams.get('tab') === 'bom' ||
+							Boolean(page.url.searchParams.get('item')))
+				},
+				{
+					label: 'Mermas',
+					href: '/inventory?tab=losses',
+					active:
+						page.url.pathname === '/inventory' &&
+						page.url.searchParams.get('tab') === 'losses'
+				}
+			]
 		},
 		{
 			id: 'assistant' as const,
@@ -230,6 +290,13 @@
 
 	const mobileMoreItems = $derived([
 		navItems[0], // Dashboard / Inicio
+		{
+			id: 'products' as const,
+			label: 'Catálogo de Productos',
+			mobileLabel: 'Productos',
+			href: '/products',
+			icon: Tag
+		},
 		navItems[3], // Inventario y Recetas
 		navItems[4], // Asistente & MCP
 		navItems[5] // Configuración
@@ -237,6 +304,7 @@
 
 	const isMoreMenuSectionActive = $derived(
 		currentSection === 'dashboard' ||
+			currentSection === 'products' ||
 			currentSection === 'inventory' ||
 			currentSection === 'assistant' ||
 			currentSection === 'settings' ||
@@ -417,39 +485,71 @@
 
 			{#each navItems as item (item.id)}
 				{@const Icon = item.icon}
-				{@const active = currentSection === item.id}
-				<a
-					href={item.href}
-					title={item.label}
-					class="flex items-center gap-3 rounded-xl py-2.5 text-sm font-medium transition-colors {isCollapsed
-						? 'justify-center px-0'
-						: 'px-3.5'} {active
-						? 'bg-primary text-primary-foreground shadow-xs'
-						: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
-				>
-					<div class="relative">
-						<Icon class="size-4 shrink-0" />
-						{#if item.id === 'messages' && liveUnconfirmedCount > 0 && isCollapsed}
-							<span
-								class="absolute -top-2 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
-								title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar`}
+				{@const active = 'isActive' in item ? Boolean(item.isActive) : currentSection === item.id}
+				{@const hasSubs = 'subItems' in item && Array.isArray(item.subItems) && !isCollapsed}
+				{@const isGroupOpen = Boolean(openGroups[item.id])}
+				<div class="space-y-1">
+					<div class="flex items-center gap-1">
+						<a
+							href={item.href}
+							title={item.label}
+							class="flex flex-1 min-w-0 items-center gap-3 rounded-xl py-2.5 text-sm font-medium transition-colors {isCollapsed
+								? 'justify-center px-0'
+								: 'px-3.5'} {active
+								? 'bg-primary text-primary-foreground shadow-xs'
+								: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
+						>
+							<div class="relative">
+								<Icon class="size-4 shrink-0" />
+								{#if item.id === 'messages' && liveUnconfirmedCount > 0 && isCollapsed}
+									<span
+										class="absolute -top-2 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+										title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar`}
+									>
+										{liveUnconfirmedCount > 9 ? '9+' : liveUnconfirmedCount}
+									</span>
+								{/if}
+							</div>
+							{#if !isCollapsed}
+								<span class="truncate flex-1">{item.label}</span>
+								{#if item.id === 'messages' && liveUnconfirmedCount > 0}
+									<span
+										class="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 text-white font-bold text-[10px] px-1.5 shadow-xs"
+										title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar`}
+									>
+										{liveUnconfirmedCount > 99 ? '99+' : liveUnconfirmedCount}
+									</span>
+								{/if}
+							{/if}
+						</a>
+
+						{#if hasSubs}
+							<button
+								type="button"
+								onclick={() => (openGroups[item.id] = !isGroupOpen)}
+								aria-label="Alternar submenú de {item.label}"
+								class="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
 							>
-								{liveUnconfirmedCount > 9 ? '9+' : liveUnconfirmedCount}
-							</span>
+								<ChevronDown class="size-4 transition-transform {isGroupOpen ? 'rotate-180' : ''}" />
+							</button>
 						{/if}
 					</div>
-					{#if !isCollapsed}
-						<span class="truncate flex-1">{item.label}</span>
-						{#if item.id === 'messages' && liveUnconfirmedCount > 0}
-							<span
-								class="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 text-white font-bold text-[10px] px-1.5 shadow-xs"
-								title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar`}
-							>
-								{liveUnconfirmedCount > 99 ? '99+' : liveUnconfirmedCount}
-							</span>
-						{/if}
+
+					{#if hasSubs && isGroupOpen && item.subItems}
+						<div class="ml-4 border-l border-border pl-2.5 space-y-0.5">
+							{#each item.subItems as sub (sub.href)}
+								<a
+									href={sub.href}
+									class="flex items-center rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors {sub.active
+										? 'bg-muted font-semibold text-foreground'
+										: 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
+								>
+									<span class="truncate">{sub.label}</span>
+								</a>
+							{/each}
+						</div>
 					{/if}
-				</a>
+				</div>
 			{/each}
 		</nav>
 

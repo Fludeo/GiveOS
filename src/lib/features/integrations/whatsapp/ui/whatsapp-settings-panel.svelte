@@ -170,6 +170,7 @@
 		es.addEventListener('whatsapp:status', (e) => {
 			try {
 				const payload = JSON.parse(e.data);
+				const wasConnected = status === 'connected';
 				status = payload.status;
 				phone = payload.phone ?? null;
 				pushName = payload.pushName ?? null;
@@ -177,7 +178,9 @@
 					qrCodeData = null;
 					showQrModal = false;
 					isConnecting = false;
-					toast.success('WhatsApp Conectado', `Sesión iniciada con éxito (+${phone || ''}).`);
+					if (!wasConnected) {
+						toast.success('WhatsApp Conectado', `Sesión iniciada con éxito (+${phone || ''}).`);
+					}
 				}
 			} catch (_) {}
 		});
