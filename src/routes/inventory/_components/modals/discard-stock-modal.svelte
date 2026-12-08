@@ -63,6 +63,7 @@
 	let selectedReason = $state<ManualDiscardReason | ''>('');
 	let hasUserSelectedReason = $state(false);
 	let notes = $state<string>('');
+	let skipCostImpact = $state(false);
 	let isSubmitting = $state(false);
 	let submitError = $state<string | null>(null);
 
@@ -181,6 +182,7 @@
 			selectedReason = shouldDefaultExpired ? 'expired' : '';
 			hasUserSelectedReason = false;
 			notes = '';
+			skipCostImpact = false;
 			submitError = null;
 			isSubmitting = false;
 		}
@@ -220,6 +222,7 @@
 	function handleClose() {
 		if (isSubmitting) return;
 		open = false;
+		skipCostImpact = false;
 		submitError = null;
 		onClose();
 	}
@@ -347,6 +350,7 @@
 				<input type="hidden" name="businessId" value={businessId} />
 				<input type="hidden" name="itemId" value={item.id} />
 				<input type="hidden" name="reason" value={selectedReason} />
+				<input type="hidden" name="skipCostImpact" value={skipCostImpact ? 'true' : 'false'} />
 
 				{#if submitError}
 					<div
@@ -503,19 +507,48 @@
 					/>
 				</div>
 
-				<!-- Banner en vivo: Pérdida Estimada -->
+				<!-- Opción: Solo ajustar stock sin impacto en costos -->
+				<label
+					class="flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition-colors {skipCostImpact
+						? 'border-primary/40 bg-primary/5'
+						: 'border-border bg-muted/20 hover:bg-muted/35'}"
+				>
+					<input
+						type="checkbox"
+						bind:checked={skipCostImpact}
+						class="mt-0.5 size-4 rounded border-border accent-primary cursor-pointer"
+					/>
+					<div class="space-y-0.5">
+						<span class="block text-xs font-semibold text-foreground">
+							Solo ajustar stock (sin impacto en costos)
+						</span>
+						<span class="block text-[11px] text-muted-foreground leading-snug">
+							Descuenta las unidades para acomodar el inventario sin generar pérdida económica ($ 0,00).
+						</span>
+					</div>
+				</label>
+
+				<!-- Banner en vivo: Pérdida Estimada / Ajuste Sin Costo -->
 				<div
-					class="rounded-xl border p-3.5 space-y-2 {qtyNum > 0
-						? 'border-destructive/35 bg-destructive/5'
-						: 'border-border bg-muted/20'}"
+					class="rounded-xl border p-3.5 space-y-2 {skipCostImpact
+						? 'border-border bg-muted/30'
+						: qtyNum > 0
+							? 'border-destructive/35 bg-destructive/5'
+							: 'border-border bg-muted/20'}"
 				>
 					<div class="flex items-center justify-between gap-3">
 						<div class="space-y-0.5">
 							<span class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
-								Pérdida Económica Estimada
+								{skipCostImpact ? 'Ajuste de Inventario (Sin Costo)' : 'Pérdida Económica Estimada'}
 							</span>
 							<p class="text-[11px] text-muted-foreground">
-								{#if qtyNum > 0}
+								{#if skipCostImpact}
+									{#if qtyNum > 0}
+										Se descontarán {formatQuantity(Math.min(qtyNum, maxAvailableQty))} {unitLabel} sin imputar costos
+									{:else}
+										Ingresa una cantidad para ajustar el stock
+									{/if}
+								{:else if qtyNum > 0}
 									{formatQuantity(Math.min(qtyNum, maxAvailableQty))} {unitLabel} × {formatCurrency(estimatedLossPreview.effectiveUnitCost)}/{unitLabel}
 								{:else}
 									Ingresa una cantidad para calcular el impacto
@@ -523,15 +556,17 @@
 							</p>
 						</div>
 						<div
-							class="font-mono text-lg sm:text-xl font-black tracking-tight {qtyNum > 0
-								? 'text-destructive'
-								: 'text-muted-foreground'}"
+							class="font-mono text-lg sm:text-xl font-black tracking-tight {skipCostImpact
+								? 'text-foreground'
+								: qtyNum > 0
+									? 'text-destructive'
+									: 'text-muted-foreground'}"
 						>
-							- {formatCurrency(estimatedLossPreview.totalCost)}
+							{skipCostImpact ? formatCurrency(0) : `- ${formatCurrency(estimatedLossPreview.totalCost)}`}
 						</div>
 					</div>
 
-					{#if item.type === 'prepared'}
+					{#if item.type === 'prepared' && !skipCostImpact}
 						<div
 							class="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-800 dark:text-amber-300"
 						>
@@ -560,13 +595,13 @@
 				<Button
 					type="submit"
 					form="discard-stock-form"
-					variant="destructive"
+					variant={skipCostImpact ? 'default' : 'destructive'}
 					size="sm"
 					disabled={!canSubmit}
 					class="gap-1.5 cursor-pointer"
 				>
 					<PackageX class="size-3.5" />
-					<span>{isSubmitting ? 'Registrando...' : 'Confirmar Descarte'}</span>
+					<span>{isSubmitting ? 'Registrando...' : skipCostImpact ? 'Confirmar Ajuste' : 'Confirmar Descarte'}</span>
 				</Button>
 			</div>
 		</div>

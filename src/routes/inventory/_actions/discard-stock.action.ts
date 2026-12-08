@@ -17,7 +17,8 @@ export async function discardStockAction({ request, locals, url }: RequestEvent)
 		batchId: formData.get('batchId'),
 		quantity: formData.get('quantity'),
 		reason: formData.get('reason'),
-		notes: formData.get('notes')
+		notes: formData.get('notes'),
+		skipCostImpact: formData.get('skipCostImpact')
 	});
 
 	if (!parsed.success) {
@@ -37,6 +38,7 @@ export async function discardStockAction({ request, locals, url }: RequestEvent)
 			reason: parsed.data.reason,
 			source: 'manual',
 			notes: parsed.data.notes ?? null,
+			skipCostImpact: parsed.data.skipCostImpact,
 			recordedByUserId: locals.user.id
 		});
 
@@ -49,7 +51,9 @@ export async function discardStockAction({ request, locals, url }: RequestEvent)
 
 		return {
 			success: true,
-			message: `Merma registrada: -${discardedQty} ${item.baseUnit} de "${item.name}" ($ ${formattedCost}).`,
+			message: parsed.data.skipCostImpact
+				? `Ajuste de stock registrado: -${discardedQty} ${item.baseUnit} de "${item.name}" (sin impacto en costos).`
+				: `Merma registrada: -${discardedQty} ${item.baseUnit} de "${item.name}" ($ ${formattedCost}).`,
 			lossCost
 		};
 	} catch (e) {

@@ -44,6 +44,10 @@ export const discardStockSchema = z.object({
 			return trimmed.length > 0 ? trimmed : undefined;
 		},
 		z.string().max(500, 'Las notas no pueden superar los 500 caracteres').optional()
+	),
+	skipCostImpact: z.preprocess(
+		(val) => val === true || val === 'true' || val === 'on' || val === '1',
+		z.boolean().default(false)
 	)
 });
 

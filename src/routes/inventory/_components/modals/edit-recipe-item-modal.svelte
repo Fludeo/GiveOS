@@ -167,7 +167,7 @@
 						<button
 							type="button"
 							onclick={() => ($form.isPrepTimeScalable = false)}
-							class="rounded-xl border p-3 text-left transition-all cursor-pointer {!$form.isPrepTimeScalable
+							class="flex flex-col items-start justify-start rounded-xl border p-3 text-left transition-all cursor-pointer {!$form.isPrepTimeScalable
 								? 'border-secondary bg-secondary/10 ring-1 ring-secondary/30'
 								: 'border-border bg-card hover:bg-muted/40'}"
 						>
@@ -182,7 +182,7 @@
 						<button
 							type="button"
 							onclick={() => ($form.isPrepTimeScalable = true)}
-							class="rounded-xl border p-3 text-left transition-all cursor-pointer {$form.isPrepTimeScalable
+							class="flex flex-col items-start justify-start rounded-xl border p-3 text-left transition-all cursor-pointer {$form.isPrepTimeScalable
 								? 'border-secondary bg-secondary/10 ring-1 ring-secondary/30'
 								: 'border-border bg-card hover:bg-muted/40'}"
 						>
@@ -190,7 +190,7 @@
 								Divisible por Unidad (1 a 1)
 							</div>
 							<p class="mt-0.5 text-[11px] text-muted-foreground leading-snug">
-								Aunque la fórmula rinda {$form.yieldQuantity || 1}, permite fabricar de a 1 unidad suelta descontando la fracción proporcional.
+								Aunque la fórmula rinda {$form.yieldQuantity || 1}, se puede fabricar de uno en uno (o la cantidad exacta que necesites), descontando los ingredientes de forma proporcional.
 							</p>
 						</button>
 					</div>

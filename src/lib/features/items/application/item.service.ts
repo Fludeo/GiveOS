@@ -96,6 +96,7 @@ export interface DiscardStockServiceInput {
 	referenceOrderId?: string | null;
 	occurredAt?: Date;
 	now?: Date;
+	skipCostImpact?: boolean;
 	/** Interno: evita invalidar caché cuando es llamado desde reconcileBusinessExpiredStock */
 	skipCacheInvalidation?: boolean;
 }
@@ -500,6 +501,15 @@ export class ItemService {
 				targetBatchId ??
 				(discardResult.allocations.length === 1 ? discardResult.allocations[0].batchId : null);
 
+			const skipCostImpact = Boolean(input.skipCostImpact);
+			const lossAllocations = skipCostImpact
+				? discardResult.allocations.map((a) => ({
+						...a,
+						unitCost: 0,
+						totalCost: 0
+					}))
+				: discardResult.allocations;
+
 			const lossInput: CreateStockLossInput = {
 				businessId: input.businessId,
 				itemId: existing.id,
@@ -508,10 +518,10 @@ export class ItemService {
 				itemTypeSnapshot: existing.type,
 				baseUnitSnapshot: existing.baseUnit,
 				batchId: resolvedBatchId,
-				batchAllocations: discardResult.allocations,
+				batchAllocations: lossAllocations,
 				quantity: discardResult.discardedQuantity,
-				unitCost: discardResult.weightedUnitCost,
-				totalLossCost: discardResult.totalLossCost,
+				unitCost: skipCostImpact ? 0 : discardResult.weightedUnitCost,
+				totalLossCost: skipCostImpact ? 0 : discardResult.totalLossCost,
 				reason: input.reason,
 				source: input.source ?? 'manual',
 				idempotencyKey,

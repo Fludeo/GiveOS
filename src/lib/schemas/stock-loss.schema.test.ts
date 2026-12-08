@@ -67,6 +67,34 @@ describe('discardStockSchema', () => {
 			}).success
 		).toBe(false);
 	});
+
+	it('parses skipCostImpact boolean/string flags cleanly and defaults to false', () => {
+		const omitted = discardStockSchema.safeParse({
+			itemId: 'item-1',
+			quantity: '2',
+			reason: 'other'
+		});
+		expect(omitted.success).toBe(true);
+		if (omitted.success) expect(omitted.data.skipCostImpact).toBe(false);
+
+		const falseStr = discardStockSchema.safeParse({
+			itemId: 'item-1',
+			quantity: '2',
+			reason: 'other',
+			skipCostImpact: 'false'
+		});
+		expect(falseStr.success).toBe(true);
+		if (falseStr.success) expect(falseStr.data.skipCostImpact).toBe(false);
+
+		const trueStr = discardStockSchema.safeParse({
+			itemId: 'item-1',
+			quantity: '2',
+			reason: 'other',
+			skipCostImpact: 'true'
+		});
+		expect(trueStr.success).toBe(true);
+		if (trueStr.success) expect(trueStr.data.skipCostImpact).toBe(true);
+	});
 });
 
 describe('StockLoss period aggregation in business timezone', () => {
