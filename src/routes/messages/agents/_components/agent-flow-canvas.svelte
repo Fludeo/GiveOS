@@ -333,15 +333,24 @@
 		}
 	}
 
-	// Hidratar al cambiar de flujo
+	// Hidratar al cambiar de flujo (y asegurar hidratación si states llega después del primer render)
 	let lastFlowId = $state<string | null>(null);
+	let hasHydratedCurrentFlow = $state(false);
 	$effect(() => {
 		if (flowId !== lastFlowId) {
 			lastFlowId = flowId;
+			hasHydratedCurrentFlow = false;
 			selectedStateId = null;
 			selectedBlockId = null;
 			selectedWire = null;
-			transitionBlocks = hydrateBlocksFromStates(states, initialStateId);
+		}
+		if (!hasHydratedCurrentFlow) {
+			if (states.length > 0) {
+				hasHydratedCurrentFlow = true;
+				transitionBlocks = hydrateBlocksFromStates(states, initialStateId);
+			} else {
+				transitionBlocks = [];
+			}
 		}
 	});
 

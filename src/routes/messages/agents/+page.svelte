@@ -178,7 +178,7 @@
 		formEl.requestSubmit();
 	}
 
-	$effect(() => {
+	$effect.pre(() => {
 		if (selectedFlow) {
 			selectedFlowId = selectedFlow.id;
 			draftName = selectedFlow.name;
