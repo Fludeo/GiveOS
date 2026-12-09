@@ -643,7 +643,8 @@
 	}
 
 	async function handleConfirmOrder() {
-		if (!selectedOrderToConfirm) return;
+		const orderToConfirm = selectedOrderToConfirm;
+		if (!orderToConfirm) return;
 		isConfirmingOrder = true;
 		try {
 			const res = await fetch('/api/integrations/whatsapp/orders/confirm', {
@@ -651,8 +652,8 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					businessId: data.activeBusiness.id,
-					orderId: selectedOrderToConfirm.id,
-					paidAmount: Number(confirmPaidAmount) || selectedOrderToConfirm.totalAmount,
+					orderId: orderToConfirm.id,
+					paidAmount: Number(confirmPaidAmount) || orderToConfirm.totalAmount,
 					sendWhatsApp: sendWhatsAppConfirm
 				})
 			});
@@ -660,9 +661,9 @@
 			if (result.success) {
 				toast.success(
 					'¡Pedido confirmado!',
-					`La orden #${selectedOrderToConfirm.orderNumber} pasó a estado confirmado.`
+					`La orden #${orderToConfirm.orderNumber} pasó a estado confirmado.`
 				);
-				unconfirmedOrders = unconfirmedOrders.filter((o) => o.id !== selectedOrderToConfirm.id);
+				unconfirmedOrders = unconfirmedOrders.filter((o) => o.id !== orderToConfirm.id);
 				showConfirmOrderModal = false;
 				selectedOrderToConfirm = null;
 			} else {
@@ -682,7 +683,8 @@
 	}
 
 	async function handleRejectOrder() {
-		if (!selectedOrderToReject) return;
+		const orderToReject = selectedOrderToReject;
+		if (!orderToReject) return;
 		isRejectingOrder = true;
 		try {
 			const res = await fetch('/api/integrations/whatsapp/orders/reject', {
@@ -690,7 +692,7 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					businessId: data.activeBusiness.id,
-					orderId: selectedOrderToReject.id,
+					orderId: orderToReject.id,
 					reason: rejectReason.trim(),
 					sendWhatsApp: sendWhatsAppReject
 				})
@@ -699,9 +701,9 @@
 			if (result.success) {
 				toast.info(
 					'Pedido cancelado',
-					`La orden #${selectedOrderToReject.orderNumber} fue rechazada con éxito.`
+					`La orden #${orderToReject.orderNumber} fue rechazada con éxito.`
 				);
-				unconfirmedOrders = unconfirmedOrders.filter((o) => o.id !== selectedOrderToReject.id);
+				unconfirmedOrders = unconfirmedOrders.filter((o) => o.id !== orderToReject.id);
 				showRejectOrderModal = false;
 				selectedOrderToReject = null;
 			} else {
