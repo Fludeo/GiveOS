@@ -6,12 +6,18 @@ import { businesses, salesProducts, orders, orderItems, drafts } from '#lib/serv
 import { eq, and, desc } from 'drizzle-orm';
 import { formatSmartDateTime } from '#lib/utils/format-date';
 import { getChatService } from '#lib/features/messaging/application/chat.service';
+import { getPushNotificationService } from '#lib/features/notifications/application/push-notification.service';
 import type {
 	ChatOrderDraftItem,
 	ChatOrderDraftSummary,
 	MessagingChannelId
 } from '#lib/features/messaging/domain/chat.entity';
 
+import {
+	getProductAvailableStock,
+	hasDirectStockTracking,
+	hasProductStockTracking
+} from '#lib/features/orders/domain/order.entity';
 import type { BotSettingsConfig, BotToneLevel } from '../domain/bot-config.entity';
 import {
 	buildBotSystemPrompt,
@@ -26,6 +32,15 @@ import {
 	getSafeGuardRefusal,
 	sanitizeBotOutput
 } from '../domain/prompt-guard.utils';
+import {
+	getPublishedFlowView,
+	resolveActiveStateForTurn,
+	validateFlowTransition,
+	type AgentFlow,
+	type AgentFlowState,
+	type ChatAgentFlowState,
+	type ResolvedFlowTurn
+} from '../domain/agent-flow.entity';
 
 export { DEFAULT_BOT_PROMPT, buildBotSystemPrompt, DEFAULT_BOT_CONFIG };
 export { isPromptExtractionAttempt, getSafeGuardRefusal, sanitizeBotOutput };
@@ -41,10 +56,49 @@ export interface BotProcessInput {
 	chatHistory: Array<{ role: 'user' | 'assistant'; text: string }>;
 	customSystemPrompt?: string;
 	aiProvider?: AiProviderType;
+	sandbox?: {
+		flowState: ChatAgentFlowState | null;
+		draft: ChatOrderDraftSummary | null;
+		initialFlowId?: string | null;
+		flowOverride?: {
+			id: string;
+			name: string;
+			initialStateId: string;
+			states: AgentFlowState[];
+		} | null;
+	};
+}
+
+export interface BotProcessUsage {
+	inputTokens: number;
+	uncachedInputTokens: number;
+	cachedTokens: number;
+	outputTokens: number;
+	totalTokens: number;
+}
+
+export interface BotProcessFlowTrace {
+	flowId: string;
+	flowName: string;
+	stateId: string;
+	stateName: string;
+	variables: Record<string, string>;
+	transitionedTo?: {
+		flowId: string;
+		flowName: string;
+		stateId: string;
+		stateName: string;
+	};
 }
 
 export interface BotProcessOutput {
 	replyText: string;
+	provider?: string;
+	model?: string;
+	usage?: BotProcessUsage;
+	flowTrace?: BotProcessFlowTrace;
+	sandboxFlowState?: ChatAgentFlowState | null;
+	sandboxDraft?: ChatOrderDraftSummary | null;
 	toolExecuted?: string;
 	toolArgs?: any;
 	toolResult?: any;
@@ -120,7 +174,8 @@ export class EcommerceBotService {
 					productName: String(l.productName || 'Producto'),
 					unitPrice: Number(l.unitPrice) || 0,
 					quantity: Number(l.quantity) || 1,
-					fulfillmentType: l.fulfillmentType === 'immediate' ? 'immediate' : 'preorder'
+					fulfillmentType: l.fulfillmentType === 'immediate' ? 'immediate' : 'preorder',
+					notes: typeof l.notes === 'string' && l.notes.trim() ? l.notes.trim() : null
 				}))
 			: [];
 
@@ -320,7 +375,7 @@ export class EcommerceBotService {
 		{
 			name: 'get_catalog',
 			description:
-				'Devuelve la lista de productos y servicios disponibles en el catálogo de venta del negocio, con sus códigos, nombres y precios.',
+				'Devuelve la lista de productos y servicios disponibles en el catálogo de venta del negocio, con sus códigos, nombres, precios y disponibilidad inmediata / stock actual. Úsala cuando el cliente pregunte por productos, precios o si hay stock disponible hoy / para entrega inmediata.',
 			parameters: {
 				type: 'object',
 				properties: {},
@@ -360,7 +415,8 @@ export class EcommerceBotService {
 					},
 					items: {
 						type: 'array',
-						description: 'Lista de ítems o productos solicitados',
+						description:
+							'Ítems a agregar o actualizar en el borrador. Por defecto SE COMBINAN (merge) con los productos que ya están en el borrador sin borrar los anteriores. Para eliminar un producto existente envía quantity: 0. Omite este campo si solo actualizas nombre, fecha o notas generales.',
 						items: {
 							type: 'object',
 							properties: {
@@ -370,10 +426,20 @@ export class EcommerceBotService {
 								},
 								quantity: {
 									type: 'number',
-									description: 'Cantidad solicitada'
+									description: 'Cantidad total deseada de este producto (usa 0 para quitarlo del borrador)'
+								},
+								notes: {
+									type: 'string',
+									description:
+										'Personalización, variante o detalle específico de ESTE ítem (ej. color, talla, texto/grabado o preferencias particulares). Registra aquí los detalles propios de cada ítem en lugar de las notas generales del pedido.'
 								}
 							}
 						}
+					},
+					replace_items: {
+						type: 'boolean',
+						description:
+							'Opcional (false por defecto). Usa true únicamente si el cliente quiere reemplazar toda la lista de productos desde cero o si incluye dos ítems del mismo producto con personalizaciones distintas.'
 					},
 					delivery_date: {
 						type: 'string',
@@ -385,6 +451,40 @@ export class EcommerceBotService {
 					}
 				},
 				required: []
+			}
+		},
+		{
+			name: 'finalize_order_draft',
+			description:
+				'Registra el pedido del borrador activo como orden pendiente de confirmación humana cuando el cliente informa que ya realizó el pago/transferencia o envía su comprobante.',
+			parameters: {
+				type: 'object',
+				properties: {
+					payment_notes: {
+						type: 'string',
+						description: 'Detalle opcional del aviso de pago o comprobante enviado por el cliente'
+					}
+				},
+				required: []
+			}
+		},
+		{
+			name: 'request_human_attention',
+			description:
+				'Deriva la conversación a un encargado humano y pausa las respuestas automáticas del bot en este chat. Úsala cuando el cliente pida hablar con una persona, tenga un reclamo, requiera una cotización especial o necesite asistencia humana.',
+			parameters: {
+				type: 'object',
+				properties: {
+					reason: {
+						type: 'string',
+						description: 'Motivo breve de la derivación para el encargado (ej. reclamo, pedido personalizado complejo, solicitud del cliente)'
+					},
+					pause_bot: {
+						type: 'boolean',
+						description: 'Si es true (por defecto), pausa el bot automático en este chat hasta que el humano lo reactive'
+					}
+				},
+				required: ['reason']
 			}
 		}
 	];
@@ -439,6 +539,11 @@ export class EcommerceBotService {
 			}
 		}
 
+		const itemNotesSummary = draftLines
+			.filter((l: any) => typeof l.notes === 'string' && l.notes.trim().length > 0)
+			.map((l: any) => `${l.productName || 'Ítem'}: ${String(l.notes).trim()}`)
+			.join(' | ');
+
 		const created = await orderService.createOrder({
 			businessId: params.businessId,
 			customerName:
@@ -446,7 +551,7 @@ export class EcommerceBotService {
 			status: 'unconfirmed',
 			transactionId: params.customerPhone,
 			deliveryDate: parsedDeliveryDate,
-			notes: `[Bot ${channelLabel} ${params.customerPhone}] [Comprobante recibido - Atención humana requerida] ${draftData.notes || ''}`.trim(),
+			notes: `[Bot ${channelLabel} ${params.customerPhone}] [Comprobante recibido - Atención humana requerida] ${[draftData.notes, itemNotesSummary].filter(Boolean).join(' · ')}`.trim(),
 			lines: draftLines
 		});
 
@@ -531,7 +636,40 @@ export class EcommerceBotService {
 		}
 
 		// Si el cliente envió su comprobante, finalizar el borrador activo en orden lista para confirmación humana
+		const isSandbox = Boolean(input.sandbox);
+		let currentSandboxFlowState: ChatAgentFlowState | null = input.sandbox?.flowState ?? null;
+		let currentSandboxDraft: ChatOrderDraftSummary | null = input.sandbox?.draft ?? null;
+
 		if (isPaymentProofMessage(input.messageText)) {
+			if (isSandbox) {
+				if (!currentSandboxDraft || currentSandboxDraft.items.length === 0) {
+					return {
+						replyText: normalizeBotMarkdown(
+							'[Simulación] Recibimos tu mensaje de comprobante, pero todavía no hay un borrador armado con productos.',
+							{ useEmojis }
+						),
+						provider: aiProvider.id,
+						model: aiProvider.model,
+						sandboxFlowState: currentSandboxFlowState,
+						sandboxDraft: currentSandboxDraft
+					};
+				}
+				const totalFormatted = `${currency}${currentSandboxDraft.estimatedTotal.toLocaleString('es-AR')}`;
+				const simName = currentSandboxDraft.customerName || input.customerName || '';
+				currentSandboxDraft = null;
+				return {
+					replyText: normalizeBotMarkdown(
+						`[Simulación] ¡Muchas gracias${simName ? ` ${simName}` : ''}! Comprobante recibido por **${totalFormatted}**. En producción aquí se crearía la orden para confirmación humana (sin guardar datos reales).`,
+						{ useEmojis }
+					),
+					provider: aiProvider.id,
+					model: aiProvider.model,
+					toolExecuted: 'finalize_order_draft',
+					sandboxFlowState: currentSandboxFlowState,
+					sandboxDraft: null
+				};
+			}
+
 			const finalized = await this.finalizeDraftOnPaymentProof({
 				businessId: input.businessId,
 				channel: input.channel || 'whatsapp',
@@ -588,10 +726,83 @@ export class EcommerceBotService {
 				? new Set(botConfig.allowedProductIds)
 				: null;
 
-		// 2. Construir historial de mensajes (prefijo 100% estable; fecha/hora exacta + nota de draft tibio solo en el último mensaje)
 		const activeChannel = input.channel || 'whatsapp';
 		const sessionIdForDraft = this.getDraftSessionId(activeChannel, input.customerPhone);
-		const freshDraftInfo = await this.getFreshActiveDraft(input.businessId, sessionIdForDraft);
+		const { agentFlowService } = getServices();
+
+		let allFlows: AgentFlow[] = [];
+		let resolvedFlow: ResolvedFlowTurn | null = null;
+		let sessionChatId: string | null = null;
+		try {
+			const rawFlows = await agentFlowService.listFlows(input.businessId);
+			// En producción usamos siempre la versión publicada; en sandbox usamos el borrador en edición
+			allFlows = isSandbox ? rawFlows : rawFlows.map((f) => getPublishedFlowView(f));
+			if (allFlows.some((f) => f.isActive)) {
+				if (isSandbox) {
+					const override = input.sandbox?.flowOverride;
+					const requestedInitialFlowId = input.sandbox?.initialFlowId;
+					const baseFlows = override
+						? allFlows.map((f) =>
+								f.id === override.id
+									? {
+											...f,
+											name: override.name || f.name,
+											initialStateId: override.initialStateId || f.initialStateId,
+											states:
+												Array.isArray(override.states) && override.states.length > 0
+													? override.states
+													: f.states
+										}
+									: f
+							)
+						: allFlows;
+					const flowsForSandbox =
+						requestedInitialFlowId && baseFlows.some((f) => f.id === requestedInitialFlowId)
+							? baseFlows.map((f) => ({
+									...f,
+									isActive: f.id === requestedInitialFlowId ? true : f.isActive,
+									isDefault: f.id === requestedInitialFlowId
+								}))
+							: baseFlows;
+					resolvedFlow = resolveActiveStateForTurn(flowsForSandbox, currentSandboxFlowState);
+					if (resolvedFlow) {
+						currentSandboxFlowState = {
+							activeFlowId: resolvedFlow.flow.id,
+							currentStateId: resolvedFlow.state.id,
+							variables: resolvedFlow.variables,
+							updatedAt: now.toISOString()
+						};
+					}
+				} else {
+					const sessionStateInfo = await agentFlowService.getSessionFlowState(
+						input.businessId,
+						activeChannel,
+						input.customerPhone
+					);
+					sessionChatId = sessionStateInfo?.chatSessionId ?? null;
+					resolvedFlow = resolveActiveStateForTurn(allFlows, sessionStateInfo?.state);
+					if (resolvedFlow && resolvedFlow.wasReset && sessionChatId) {
+						await agentFlowService.saveSessionFlowState(
+							input.businessId,
+							activeChannel,
+							input.customerPhone,
+							{
+								activeFlowId: resolvedFlow.flow.id,
+								currentStateId: resolvedFlow.state.id,
+								variables: resolvedFlow.variables,
+								updatedAt: now.toISOString()
+							}
+						);
+					}
+				}
+			}
+		} catch (flowErr) {
+			console.error('[EcommerceBotService] Error cargando flujo de estados:', flowErr);
+		}
+
+		const freshDraftInfo = isSandbox
+			? { draft: null, isStale: false, ageHours: 0 }
+			: await this.getFreshActiveDraft(input.businessId, sessionIdForDraft);
 		let staleDraftHint = '';
 		if (freshDraftInfo.draft && freshDraftInfo.isStale) {
 			const summary = this.buildDraftSummaryFromRecord(
@@ -605,7 +816,64 @@ export class EcommerceBotService {
 			}
 		}
 
-		const userMessageWithTime = `[Fecha/hora actual: ${humanNow} (${isoToday})]${staleDraftHint}\n${input.messageText}`;
+		const buildToolsForResolvedFlow = (turnFlow: ResolvedFlowTurn | null): AiTool[] => {
+			if (!turnFlow) return this.tools;
+			const allowedToolSet = new Set<string>(turnFlow.state.allowedTools ?? []);
+			const filtered = this.tools.filter((t) => allowedToolSet.has(t.name));
+			if (turnFlow.state.transitions.length === 0) return filtered;
+			return [
+				...filtered,
+				{
+					name: 'transition_flow',
+					description:
+						'Cambia la conversación al siguiente estado o flujo permitido cuando se cumple la condición indicada, y opcionalmente guarda variables clave del cliente.',
+					parameters: {
+						type: 'object',
+						properties: {
+							target_type: {
+								type: 'string',
+								description: '"state" para ir a otro paso de este flujo, o "flow" para saltar a otro flujo.'
+							},
+							target_id: {
+								type: 'string',
+								description: 'ID exacto del estado o flujo destino listado en las transiciones permitidas.'
+							},
+							variables: {
+								type: 'object',
+								description: 'Mapa clave-valor de datos recolectados en este paso (opcional).'
+							}
+						},
+						required: ['target_type', 'target_id']
+					}
+				}
+			];
+		};
+
+		const formatTransitionsList = (turnFlow: ResolvedFlowTurn): string => {
+			if (turnFlow.state.transitions.length === 0) {
+				return '(Sin transiciones salientes en este paso)';
+			}
+			return turnFlow.state.transitions
+				.map((t) => {
+					if (t.targetType === 'state') {
+						const st = turnFlow.flow.states.find((s) => s.id === t.targetId);
+						return `- target_type="state", target_id="${t.targetId}" (${st?.name ?? t.targetId}) -> Cuando: ${t.when}`;
+					}
+					const fl = allFlows.find((f) => f.id === t.targetId);
+					return `- target_type="flow", target_id="${t.targetId}" (Flujo: ${fl?.name ?? t.targetId}) -> Cuando: ${t.when}`;
+				})
+				.join('\n');
+		};
+
+		let flowStateBlock = '';
+		let currentTools: AiTool[] = buildToolsForResolvedFlow(resolvedFlow);
+		if (resolvedFlow) {
+			const { flow, state, variables } = resolvedFlow;
+			const varsJson = Object.keys(variables).length > 0 ? JSON.stringify(variables) : '{}';
+			flowStateBlock = `\n\n[ESTADO ACTUAL DEL FLUJO: "${flow.name}" -> "${state.name}"]\nObjetivo de este paso: ${state.objective}\nVariables capturadas: ${varsJson}\nTransiciones permitidas:\n${formatTransitionsList(resolvedFlow)}`;
+		}
+
+		const userMessageWithTime = `[Fecha/hora actual: ${humanNow} (${isoToday})]${staleDraftHint}${flowStateBlock}\n${input.messageText}`;
 		const messages: AiMessage[] = [
 			{ role: 'system', content: systemPrompt },
 			{ role: 'user', content: businessContextBlock },
@@ -620,45 +888,195 @@ export class EcommerceBotService {
 			{ role: 'user', content: userMessageWithTime }
 		];
 
-		// 3. Ejecutar primera llamada al modelo (parámetros deterministas y concisos)
-		const response = await aiProvider.chat({
-			messages,
-			tools: this.tools,
-			temperature,
-			topP,
-			maxOutputTokens
-		});
-
+		// 3. Loop agéntico de herramientas (máximo 10 pasos por turno)
+		const MAX_TOOL_STEPS = 10;
 		let toolExecuted: string | undefined = undefined;
+		let lastToolArgs: any = undefined;
+		let lastToolResultContent = '';
 		let orderCreated: BotProcessOutput['orderCreated'] = undefined;
+		let accInputTokens = 0;
+		let accCachedTokens = 0;
+		let accOutputTokens = 0;
+		let accTotalTokens = 0;
+		let finalReply = '';
+		let flowTrace: BotProcessFlowTrace | undefined = resolvedFlow
+			? {
+					flowId: resolvedFlow.flow.id,
+					flowName: resolvedFlow.flow.name,
+					stateId: resolvedFlow.state.id,
+					stateName: resolvedFlow.state.name,
+					variables: { ...resolvedFlow.variables }
+				}
+			: undefined;
 
-		// 4. Si el modelo solicitó ejecutar herramientas, resolverlas
-		if (response.toolCalls && response.toolCalls.length > 0) {
-			const toolCall = response.toolCalls[0];
+		for (let step = 0; step < MAX_TOOL_STEPS; step++) {
+			const stepResponse = await aiProvider.chat({
+				messages,
+				tools: currentTools,
+				temperature,
+				topP,
+				maxOutputTokens
+			});
+
+			if (stepResponse.usage) {
+				accInputTokens += stepResponse.usage.inputTokens ?? 0;
+				accCachedTokens += stepResponse.usage.cachedTokens ?? 0;
+				accOutputTokens += stepResponse.usage.outputTokens ?? 0;
+				accTotalTokens += stepResponse.usage.totalTokens ?? 0;
+			}
+
+			if (!stepResponse.toolCalls || stepResponse.toolCalls.length === 0) {
+				finalReply = stepResponse.content?.trim() || '';
+				break;
+			}
+
+			const toolCall = stepResponse.toolCalls[0];
 			toolExecuted = toolCall.name;
-
+			lastToolArgs = toolCall.arguments;
 			let toolResultContent = '';
 
-			if (toolCall.name === 'get_catalog') {
-				const allProducts = await db.query.salesProducts.findMany({
-					where: and(
-						eq(salesProducts.businessId, input.businessId),
-						eq(salesProducts.isActive, true)
-					)
-				});
+			if (toolCall.name === 'transition_flow' && resolvedFlow) {
+				const args = toolCall.arguments || {};
+				const targetType = args.target_type === 'flow' ? 'flow' : 'state';
+				const targetId = String(args.target_id || '').trim();
+				const incomingVars =
+					args.variables && typeof args.variables === 'object' ? args.variables : {};
 
-				const products = allowedProductIds
-					? allProducts.filter((p) => allowedProductIds.has(p.id))
-					: allProducts;
+				const check = validateFlowTransition(
+					allFlows,
+					resolvedFlow.flow,
+					resolvedFlow.state,
+					targetType,
+					targetId
+				);
 
-				const catalogSummary = products.map((p) => ({
-					codigo: p.code,
-					nombre: p.name,
-					descripcion: p.description,
-					precio: `${currency}${p.salePrice}`
-				}));
+				if (!check.valid) {
+					toolResultContent = JSON.stringify({
+						exito: false,
+						error: check.reason
+					});
+				} else {
+					const mergedVars: Record<string, string> = { ...resolvedFlow.variables };
+					for (const [k, v] of Object.entries(incomingVars)) {
+						if (v !== undefined && v !== null) {
+							mergedVars[k] = String(v);
+						}
+					}
 
-				toolResultContent = JSON.stringify(catalogSummary);
+					const nextFlowStatePayload: ChatAgentFlowState = {
+						activeFlowId: check.nextFlow.id,
+						currentStateId: check.nextState.id,
+						variables: mergedVars,
+						updatedAt: now.toISOString()
+					};
+
+					if (isSandbox) {
+						currentSandboxFlowState = nextFlowStatePayload;
+					} else {
+						await agentFlowService.saveSessionFlowState(
+							input.businessId,
+							activeChannel,
+							input.customerPhone,
+							nextFlowStatePayload
+						);
+					}
+
+					resolvedFlow = {
+						flow: check.nextFlow,
+						state: check.nextState,
+						variables: mergedVars,
+						wasReset: false
+					};
+					currentTools = buildToolsForResolvedFlow(resolvedFlow);
+
+					if (flowTrace) {
+						flowTrace = {
+							...flowTrace,
+							variables: mergedVars,
+							transitionedTo: {
+								flowId: check.nextFlow.id,
+								flowName: check.nextFlow.name,
+								stateId: check.nextState.id,
+								stateName: check.nextState.name
+							}
+						};
+					}
+
+					toolResultContent = JSON.stringify({
+						exito: true,
+						nuevoFlujo: check.nextFlow.name,
+						nuevoEstado: check.nextState.name,
+						nuevoObjetivo: check.nextState.objective,
+						transicionesPermitidas: formatTransitionsList(resolvedFlow),
+						variables: mergedVars
+					});
+				}
+			} else if (toolCall.name === 'get_catalog') {
+				if (resolvedFlow?.state.catalogMode === 'none') {
+					toolResultContent = JSON.stringify([]);
+				} else {
+					const { orderService } = getServices();
+					const [allSalesProducts, availabilityMap] = await Promise.all([
+						orderService.listSalesProducts(input.businessId),
+						orderService.getProductAvailabilityMap(input.businessId)
+					]);
+
+					const allProducts = allSalesProducts.filter((p) => p.isActive);
+
+					const stateAllowedIds =
+						resolvedFlow?.state.catalogMode === 'selected'
+							? new Set(resolvedFlow.state.allowedProductIds ?? [])
+							: null;
+
+					const products = stateAllowedIds
+						? allProducts.filter((p) => stateAllowedIds.has(p.id))
+						: allowedProductIds
+							? allProducts.filter((p) => allowedProductIds.has(p.id))
+							: allProducts;
+
+					const catalogSummary = products.map((p) => {
+						const tracksInventory = p.components.length > 0;
+						const tracksDirect = hasDirectStockTracking(p);
+						const avail = availabilityMap[p.id];
+
+						let stockInmediato: number | null = null;
+						let disponibilidadInmediata = 'Por encargo (sin límite de stock)';
+
+						if (tracksInventory) {
+							const shelf = avail?.shelfStock ?? getProductAvailableStock(p);
+							const jit = avail?.maxProducibleNow ?? 0;
+							const immediateCap = avail?.hasImmediateComponent ? jit : shelf + jit;
+							stockInmediato = Math.max(0, Math.floor(immediateCap));
+
+							if (stockInmediato <= 0) {
+								disponibilidadInmediata = 'No hay disponibilidad inmediata (solo por encargo)';
+							} else if (avail?.hasImmediateComponent || (shelf === 0 && jit > 0)) {
+								disponibilidadInmediata = `Sí (hasta ${stockInmediato} al momento)`;
+							} else if (shelf > 0 && jit > 0) {
+								disponibilidadInmediata = `Sí (${shelf} en stock + hasta ${jit} al momento)`;
+							} else {
+								disponibilidadInmediata = `Sí (${stockInmediato} en stock)`;
+							}
+						} else if (tracksDirect || hasProductStockTracking(p)) {
+							stockInmediato = Math.max(0, getProductAvailableStock(p));
+							disponibilidadInmediata =
+								stockInmediato > 0
+									? `Sí (${stockInmediato} unidades en stock)`
+									: 'Sin stock para entrega inmediata (solo por encargo)';
+						}
+
+						return {
+							codigo: p.code,
+							nombre: p.name,
+							descripcion: p.description,
+							precio: `${currency}${p.salePrice}`,
+							stock_inmediato: stockInmediato,
+							disponibilidad_inmediata: disponibilidadInmediata
+						};
+					});
+
+					toolResultContent = JSON.stringify(catalogSummary);
+				}
 			} else if (toolCall.name === 'get_business_info') {
 				toolResultContent = JSON.stringify({
 					negocio: businessName,
@@ -720,15 +1138,27 @@ export class EcommerceBotService {
 
 					const channel = input.channel || 'whatsapp';
 					const sessionId = this.getDraftSessionId(channel, input.customerPhone);
-					const currentSummary = await draftService.getOrCreateActiveDraft(
-						input.businessId,
-						sessionId,
-						`Pedido ${channelLabel} ${input.customerPhone}`
-					);
-					const existingEntry = currentSummary.draft.payload.entries.find(
-						(e) => e.entityType === 'order'
-					);
-					const prevData = existingEntry?.data || {};
+					let currentSummary: any = null;
+					let prevData: Record<string, any> = {};
+
+					if (isSandbox) {
+						prevData = {
+							customerName: currentSandboxDraft?.customerName || '',
+							deliveryDate: currentSandboxDraft?.deliveryDate || '',
+							notes: currentSandboxDraft?.notes || '',
+							lines: currentSandboxDraft?.items ?? []
+						};
+					} else {
+						currentSummary = await draftService.getOrCreateActiveDraft(
+							input.businessId,
+							sessionId,
+							`Pedido ${channelLabel} ${input.customerPhone}`
+						);
+						const existingEntry = currentSummary.draft.payload.entries.find(
+							(e: any) => e.entityType === 'order'
+						);
+						prevData = existingEntry?.data || {};
+					}
 
 					const resolvedLines: Array<{
 						salesProductId: string;
@@ -736,10 +1166,15 @@ export class EcommerceBotService {
 						unitPrice: number;
 						quantity: number;
 						fulfillmentType: 'preorder' | 'immediate';
+						notes?: string | null;
 					}> = Array.isArray(prevData.lines) ? [...prevData.lines] : [];
 
 					if (Array.isArray(args.items) && args.items.length > 0) {
-						resolvedLines.length = 0;
+						const prevLinesSnapshot = [...resolvedLines];
+						const shouldReplaceAll = args.replace_items === true;
+						if (shouldReplaceAll) {
+							resolvedLines.length = 0;
+						}
 						for (const item of args.items) {
 							const search = String(item.product_code_or_name || '').toLowerCase().trim();
 							if (!search) continue;
@@ -751,14 +1186,47 @@ export class EcommerceBotService {
 							);
 
 							if (found) {
-								resolvedLines.push({
+								const rawQty = item.quantity !== undefined ? Number(item.quantity) : 1;
+								const qty = Number.isFinite(rawQty) ? rawQty : 1;
+
+								if (qty <= 0) {
+									for (let idx = resolvedLines.length - 1; idx >= 0; idx--) {
+										if (resolvedLines[idx].salesProductId === found.id) {
+											resolvedLines.splice(idx, 1);
+										}
+									}
+									continue;
+								}
+
+								const prevMatch = prevLinesSnapshot.find((p) => p.salesProductId === found.id);
+								const itemNotes =
+									typeof item.notes === 'string' && item.notes.trim()
+										? item.notes.trim()
+										: prevMatch?.notes ?? null;
+
+								const nextLine = {
 									salesProductId: found.id,
 									productName: found.name,
 									unitPrice: found.salePrice,
-									quantity: Number(item.quantity) || 1,
-									fulfillmentType:
+									quantity: qty,
+									fulfillmentType: (
 										args.delivery_date || prevData.deliveryDate ? 'preorder' : 'immediate'
-								});
+									) as 'preorder' | 'immediate',
+									notes: itemNotes
+								};
+
+								if (shouldReplaceAll) {
+									resolvedLines.push(nextLine);
+								} else {
+									const existingIdx = resolvedLines.findIndex(
+										(l) => l.salesProductId === found.id
+									);
+									if (existingIdx >= 0) {
+										resolvedLines[existingIdx] = nextLine;
+									} else {
+										resolvedLines.push(nextLine);
+									}
+								}
 							}
 						}
 					}
@@ -770,32 +1238,6 @@ export class EcommerceBotService {
 						lines: resolvedLines
 					};
 
-					const upserted = await draftService.upsertEntry({
-						businessId: input.businessId,
-						draftId: currentSummary.draft.id,
-						sessionId,
-						entryId: 'order-1',
-						entityType: 'order',
-						action: 'create',
-						data: mergedData,
-						merge: false
-					});
-
-					const liveDraftSummary = this.buildDraftSummaryFromRecord(
-						upserted.summary.draft as any,
-						channel,
-						input.customerPhone
-					);
-					if (liveDraftSummary) {
-						getChatService().broadcast(input.businessId, {
-							type: 'whatsapp:draft_updated',
-							businessId: input.businessId,
-							channel,
-							phone: input.customerPhone,
-							draft: liveDraftSummary
-						});
-					}
-
 					const estimatedTotal = resolvedLines.reduce(
 						(acc, l) => acc + (l.unitPrice || 0) * (l.quantity || 1),
 						0
@@ -806,19 +1248,75 @@ export class EcommerceBotService {
 					if (!mergedData.deliveryDate) missingFields.push('fecha y horario de entrega/retiro');
 					if (!mergedData.customerName) missingFields.push('nombre completo del cliente');
 
+					const readyForPayment = missingFields.length === 0;
+					let draftIdOut = 'sandbox-draft';
+
+					if (isSandbox) {
+						currentSandboxDraft = {
+							draftId: 'sandbox-draft',
+							sessionId,
+							phone: input.customerPhone,
+							channel,
+							customerName: mergedData.customerName,
+							deliveryDate: mergedData.deliveryDate,
+							notes: mergedData.notes,
+							items: resolvedLines,
+							estimatedTotal,
+							missingFields,
+							readyForPayment,
+							updatedAt: now.toISOString()
+						};
+					} else {
+						draftIdOut = currentSummary.draft.id;
+						const upserted = await draftService.upsertEntry({
+							businessId: input.businessId,
+							draftId: currentSummary.draft.id,
+							sessionId,
+							entryId: 'order-1',
+							entityType: 'order',
+							action: 'create',
+							data: mergedData,
+							merge: false
+						});
+
+						if (sessionChatId) {
+							await db
+								.update(drafts)
+								.set({ chatSessionId: sessionChatId })
+								.where(eq(drafts.id, currentSummary.draft.id))
+								.catch(() => {});
+						}
+
+						const liveDraftSummary = this.buildDraftSummaryFromRecord(
+							upserted.summary.draft as any,
+							channel,
+							input.customerPhone
+						);
+						if (liveDraftSummary) {
+							getChatService().broadcast(input.businessId, {
+								type: 'whatsapp:draft_updated',
+								businessId: input.businessId,
+								channel,
+								phone: input.customerPhone,
+								draft: liveDraftSummary
+							});
+						}
+					}
+
 					toolResultContent = JSON.stringify({
 						exito: true,
-						draftId: currentSummary.draft.id,
+						draftId: draftIdOut,
 						customerName: mergedData.customerName || null,
 						deliveryDate: mergedData.deliveryDate || null,
 						items: resolvedLines.map((l) => ({
 							producto: l.productName,
 							cantidad: l.quantity,
-							subtotal: `${currency}${(l.unitPrice * l.quantity).toLocaleString('es-AR')}`
+							subtotal: `${currency}${(l.unitPrice * l.quantity).toLocaleString('es-AR')}`,
+							...(l.notes ? { notas: l.notes } : {})
 						})),
 						estimatedTotal: `${currency}${estimatedTotal.toLocaleString('es-AR')}`,
 						missingFields,
-						readyForPayment: missingFields.length === 0,
+						readyForPayment,
 						paymentInstructions: paymentInstructions || null
 					});
 				} catch (err: any) {
@@ -827,16 +1325,101 @@ export class EcommerceBotService {
 						error: err.message
 					});
 				}
+			} else if (toolCall.name === 'finalize_order_draft') {
+				try {
+					if (isSandbox) {
+						if (!currentSandboxDraft || currentSandboxDraft.items.length === 0) {
+							toolResultContent = JSON.stringify({
+								exito: false,
+								error: 'No hay un borrador activo con productos para finalizar.'
+							});
+						} else {
+							const totalFormatted = `${currency}${currentSandboxDraft.estimatedTotal.toLocaleString('es-AR')}`;
+							const simName = currentSandboxDraft.customerName || input.customerName || '';
+							currentSandboxDraft = null;
+							toolResultContent = JSON.stringify({
+								exito: true,
+								simulado: true,
+								mensaje: `[Simulación] Comprobante recibido${simName ? ` de ${simName}` : ''} por ${totalFormatted}. Orden registrada para confirmación humana.`
+							});
+						}
+					} else {
+						const finalized = await this.finalizeDraftOnPaymentProof({
+							businessId: input.businessId,
+							channel: input.channel || 'whatsapp',
+							customerPhone: input.customerPhone,
+							customerName: input.customerName
+						});
+						if (finalized.orderCreated) {
+							orderCreated = finalized.orderCreated;
+						}
+						toolResultContent = JSON.stringify({
+							exito: true,
+							fromDraft: finalized.fromDraft,
+							orderCreated: finalized.orderCreated ?? null,
+							mensaje: finalized.replyText
+						});
+					}
+				} catch (err: any) {
+					toolResultContent = JSON.stringify({
+						exito: false,
+						error: err.message
+					});
+				}
+			} else if (toolCall.name === 'request_human_attention') {
+				try {
+					const args = toolCall.arguments || {};
+					const reason = String(args.reason || 'Solicitud de atención humana').trim();
+					const pauseBot = args.pause_bot !== false;
+
+					if (isSandbox) {
+						toolResultContent = JSON.stringify({
+							exito: true,
+							simulado: true,
+							botPaused: pauseBot,
+							reason,
+							mensaje: `[Simulación] Conversación derivada a atención humana (${reason}).`
+						});
+					} else {
+						const channel = input.channel || 'whatsapp';
+						if (pauseBot) {
+							await getChatService().setSessionBotPaused(
+								input.businessId,
+								input.customerPhone,
+								true,
+								channel
+							);
+						}
+						void getPushNotificationService().notifyIncomingMessage({
+							businessId: input.businessId,
+							customerPhone: input.customerPhone,
+							senderName: input.customerName || input.customerPhone,
+							text: `[Atención humana requerida] ${reason}`
+						});
+						toolResultContent = JSON.stringify({
+							exito: true,
+							botPaused: pauseBot,
+							reason
+						});
+					}
+				} catch (err: any) {
+					toolResultContent = JSON.stringify({
+						exito: false,
+						error: err.message
+					});
+				}
 			}
 
-			// 5. Devolver el resultado de la herramienta al modelo con instrucción contextual para generar la respuesta final
+			lastToolResultContent = toolResultContent;
 			const assistantActionText =
-				response.content?.trim() ||
+				stepResponse.content?.trim() ||
 				(toolCall.name === 'get_catalog'
 					? 'Consultando el catálogo de productos disponibles...'
 					: toolCall.name === 'get_business_info'
 						? 'Consultando la información del negocio...'
-						: 'Procesando el pedido...');
+						: toolCall.name === 'transition_flow'
+							? 'Avanzando al siguiente paso de atención...'
+							: 'Procesando el pedido...');
 
 			messages.push({
 				role: 'assistant',
@@ -845,11 +1428,30 @@ export class EcommerceBotService {
 
 			let toolPromptInstruction = '';
 			if (toolCall.name === 'get_catalog') {
-				toolPromptInstruction = `[Resultado del sistema para get_catalog]:\n${toolResultContent}\n\nInstrucción: Presenta amablemente estos productos al cliente de forma atractiva, clara y con sus respectivos precios, e invítalo a elegir el que desee.`;
+				toolPromptInstruction = `[Resultado del sistema para get_catalog]:\n${toolResultContent}\n\nInstrucción: Presenta amablemente estos productos al cliente de forma clara y con sus precios, o continúa con la siguiente herramienta si el cliente ya indicó su pedido.`;
 			} else if (toolCall.name === 'get_business_info') {
-				toolPromptInstruction = `[Resultado del sistema para get_business_info]:\n${toolResultContent}\n\nInstrucción: Brinda amablemente los datos del negocio al cliente de forma clara y cordial.`;
+				toolPromptInstruction = `[Resultado del sistema para get_business_info]:\n${toolResultContent}\n\nInstrucción: Brinda amablemente los datos del negocio al cliente o continúa con el flujo.`;
+			} else if (toolCall.name === 'transition_flow') {
+				toolPromptInstruction = `[Resultado del sistema para transition_flow]:\n${toolResultContent}\n\nInstrucción: La conversación pasó al nuevo estado indicado arriba (con sus herramientas y transiciones actualizadas). Si aún falta procesar datos del último mensaje del cliente (como guardar productos/fecha/nombre en el borrador), ejecuta la herramienta correspondiente ahora; si no, responde directamente al cliente cumpliendo el nuevoObjetivo sin mencionar estados internos.`;
+			} else if (toolCall.name === 'upsert_order_draft') {
+				let draftParsed: any = null;
+				try {
+					draftParsed = JSON.parse(toolResultContent);
+				} catch {}
+				if (resolvedFlow) {
+					toolPromptInstruction = `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: El borrador se actualizó. Prioriza el objetivo del estado actual ("${resolvedFlow.state.objective}"): si todavía falta algún dato o especificación pedida en ese objetivo (para guardar en notes del ítem o del pedido) o algún campo en missingFields, haz 1 pregunta breve por el siguiente dato faltante. Solo cuando se cumpla TODO el objetivo del estado y readyForPayment sea true, llama a transition_flow (si corresponde) o presenta el resumen final usando exactamente los ítems y el estimatedTotal devueltos arriba.`;
+				} else if (draftParsed?.readyForPayment) {
+					toolPromptInstruction = `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: El borrador ya está COMPLETO (readyForPayment = true). Muestra el **Resumen de tu pedido** usando exactamente los ítems y el estimatedTotal devueltos arriba, incluye los datos de pago/seña y pídele al cliente que envíe **"comprobante"** al transferir.`;
+				} else {
+					const firstMissing = draftParsed?.missingFields?.[0] ?? 'el dato faltante';
+					toolPromptInstruction = `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: El borrador se guardó parcialmente. Pregúntale al cliente ÚNICAMENTE por: ${firstMissing} en 1 oración breve.`;
+				}
+			} else if (toolCall.name === 'finalize_order_draft') {
+				toolPromptInstruction = `[Resultado del sistema para finalize_order_draft]:\n${toolResultContent}\n\nInstrucción: Agradece brevemente al cliente, confirma que recibiste su aviso de pago/comprobante y avísale que un encargado verificará la acreditación para confirmar su pedido.`;
+			} else if (toolCall.name === 'request_human_attention') {
+				toolPromptInstruction = `[Resultado del sistema para request_human_attention]:\n${toolResultContent}\n\nInstrucción: Infórmale brevemente y con amabilidad al cliente que ya derivaste la consulta a un encargado humano, quien le responderá por este mismo chat a la brevedad.`;
 			} else if (toolCall.name === 'create_unconfirmed_order') {
-				toolPromptInstruction = `[Resultado del sistema para create_unconfirmed_order]:\n${toolResultContent}\n\nInstrucción: Confirma al cliente que su pedido fue registrado con el número de orden y monto total, e indícale amablemente los siguientes pasos para coordinar la entrega o confirmación según tus directivas.`;
+				toolPromptInstruction = `[Resultado del sistema para create_unconfirmed_order]:\n${toolResultContent}\n\nInstrucción: Confirma al cliente que su pedido fue registrado con el número de orden y monto total.`;
 			} else {
 				toolPromptInstruction = `[Resultado del sistema para ${toolCall.name}]:\n${toolResultContent}\n\nInstrucción: Responde amablemente al cliente utilizando esta información.`;
 			}
@@ -858,74 +1460,79 @@ export class EcommerceBotService {
 				role: 'user',
 				content: toolPromptInstruction
 			});
-
-			let finalReply = '';
-			try {
-				const secondResponse = await aiProvider.chat({
-					messages,
-					temperature,
-					topP,
-					maxOutputTokens
-				});
-				finalReply = secondResponse.content?.trim() || '';
-			} catch (secondErr) {
-				console.error('[EcommerceBotService] Error en respuesta de síntesis tras tool call:', secondErr);
-			}
-
-			// Fallback determinista estandarizado si el modelo no produjo texto o repitió placeholders
-			if (
-				!finalReply ||
-				finalReply.includes('[Ejecutando') ||
-				finalReply.toLowerCase().includes('no tengo acceso a un catálogo')
-			) {
-				if (toolCall.name === 'get_catalog') {
-					try {
-						const prods = JSON.parse(toolResultContent);
-						if (Array.isArray(prods) && prods.length > 0) {
-							const list = prods
-								.map(
-									(p) =>
-										`- **${p.nombre}** — ${p.precio}${p.descripcion ? ` (${p.descripcion})` : ''}`
-								)
-								.join('\n');
-							finalReply = `**Catálogo disponible:**\n${list}\n\n¿Qué producto te gustaría encargar?`;
-						} else {
-							finalReply = 'Por el momento no tenemos productos activos en el catálogo.';
-						}
-					} catch {
-						finalReply = '¿Qué producto te gustaría consultar o encargar?';
-					}
-				} else if (
-					toolCall.name === 'upsert_order_draft' ||
-					toolCall.name === 'create_unconfirmed_order'
-				) {
-					try {
-						const parsed = JSON.parse(toolResultContent);
-						if (parsed?.readyForPayment) {
-							finalReply = `**Resumen de tu pedido:**\n**Total estimado:** ${parsed.estimatedTotal}${parsed.paymentInstructions ? `\n${parsed.paymentInstructions}` : ''}\n\nCuando realices el pago, responde **"comprobante"** para confirmar tu pedido.`;
-						} else if (Array.isArray(parsed?.missingFields) && parsed.missingFields.length > 0) {
-							finalReply = `Anotado. Para completar tu pedido, ¿me indicas ${parsed.missingFields[0]}?`;
-						}
-					} catch {
-						finalReply = 'Anotado. Seguimos armando tu pedido.';
-					}
-				}
-			}
-
-			return {
-				replyText: normalizeBotMarkdown(sanitizeBotOutput(finalReply, businessName), { useEmojis }),
-				toolExecuted,
-				toolArgs: toolCall.arguments,
-				toolResult: toolResultContent,
-				orderCreated
-			};
 		}
 
+		if (
+			toolExecuted &&
+			(!finalReply ||
+				finalReply.includes('[Ejecutando') ||
+				finalReply.toLowerCase().includes('no tengo acceso a un catálogo'))
+		) {
+			if (toolExecuted === 'get_catalog') {
+				try {
+					const prods = JSON.parse(lastToolResultContent);
+					if (Array.isArray(prods) && prods.length > 0) {
+						const list = prods
+							.map(
+								(p) =>
+									`- **${p.nombre}** — ${p.precio}${p.descripcion ? ` (${p.descripcion})` : ''}`
+							)
+							.join('\n');
+						finalReply = `**Catálogo disponible:**\n${list}\n\n¿Qué producto te gustaría encargar?`;
+					} else {
+						finalReply = 'Por el momento no tenemos productos activos en el catálogo.';
+					}
+				} catch {
+					finalReply = '¿Qué producto te gustaría consultar o encargar?';
+				}
+			} else if (
+				toolExecuted === 'upsert_order_draft' ||
+				toolExecuted === 'create_unconfirmed_order'
+			) {
+				try {
+					const parsed = JSON.parse(lastToolResultContent);
+					if (parsed?.readyForPayment) {
+						finalReply = `**Resumen de tu pedido:**\n**Total estimado:** ${parsed.estimatedTotal}${parsed.paymentInstructions ? `\n${parsed.paymentInstructions}` : ''}\n\nCuando realices el pago, responde **"comprobante"** para confirmar tu pedido.`;
+					} else if (Array.isArray(parsed?.missingFields) && parsed.missingFields.length > 0) {
+						finalReply = `Anotado. Para completar tu pedido, ¿me indicas ${parsed.missingFields[0]}?`;
+					}
+				} catch {
+					finalReply = 'Anotado. Seguimos armando tu pedido.';
+				}
+			} else if (toolExecuted === 'transition_flow') {
+				finalReply =
+					'¡Perfecto! Para continuar con tu pedido, confírmame los productos, cantidades, fecha/hora de entrega y tu nombre.';
+			} else {
+				finalReply = '¡Listo! ¿En qué más te puedo ayudar?';
+			}
+		}
+
+		const computedTotal =
+			accTotalTokens > 0 ? accTotalTokens : accInputTokens + accOutputTokens;
+
 		return {
-			replyText: normalizeBotMarkdown(sanitizeBotOutput(response.content, businessName), {
+			replyText: normalizeBotMarkdown(sanitizeBotOutput(finalReply, businessName), {
 				useEmojis
 			}),
+			provider: aiProvider.id,
+			model: aiProvider.model,
+			usage: {
+				inputTokens: accInputTokens,
+				uncachedInputTokens: Math.max(0, accInputTokens - accCachedTokens),
+				cachedTokens: accCachedTokens,
+				outputTokens: accOutputTokens,
+				totalTokens: computedTotal
+			},
+			flowTrace,
+			...(isSandbox
+				? {
+						sandboxFlowState: currentSandboxFlowState,
+						sandboxDraft: currentSandboxDraft
+					}
+				: {}),
 			toolExecuted,
+			toolArgs: lastToolArgs,
+			toolResult: lastToolResultContent || undefined,
 			orderCreated
 		};
 	}

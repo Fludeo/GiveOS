@@ -50,6 +50,18 @@ export const createSalesProductSchema = z
 			.boolean()
 			.default(false)
 			.describe('Si se muestra como acceso rápido en la pantalla de toma de pedidos'),
+		directStock: z
+			.number()
+			.min(0, 'El stock no puede ser negativo')
+			.nullable()
+			.optional()
+			.describe('Stock directo opcional cuando el producto no está vinculado a ítems de inventario'),
+		directCost: z
+			.number()
+			.min(0, 'El costo no puede ser negativo')
+			.nullable()
+			.optional()
+			.describe('Precio de costo unitario opcional cuando el producto no está vinculado a ítems de inventario'),
 		components: z
 			.array(salesProductComponentSchema)
 			.default([])
@@ -69,6 +81,8 @@ export const updateSalesProductSchema = z.object({
 	salePrice: z.number().min(0, 'El precio no puede ser negativo'),
 	isActive: z.boolean().default(true),
 	isShortcut: z.boolean().default(false),
+	directStock: z.number().min(0, 'El stock no puede ser negativo').nullable().optional(),
+	directCost: z.number().min(0, 'El costo no puede ser negativo').nullable().optional(),
 	components: z.array(salesProductComponentSchema).default([]),
 	pricingTiers: z.array(priceTierSchema).default([])
 });

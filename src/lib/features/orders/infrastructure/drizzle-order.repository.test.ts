@@ -272,4 +272,105 @@ describe('PGlite integration: Phase 4 migrations, per-line delivery_date, consol
 			await client.close();
 		}
 	}, 20000);
+
+	it('manages directStock lifecycle (availability, immediate deduction, cancellation restore, and inventory precedence)', async () => {
+		const client = new PGlite();
+		const db = drizzle(client, { schema }) as unknown as AppDb;
+		activeTestDb = db;
+
+		try {
+			await migrate(db as any, { migrationsFolder: './drizzle' });
+
+			const [biz] = await db
+				.insert(schema.businesses)
+				.values({ name: 'Pastelería Direct Stock' })
+				.returning();
+
+			const itemRepo = new DrizzleItemRepository(db);
+			const stockLossRepo = new DrizzleStockLossRepository(db);
+			const recipeRepo = new DrizzleRecipeRepository(db);
+			const orderRepo = new DrizzleOrderRepository(db);
+			const recipeService = new RecipeService(recipeRepo, itemRepo, stockLossRepo);
+			const orderService = new OrderService(orderRepo, itemRepo, recipeService, stockLossRepo);
+
+			// 1. Create product with directStock = 5, directCost = 2200 and no inventory components
+			const box = await orderService.createSalesProduct({
+				businessId: biz.id,
+				name: 'Caja Degustación',
+				salePrice: 5000,
+				directStock: 5,
+				directCost: 2200,
+				components: []
+			});
+			expect(box.directStock).toBe(5);
+			expect(box.directCost).toBe(2200);
+
+			const listedInitial = await orderService.listSalesProducts(biz.id);
+			expect(listedInitial.find((p) => p.id === box.id)?.estimatedRecipeCost).toBe(2200);
+
+			const availInitial = await orderService.getProductAvailabilityMap(biz.id);
+			expect(availInitial[box.id]).toEqual({
+				shelfStock: 5,
+				maxProducibleNow: 0,
+				hasImmediateComponent: false,
+				atpWarningMaterials: []
+			});
+
+			// 2. Immediate order of 2 -> directStock drops to 3, unitCost = 2200; immediate order of 4 fails
+			const order1 = await orderService.createOrder({
+				businessId: biz.id,
+				customerName: 'Cliente 1',
+				lines: [{ salesProductId: box.id, quantity: 2, fulfillmentType: 'immediate' }]
+			});
+			expect(order1.items[0].unitCost).toBe(2200);
+			expect((await orderRepo.findSalesProductById(box.id, biz.id))?.directStock).toBe(3);
+
+			await expect(
+				orderService.createOrder({
+					businessId: biz.id,
+					customerName: 'Cliente 2',
+					lines: [{ salesProductId: box.id, quantity: 4, fulfillmentType: 'immediate' }]
+				})
+			).rejects.toThrow(/Stock insuficiente/i);
+			expect((await orderRepo.findSalesProductById(box.id, biz.id))?.directStock).toBe(3);
+
+			// 3. Cancel confirmed order -> directStock restores to 5
+			await orderService.cancelOrder(biz.id, order1.id);
+			expect((await orderRepo.findSalesProductById(box.id, biz.id))?.directStock).toBe(5);
+
+			// 4. Link inventory component -> directStock and directCost clear to null automatically
+			const invItem = await itemRepo.create({
+				businessId: biz.id,
+				code: 'INS-100',
+				name: 'Alfajor Base',
+				type: 'raw_material',
+				baseUnit: 'unit',
+				referenceCost: 200,
+				purchaseQuantity: 1,
+				currentStock: 10
+			});
+
+			const linked = await orderService.updateSalesProduct(box.id, biz.id, {
+				components: [{ itemId: invItem.id, quantity: 1 }],
+				directStock: 99,
+				directCost: 9999
+			});
+			expect(linked.directStock).toBeNull();
+			expect(linked.directCost).toBeNull();
+			expect(await orderRepo.findSalesProductItemsByProductIds([box.id])).toHaveLength(1);
+
+			// 5. Unlink components (components: []) with directStock: 4, directCost: 1800 -> deletes rows and saves values
+			const unlinked = await orderService.updateSalesProduct(box.id, biz.id, {
+				components: [],
+				directStock: 4,
+				directCost: 1800
+			});
+			expect(unlinked.directStock).toBe(4);
+			expect(unlinked.directCost).toBe(1800);
+			expect(await orderRepo.findSalesProductItemsByProductIds([box.id])).toHaveLength(0);
+		} finally {
+			activeTestDb = null;
+			await client.close();
+		}
+	}, 20000);
 });

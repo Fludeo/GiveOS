@@ -1,0 +1,1 @@
+ALTER TABLE "sales_products" ADD COLUMN IF NOT EXISTS "direct_stock" double precision;

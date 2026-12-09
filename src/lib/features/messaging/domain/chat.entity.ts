@@ -41,6 +41,7 @@ export interface ChatOrderDraftItem {
 	unitPrice: number;
 	quantity: number;
 	fulfillmentType?: 'preorder' | 'immediate';
+	notes?: string | null;
 }
 
 export interface ChatOrderDraftSummary {

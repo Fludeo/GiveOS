@@ -76,3 +76,42 @@ export function formatMarkdownForWhatsApp(canonicalMarkdown: string): string {
 		.replace(/\*\*([^*\n]+?)\*\*/g, '*$1*')
 		.replace(/__([^_\n]+?)__/g, '*$1*');
 }
+
+/**
+ * Convierte Markdown canónico a texto limpio para canales que no soportan Markdown
+ * (como Instagram DM o Facebook Messenger):
+ * - Quita delimitadores de negrita (**texto**, __texto__) para no mostrar asteriscos literales
+ * - Convierte viñetas "- " en "• " para mejor lectura
+ * - Preserva listas numeradas (1. 2. ...) y saltos de línea
+ */
+export function formatMarkdownForPlainTextChannel(canonicalMarkdown: string): string {
+	if (!canonicalMarkdown) return '';
+	return canonicalMarkdown
+		.replace(/\*\*([^*\n]+?)\*\*/g, '$1')
+		.replace(/__([^_\n]+?)__/g, '$1')
+		.replace(/^[ \t]*-[ \t]+/gm, '• ');
+}
+
+export type OutboundMessageChannel = 'web' | 'whatsapp' | 'instagram' | 'messenger' | (string & {});
+
+/**
+ * Adaptador de salida por canal a partir del Markdown canónico interno.
+ * Se aplica únicamente al enviar al canal externo (nunca modifica el prompt ni el historial del LLM,
+ * por lo que no afecta el prompt caching).
+ */
+export function formatMessageForChannel(
+	canonicalMarkdown: string,
+	channel: OutboundMessageChannel
+): string {
+	if (!canonicalMarkdown) return '';
+	switch (channel) {
+		case 'whatsapp':
+			return formatMarkdownForWhatsApp(canonicalMarkdown);
+		case 'instagram':
+		case 'messenger':
+			return formatMarkdownForPlainTextChannel(canonicalMarkdown);
+		case 'web':
+		default:
+			return canonicalMarkdown;
+	}
+}

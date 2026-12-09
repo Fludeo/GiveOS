@@ -16,6 +16,7 @@ import { DrizzleOrderRepository } from '#lib/features/orders/infrastructure/driz
 import { OrderService } from '#lib/features/orders/application/order.service';
 import { DrizzleDraftRepository } from '#lib/features/drafts/infrastructure/drizzle-draft.repository';
 import { DraftService } from '#lib/features/drafts/application/draft.service';
+import { AgentFlowService } from '#lib/features/ai/application/agent-flow.service';
 import { WHATSAPP_PROVIDER } from '$app/env/private';
 import { getWhatsAppSessionManager } from '#lib/features/integrations/whatsapp/application/whatsapp-session-manager';
 import { getZernioWhatsAppAdapter } from '#lib/features/integrations/zernio/application/zernio-whatsapp.adapter';
@@ -85,6 +86,7 @@ export function getServices() {
 		reconcileExpiredStock
 	);
 	const draftService = new DraftService(draftRepository, itemService, recipeService, orderService);
+	const agentFlowService = new AgentFlowService();
 	const chatService = getChatService();
 	const webChatAdapter = getWebChatAdapter();
 	chatService.registerChannelAdapter(webChatAdapter);
@@ -110,6 +112,7 @@ export function getServices() {
 		businessService,
 		orderService,
 		draftService,
+		agentFlowService,
 		whatsappProvider,
 		zernioWhatsAppAdapter,
 		whatsAppSessionManager,

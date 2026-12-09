@@ -7,7 +7,6 @@
 	} from '#lib/features/orders/domain/order.entity';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import { Button } from '#lib/components/ui/button';
-	import { toast } from '#lib/components/ui/toast';
 	import Plus from '@lucide/svelte/icons/plus';
 
 	import ProductsSection from '../inventory/_components/sections/products-section.svelte';
@@ -15,20 +14,7 @@
 	import EditSalesProductModal from '../inventory/_components/modals/edit-sales-product-modal.svelte';
 	import DeleteSalesProductModal from '../inventory/_components/modals/delete-sales-product-modal.svelte';
 
-	let { data, form }: PageProps = $props();
-
-	let lastFormRef = $state<unknown>(null);
-	$effect(() => {
-		if (form && form !== lastFormRef) {
-			lastFormRef = form;
-			const f = form as Record<string, any>;
-			if (f.error) {
-				toast.error('Error', f.error);
-			} else if (f.message) {
-				toast.success('Listo', f.message);
-			}
-		}
-	});
+	let { data }: PageProps = $props();
 
 	let showNewSalesProductModal = $state(false);
 	let showEditSalesProductModal = $state(false);

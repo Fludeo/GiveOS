@@ -216,6 +216,8 @@ export interface SalesProduct {
 	description: string | null;
 	isActive: boolean;
 	isShortcut: boolean;
+	directStock?: number | null;
+	directCost?: number | null;
 	pricingTiers?: PriceTier[] | string | null;
 	createdAt: Date;
 }
@@ -228,26 +230,47 @@ export interface SalesProductWithItems extends Omit<SalesProduct, 'pricingTiers'
 }
 
 /**
- * Indica si el producto comercial controla stock mediante componentes de inventario/BOM.
- * Si no tiene componentes vinculados, se vende libremente sin descuento ni bloqueo de stock.
+ * Indica si el producto comercial controla stock directo (sin componentes de inventario vinculados).
+ */
+export function hasDirectStockTracking(
+	product: SalesProductWithItems | null | undefined
+): boolean {
+	if (!product) return false;
+	if (product.components && product.components.length > 0) return false;
+	return typeof product.directStock === 'number' && Number.isFinite(product.directStock);
+}
+
+/**
+ * Indica si el producto comercial controla stock mediante componentes de inventario/BOM
+ * o mediante stock directo en el propio producto de venta.
+ * Si no tiene componentes vinculados ni stock directo, se vende libremente sin descuento ni bloqueo de stock.
  */
 export function hasProductStockTracking(
 	product: SalesProductWithItems | null | undefined
 ): boolean {
-	return Boolean(product?.components && product.components.length > 0);
+	return Boolean(
+		(product?.components && product.components.length > 0) || hasDirectStockTracking(product)
+	);
 }
 
 /**
- * Calcula el stock comercial disponible para un producto (simple o combo),
- * evaluando el inventario físico utilizable (no vencido ni descartado) de sus componentes
- * divididos por la cantidad requerida (cuello de botella).
- * Los componentes con vida útil `'immediate'` siempre tienen `0` de stock físico en mostrador.
+ * Calcula el stock comercial disponible para un producto (simple, combo o stock directo):
+ * - Si tiene componentes de inventario: evalúa el inventario físico utilizable (no vencido ni descartado)
+ *   de sus componentes divididos por la cantidad requerida (cuello de botella).
+ *   Los componentes con vida útil `'immediate'` siempre tienen `0` de stock físico en mostrador.
+ * - Si no tiene componentes y usa stock directo: devuelve `directStock` (>= 0).
  */
 export function getProductAvailableStock(
 	product: SalesProductWithItems | null | undefined,
 	now: Date = new Date()
 ): number {
-	if (!product || !product.components || product.components.length === 0) return 0;
+	if (!product) return 0;
+	if (!product.components || product.components.length === 0) {
+		if (hasDirectStockTracking(product)) {
+			return Math.max(0, Number(product.directStock!.toFixed(4)));
+		}
+		return 0;
+	}
 	let minQty = Infinity;
 	let validComponents = 0;
 	for (const comp of product.components) {
@@ -276,6 +299,8 @@ export interface CreateSalesProductInput {
 	description?: string | null;
 	isActive?: boolean;
 	isShortcut?: boolean;
+	directStock?: number | null;
+	directCost?: number | null;
 	pricingTiers?: PriceTier[];
 	components: SalesProductComponentInput[];
 }
@@ -286,6 +311,8 @@ export interface UpdateSalesProductInput {
 	description?: string | null;
 	isActive?: boolean;
 	isShortcut?: boolean;
+	directStock?: number | null;
+	directCost?: number | null;
 	pricingTiers?: PriceTier[];
 	components?: SalesProductComponentInput[];
 }

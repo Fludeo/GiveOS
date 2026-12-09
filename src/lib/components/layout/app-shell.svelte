@@ -38,6 +38,7 @@
 	import Flame from '@lucide/svelte/icons/flame';
 	import DollarSign from '@lucide/svelte/icons/dollar-sign';
 	import Boxes from '@lucide/svelte/icons/boxes';
+	import Bot from '@lucide/svelte/icons/bot';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { toast } from '#lib/components/ui/toast';
 	import { draftOrderStore } from '#lib/features/orders/ui/draft-order.svelte';
@@ -204,6 +205,8 @@
 	$effect(() => {
 		if (currentSection === 'orders' || currentSection === 'products') {
 			openGroupId = 'orders';
+		} else if (currentSection === 'messages') {
+			openGroupId = 'messages';
 		} else if (currentSection === 'inventory' || currentSection === 'recipes') {
 			openGroupId = 'inventory';
 		}
@@ -252,7 +255,22 @@
 			label: 'Mensajes',
 			mobileLabel: 'Mensajes',
 			href: '/messages',
-			icon: MessageSquare
+			icon: MessageSquare,
+			isActive: currentSection === 'messages',
+			subItems: [
+				{
+					label: 'Chats',
+					href: '/messages',
+					icon: MessageSquare,
+					active: page.url.pathname === '/messages'
+				},
+				{
+					label: 'Agentes',
+					href: '/messages/agents',
+					icon: Bot,
+					active: page.url.pathname.startsWith('/messages/agents')
+				}
+			]
 		},
 		{
 			id: 'inventory' as const,
@@ -323,6 +341,13 @@
 			mobileLabel: 'Productos',
 			href: '/products',
 			icon: Tag
+		},
+		{
+			id: 'agents' as const,
+			label: 'Agentes y Flujos',
+			mobileLabel: 'Agentes',
+			href: '/messages/agents',
+			icon: Bot
 		},
 		navItems[3], // Inventario y Recetas
 		navItems[4], // Asistente & MCP

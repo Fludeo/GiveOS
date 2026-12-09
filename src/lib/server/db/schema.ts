@@ -19,6 +19,10 @@ import type {
 	StockLossReason,
 	StockLossSource
 } from '#lib/features/items/domain/stock-loss.entity';
+import type {
+	AgentFlowState,
+	ChatAgentFlowState
+} from '#lib/features/ai/domain/agent-flow.entity';
 
 // ==========================================
 // Better Auth Schema (PostgreSQL)
@@ -217,6 +221,8 @@ export const salesProducts = pgTable(
 		description: text('description'),
 		isActive: boolean('is_active').notNull().default(true),
 		isShortcut: boolean('is_shortcut').notNull().default(false),
+		directStock: doublePrecision('direct_stock'),
+		directCost: doublePrecision('direct_cost'),
 		pricingTiers: text('pricing_tiers'),
 		createdAt: timestamp('created_at', { mode: 'date' })
 			.notNull()
@@ -348,6 +354,7 @@ export const chatSessions = pgTable(
 		unreadCount: integer('unread_count').notNull().default(0),
 		botPaused: boolean('bot_paused').notNull().default(false),
 		botPausedAt: timestamp('bot_paused_at', { mode: 'date' }),
+		agentFlowState: jsonb('agent_flow_state').$type<ChatAgentFlowState | null>(),
 		createdAt: timestamp('created_at', { mode: 'date' })
 			.notNull()
 			.$defaultFn(() => new Date()),
@@ -409,6 +416,9 @@ export const drafts = pgTable(
 			.notNull()
 			.references(() => businesses.id, { onDelete: 'cascade' }),
 		sessionId: text('session_id'),
+		chatSessionId: text('chat_session_id').references(() => chatSessions.id, {
+			onDelete: 'set null'
+		}),
 		title: text('title').notNull().default('Borrador activo'),
 		status: text('status').$type<DraftStatus>().notNull().default('active'),
 		payload: jsonb('payload')
@@ -424,7 +434,8 @@ export const drafts = pgTable(
 	},
 	(table) => [
 		index('drafts_business_idx').on(table.businessId),
-		index('drafts_business_status_idx').on(table.businessId, table.status)
+		index('drafts_business_status_idx').on(table.businessId, table.status),
+		index('drafts_chat_session_idx').on(table.chatSessionId)
 	]
 );
 
@@ -511,4 +522,36 @@ export const stockLosses = pgTable(
 			.on(table.idempotencyKey)
 			.where(sql`${table.idempotencyKey} IS NOT NULL`)
 	]
+);
+
+// ==========================================
+// Domain Schema: Customizable Agent Flows
+// ==========================================
+
+export const agentFlows = pgTable(
+	'agent_flows',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => uuidv7()),
+		businessId: text('business_id')
+			.notNull()
+			.references(() => businesses.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		description: text('description'),
+		isDefault: boolean('is_default').notNull().default(false),
+		isActive: boolean('is_active').notNull().default(true),
+		initialStateId: text('initial_state_id').notNull(),
+		states: jsonb('states').$type<AgentFlowState[]>().notNull().default([]),
+		publishedInitialStateId: text('published_initial_state_id'),
+		publishedStates: jsonb('published_states').$type<AgentFlowState[] | null>(),
+		publishedAt: timestamp('published_at', { mode: 'date' }),
+		createdAt: timestamp('created_at', { mode: 'date' })
+			.notNull()
+			.$defaultFn(() => new Date()),
+		updatedAt: timestamp('updated_at', { mode: 'date' })
+			.notNull()
+			.$defaultFn(() => new Date())
+	},
+	(table) => [index('agent_flows_business_idx').on(table.businessId)]
 );

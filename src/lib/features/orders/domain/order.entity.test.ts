@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from '#lib/features/items/domain/item.entity';
 import { getBusinessOpenStatus, createDefaultWeeklySchedule } from '#lib/features/businesses/domain/business.entity';
-import { getProductAvailableStock, type SalesProductWithItems } from './order.entity';
+import {
+	getProductAvailableStock,
+	hasDirectStockTracking,
+	hasProductStockTracking,
+	type SalesProductWithItems
+} from './order.entity';
 
 function makeItem(overrides: Partial<Item> & Pick<Item, 'id' | 'name' | 'type'>): Item {
 	return {
@@ -137,5 +142,45 @@ describe('getBusinessOpenStatus timezone awareness', () => {
 		const utcStatus = getBusinessOpenStatus(scheduleJson, mondayEveningUtc, 'UTC');
 		expect(utcStatus.todayKey).toBe('mon');
 		expect(utcStatus.isOpen).toBe(false);
+	});
+});
+
+describe('directStock single-source-of-truth helpers', () => {
+	it('tracks directStock when product has no inventory components', () => {
+		const product = makeProduct([]);
+		product.directStock = 5;
+
+		expect(hasDirectStockTracking(product)).toBe(true);
+		expect(hasProductStockTracking(product)).toBe(true);
+		expect(getProductAvailableStock(product)).toBe(5);
+
+		product.directStock = 0;
+		expect(hasDirectStockTracking(product)).toBe(true);
+		expect(hasProductStockTracking(product)).toBe(true);
+		expect(getProductAvailableStock(product)).toBe(0);
+	});
+
+	it('prioritizes inventory components over directStock when components exist', () => {
+		const item = makeItem({
+			id: 'inv-1',
+			name: 'Caja Bombones',
+			type: 'prepared',
+			currentStock: 3
+		});
+		const product = makeProduct([{ item, quantity: 1 }]);
+		product.directStock = 99;
+
+		expect(hasDirectStockTracking(product)).toBe(false);
+		expect(hasProductStockTracking(product)).toBe(true);
+		expect(getProductAvailableStock(product)).toBe(3);
+	});
+
+	it('returns false and 0 when product has neither components nor directStock', () => {
+		const product = makeProduct([]);
+		product.directStock = null;
+
+		expect(hasDirectStockTracking(product)).toBe(false);
+		expect(hasProductStockTracking(product)).toBe(false);
+		expect(getProductAvailableStock(product)).toBe(0);
 	});
 });

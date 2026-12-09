@@ -1,0 +1,298 @@
+export const AGENT_FLOW_TOOLS = [
+	'get_catalog',
+	'get_business_info',
+	'get_customer_orders',
+	'upsert_order_draft',
+	'finalize_order_draft',
+	'request_human_attention'
+] as const;
+
+export type AgentFlowToolId = (typeof AGENT_FLOW_TOOLS)[number];
+
+export const AGENT_FLOW_TOOL_LABELS: Record<AgentFlowToolId, string> = {
+	get_catalog: 'Consultar catálogo',
+	get_business_info: 'Info y horarios del negocio',
+	get_customer_orders: 'Consultar pedidos del cliente',
+	upsert_order_draft: 'Armar borrador de pedido',
+	finalize_order_draft: 'Confirmar comprobante / crear orden',
+	request_human_attention: 'Derivar a atención humana'
+};
+
+export interface AgentFlowTransition {
+	id: string;
+	when: string;
+	targetType: 'state' | 'flow';
+	targetId: string;
+	groupId?: string;
+	position?: { x: number; y: number };
+}
+
+export type AgentFlowCatalogMode = 'all' | 'selected' | 'none';
+
+export interface AgentFlowState {
+	id: string;
+	name: string;
+	objective: string;
+	enabled: boolean;
+	catalogMode: AgentFlowCatalogMode;
+	allowedProductIds: string[];
+	allowedTools: AgentFlowToolId[];
+	transitions: AgentFlowTransition[];
+	position?: { x: number; y: number };
+}
+
+export interface AgentFlow {
+	id: string;
+	businessId: string;
+	name: string;
+	description: string | null;
+	isDefault: boolean;
+	isActive: boolean;
+	initialStateId: string;
+	states: AgentFlowState[];
+	publishedInitialStateId?: string | null;
+	publishedStates?: AgentFlowState[] | null;
+	publishedAt?: Date | null;
+	createdAt: Date;
+	updatedAt: Date;
+}
+
+/**
+ * Devuelve la vista publicada en producción de un flujo.
+ * Si el flujo aún no fue publicado explícitamente (`publishedStates == null`),
+ * usa `states` como fallback seguro para compatibilidad hacia atrás.
+ */
+export function getPublishedFlowView(flow: AgentFlow): AgentFlow {
+	if (!flow.publishedStates || flow.publishedStates.length === 0) {
+		return flow;
+	}
+	return {
+		...flow,
+		initialStateId: flow.publishedInitialStateId || flow.initialStateId,
+		states: flow.publishedStates
+	};
+}
+
+/**
+ * Indica si el borrador (`states` / `initialStateId`) difiere de la versión publicada en vivo.
+ */
+export function hasUnpublishedFlowChanges(flow: AgentFlow): boolean {
+	if (!flow.publishedStates || flow.publishedStates.length === 0) {
+		return false;
+	}
+	if ((flow.publishedInitialStateId || flow.initialStateId) !== flow.initialStateId) {
+		return true;
+	}
+	return JSON.stringify(flow.states) !== JSON.stringify(flow.publishedStates);
+}
+
+export interface ChatAgentFlowState {
+	activeFlowId: string;
+	currentStateId: string;
+	variables: Record<string, string>;
+	updatedAt: string;
+}
+
+export const DEFAULT_FLOW_STATE_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function createDefaultSalesFlowTemplate(): {
+	name: string;
+	description: string;
+	initialStateId: string;
+	states: AgentFlowState[];
+} {
+	return {
+		name: 'Flujo de Ventas',
+		description: 'Flujo guiado desde la consulta inicial hasta la confirmación y seña del pedido.',
+		initialStateId: 'welcome',
+		states: [
+			{
+				id: 'welcome',
+				name: '1. Bienvenida y Clasificación',
+				objective:
+					'Saludar con calidez, entender qué busca el cliente (producto estándar, pedido personalizado o consulta de horario/estado) y orientarlo sin abrumar.',
+				enabled: true,
+				catalogMode: 'all',
+				allowedProductIds: [],
+				allowedTools: ['get_catalog', 'get_business_info', 'get_customer_orders'],
+				position: { x: 80, y: 40 },
+				transitions: [
+					{
+						id: 'tr_welcome_to_collect',
+						when: 'Cuando el cliente muestra intención de comprar o pedir productos concretos.',
+						targetType: 'state',
+						targetId: 'collect_order'
+					}
+				]
+			},
+			{
+				id: 'collect_order',
+				name: '2. Armado del Pedido',
+				objective:
+					'Confirmar productos exactos, cantidades, fecha/hora de entrega o retiro y nombre del cliente usando upsert_order_draft. Verificar que no falte ningún dato obligatorio.',
+				enabled: true,
+				catalogMode: 'all',
+				allowedProductIds: [],
+				allowedTools: ['get_catalog', 'get_business_info', 'upsert_order_draft'],
+				position: { x: 80, y: 400 },
+				transitions: [
+					{
+						id: 'tr_collect_to_payment',
+						when: 'Cuando el borrador ya tiene productos, fecha de entrega y nombre del cliente completos.',
+						targetType: 'state',
+						targetId: 'payment_confirmation'
+					}
+				]
+			},
+			{
+				id: 'payment_confirmation',
+				name: '3. Seña y Confirmación',
+				objective:
+					'Mostrar el resumen final del pedido, informar el total y los datos de pago/seña del negocio, y pedir al cliente que envíe el comprobante para confirmar la orden.',
+				enabled: true,
+				catalogMode: 'none',
+				allowedProductIds: [],
+				allowedTools: [
+					'get_business_info',
+					'get_customer_orders',
+					'finalize_order_draft',
+					'request_human_attention'
+				],
+				position: { x: 80, y: 760 },
+				transitions: [
+					{
+						id: 'tr_payment_back_to_collect',
+						when: 'Si el cliente quiere agregar, quitar o modificar productos, cantidades o fecha antes de pagar.',
+						targetType: 'state',
+						targetId: 'collect_order'
+					}
+				]
+			}
+		]
+	};
+}
+
+export interface ResolvedFlowTurn {
+	flow: AgentFlow;
+	state: AgentFlowState;
+	variables: Record<string, string>;
+	wasReset: boolean;
+}
+
+export function resolveActiveStateForTurn(
+	flows: AgentFlow[],
+	currentSessionState: ChatAgentFlowState | null | undefined,
+	nowMs: number = Date.now(),
+	ttlMs: number = DEFAULT_FLOW_STATE_TTL_MS
+): ResolvedFlowTurn | null {
+	const activeFlows = flows.filter((f) => f.isActive && f.states.some((s) => s.enabled));
+	if (activeFlows.length === 0) return null;
+
+	const defaultFlow = activeFlows.find((f) => f.isDefault) ?? activeFlows[0];
+
+	const pickInitialState = (flow: AgentFlow): AgentFlowState | null => {
+		const enabled = flow.states.filter((s) => s.enabled);
+		if (enabled.length === 0) return null;
+		return enabled.find((s) => s.id === flow.initialStateId) ?? enabled[0];
+	};
+
+	if (currentSessionState) {
+		const updatedMs = new Date(currentSessionState.updatedAt).getTime();
+		const isExpired = !Number.isFinite(updatedMs) || nowMs - updatedMs > ttlMs;
+
+		if (!isExpired) {
+			const matchedFlow = activeFlows.find((f) => f.id === currentSessionState.activeFlowId);
+			if (matchedFlow) {
+				const matchedState = matchedFlow.states.find(
+					(s) => s.id === currentSessionState.currentStateId && s.enabled
+				);
+				if (matchedState) {
+					return {
+						flow: matchedFlow,
+						state: matchedState,
+						variables: { ...(currentSessionState.variables ?? {}) },
+						wasReset: false
+					};
+				}
+			}
+		}
+	}
+
+	const initialState = pickInitialState(defaultFlow);
+	if (!initialState) return null;
+
+	return {
+		flow: defaultFlow,
+		state: initialState,
+		variables: {},
+		wasReset: true
+	};
+}
+
+export type TransitionValidationResult =
+	| {
+			valid: true;
+			nextFlow: AgentFlow;
+			nextState: AgentFlowState;
+	  }
+	| {
+			valid: false;
+			reason: string;
+	  };
+
+export function validateFlowTransition(
+	flows: AgentFlow[],
+	currentFlow: AgentFlow,
+	currentState: AgentFlowState,
+	targetType: 'state' | 'flow',
+	targetId: string
+): TransitionValidationResult {
+	const allowed = currentState.transitions.some(
+		(t) => t.targetType === targetType && t.targetId === targetId
+	);
+	if (!allowed) {
+		return {
+			valid: false,
+			reason: `La transición hacia (${targetType}:${targetId}) no está declarada en el estado "${currentState.name}".`
+		};
+	}
+
+	if (targetType === 'state') {
+		const nextState = currentFlow.states.find((s) => s.id === targetId && s.enabled);
+		if (!nextState) {
+			return {
+				valid: false,
+				reason: `El estado destino "${targetId}" no existe o está deshabilitado en "${currentFlow.name}".`
+			};
+		}
+		return {
+			valid: true,
+			nextFlow: currentFlow,
+			nextState
+		};
+	}
+
+	const nextFlow = flows.find((f) => f.id === targetId && f.isActive);
+	if (!nextFlow) {
+		return {
+			valid: false,
+			reason: `El flujo destino "${targetId}" no existe o está inactivo.`
+		};
+	}
+
+	const enabledStates = nextFlow.states.filter((s) => s.enabled);
+	const initialState =
+		enabledStates.find((s) => s.id === nextFlow.initialStateId) ?? enabledStates[0];
+	if (!initialState) {
+		return {
+			valid: false,
+			reason: `El flujo destino "${nextFlow.name}" no tiene estados habilitados.`
+		};
+	}
+
+	return {
+		valid: true,
+		nextFlow,
+		nextState: initialState
+	};
+}

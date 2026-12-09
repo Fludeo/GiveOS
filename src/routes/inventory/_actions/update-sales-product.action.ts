@@ -32,7 +32,9 @@ export async function updateSalesProductAction({ request, locals, url }: Request
 			salePrice: form.data.salePrice,
 			description: form.data.description?.trim() || null,
 			isActive: form.data.isActive,
-			isShortcut: form.data.isShortcut
+			isShortcut: form.data.isShortcut,
+			directStock: form.data.components.length > 0 ? null : (form.data.directStock ?? null),
+			directCost: form.data.components.length > 0 ? null : (form.data.directCost ?? null)
 		});
 		return message(form, `Producto de venta "${updated.name}" (${updated.code}) actualizado.`);
 	} catch (e) {

@@ -37,6 +37,8 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
 			salePrice: product.salePrice,
 			isActive: product.isActive,
 			isShortcut: product.isShortcut,
+			directStock: product.directStock ?? null,
+			directCost: product.directCost ?? null,
 			components: product.components.map((c) => ({
 				itemId: c.itemId,
 				quantity: c.quantity

@@ -51,6 +51,7 @@ export interface Draft {
 	id: string;
 	businessId: string;
 	sessionId?: string | null;
+	chatSessionId?: string | null;
 	title: string;
 	status: DraftStatus;
 	payload: DraftPayload;

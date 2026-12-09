@@ -61,6 +61,8 @@
 			$form.salePrice = 0;
 			$form.description = '';
 			$form.isShortcut = false;
+			$form.directStock = null;
+			$form.directCost = null;
 			$form.pricingTiers = [];
 		}
 	});
@@ -76,15 +78,39 @@
 			linkableItems.find((cand) => !$form.components.some((c) => c.itemId === cand.id)) ??
 			linkableItems[0];
 		$form.components = [...$form.components, { itemId: unused.id, quantity: 1 }];
+		$form.directStock = null;
+		$form.directCost = null;
 	}
 
 	function removeNewSalesComponentLine(index: number) {
 		$form.components = $form.components.filter((_, i) => i !== index);
 	}
 
-	const estimatedCost = $derived(
-		calculateComponentsRecipeCost($form.components, linkableItems, recipeSummaries)
+	const tracksDirectStock = $derived(
+		$form.components.length === 0 && $form.directStock !== null && $form.directStock !== undefined
 	);
+
+	function toggleDirectStock(enabled: boolean) {
+		$form.directStock = enabled ? 0 : null;
+	}
+
+	const estimatedCost = $derived(
+		$form.components.length > 0
+			? calculateComponentsRecipeCost($form.components, linkableItems, recipeSummaries)
+			: typeof $form.directCost === 'number' && Number.isFinite($form.directCost) && $form.directCost > 0
+				? $form.directCost
+				: 0
+	);
+
+	function handleDirectCostInput(rawValue: string) {
+		const trimmed = rawValue.trim();
+		if (!trimmed) {
+			$form.directCost = null;
+			return;
+		}
+		const parsed = Number(trimmed);
+		$form.directCost = Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+	}
 </script>
 
 {#if open}
@@ -257,26 +283,92 @@
 										</div>
 									{/if}
 								</div>
+
+								{#if $form.components.length > 0}
+									<div class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-200">
+										Stock gestionado automáticamente por <strong>Inventario</strong> según los ítems vinculados.
+									</div>
+								{:else}
+									<div class="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3.5">
+										<label class="flex items-start gap-2.5 cursor-pointer">
+											<input
+												type="checkbox"
+												checked={tracksDirectStock}
+												onchange={(e) => toggleDirectStock(e.currentTarget.checked)}
+												class="mt-0.5 size-4 rounded border-input text-primary focus:ring-primary"
+											/>
+											<div class="space-y-0.5">
+												<span class="block text-xs font-semibold text-foreground">
+													Controlar stock directo (disponibilidad inmediata)
+												</span>
+												<span class="block text-[11px] text-muted-foreground">
+													Ideal si no usas recetas. Sin marcar, el producto queda disponible siempre por encargo.
+												</span>
+											</div>
+										</label>
+
+										{#if tracksDirectStock}
+											<div class="flex items-center gap-2 pt-1">
+												<Label for="sp-direct-stock" class="text-xs text-muted-foreground shrink-0">
+													Stock actual:
+												</Label>
+												<Input
+													id="sp-direct-stock"
+													name="directStock"
+													type="number"
+													step="any"
+													min="0"
+													bind:value={$form.directStock}
+													class="h-9 w-28 text-right font-mono text-sm"
+													required
+												/>
+												<span class="text-xs text-muted-foreground">un</span>
+											</div>
+										{/if}
+									</div>
+								{/if}
 							</div>
 						{:else}
 							<!-- PASO 2: Precio y Atajos -->
 							<div class="space-y-4">
-								<div class="space-y-2">
-									<Label for="sp-step-price">Precio de Venta ($)</Label>
-									<Input
-										id="sp-step-price"
-										name="salePrice"
-										type="number"
-										step="any"
-										min="0"
-										bind:value={$form.salePrice}
-										class="h-11 font-mono text-xl font-bold"
-										placeholder="0.00"
-										required
-										autofocus
-									/>
-									{#if $errors.salePrice}
-										<p class="text-xs text-destructive">{$errors.salePrice}</p>
+								<div class="grid grid-cols-1 gap-4 {$form.components.length === 0 ? 'sm:grid-cols-2' : ''}">
+									<div class="space-y-2">
+										<Label for="sp-step-price">Precio de Venta ($)</Label>
+										<Input
+											id="sp-step-price"
+											name="salePrice"
+											type="number"
+											step="any"
+											min="0"
+											bind:value={$form.salePrice}
+											class="h-11 font-mono text-xl font-bold"
+											placeholder="0.00"
+											required
+											autofocus
+										/>
+										{#if $errors.salePrice}
+											<p class="text-xs text-destructive">{$errors.salePrice}</p>
+										{/if}
+									</div>
+
+									{#if $form.components.length === 0}
+										<div class="space-y-2">
+											<Label for="sp-step-cost">Precio de Costo ($)</Label>
+											<Input
+												id="sp-step-cost"
+												name="directCost"
+												type="number"
+												step="any"
+												min="0"
+												value={$form.directCost ?? ''}
+												oninput={(e) => handleDirectCostInput(e.currentTarget.value)}
+												class="h-11 font-mono text-base"
+												placeholder="Opcional"
+											/>
+											{#if $errors.directCost}
+												<p class="text-xs text-destructive">{$errors.directCost}</p>
+											{/if}
+										</div>
 									{/if}
 								</div>
 
@@ -328,6 +420,50 @@
 										<p class="text-xs text-destructive">{$errors.description}</p>
 									{/if}
 								</div>
+
+								{#if $form.components.length > 0}
+									<div class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-200">
+										Stock gestionado automáticamente por <strong>Inventario</strong> según los ítems vinculados.
+									</div>
+								{:else}
+									<div class="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3.5">
+										<label class="flex items-start gap-2.5 cursor-pointer">
+											<input
+												type="checkbox"
+												checked={tracksDirectStock}
+												onchange={(e) => toggleDirectStock(e.currentTarget.checked)}
+												class="mt-0.5 size-4 rounded border-input text-primary focus:ring-primary"
+											/>
+											<div class="space-y-0.5">
+												<span class="block text-xs font-semibold text-foreground">
+													Controlar stock directo (disponibilidad inmediata)
+												</span>
+												<span class="block text-[11px] text-muted-foreground">
+													Ideal si no usas recetas. Sin marcar, el producto queda disponible siempre por encargo.
+												</span>
+											</div>
+										</label>
+
+										{#if tracksDirectStock}
+											<div class="flex items-center gap-2 pt-1">
+												<Label for="sp-direct-stock" class="text-xs text-muted-foreground shrink-0">
+													Stock actual:
+												</Label>
+												<Input
+													id="sp-direct-stock"
+													name="directStock"
+													type="number"
+													step="any"
+													min="0"
+													bind:value={$form.directStock}
+													class="h-9 w-28 text-right font-mono text-sm"
+													required
+												/>
+												<span class="text-xs text-muted-foreground">un</span>
+											</div>
+										{/if}
+									</div>
+								{/if}
 							</div>
 						{/if}
 					</div>

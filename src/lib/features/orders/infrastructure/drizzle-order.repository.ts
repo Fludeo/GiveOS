@@ -79,6 +79,18 @@ export class DrizzleOrderRepository implements IOrderRepository {
 				description: input.description?.trim() || null,
 				isActive: input.isActive ?? true,
 				isShortcut: input.isShortcut ?? false,
+				directStock:
+					input.components.length > 0
+						? null
+						: typeof input.directStock === 'number' && Number.isFinite(input.directStock)
+							? Math.max(0, input.directStock)
+							: null,
+				directCost:
+					input.components.length > 0
+						? null
+						: typeof input.directCost === 'number' && Number.isFinite(input.directCost)
+							? Math.max(0, input.directCost)
+							: null,
 				pricingTiers: input.pricingTiers ? JSON.stringify(input.pricingTiers) : null
 			})
 			.returning();
@@ -109,21 +121,39 @@ export class DrizzleOrderRepository implements IOrderRepository {
 		}
 		if (input.isActive !== undefined) updateData.isActive = input.isActive;
 		if (input.isShortcut !== undefined) updateData.isShortcut = input.isShortcut;
+		if (input.directStock !== undefined) {
+			updateData.directStock =
+				typeof input.directStock === 'number' && Number.isFinite(input.directStock)
+					? Math.max(0, input.directStock)
+					: null;
+		}
+		if (input.directCost !== undefined) {
+			updateData.directCost =
+				typeof input.directCost === 'number' && Number.isFinite(input.directCost)
+					? Math.max(0, input.directCost)
+					: null;
+		}
 		if (input.pricingTiers !== undefined) {
 			updateData.pricingTiers = input.pricingTiers ? JSON.stringify(input.pricingTiers) : null;
 		}
 
-		const [updated] = await this.db
-			.update(schema.salesProducts)
-			.set(updateData)
-			.where(
-				and(eq(schema.salesProducts.id, id), eq(schema.salesProducts.businessId, businessId))
-			)
-			.returning();
+		let updated: SalesProduct | null = null;
+		if (Object.keys(updateData).length > 0) {
+			const [row] = await this.db
+				.update(schema.salesProducts)
+				.set(updateData)
+				.where(
+					and(eq(schema.salesProducts.id, id), eq(schema.salesProducts.businessId, businessId))
+				)
+				.returning();
+			updated = row ?? null;
+		} else {
+			updated = await this.findSalesProductById(id, businessId);
+		}
 
 		if (!updated) return null;
 
-		if (input.components && input.components.length > 0) {
+		if (input.components !== undefined) {
 			await this.db
 				.delete(schema.salesProductItems)
 				.where(eq(schema.salesProductItems.salesProductId, id));

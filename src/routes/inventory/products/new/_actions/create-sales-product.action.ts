@@ -29,7 +29,9 @@ export async function createSalesProductAction({ request, locals, url }: Request
 			salePrice: form.data.salePrice,
 			description: form.data.description?.trim() || null,
 			isActive: true,
-			isShortcut: form.data.isShortcut
+			isShortcut: form.data.isShortcut,
+			directStock: form.data.components.length > 0 ? null : (form.data.directStock ?? null),
+			directCost: form.data.components.length > 0 ? null : (form.data.directCost ?? null)
 		});
 
 		throw redirect(

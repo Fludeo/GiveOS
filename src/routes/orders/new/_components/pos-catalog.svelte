@@ -136,6 +136,12 @@
 											<Sparkles class="size-2.5" />
 											Al momento (hasta {avail.maxProducibleNow} u)
 										</span>
+									{:else if !hasProductStockTracking(prod)}
+										<span
+											class="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground"
+										>
+											Por encargo / Libre
+										</span>
 									{:else}
 										<span
 											class="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground"
@@ -216,6 +222,13 @@
 									>
 										<Sparkles class="size-2.5 shrink-0" />
 										<span>Al momento ({avail.maxProducibleNow} u)</span>
+									</span>
+								{:else if !hasProductStockTracking(prod)}
+									<span
+										class="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px] font-semibold text-muted-foreground shrink-0"
+										title="Disponible por encargo / sin control de stock"
+									>
+										Por encargo
 									</span>
 								{:else}
 									<span

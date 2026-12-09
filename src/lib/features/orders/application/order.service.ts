@@ -38,6 +38,7 @@ import {
 	generateNextOrderNumber,
 	generateNextSalesProductCode,
 	getProductAvailableStock,
+	hasDirectStockTracking,
 	hasProductStockTracking,
 	type ForecastHorizon,
 	type PriceTier,
@@ -107,6 +108,14 @@ export class OrderService {
 			});
 
 			const totalQty = components.reduce((acc, c) => acc + c.quantity, 0);
+
+			if (
+				components.length === 0 &&
+				typeof prod.directCost === 'number' &&
+				Number.isFinite(prod.directCost)
+			) {
+				estimatedRecipeCost = Math.max(0, prod.directCost);
+			}
 
 			let parsedTiers: PriceTier[] = [];
 			if (Array.isArray(prod.pricingTiers)) {
@@ -203,9 +212,25 @@ export class OrderService {
 			}
 		}
 
+		const normalizedDirectStock =
+			normalizedComponents.length > 0
+				? null
+				: typeof input.directStock === 'number' && Number.isFinite(input.directStock)
+					? Math.max(0, roundStockQty(input.directStock))
+					: null;
+
+		const normalizedDirectCost =
+			normalizedComponents.length > 0
+				? null
+				: typeof input.directCost === 'number' && Number.isFinite(input.directCost)
+					? Math.max(0, Number(input.directCost.toFixed(2)))
+					: null;
+
 		return this.orderRepo.createSalesProduct({
 			...input,
 			code: normalizedCode,
+			directStock: normalizedDirectStock,
+			directCost: normalizedDirectCost,
 			components: normalizedComponents,
 			pricingTiers: this.normalizePricingTiers(input.pricingTiers)
 		});
@@ -229,8 +254,35 @@ export class OrderService {
 			);
 		}
 
+		const effectiveComponentsCount =
+			normalizedComponents !== undefined
+				? normalizedComponents.length
+				: (await this.orderRepo.findSalesProductItemsByProductIds([id])).length;
+
+		let normalizedDirectStock: number | null | undefined = undefined;
+		if (effectiveComponentsCount > 0) {
+			normalizedDirectStock = null;
+		} else if (input.directStock !== undefined) {
+			normalizedDirectStock =
+				typeof input.directStock === 'number' && Number.isFinite(input.directStock)
+					? Math.max(0, roundStockQty(input.directStock))
+					: null;
+		}
+
+		let normalizedDirectCost: number | null | undefined = undefined;
+		if (effectiveComponentsCount > 0) {
+			normalizedDirectCost = null;
+		} else if (input.directCost !== undefined) {
+			normalizedDirectCost =
+				typeof input.directCost === 'number' && Number.isFinite(input.directCost)
+					? Math.max(0, Number(input.directCost.toFixed(2)))
+					: null;
+		}
+
 		const updated = await this.orderRepo.updateSalesProduct(id, businessId, {
 			...input,
+			...(normalizedDirectStock !== undefined ? { directStock: normalizedDirectStock } : {}),
+			...(normalizedDirectCost !== undefined ? { directCost: normalizedDirectCost } : {}),
 			components: normalizedComponents,
 			pricingTiers: input.pricingTiers !== undefined ? this.normalizePricingTiers(input.pricingTiers) : undefined
 		});
@@ -336,6 +388,7 @@ export class OrderService {
 		}
 
 		const rawConsumedMap = new Map<string, number>();
+		const workingDirectStock = new Map<string, number>();
 
 		const buildVirtualItemsById = (): Map<string, Item> => {
 			const map = new Map<string, Item>();
@@ -351,6 +404,21 @@ export class OrderService {
 
 		for (const { product, quantity } of lines) {
 			if (!hasProductStockTracking(product) || quantity <= 0) continue;
+
+			if (product.components.length === 0 && hasDirectStockTracking(product)) {
+				const availDirect = workingDirectStock.has(product.id)
+					? workingDirectStock.get(product.id)!
+					: Math.max(0, roundStockQty(product.directStock ?? 0));
+				if (quantity > availDirect + 1e-9) {
+					return {
+						canFulfill: false,
+						error: `Stock insuficiente para venta inmediata de "${product.name}". Disponible: ${availDirect} u, solicitado: ${quantity} u.`,
+						rawConsumedMap
+					};
+				}
+				workingDirectStock.set(product.id, roundStockQty(Math.max(0, availDirect - quantity)));
+				continue;
+			}
 
 			for (const comp of product.components) {
 				if (comp.quantity <= 0) continue;
@@ -639,6 +707,13 @@ export class OrderService {
 			line.salesProductId
 		]);
 		if (productComponents.length === 0) {
+			const prod = await this.orderRepo.findSalesProductById(line.salesProductId, businessId);
+			if (prod && typeof prod.directStock === 'number' && Number.isFinite(prod.directStock)) {
+				const nextStock = Math.max(0, roundStockQty(prod.directStock - line.quantity));
+				await this.orderRepo.updateSalesProduct(prod.id, businessId, {
+					directStock: nextStock
+				});
+			}
 			return { totalActualCost: 0, actualUnitCost: 0 };
 		}
 
@@ -1673,6 +1748,16 @@ export class OrderService {
 				}
 			} else if (wasConfirmed && (line.status === 'delivered' || line.status === 'ready')) {
 				const productComponents = componentsByProductId.get(line.salesProductId) ?? [];
+				if (productComponents.length === 0) {
+					const prod = await this.orderRepo.findSalesProductById(line.salesProductId, businessId);
+					if (prod && typeof prod.directStock === 'number' && Number.isFinite(prod.directStock)) {
+						const nextStock = roundStockQty(prod.directStock + line.quantity);
+						await this.orderRepo.updateSalesProduct(prod.id, businessId, {
+							directStock: nextStock
+						});
+					}
+					continue;
+				}
 				for (const comp of productComponents) {
 					const restoreQty = roundStockQty(line.quantity * comp.quantity);
 					if (restoreQty <= 0) continue;
@@ -2578,6 +2663,16 @@ export class OrderService {
 			if (!hasProductStockTracking(product)) {
 				availabilityMap[product.id] = {
 					shelfStock: 0,
+					maxProducibleNow: 0,
+					hasImmediateComponent: false,
+					atpWarningMaterials: []
+				};
+				continue;
+			}
+
+			if (hasDirectStockTracking(product)) {
+				availabilityMap[product.id] = {
+					shelfStock: getProductAvailableStock(product, now),
 					maxProducibleNow: 0,
 					hasImmediateComponent: false,
 					atpWarningMaterials: []

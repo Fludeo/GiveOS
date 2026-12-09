@@ -47,6 +47,21 @@ export class OllamaAiProvider implements AiProvider {
 		return this.executePromptToolChat(endpoint, request);
 	}
 
+	private buildOptions(
+		temperature?: number,
+		topP?: number,
+		maxOutputTokens?: number
+	): Record<string, any> {
+		const options: Record<string, any> = {
+			temperature: Math.max(0.2, temperature ?? 0.2),
+			repeat_penalty: 1.15,
+			num_ctx: 8192,
+			num_predict: Math.max(2048, maxOutputTokens ?? 2048)
+		};
+		if (typeof topP === 'number') options.top_p = topP;
+		return options;
+	}
+
 	private async executeStandardChat(
 		endpoint: string,
 		messages: AiMessage[],
@@ -54,9 +69,7 @@ export class OllamaAiProvider implements AiProvider {
 		topP?: number,
 		maxOutputTokens?: number
 	): Promise<AiChatResponse> {
-		const options: Record<string, any> = { temperature, num_ctx: 8192 };
-		if (typeof topP === 'number') options.top_p = topP;
-		if (typeof maxOutputTokens === 'number') options.num_predict = maxOutputTokens;
+		const options = this.buildOptions(temperature, topP, maxOutputTokens);
 
 		const res = await fetch(endpoint, {
 			method: 'POST',
@@ -68,6 +81,7 @@ export class OllamaAiProvider implements AiProvider {
 					content: m.role === 'tool' ? `[Resultado de herramienta]:\n${m.content}` : m.content
 				})),
 				stream: false,
+				think: false,
 				keep_alive: '60m',
 				options
 			})
@@ -119,15 +133,13 @@ export class OllamaAiProvider implements AiProvider {
 						}
 					})),
 					stream: false,
+					think: true,
 					keep_alive: '60m',
-					options: {
-						temperature: request.temperature ?? 0.1,
-						num_ctx: 8192,
-						...(typeof request.topP === 'number' ? { top_p: request.topP } : {}),
-						...(typeof request.maxOutputTokens === 'number'
-							? { num_predict: request.maxOutputTokens }
-							: {})
-					}
+					options: this.buildOptions(
+						request.temperature,
+						request.topP,
+						request.maxOutputTokens
+					)
 				})
 			});
 
@@ -207,8 +219,9 @@ export class OllamaAiProvider implements AiProvider {
 					content: m.content
 				})),
 				stream: false,
+				think: true,
 				keep_alive: '60m',
-				options: { temperature: request.temperature ?? 0.1, num_ctx: 4096 }
+				options: this.buildOptions(request.temperature, request.topP, request.maxOutputTokens)
 			})
 		});
 
@@ -219,19 +232,32 @@ export class OllamaAiProvider implements AiProvider {
 
 		const data = await res.json();
 		const rawContent: string = data.message?.content || '';
+		const inputTokens = Number(data.prompt_eval_count ?? 0);
+		const outputTokens = Number(data.eval_count ?? 0);
+		const usage =
+			inputTokens > 0 || outputTokens > 0
+				? {
+						inputTokens,
+						outputTokens,
+						cachedTokens: 0,
+						totalTokens: inputTokens + outputTokens
+					}
+				: undefined;
 
 		// Extraer llamada a función si el modelo devolvió un bloque JSON
 		const extracted = this.extractToolCallFromText(rawContent);
 		if (extracted) {
 			return {
 				content: extracted.cleanText,
-				toolCalls: [extracted.toolCall]
+				toolCalls: [extracted.toolCall],
+				usage
 			};
 		}
 
 		return {
 			content: rawContent,
-			toolCalls: []
+			toolCalls: [],
+			usage
 		};
 	}
 

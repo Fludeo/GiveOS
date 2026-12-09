@@ -48,7 +48,30 @@
 	if (!$form.pricingTiers) {
 		$form.pricingTiers = [];
 	}
+	if ($form.directStock === undefined) {
+		$form.directStock = null;
+	}
+	if ($form.directCost === undefined) {
+		$form.directCost = null;
+	}
 
+	function handleDirectCostInput(rawValue: string) {
+		const trimmed = rawValue.trim();
+		if (!trimmed) {
+			$form.directCost = null;
+			return;
+		}
+		const parsed = Number(trimmed);
+		$form.directCost = Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+	}
+
+	const tracksDirectStock = $derived(
+		$form.components.length === 0 && $form.directStock !== null && $form.directStock !== undefined
+	);
+
+	function toggleDirectStock(enabled: boolean) {
+		$form.directStock = enabled ? 0 : null;
+	}
 
 	function addComponentLine() {
 		const nextCandidate =
@@ -56,6 +79,8 @@
 			linkableItems[0];
 		if (!nextCandidate) return;
 		$form.components = [...$form.components, { itemId: nextCandidate.id, quantity: 1 }];
+		$form.directStock = null;
+		$form.directCost = null;
 	}
 
 	function removeComponentLine(index: number) {
@@ -77,8 +102,15 @@
 		$form.pricingTiers = $form.pricingTiers.filter((_, idx) => idx !== index);
 	}
 
-	// Costo estimado total de las recetas de los componentes
+	// Costo estimado total de las recetas de los componentes (o costo directo si no hay componentes)
 	const estimatedRecipeCost = $derived.by(() => {
+		if ($form.components.length === 0) {
+			return typeof $form.directCost === 'number' &&
+				Number.isFinite($form.directCost) &&
+				$form.directCost > 0
+				? $form.directCost
+				: 0;
+		}
 		let sum = 0;
 		for (const comp of $form.components) {
 			const item = data.items.find((i) => i.id === comp.itemId);
@@ -122,26 +154,12 @@
 		</Button>
 	{/snippet}
 
-	{#if linkableItems.length === 0}
-		<div class="rounded-2xl border border-dashed border-border bg-card p-12 text-center">
-			<AlertTriangle class="mx-auto size-12 text-amber-500" />
-			<h3 class="mt-4 text-lg font-bold text-foreground">
-				No hay ítems en el Inventario
-			</h3>
-			<p class="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-				Para crear un producto comercial necesitas al menos un ítem registrado en el inventario (materia prima, sub-ensamble o producto final).
-			</p>
-			<Button href="/inventory" class="mt-6">
-				Ir a Inventario de Ítems →
-			</Button>
-		</div>
-	{:else}
-		<form
-			action="?/createSalesProduct"
-			method="POST"
-			use:enhance
-			class="mx-auto max-w-4xl space-y-8 pb-12"
-		>
+	<form
+		action="?/createSalesProduct"
+		method="POST"
+		use:enhance
+		class="mx-auto max-w-4xl space-y-8 pb-12"
+	>
 			{#if $message || (actionForm && typeof actionForm === 'object' && 'error' in actionForm ? (actionForm as any).error : null)}
 				<div class="flex items-center gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-destructive">
 					<AlertTriangle class="size-5 shrink-0" />
@@ -225,20 +243,73 @@
 				<div class="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
 					<div>
 						<h3 class="text-base font-bold text-foreground">
-							2. Componentes que Descuenta ({$form.components.length})
+							2. Stock y Componentes ({$form.components.length})
 						</h3>
+						<p class="text-xs text-muted-foreground">
+							Vincula ítems de inventario o define stock directo opcional.
+						</p>
 					</div>
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						onclick={addComponentLine}
-						class="gap-1.5 text-xs"
-					>
-						<Plus class="size-3.5" />
-						<span>Agregar ítem (Combo)</span>
-					</Button>
+					{#if linkableItems.length > 0}
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onclick={addComponentLine}
+							class="gap-1.5 text-xs"
+						>
+							<Plus class="size-3.5" />
+							<span>Agregar ítem (Combo)</span>
+						</Button>
+					{:else}
+						<Button variant="outline" size="sm" href="/inventory?tab=stock" class="text-xs">
+							+ Crear ítem en Inventario
+						</Button>
+					{/if}
 				</div>
+
+				{#if $form.components.length > 0}
+					<div class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-800 dark:text-emerald-200">
+						Stock gestionado automáticamente por <strong>Inventario</strong> según los ítems vinculados.
+					</div>
+				{:else}
+					<div class="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
+						<label class="flex items-start gap-3 cursor-pointer">
+							<input
+								type="checkbox"
+								checked={tracksDirectStock}
+								onchange={(e) => toggleDirectStock(e.currentTarget.checked)}
+								class="mt-0.5 size-4 rounded border-input text-primary focus:ring-primary"
+							/>
+							<div class="space-y-0.5">
+								<span class="block text-xs font-bold text-foreground">
+									Controlar stock directo (disponibilidad inmediata)
+								</span>
+								<span class="block text-xs text-muted-foreground">
+									Si no vinculas ítems de inventario, puedes llevar stock directo aquí o dejarlo desmarcado para venta por encargo.
+								</span>
+							</div>
+						</label>
+
+						{#if tracksDirectStock}
+							<div class="flex items-center gap-2 pt-1">
+								<Label for="page-new-direct-stock" class="text-xs text-muted-foreground">
+									Stock actual:
+								</Label>
+								<Input
+									id="page-new-direct-stock"
+									name="directStock"
+									type="number"
+									step="any"
+									min="0"
+									bind:value={$form.directStock}
+									class="h-9 w-28 text-right font-mono text-sm"
+									required
+								/>
+								<span class="text-xs text-muted-foreground">un</span>
+							</div>
+						{/if}
+					</div>
+				{/if}
 
 				{#if $errors.components?._errors}
 					<p class="text-xs text-destructive font-medium">{$errors.components._errors[0]}</p>
@@ -319,7 +390,7 @@
 				</div>
 
 				<div class="grid grid-cols-1 gap-6 sm:grid-cols-12 items-center">
-					<div class="space-y-2 sm:col-span-5">
+					<div class="space-y-2 {$form.components.length === 0 ? 'sm:col-span-3' : 'sm:col-span-5'}">
 						<Label for="f-price" class="text-sm font-bold">Precio de Venta Unitario ($)</Label>
 						<Input
 							id="f-price"
@@ -335,7 +406,25 @@
 						{#if $errors.salePrice}<p class="text-xs text-destructive">{$errors.salePrice}</p>{/if}
 					</div>
 
-					<div class="rounded-xl border border-border bg-muted/20 p-4 sm:col-span-7 space-y-2">
+					{#if $form.components.length === 0}
+						<div class="space-y-2 sm:col-span-3">
+							<Label for="f-direct-cost" class="text-sm font-bold">Precio de Costo Unitario ($)</Label>
+							<Input
+								id="f-direct-cost"
+								name="directCost"
+								type="number"
+								step="any"
+								min="0"
+								value={$form.directCost ?? ''}
+								oninput={(e) => handleDirectCostInput(e.currentTarget.value)}
+								class="h-12 font-mono text-base"
+								placeholder="Opcional"
+							/>
+							{#if $errors.directCost}<p class="text-xs text-destructive">{$errors.directCost}</p>{/if}
+						</div>
+					{/if}
+
+					<div class="rounded-xl border border-border bg-muted/20 p-4 {$form.components.length === 0 ? 'sm:col-span-6' : 'sm:col-span-7'} space-y-2">
 						<div class="flex items-center justify-between text-xs">
 							<span class="text-muted-foreground">Costo de Producción según Receta:</span>
 							<span class="font-mono font-bold text-foreground">
@@ -511,5 +600,4 @@
 				</Button>
 			</div>
 		</form>
-	{/if}
 </AppShell>

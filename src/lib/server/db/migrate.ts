@@ -141,6 +141,27 @@ export async function runMigrations() {
 						CREATE INDEX IF NOT EXISTS "stock_losses_business_item_idx" ON "stock_losses" ("business_id", "item_id");
 						CREATE INDEX IF NOT EXISTS "stock_losses_business_reason_idx" ON "stock_losses" ("business_id", "reason");
 						CREATE UNIQUE INDEX IF NOT EXISTS "stock_losses_idempotency_key_unique" ON "stock_losses" ("idempotency_key") WHERE "idempotency_key" IS NOT NULL;
+						CREATE TABLE IF NOT EXISTS "agent_flows" (
+							"id" text PRIMARY KEY NOT NULL,
+							"business_id" text NOT NULL REFERENCES "businesses"("id") ON DELETE CASCADE,
+							"name" text NOT NULL,
+							"description" text,
+							"is_default" boolean DEFAULT false NOT NULL,
+							"is_active" boolean DEFAULT true NOT NULL,
+							"initial_state_id" text NOT NULL,
+							"states" jsonb DEFAULT '[]'::jsonb NOT NULL,
+							"created_at" timestamp DEFAULT now() NOT NULL,
+							"updated_at" timestamp DEFAULT now() NOT NULL
+						);
+						CREATE INDEX IF NOT EXISTS "agent_flows_business_idx" ON "agent_flows" ("business_id");
+						ALTER TABLE "chat_sessions" ADD COLUMN IF NOT EXISTS "agent_flow_state" jsonb;
+						ALTER TABLE "drafts" ADD COLUMN IF NOT EXISTS "chat_session_id" text REFERENCES "chat_sessions"("id") ON DELETE SET NULL;
+						CREATE INDEX IF NOT EXISTS "drafts_chat_session_idx" ON "drafts" ("chat_session_id");
+						ALTER TABLE "sales_products" ADD COLUMN IF NOT EXISTS "direct_stock" double precision;
+						ALTER TABLE "sales_products" ADD COLUMN IF NOT EXISTS "direct_cost" double precision;
+						ALTER TABLE "agent_flows" ADD COLUMN IF NOT EXISTS "published_initial_state_id" text;
+						ALTER TABLE "agent_flows" ADD COLUMN IF NOT EXISTS "published_states" jsonb;
+						ALTER TABLE "agent_flows" ADD COLUMN IF NOT EXISTS "published_at" timestamp;
 					`)
 					.catch(() => {});
 			}
@@ -230,6 +251,47 @@ export async function runMigrations() {
 				`.catch(() => {});
 				await migrationClient`
 					CREATE UNIQUE INDEX IF NOT EXISTS "stock_losses_idempotency_key_unique" ON "stock_losses" ("idempotency_key") WHERE "idempotency_key" IS NOT NULL;
+				`.catch(() => {});
+				await migrationClient`
+					CREATE TABLE IF NOT EXISTS "agent_flows" (
+						"id" text PRIMARY KEY NOT NULL,
+						"business_id" text NOT NULL REFERENCES "businesses"("id") ON DELETE CASCADE,
+						"name" text NOT NULL,
+						"description" text,
+						"is_default" boolean DEFAULT false NOT NULL,
+						"is_active" boolean DEFAULT true NOT NULL,
+						"initial_state_id" text NOT NULL,
+						"states" jsonb DEFAULT '[]'::jsonb NOT NULL,
+						"created_at" timestamp DEFAULT now() NOT NULL,
+						"updated_at" timestamp DEFAULT now() NOT NULL
+					);
+				`.catch(() => {});
+				await migrationClient`
+					CREATE INDEX IF NOT EXISTS "agent_flows_business_idx" ON "agent_flows" ("business_id");
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "chat_sessions" ADD COLUMN IF NOT EXISTS "agent_flow_state" jsonb;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "drafts" ADD COLUMN IF NOT EXISTS "chat_session_id" text REFERENCES "chat_sessions"("id") ON DELETE SET NULL;
+				`.catch(() => {});
+				await migrationClient`
+					CREATE INDEX IF NOT EXISTS "drafts_chat_session_idx" ON "drafts" ("chat_session_id");
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "sales_products" ADD COLUMN IF NOT EXISTS "direct_stock" double precision;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "sales_products" ADD COLUMN IF NOT EXISTS "direct_cost" double precision;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "agent_flows" ADD COLUMN IF NOT EXISTS "published_initial_state_id" text;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "agent_flows" ADD COLUMN IF NOT EXISTS "published_states" jsonb;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "agent_flows" ADD COLUMN IF NOT EXISTS "published_at" timestamp;
 				`.catch(() => {});
 				const db = drizzlePostgres(migrationClient);
 

@@ -1,7 +1,11 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import type { Item } from '#lib/features/items/domain/item.entity';
-	import type { SalesProductWithItems } from '#lib/features/orders/domain/order.entity';
+	import {
+		getProductAvailableStock,
+		hasDirectStockTracking,
+		type SalesProductWithItems
+	} from '#lib/features/orders/domain/order.entity';
 	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
 	import TablePagination from '#lib/components/ui/pagination/table-pagination.svelte';
 	import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '#lib/components/ui/card';
@@ -197,18 +201,40 @@
 									{/if}
 								</div>
 
-								<!-- Componentes que descuenta -->
-								<div class="mt-3 flex flex-wrap gap-1.5">
-									{#each sp.components as comp (comp.id)}
-										{#if comp.item}
-											<span class="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-foreground">
-												<span class="font-mono text-muted-foreground">[{comp.item.code}]</span>
-												<span class="truncate max-w-[120px]">{comp.item.name}</span>
-												<span class="font-bold text-primary">×{comp.quantity}</span>
-											</span>
-										{/if}
-									{/each}
-								</div>
+								<!-- Componentes que descuenta o Stock directo -->
+								{#if sp.components.length > 0}
+									<div class="mt-3 flex flex-wrap gap-1.5">
+										{#each sp.components as comp (comp.id)}
+											{#if comp.item}
+												<span class="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-foreground">
+													<span class="font-mono text-muted-foreground">[{comp.item.code}]</span>
+													<span class="truncate max-w-[120px]">{comp.item.name}</span>
+													<span class="font-bold text-primary">×{comp.quantity}</span>
+												</span>
+											{/if}
+										{/each}
+										<span class="inline-flex items-center rounded-md bg-emerald-500/10 px-2 py-1 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+											Stock Inv: {formatQuantity(getProductAvailableStock(sp))} u
+										</span>
+									</div>
+								{:else if hasDirectStockTracking(sp)}
+									{@const directQty = getProductAvailableStock(sp)}
+									<div class="mt-3 flex flex-wrap gap-1.5">
+										<span
+											class="inline-flex items-center rounded-md px-2 py-1 font-mono text-[11px] font-semibold {directQty > 0
+												? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+												: 'bg-amber-500/15 text-amber-700 dark:text-amber-300'}"
+										>
+											{directQty > 0 ? `Stock: ${formatQuantity(directQty)} u` : 'Agotado (0 u)'}
+										</span>
+									</div>
+								{:else}
+									<div class="mt-3 flex flex-wrap gap-1.5">
+										<span class="inline-flex items-center rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-muted-foreground">
+											Por encargo
+										</span>
+									</div>
+								{/if}
 
 								<!-- Tarjeta de Precio y Margen -->
 								<div class="mt-3.5 grid grid-cols-2 gap-2 rounded-xl border border-border/60 bg-muted/20 p-2.5">
@@ -352,8 +378,19 @@
 														{/if}
 													{/each}
 												</div>
+											{:else if hasDirectStockTracking(sp)}
+												{@const directQty = getProductAvailableStock(sp)}
+												<span
+													class="inline-flex items-center rounded-md px-2 py-0.5 font-mono text-xs font-semibold {directQty > 0
+														? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+														: 'bg-amber-500/15 text-amber-700 dark:text-amber-300'}"
+												>
+													{directQty > 0 ? `Stock directo: ${formatQuantity(directQty)} u` : 'Agotado (0 u)'}
+												</span>
 											{:else}
-												<span class="text-xs text-destructive">Sin productos asociados</span>
+												<span class="inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+													Por encargo
+												</span>
 											{/if}
 										</td>
 
