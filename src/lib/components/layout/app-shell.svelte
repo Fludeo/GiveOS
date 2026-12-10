@@ -259,7 +259,7 @@
 		{
 			id: 'inventory' as const,
 			group: 'management' as const,
-			label: 'Inventario y Recetas',
+			label: 'Inventario',
 			mobileLabel: 'Inventario',
 			href: '/inventory',
 			icon: Package,
@@ -356,7 +356,7 @@
 		},
 		{
 			id: 'inventory' as const,
-			label: 'Inventario y Recetas',
+			label: 'Inventario',
 			mobileLabel: 'Inventario',
 			href: '/inventory',
 			icon: Package
@@ -397,39 +397,22 @@
 			? 'w-20'
 			: 'w-64 xl:w-72'}"
 	>
-		<!-- Logo, Nombre y Botón de Toggle -->
-		<div class="shrink-0 border-b border-border {isCollapsed ? 'p-3 text-center' : 'p-5'}">
-			<div class="flex items-center {isCollapsed ? 'flex-col gap-2' : 'justify-between gap-3'}">
-				<div class="flex items-center gap-3 min-w-0">
-					<div
-						class="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-secondary text-secondary-foreground shadow-xs"
-					>
-						<ScanFace class="size-7.5" />
-					</div>
-					{#if !isCollapsed}
-						<div class="min-w-0">
-							<p class="text-base font-bold tracking-tight text-foreground">GiveOS</p>
-							<p class="truncate text-xs text-muted-foreground">by Giveo • giveo.net</p>
-						</div>
-					{/if}
-				</div>
-
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					class="size-8 text-muted-foreground hover:text-foreground"
-					onclick={toggleSidebar}
-					title={isCollapsed ? 'Expandir barra lateral' : 'Comprimir barra lateral'}
+		<!-- Logo y Nombre -->
+		<div class="shrink-0 border-b border-border {isCollapsed ? 'px-2 py-4' : 'px-5 py-4'}">
+			<div class="flex items-center {isCollapsed ? 'justify-center' : 'gap-3'}">
+				<div
+					class="flex size-10 shrink-0 items-center justify-center text-muted-foreground"
+					title="GiveOS"
 				>
-					{#if isCollapsed}
-						<PanelLeftOpen class="size-4" />
-					{:else}
-						<PanelLeftClose class="size-4" />
-					{/if}
-				</Button>
+					<ScanFace class="size-7" />
+				</div>
+				{#if !isCollapsed}
+					<div class="min-w-0">
+						<p class="text-base font-bold tracking-tight text-foreground">GiveOS</p>
+						<p class="truncate text-xs text-muted-foreground">by Giveo • giveo.net</p>
+					</div>
+				{/if}
 			</div>
-
 		</div>
 
 		<!-- Menú de Navegación Principal -->
@@ -457,13 +440,16 @@
 							</span>
 						{/if}
 					</Button>
-					<Button
+					<a
 						href="/orders?tab=loop"
-						class="w-full justify-center gap-2 shadow-xs font-semibold cursor-pointer {isLoopRoute ? 'bg-tertiary text-tertiary-foreground hover:bg-tertiary/90' : 'bg-secondary text-secondary-foreground hover:bg-secondary/90'}"
+						title="Flujo Operativo"
+						class="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors {isLoopRoute
+							? 'bg-primary text-primary-foreground shadow-xs'
+							: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
 					>
-						<Repeat class="size-4" />
-						<span>Flujo Operativo</span>
-					</Button>
+						<Repeat class="size-4 shrink-0" />
+						<span class="truncate flex-1">Flujo Operativo</span>
+					</a>
 				{:else}
 					<div class="relative w-full">
 						<Button
@@ -483,14 +469,15 @@
 							</span>
 						{/if}
 					</div>
-					<Button
+					<a
 						href="/orders?tab=loop"
-						size="icon"
-						class="w-full h-10 justify-center shadow-xs cursor-pointer {isLoopRoute ? 'bg-tertiary text-tertiary-foreground hover:bg-tertiary/90' : 'bg-secondary text-secondary-foreground hover:bg-secondary/90'}"
 						title="Flujo Operativo"
+						class="flex items-center justify-center rounded-xl py-2.5 px-0 text-sm font-medium transition-colors {isLoopRoute
+							? 'bg-primary text-primary-foreground shadow-xs'
+							: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
 					>
-						<Repeat class="size-4" />
-					</Button>
+						<Repeat class="size-4 shrink-0" />
+					</a>
 				{/if}
 			</div>
 
@@ -632,8 +619,24 @@
 			{/if}
 		{/if}
 
-		<!-- Pie del Sidebar: Configuración, Usuario y Cerrar sesión -->
-		<div class="shrink-0 border-t border-border {isCollapsed ? 'p-2 space-y-2' : 'p-4 space-y-3'}">
+		<!-- Pie del Sidebar: Toggle, Configuración, Usuario y Cerrar sesión -->
+		<div class="shrink-0 border-t border-border {isCollapsed ? 'p-2 space-y-1.5' : 'p-4 space-y-2'}">
+			<button
+				type="button"
+				onclick={toggleSidebar}
+				title={isCollapsed ? 'Expandir barra lateral' : 'Comprimir barra lateral'}
+				class="flex w-full items-center gap-3 rounded-xl py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer {isCollapsed
+					? 'justify-center px-0'
+					: 'px-3.5'}"
+			>
+				{#if isCollapsed}
+					<PanelLeftOpen class="size-4 shrink-0" />
+				{:else}
+					<PanelLeftClose class="size-4 shrink-0" />
+					<span class="truncate flex-1 text-left">Comprimir</span>
+				{/if}
+			</button>
+
 			<a
 				href={settingsNavItem.href}
 				title={settingsNavItem.label}

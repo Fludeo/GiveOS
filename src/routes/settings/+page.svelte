@@ -282,7 +282,7 @@
 			>
 				<Blocks class="size-4 shrink-0" />
 				<span class="truncate sm:hidden">WhatsApp</span>
-				<span class="hidden sm:inline">WhatsApp & Bot IA</span>
+				<span class="hidden sm:inline">WhatsApp</span>
 			</button>
 		</div>
 
