@@ -189,6 +189,7 @@
 	const openStatus = $derived(getBusinessOpenStatus(activeBusiness.openingHours));
 	const parsedSchedule = $derived(parseWeeklySchedule(activeBusiness.openingHours));
 	const isNewOrderRoute = $derived(page.url.pathname.startsWith('/orders/new'));
+	const isAgentsRoute = $derived(page.url.pathname.startsWith('/messages/agents'));
 	const isLoopRoute = $derived(
 		page.url.pathname === '/orders' && page.url.searchParams.get('tab') === 'loop'
 	);
@@ -205,16 +206,26 @@
 	$effect(() => {
 		if (currentSection === 'orders' || currentSection === 'products') {
 			openGroupId = 'orders';
-		} else if (currentSection === 'messages') {
-			openGroupId = 'messages';
 		} else if (currentSection === 'inventory' || currentSection === 'recipes') {
 			openGroupId = 'inventory';
+		} else if (currentSection === 'assistant' || isAgentsRoute) {
+			openGroupId = 'ai';
 		}
 	});
 
 	const navItems = $derived([
 		{
+			id: 'messages' as const,
+			group: 'operations' as const,
+			label: 'Mensajes',
+			mobileLabel: 'Mensajes',
+			href: '/messages',
+			icon: MessageSquare,
+			isActive: currentSection === 'messages' && !isAgentsRoute
+		},
+		{
 			id: 'dashboard' as const,
+			group: 'management' as const,
 			label: 'Dashboard',
 			mobileLabel: 'Inicio',
 			href: '/dashboard',
@@ -222,6 +233,7 @@
 		},
 		{
 			id: 'orders' as const,
+			group: 'management' as const,
 			label: 'Ventas',
 			mobileLabel: 'Órdenes',
 			href: '/orders',
@@ -237,12 +249,6 @@
 						page.url.searchParams.get('tab') !== 'forecast'
 				},
 				{
-					label: 'Nueva Orden',
-					href: '/orders/new',
-					icon: ShoppingCart,
-					active: page.url.pathname.startsWith('/orders/new')
-				},
-				{
 					label: 'Productos',
 					href: '/products',
 					icon: Tag,
@@ -251,29 +257,8 @@
 			]
 		},
 		{
-			id: 'messages' as const,
-			label: 'Mensajes',
-			mobileLabel: 'Mensajes',
-			href: '/messages',
-			icon: MessageSquare,
-			isActive: currentSection === 'messages',
-			subItems: [
-				{
-					label: 'Chats',
-					href: '/messages',
-					icon: MessageSquare,
-					active: page.url.pathname === '/messages'
-				},
-				{
-					label: 'Agentes',
-					href: '/messages/agents',
-					icon: Bot,
-					active: page.url.pathname.startsWith('/messages/agents')
-				}
-			]
-		},
-		{
 			id: 'inventory' as const,
+			group: 'management' as const,
 			label: 'Inventario y Recetas',
 			mobileLabel: 'Inventario',
 			href: '/inventory',
@@ -318,23 +303,50 @@
 			]
 		},
 		{
-			id: 'assistant' as const,
-			label: 'Asistente & MCP',
-			mobileLabel: 'Asistente',
+			id: 'ai' as const,
+			group: 'automation' as const,
+			label: 'IA & Automatización',
+			mobileLabel: 'IA',
 			href: '/assistant',
-			icon: Sparkles
-		},
-		{
-			id: 'settings' as const,
-			label: 'Configuración',
-			mobileLabel: 'Ajustes',
-			href: '/settings',
-			icon: Settings
+			icon: Sparkles,
+			isActive: currentSection === 'assistant' || isAgentsRoute,
+			subItems: [
+				{
+					label: 'Agentes y Flujos',
+					href: '/messages/agents',
+					icon: Bot,
+					active: isAgentsRoute
+				},
+				{
+					label: 'Asistente & MCP',
+					href: '/assistant',
+					icon: Sparkles,
+					active: page.url.pathname.startsWith('/assistant')
+				}
+			]
 		}
 	]);
 
+	const settingsNavItem = {
+		id: 'settings' as const,
+		label: 'Configuración',
+		mobileLabel: 'Ajustes',
+		href: '/settings',
+		icon: Settings
+	};
+
+	const settingsActive = $derived(
+		currentSection === 'settings' || currentSection === 'integrations'
+	);
+
 	const mobileMoreItems = $derived([
-		navItems[0], // Dashboard / Inicio
+		{
+			id: 'dashboard' as const,
+			label: 'Dashboard',
+			mobileLabel: 'Inicio',
+			href: '/dashboard',
+			icon: LayoutDashboard
+		},
 		{
 			id: 'products' as const,
 			label: 'Catálogo de Productos',
@@ -343,15 +355,27 @@
 			icon: Tag
 		},
 		{
+			id: 'inventory' as const,
+			label: 'Inventario y Recetas',
+			mobileLabel: 'Inventario',
+			href: '/inventory',
+			icon: Package
+		},
+		{
 			id: 'agents' as const,
 			label: 'Agentes y Flujos',
 			mobileLabel: 'Agentes',
 			href: '/messages/agents',
 			icon: Bot
 		},
-		navItems[3], // Inventario y Recetas
-		navItems[4], // Asistente & MCP
-		navItems[5] // Configuración
+		{
+			id: 'assistant' as const,
+			label: 'Asistente & MCP',
+			mobileLabel: 'Asistente',
+			href: '/assistant',
+			icon: Sparkles
+		},
+		settingsNavItem
 	]);
 
 	const isMoreMenuSectionActive = $derived(
@@ -361,7 +385,8 @@
 			currentSection === 'assistant' ||
 			currentSection === 'settings' ||
 			currentSection === 'integrations' ||
-			currentSection === 'recipes'
+			currentSection === 'recipes' ||
+			isAgentsRoute
 	);
 </script>
 
@@ -469,18 +494,17 @@
 				{/if}
 			</div>
 
-			{#if !isCollapsed}
-				<p class="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-					Menú Principal
-				</p>
-			{/if}
-
-			{#each navItems as item (item.id)}
+			{#each navItems as item, idx (item.id)}
 				{@const Icon = item.icon}
+				{@const prevGroup = idx > 0 ? navItems[idx - 1].group : null}
+				{@const showGroupDivider = prevGroup !== null && prevGroup !== item.group}
 				{@const active = 'isActive' in item ? Boolean(item.isActive) : currentSection === item.id}
 				{@const hasSubItems = 'subItems' in item && Array.isArray(item.subItems) && item.subItems.length > 0}
 				{@const hasSubs = hasSubItems && !isCollapsed}
 				{@const isGroupOpen = openGroupId === item.id}
+				{#if showGroupDivider}
+					<div class="my-2 border-t border-border/70"></div>
+				{/if}
 				<div class="space-y-1">
 					<div class="flex items-center gap-1">
 						{#if isCollapsed && hasSubItems}
@@ -608,8 +632,23 @@
 			{/if}
 		{/if}
 
-		<!-- Pie del Sidebar: Usuario y Cerrar sesión -->
-		<div class="shrink-0 border-t border-border {isCollapsed ? 'p-2' : 'p-4'}">
+		<!-- Pie del Sidebar: Configuración, Usuario y Cerrar sesión -->
+		<div class="shrink-0 border-t border-border {isCollapsed ? 'p-2 space-y-2' : 'p-4 space-y-3'}">
+			<a
+				href={settingsNavItem.href}
+				title={settingsNavItem.label}
+				class="flex items-center gap-3 rounded-xl py-2.5 text-sm font-medium transition-colors {isCollapsed
+					? 'justify-center px-0'
+					: 'px-3.5'} {settingsActive
+					? 'bg-primary text-primary-foreground shadow-xs'
+					: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
+			>
+				<Settings class="size-4 shrink-0" />
+				{#if !isCollapsed}
+					<span class="truncate flex-1">{settingsNavItem.label}</span>
+				{/if}
+			</a>
+
 			{#if !isCollapsed}
 				<div class="flex items-center justify-between gap-3 rounded-xl bg-muted/30 p-3">
 					<div class="min-w-0">
@@ -690,7 +729,7 @@
 	<!-- Bottom Dock de Navegación Mobile (< lg): oculto cuando la vista activa usa su propia barra (Loop, POS, Chat) -->
 	{#if !shouldHideMobileDock}
 		{@const ordersActive = currentSection === 'orders' && !isNewOrderRoute && !isLoopRoute}
-		{@const messagesActive = currentSection === 'messages'}
+		{@const messagesActive = currentSection === 'messages' && !isAgentsRoute}
 		<nav
 			aria-label="Navegación principal móvil"
 			class="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_-4px_rgba(0,0,0,0.08)] lg:hidden"
@@ -886,7 +925,7 @@
 			<div class="space-y-1 p-3">
 				{#each mobileMoreItems as item (item.id)}
 					{@const Icon = item.icon}
-					{@const active = currentSection === item.id}
+					{@const active = item.id === 'agents' ? isAgentsRoute : currentSection === item.id}
 					<a
 						href={item.href}
 						onclick={() => (showMobileMoreMenu = false)}
