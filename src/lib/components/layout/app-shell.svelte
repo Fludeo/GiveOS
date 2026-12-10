@@ -39,10 +39,15 @@
 	import DollarSign from '@lucide/svelte/icons/dollar-sign';
 	import Boxes from '@lucide/svelte/icons/boxes';
 	import Bot from '@lucide/svelte/icons/bot';
+	import Bell from '@lucide/svelte/icons/bell';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { toast } from '#lib/components/ui/toast';
 	import { draftOrderStore } from '#lib/features/orders/ui/draft-order.svelte';
-	import { syncAppIconBadge } from '#lib/features/notifications/ui/push-notifications.svelte';
+	import {
+		pushStore,
+		syncAppIconBadge
+	} from '#lib/features/notifications/ui/push-notifications.svelte';
+	import PushSettingsCard from '#lib/features/notifications/ui/push-settings-card.svelte';
 
 	let {
 		user,
@@ -83,6 +88,7 @@
 
 	let showScheduleModal = $state(false);
 	let showSignOutModal = $state(false);
+	let showNotificationsModal = $state(false);
 	let showMobileMoreMenu = $state(false);
 	let isSigningOut = $state(false);
 	let isCollapsed = $state(false);
@@ -100,6 +106,10 @@
 	// Sincronizar el badge numérico del ícono de la PWA instalada cuando cambian las órdenes por confirmar
 	$effect(() => {
 		syncAppIconBadge(liveUnconfirmedCount);
+	});
+
+	$effect(() => {
+		void pushStore.init();
 	});
 
 	// Suscripción SSE global para alertas de atención humana (comprobantes / pedidos por confirmar) en CUALQUIER pestaña
@@ -397,21 +407,36 @@
 			? 'w-20'
 			: 'w-64 xl:w-72'}"
 	>
-		<!-- Logo y Nombre -->
-		<div class="shrink-0 border-b border-border {isCollapsed ? 'px-2 py-4' : 'px-5 py-4'}">
-			<div class="flex items-center {isCollapsed ? 'justify-center' : 'gap-3'}">
-				<div
-					class="flex size-10 shrink-0 items-center justify-center text-muted-foreground"
-					title="GiveOS"
-				>
-					<ScanFace class="size-7" />
-				</div>
-				{#if !isCollapsed}
-					<div class="min-w-0">
-						<p class="text-base font-bold tracking-tight text-foreground">GiveOS</p>
-						<p class="truncate text-xs text-muted-foreground">by Giveo • giveo.net</p>
+		<!-- Logo, Nombre y Notificaciones -->
+		<div class="shrink-0 border-b border-border {isCollapsed ? 'px-2 py-3.5' : 'px-5 py-4'}">
+			<div class="flex items-center {isCollapsed ? 'flex-col gap-2' : 'justify-between gap-2'}">
+				<div class="flex items-center gap-2.5 min-w-0">
+					<div
+						class="flex size-9 shrink-0 items-center justify-center text-muted-foreground"
+						title="GiveOS"
+					>
+						<ScanFace class="size-7" />
 					</div>
-				{/if}
+					{#if !isCollapsed}
+						<p class="truncate text-base font-bold tracking-tight text-foreground">GiveOS</p>
+					{/if}
+				</div>
+
+				<button
+					type="button"
+					onclick={() => (showNotificationsModal = true)}
+					title="Notificaciones"
+					aria-label="Configurar notificaciones"
+					class="relative flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+				>
+					<Bell class="size-4.5" />
+					{#if pushStore.subscribed}
+						<span
+							class="absolute top-1.5 right-1.5 size-2 rounded-full bg-emerald-500 ring-2 ring-background"
+							title="Notificaciones activas"
+						></span>
+					{/if}
+				</button>
 			</div>
 		</div>
 
@@ -425,9 +450,9 @@
 					<Button
 						href="/orders/new"
 						variant="tertiary"
-						class="relative w-full justify-center gap-2 shadow-xs font-semibold group cursor-pointer"
+						class="relative w-full justify-start gap-3 px-3.5 shadow-xs font-semibold group cursor-pointer"
 					>
-						<div class="flex items-center justify-center gap-2 truncate">
+						<div class="flex items-center gap-3 truncate">
 							<ShoppingCart class="size-4 shrink-0" />
 							<span>{draftOrderCount > 0 ? 'Continuar Orden' : 'Nueva Orden'}</span>
 						</div>
@@ -443,11 +468,15 @@
 					<a
 						href="/orders?tab=loop"
 						title="Flujo Operativo"
-						class="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors {isLoopRoute
-							? 'bg-primary text-primary-foreground shadow-xs'
-							: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
+						class="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm transition-colors {isLoopRoute
+							? 'bg-muted font-semibold text-foreground'
+							: 'font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
 					>
-						<Repeat class="size-4 shrink-0" />
+						<Repeat
+							class="size-4 shrink-0"
+							fill={isLoopRoute ? 'currentColor' : 'none'}
+							strokeWidth={isLoopRoute ? 2.4 : 2}
+						/>
 						<span class="truncate flex-1">Flujo Operativo</span>
 					</a>
 				{:else}
@@ -472,11 +501,15 @@
 					<a
 						href="/orders?tab=loop"
 						title="Flujo Operativo"
-						class="flex items-center justify-center rounded-xl py-2.5 px-0 text-sm font-medium transition-colors {isLoopRoute
-							? 'bg-primary text-primary-foreground shadow-xs'
-							: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
+						class="flex items-center justify-center rounded-xl py-2.5 px-0 text-sm transition-colors {isLoopRoute
+							? 'bg-muted font-semibold text-foreground'
+							: 'font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
 					>
-						<Repeat class="size-4 shrink-0" />
+						<Repeat
+							class="size-4 shrink-0"
+							fill={isLoopRoute ? 'currentColor' : 'none'}
+							strokeWidth={isLoopRoute ? 2.4 : 2}
+						/>
 					</a>
 				{/if}
 			</div>
@@ -511,24 +544,32 @@
 									);
 									collapsedFlyoutId = item.id;
 								}}
-								class="flex flex-1 min-w-0 items-center justify-center rounded-xl py-2.5 px-0 text-sm font-medium transition-colors cursor-pointer {active || collapsedFlyoutId === item.id
-									? 'bg-primary text-primary-foreground shadow-xs'
-									: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
+								class="flex flex-1 min-w-0 items-center justify-center rounded-xl py-2.5 px-0 text-sm transition-colors cursor-pointer {active || collapsedFlyoutId === item.id
+									? 'bg-muted font-semibold text-foreground'
+									: 'font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
 							>
-								<Icon class="size-4 shrink-0" />
+								<Icon
+									class="size-4 shrink-0"
+									fill={active || collapsedFlyoutId === item.id ? 'currentColor' : 'none'}
+									strokeWidth={active || collapsedFlyoutId === item.id ? 2.25 : 2}
+								/>
 							</button>
 						{:else}
 							<a
 								href={item.href}
 								title={item.label}
-								class="flex flex-1 min-w-0 items-center gap-3 rounded-xl py-2.5 text-sm font-medium transition-colors {isCollapsed
+								class="flex flex-1 min-w-0 items-center gap-3 rounded-xl py-2.5 text-sm transition-colors {isCollapsed
 									? 'justify-center px-0'
 									: 'px-3.5'} {active
-									? 'bg-primary text-primary-foreground shadow-xs'
-									: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
+									? 'bg-muted font-semibold text-foreground'
+									: 'font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
 							>
 								<div class="relative">
-									<Icon class="size-4 shrink-0" />
+									<Icon
+										class="size-4 shrink-0"
+										fill={active ? 'currentColor' : 'none'}
+										strokeWidth={active ? 2.25 : 2}
+									/>
 									{#if item.id === 'messages' && liveUnconfirmedCount > 0 && isCollapsed}
 										<span
 											class="absolute -top-2 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
@@ -607,11 +648,15 @@
 						<a
 							href={sub.href}
 							onclick={() => (collapsedFlyoutId = null)}
-							class="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors {sub.active
-								? 'bg-primary text-primary-foreground font-semibold'
-								: 'text-foreground hover:bg-muted'}"
+							class="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs transition-colors {sub.active
+								? 'bg-muted text-foreground font-semibold'
+								: 'font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
 						>
-							<SubIcon class="size-3.5 shrink-0" />
+							<SubIcon
+								class="size-3.5 shrink-0"
+								fill={sub.active ? 'currentColor' : 'none'}
+								strokeWidth={sub.active ? 2.25 : 2}
+							/>
 							<span class="truncate">{sub.label}</span>
 						</a>
 					{/each}
@@ -640,13 +685,17 @@
 			<a
 				href={settingsNavItem.href}
 				title={settingsNavItem.label}
-				class="flex items-center gap-3 rounded-xl py-2.5 text-sm font-medium transition-colors {isCollapsed
+				class="flex items-center gap-3 rounded-xl py-2.5 text-sm transition-colors {isCollapsed
 					? 'justify-center px-0'
 					: 'px-3.5'} {settingsActive
-					? 'bg-primary text-primary-foreground shadow-xs'
-					: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
+					? 'bg-muted font-semibold text-foreground'
+					: 'font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
 			>
-				<Settings class="size-4 shrink-0" />
+				<Settings
+					class="size-4 shrink-0"
+					fill={settingsActive ? 'currentColor' : 'none'}
+					strokeWidth={settingsActive ? 2.25 : 2}
+				/>
 				{#if !isCollapsed}
 					<span class="truncate flex-1">{settingsNavItem.label}</span>
 				{/if}
@@ -1141,6 +1190,41 @@
 					</Button>
 				</form>
 			</div>
+		</div>
+	</div>
+{/if}
+
+{#if showNotificationsModal}
+	<div
+		class="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4 backdrop-blur-[1px]"
+		role="dialog"
+		aria-modal="true"
+		aria-labelledby="notifications-modal-title"
+	>
+		<button
+			type="button"
+			class="fixed inset-0 cursor-default"
+			aria-label="Cerrar notificaciones"
+			onclick={() => (showNotificationsModal = false)}
+		></button>
+		<div class="relative z-10 w-full max-w-lg rounded-2xl border border-border bg-background p-4 sm:p-5 shadow-2xl space-y-3">
+			<div class="flex items-center justify-between gap-2">
+				<h2 id="notifications-modal-title" class="text-base font-bold text-foreground">
+					Notificaciones
+				</h2>
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon"
+					class="size-8 text-muted-foreground hover:text-foreground cursor-pointer"
+					onclick={() => (showNotificationsModal = false)}
+					aria-label="Cerrar"
+				>
+					<X class="size-4" />
+				</Button>
+			</div>
+
+			<PushSettingsCard businessId={activeBusiness?.id} />
 		</div>
 	</div>
 {/if}
