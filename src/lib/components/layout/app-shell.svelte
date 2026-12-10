@@ -474,8 +474,7 @@
 					>
 						<Repeat
 							class="size-4 shrink-0"
-							fill={isLoopRoute ? 'currentColor' : 'none'}
-							strokeWidth={isLoopRoute ? 2.4 : 2}
+							strokeWidth={isLoopRoute ? 2.25 : 2}
 						/>
 						<span class="truncate flex-1">Flujo Operativo</span>
 					</a>
@@ -507,8 +506,7 @@
 					>
 						<Repeat
 							class="size-4 shrink-0"
-							fill={isLoopRoute ? 'currentColor' : 'none'}
-							strokeWidth={isLoopRoute ? 2.4 : 2}
+							strokeWidth={isLoopRoute ? 2.25 : 2}
 						/>
 					</a>
 				{/if}
@@ -550,7 +548,6 @@
 							>
 								<Icon
 									class="size-4 shrink-0"
-									fill={active || collapsedFlyoutId === item.id ? 'currentColor' : 'none'}
 									strokeWidth={active || collapsedFlyoutId === item.id ? 2.25 : 2}
 								/>
 							</button>
@@ -567,7 +564,6 @@
 								<div class="relative">
 									<Icon
 										class="size-4 shrink-0"
-										fill={active ? 'currentColor' : 'none'}
 										strokeWidth={active ? 2.25 : 2}
 									/>
 									{#if item.id === 'messages' && liveUnconfirmedCount > 0 && isCollapsed}
@@ -654,7 +650,6 @@
 						>
 							<SubIcon
 								class="size-3.5 shrink-0"
-								fill={sub.active ? 'currentColor' : 'none'}
 								strokeWidth={sub.active ? 2.25 : 2}
 							/>
 							<span class="truncate">{sub.label}</span>
@@ -693,7 +688,6 @@
 			>
 				<Settings
 					class="size-4 shrink-0"
-					fill={settingsActive ? 'currentColor' : 'none'}
 					strokeWidth={settingsActive ? 2.25 : 2}
 				/>
 				{#if !isCollapsed}
