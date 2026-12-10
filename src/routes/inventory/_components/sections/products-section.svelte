@@ -45,7 +45,7 @@
 
 	let salesProductSearch = $state('');
 	let salesProductPage = $state(1);
-	let salesProductPageSize = $state(8);
+	let salesProductPageSize = $state(10);
 	let salesViewMode = $state<'cards' | 'table'>('cards');
 
 	function toggleSalesView(mode: 'cards' | 'table') {
