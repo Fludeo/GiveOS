@@ -24,6 +24,7 @@
 	import Timer from '@lucide/svelte/icons/timer';
 	import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 	import ChefHat from '@lucide/svelte/icons/chef-hat';
+import Factory from '@lucide/svelte/icons/factory';
 	import Flame from '@lucide/svelte/icons/flame';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
@@ -557,14 +558,14 @@
 						{/each}
 					</div>
 
-					<!-- Toggle Mantener Vidriera -->
+					<!-- Toggle Conservar Stock -->
 					<button
 						type="button"
 						onclick={togglePreserveDisplayStock}
 						class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer shadow-2xs {preserveDisplayStock
 							? 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 ring-1 ring-amber-500/30'
 							: 'border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted/50'}"
-						title="Al activar, el cálculo de faltantes no consumirá el stock ya disponible en mostrador/vidriera, planificando la producción completa para los pedidos."
+						title="Al activar, el cálculo de faltantes no consumirá el stock ya disponible, planificando la producción completa para los pedidos."
 					>
 						<span class="relative inline-flex size-3.5 items-center justify-center">
 							<Shield class="size-3.5" />
@@ -947,7 +948,7 @@
 											class="inline-flex items-center gap-1 rounded-lg bg-primary px-2 py-1 font-sans text-[11px] font-semibold text-primary-foreground shadow-2xs hover:bg-primary/90 cursor-pointer"
 											title="Producir la cantidad indicada descontando sus insumos"
 										>
-											<ChefHat class="size-3" />
+											<Factory class="size-3" />
 											<span class="hidden sm:inline">Producir</span>
 											<span class="sm:hidden">+</span>
 										</button>
@@ -1153,7 +1154,7 @@
 															type="submit"
 															class="inline-flex items-center gap-1 rounded-lg bg-primary px-2 py-0.5 font-sans text-[11px] font-semibold text-primary-foreground shadow-2xs hover:bg-primary/90 cursor-pointer"
 														>
-															<ChefHat class="size-3" />
+															<Factory class="size-3" />
 															<span>+ Producir</span>
 														</button>
 													</form>

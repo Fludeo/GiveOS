@@ -14,7 +14,7 @@
 	} from '#lib/features/items/domain/item.entity';
 	import { Button } from '#lib/components/ui/button';
 	import { Badge } from '#lib/components/ui/badge';
-	import ChefHat from '@lucide/svelte/icons/chef-hat';
+	import Factory from '@lucide/svelte/icons/factory';
 	import Store from '@lucide/svelte/icons/store';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Layers from '@lucide/svelte/icons/layers';
@@ -358,7 +358,7 @@
 					<div
 						class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"
 					>
-						<ChefHat class="size-5" />
+						<Factory class="size-5" />
 					</div>
 					<div class="space-y-1">
 						<div class="flex items-center gap-2">
@@ -470,7 +470,7 @@
 					</div>
 				{/if}
 
-				<!-- Elección rápida: Cubrir con vidriera vs Fabricar desde cero -->
+				<!-- Elección rápida: Cubrir con stock vs Fabricar desde cero -->
 				{#if hasAnyDisplayStock}
 					<div class="space-y-1.5">
 						<div class="grid grid-cols-2 rounded-xl border border-border bg-muted/30 p-1 gap-1" role="radiogroup" aria-label="Origen del stock para producción">
@@ -488,7 +488,7 @@
 									: 'text-muted-foreground hover:text-foreground'}"
 							>
 								<Store class="size-3.5 shrink-0" />
-								<span>Cubrir con vidriera</span>
+								<span>Cubrir con stock</span>
 							</button>
 
 							<button
@@ -504,14 +504,14 @@
 									? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 ring-1 ring-amber-500/40 shadow-2xs'
 									: 'text-muted-foreground hover:text-foreground'}"
 							>
-								<ChefHat class="size-3.5 shrink-0" />
+								<Factory class="size-3.5 shrink-0" />
 								<span>Fabricar desde cero</span>
 							</button>
 						</div>
 						<p class="text-[11px] text-muted-foreground px-1">
 							{useDisplayStock
 								? 'Usa stock disponible primero y fabrica solo el faltante.'
-								: 'Deja la vidriera intacta y fabrica el 100% para pedidos.'}
+								: 'Deja el stock intacto y fabrica el 100% para pedidos.'}
 						</p>
 					</div>
 				{/if}
@@ -672,14 +672,14 @@
 																	<span class="text-secondary font-medium">Se prepara exacto</span>
 																{:else if compTaken > 0}
 																	<span class="text-emerald-700 dark:text-emerald-400">
-																		Vidriera: <strong class="font-mono">{formatQty(compTaken)}/{formatQty(comp.requiredTotalQty)} {unitLbl}</strong>
+																		Stock: <strong class="font-mono">{formatQty(compTaken)}/{formatQty(comp.requiredTotalQty)} {unitLbl}</strong>
 																	</span>
 																{:else if comp.usableStock > 0}
 																	<span>
 																		Stock libre: <strong class="font-mono text-foreground">{formatQty(comp.usableStock)} {unitLbl}</strong>
 																	</span>
 																{:else}
-																	<span>Sin stock en vidriera</span>
+																	<span>Sin stock disponible</span>
 																{/if}
 																{#if !comp.isImmediate && compExtra > 0}
 																	<span class="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
@@ -757,10 +757,10 @@
 										<div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/25 px-3 py-2 text-[11px]">
 											<p class="text-foreground">
 												{#if takenFromDisplay >= prod.totalQty && actualQty === 0}
-													<span class="text-emerald-700 dark:text-emerald-400 font-medium">✓ Cubierto 100% con vidriera ({formatQty(takenFromDisplay)} u.)</span>
+													<span class="text-emerald-700 dark:text-emerald-400 font-medium">✓ Cubierto 100% con stock ({formatQty(takenFromDisplay)} u.)</span>
 												{:else}
 													{#if takenFromDisplay > 0}
-														<span>Vidriera: <strong class="font-mono">{formatQty(takenFromDisplay)} u.</strong> · </span>
+														<span>Stock: <strong class="font-mono">{formatQty(takenFromDisplay)} u.</strong> · </span>
 													{/if}
 													{#if prod.isImmediate}
 														<span>Producir al momento: <strong class="font-mono">{formatQty(actualQty)} u.</strong> (sin stock)</span>
