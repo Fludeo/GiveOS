@@ -13,8 +13,13 @@ export async function deleteSalesProductAction({ request, locals, url }: Request
 	const id = String(formData.get('id') ?? '');
 
 	try {
-		await orderService.deleteSalesProduct(id, activeBusiness.id);
-		return { success: true, message: 'Producto de venta eliminado.' };
+		const { archived } = await orderService.deleteSalesProduct(id, activeBusiness.id);
+		return {
+			success: true,
+			message: archived
+				? 'El producto tiene órdenes históricas y fue archivado.'
+				: 'Producto de venta eliminado.'
+		};
 	} catch {
 		return fail(400, {
 			error: 'No se puede eliminar este producto de venta porque tiene órdenes registradas.'

@@ -292,12 +292,13 @@ export class OrderService {
 		return updated;
 	}
 
-	async deleteSalesProduct(id: string, businessId: string): Promise<void> {
+	async deleteSalesProduct(id: string, businessId: string): Promise<{ archived: boolean }> {
 		try {
 			const ok = await this.orderRepo.deleteSalesProduct(id, businessId);
 			if (!ok) {
 				throw new Error('No se pudo eliminar el producto de venta.');
 			}
+			return { archived: false };
 		} catch (err: any) {
 			const code = err?.code ?? err?.cause?.code;
 			const msg = String(err?.message ?? '');
@@ -314,7 +315,7 @@ export class OrderService {
 					isActive: false,
 					isShortcut: false
 				});
-				if (archived) return;
+				if (archived) return { archived: true };
 			}
 			throw err;
 		}

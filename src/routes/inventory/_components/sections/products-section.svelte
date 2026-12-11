@@ -21,6 +21,7 @@
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import Link2 from '@lucide/svelte/icons/link-2';
+	import Archive from '@lucide/svelte/icons/archive';
 	import { formatCurrency, formatQuantity } from '../utils';
 
 	interface Props {
@@ -44,6 +45,7 @@
 	}: Props = $props();
 
 	let salesProductSearch = $state('');
+	let salesStatusFilter = $state<'active' | 'archived'>('active');
 	let salesProductPage = $state(1);
 	let salesProductPageSize = $state(10);
 	let salesViewMode = $state<'cards' | 'table'>('cards');
@@ -68,8 +70,13 @@
 		}
 	});
 
+	const activeCount = $derived(salesProducts.filter((p) => p.isActive).length);
+	const archivedCount = $derived(salesProducts.filter((p) => !p.isActive).length);
+
 	const filteredSalesProducts = $derived(
 		salesProducts.filter((p) => {
+			if (salesStatusFilter === 'active' && !p.isActive) return false;
+			if (salesStatusFilter === 'archived' && p.isActive) return false;
 			if (!salesProductSearch.trim()) return true;
 			const q = salesProductSearch.toLowerCase().trim();
 			return (
@@ -86,6 +93,7 @@
 
 	$effect(() => {
 		void salesProductSearch;
+		void salesStatusFilter;
 		salesProductPage = 1;
 	});
 
@@ -110,7 +118,31 @@
 				</CardDescription>
 			</div>
 
-			<div class="flex items-center gap-2 w-full sm:w-auto">
+			<div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+				<div class="flex items-center gap-1 rounded-xl border border-border bg-muted/30 p-0.5 shrink-0">
+					<Button
+						type="button"
+						variant={salesStatusFilter === 'active' ? 'default' : 'ghost'}
+						size="sm"
+						class="h-7 px-2.5 text-xs gap-1.5"
+						onclick={() => (salesStatusFilter = 'active')}
+					>
+						<span>Activos</span>
+						<span class="opacity-75">({activeCount})</span>
+					</Button>
+					<Button
+						type="button"
+						variant={salesStatusFilter === 'archived' ? 'default' : 'ghost'}
+						size="sm"
+						class="h-7 px-2.5 text-xs gap-1.5"
+						onclick={() => (salesStatusFilter = 'archived')}
+					>
+						<Archive class="size-3.5" />
+						<span>Archivados</span>
+						<span class="opacity-75">({archivedCount})</span>
+					</Button>
+				</div>
+
 				<div class="relative flex-1 sm:w-64">
 					<Search class="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground" />
 					<Input
@@ -189,7 +221,7 @@
 											</Badge>
 										{/if}
 										{#if !sp.isActive}
-											<Badge variant="outline" class="text-[10px]">Pausado</Badge>
+											<Badge variant="outline" class="text-[10px]">Archivado</Badge>
 										{/if}
 									</div>
 								</div>
@@ -343,7 +375,7 @@
 													</Badge>
 												{/if}
 												{#if !sp.isActive}
-													<Badge variant="outline" class="text-[10px]">Pausado</Badge>
+													<Badge variant="outline" class="text-[10px]">Archivado</Badge>
 												{/if}
 											</div>
 											{#if sp.description}
@@ -470,17 +502,27 @@
 			</div>
 		{:else}
 			<div class="rounded-xl border border-dashed border-border p-12 text-center">
-				<Tag class="mx-auto size-10 text-muted-foreground/60" />
-				<p class="mt-3 text-base font-semibold text-foreground">
-					Sin productos de venta
-				</p>
-				<p class="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-					Crea productos o combos comerciales para vender en el mostrador.
-				</p>
-				<Button variant="secondary" class="mt-4" onclick={onOpenNewProduct}>
-					<Plus class="size-4" />
-					<span>Nuevo Producto</span>
-				</Button>
+				{#if salesStatusFilter === 'archived'}
+					<Archive class="mx-auto size-10 text-muted-foreground/60" />
+					<p class="mt-3 text-base font-semibold text-foreground">
+						Sin productos archivados
+					</p>
+					<p class="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
+						Los productos con órdenes históricas que elimines aparecerán aquí.
+					</p>
+				{:else}
+					<Tag class="mx-auto size-10 text-muted-foreground/60" />
+					<p class="mt-3 text-base font-semibold text-foreground">
+						Sin productos de venta
+					</p>
+					<p class="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
+						Crea productos o combos comerciales para vender en el mostrador.
+					</p>
+					<Button variant="secondary" class="mt-4" onclick={onOpenNewProduct}>
+						<Plus class="size-4" />
+						<span>Nuevo Producto</span>
+					</Button>
+				{/if}
 			</div>
 		{/if}
 	</CardContent>
