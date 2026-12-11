@@ -131,8 +131,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		const currency = '$';
 		const msg =
 			confirmedOrder.paidAmount > 0
-				? `¡Hola ${confirmedOrder.customerName}! 🎉 Confirmamos el pago de ${currency}${confirmedOrder.paidAmount.toLocaleString('es-AR')} para tu pedido #${confirmedOrder.orderNumber}. Ya está agendado e ingresó al horno/producción. ¡Muchas gracias por tu compra! 🍰`
-				: `¡Hola ${confirmedOrder.customerName}! 🎉 Confirmamos tu pedido #${confirmedOrder.orderNumber}. Ya está agendado e ingresó al horno/producción. ¡Muchas gracias por tu compra! 🍰`;
+				? `¡Hola ${confirmedOrder.customerName}! Confirmamos el pago de ${currency}${confirmedOrder.paidAmount.toLocaleString('es-AR')} para tu pedido #${confirmedOrder.orderNumber}. Ya está agendado y en preparación. ¡Muchas gracias por tu compra!`
+				: `¡Hola ${confirmedOrder.customerName}! Confirmamos tu pedido #${confirmedOrder.orderNumber}. Ya está agendado y en preparación. ¡Muchas gracias por tu compra!`;
 		chatService.sendMessage(businessId, customerContact, msg, channel).catch((err) => {
 			console.error('[Confirm Order] Error enviando notificación al cliente:', err);
 		});
