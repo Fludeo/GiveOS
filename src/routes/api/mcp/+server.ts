@@ -1,5 +1,6 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { getMcpRegistry } from '#lib/features/mcp/application/mcp-registry.service';
+import { GIVEOS_MCP_CORE_INSTRUCTIONS } from '#lib/features/mcp/domain/mcp-instructions';
 import { resolveTenantFromMcpRequest } from '#lib/features/mcp/application/mcp-tenant-auth';
 
 /**
@@ -15,6 +16,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		protocol: 'Model Context Protocol (JSON-RPC 2.0 over Streamable HTTP)',
 		endpoint: `${url.origin}/api/mcp`,
 		auth: 'Provide tenant key via ?apiKey=gvos_mcp_... or Authorization: Bearer gvos_mcp_...',
+		instructions: GIVEOS_MCP_CORE_INSTRUCTIONS,
 		tools: registry.getMcpProtocolToolsList()
 	});
 };
@@ -55,7 +57,8 @@ export const POST: RequestHandler = async ({ request, url, locals }) => {
 					serverInfo: {
 						name: 'giveos-mcp-server',
 						version: '1.0.0'
-					}
+					},
+					instructions: GIVEOS_MCP_CORE_INSTRUCTIONS
 				}
 			});
 		}
