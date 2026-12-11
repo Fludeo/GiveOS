@@ -76,7 +76,14 @@ export class AssistantChatService {
 			input.sessionId
 		);
 
-		const schemasOverview = cleanJsonSchemaForAi(getAllDraftEntityJsonSchemas());
+		const allSchemas = cleanJsonSchemaForAi(getAllDraftEntityJsonSchemas());
+		// Solo enviamos el schema de "create" por entidad (update usa los mismos campos como opcionales y delete solo targetId).
+		const schemasOverview = Object.fromEntries(
+			Object.entries(allSchemas).map(([entityType, actions]: [string, any]) => [
+				entityType,
+				actions?.create ?? actions
+			])
+		);
 		const section = resolveAssistantSection(input.currentRoute);
 		const now = new Date();
 		const localIsoDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -140,7 +147,7 @@ Tu función es ayudar al usuario a cargar y modificar insumos, recetas (elaborac
 - Nunca confirmes (\`commit_draft\`) ni publiques un flujo sin que el usuario lo haya pedido o aceptado.
 - Si el usuario consulta datos existentes, usá \`search_entities\` (o \`list_existing_entities\` solo para vistas generales: devuelve pocos resultados).
 
-### SCHEMAS DE ZOD DE LAS ENTIDADES (Fuente de verdad):
+### SCHEMAS DE ZOD DE LAS ENTIDADES (create — para update todos los campos son opcionales; para delete no hace falta data):
 ${JSON.stringify(schemasOverview)}`;
 
 		const dynamicTurnContext = `[Contexto del turno]

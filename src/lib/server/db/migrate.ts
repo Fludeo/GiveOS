@@ -297,6 +297,20 @@ export async function runMigrations() {
 				await migrationClient`
 					ALTER TABLE IF EXISTS "agent_flows" ADD COLUMN IF NOT EXISTS "published_at" timestamp;
 				`.catch(() => {});
+				await migrationClient`
+					CREATE TABLE IF NOT EXISTS "assistant_sessions" (
+						"id" text PRIMARY KEY NOT NULL,
+						"business_id" text NOT NULL REFERENCES "businesses"("id") ON DELETE CASCADE,
+						"user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+						"title" text DEFAULT 'Nueva conversación' NOT NULL,
+						"messages" jsonb DEFAULT '[]'::jsonb NOT NULL,
+						"created_at" timestamp DEFAULT now() NOT NULL,
+						"updated_at" timestamp DEFAULT now() NOT NULL
+					);
+				`.catch(() => {});
+				await migrationClient`
+					CREATE INDEX IF NOT EXISTS "assistant_sessions_business_user_idx" ON "assistant_sessions" ("business_id", "user_id", "updated_at");
+				`.catch(() => {});
 				const db = drizzlePostgres(migrationClient);
 
 				console.log('[db:migrate] Running Drizzle migrations...');

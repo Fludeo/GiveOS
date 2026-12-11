@@ -48,6 +48,7 @@
 		syncAppIconBadge
 	} from '#lib/features/notifications/ui/push-notifications.svelte';
 	import PushSettingsCard from '#lib/features/notifications/ui/push-settings-card.svelte';
+	import AssistantDrawer from '#lib/features/mcp/ui/assistant-drawer.svelte';
 
 	let {
 		user,
@@ -1221,4 +1222,8 @@
 			<PushSettingsCard businessId={activeBusiness?.id} />
 		</div>
 	</div>
+{/if}
+
+{#if activeBusiness?.id && currentSection !== 'assistant'}
+	<AssistantDrawer businessId={activeBusiness.id} />
 {/if}

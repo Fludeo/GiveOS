@@ -148,6 +148,13 @@
       "when": 1797014420562,
       "tag": "0020_lovely_power_man",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797016254061,
+      "tag": "0021_ordinary_quasar",
+      "breakpoints": true
     }
   ]
 }

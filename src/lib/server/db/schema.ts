@@ -562,3 +562,42 @@ export const agentFlows = pgTable(
 	},
 	(table) => [index('agent_flows_business_idx').on(table.businessId)]
 );
+
+// ==========================================
+// Domain Schema: Internal Assistant Sessions
+// ==========================================
+
+export interface AssistantSessionMessage {
+	id: string;
+	role: 'user' | 'assistant';
+	text: string;
+	createdAt: string;
+	toolsExecuted?: Array<{ name: string; args: Record<string, any>; result: any }>;
+	durationMs?: number;
+}
+
+export const assistantSessions = pgTable(
+	'assistant_sessions',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => uuidv7()),
+		businessId: text('business_id')
+			.notNull()
+			.references(() => businesses.id, { onDelete: 'cascade' }),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		title: text('title').notNull().default('Nueva conversación'),
+		messages: jsonb('messages').$type<AssistantSessionMessage[]>().notNull().default([]),
+		createdAt: timestamp('created_at', { mode: 'date' })
+			.notNull()
+			.$defaultFn(() => new Date()),
+		updatedAt: timestamp('updated_at', { mode: 'date' })
+			.notNull()
+			.$defaultFn(() => new Date())
+	},
+	(table) => [
+		index('assistant_sessions_business_user_idx').on(table.businessId, table.userId, table.updatedAt)
+	]
+);
