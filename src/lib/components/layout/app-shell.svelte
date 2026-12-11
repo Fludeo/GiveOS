@@ -93,6 +93,7 @@
 	let isSigningOut = $state(false);
 	let isCollapsed = $state(false);
 	let liveUnconfirmedCount = $state(0);
+	let liveBusinessUnconfirmedCount = $state(0);
 	let collapsedFlyoutId = $state<string | null>(null);
 	let collapsedFlyoutTop = $state(96);
 	let openGroupId = $state<string | null>('orders');
@@ -105,7 +106,7 @@
 
 	// Sincronizar el badge numérico del ícono de la PWA instalada cuando cambian las órdenes por confirmar
 	$effect(() => {
-		syncAppIconBadge(liveUnconfirmedCount);
+		syncAppIconBadge(liveUnconfirmedCount + liveBusinessUnconfirmedCount);
 	});
 
 	$effect(() => {
@@ -123,6 +124,9 @@
 				const payload = JSON.parse(e.data);
 				if (typeof payload.count === 'number') {
 					liveUnconfirmedCount = Math.max(0, payload.count);
+				}
+				if (typeof payload.businessCount === 'number') {
+					liveBusinessUnconfirmedCount = Math.max(0, payload.businessCount);
 				}
 			} catch (_) {}
 		});
@@ -568,10 +572,17 @@
 									/>
 									{#if item.id === 'messages' && liveUnconfirmedCount > 0 && isCollapsed}
 										<span
-											class="absolute -top-2 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
-											title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar`}
+											class="absolute -top-2 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+											title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar en chat`}
 										>
 											{liveUnconfirmedCount > 9 ? '9+' : liveUnconfirmedCount}
+										</span>
+									{:else if item.id === 'orders' && liveBusinessUnconfirmedCount > 0 && isCollapsed}
+										<span
+											class="absolute -top-2 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+											title={`${liveBusinessUnconfirmedCount} orden${liveBusinessUnconfirmedCount > 1 ? 'es' : ''} sin confirmar`}
+										>
+											{liveBusinessUnconfirmedCount > 9 ? '9+' : liveBusinessUnconfirmedCount}
 										</span>
 									{/if}
 								</div>
@@ -579,10 +590,17 @@
 									<span class="truncate flex-1">{item.label}</span>
 									{#if item.id === 'messages' && liveUnconfirmedCount > 0}
 										<span
-											class="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 text-white font-bold text-[10px] px-1.5 shadow-xs"
-											title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar`}
+											class="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-violet-600 text-white font-bold text-[10px] px-1.5 shadow-xs"
+											title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar en chat`}
 										>
 											{liveUnconfirmedCount > 99 ? '99+' : liveUnconfirmedCount}
+										</span>
+									{:else if item.id === 'orders' && liveBusinessUnconfirmedCount > 0}
+										<span
+											class="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-violet-600 text-white font-bold text-[10px] px-1.5 shadow-xs"
+											title={`${liveBusinessUnconfirmedCount} orden${liveBusinessUnconfirmedCount > 1 ? 'es' : ''} sin confirmar`}
+										>
+											{liveBusinessUnconfirmedCount > 99 ? '99+' : liveBusinessUnconfirmedCount}
 										</span>
 									{/if}
 								{/if}
@@ -794,6 +812,13 @@
 							: 'group-hover:bg-muted/60'}"
 					>
 						<ShoppingBag class="size-4.5 shrink-0" />
+						{#if liveBusinessUnconfirmedCount > 0}
+							<span
+								class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+							>
+								{liveBusinessUnconfirmedCount > 9 ? '9+' : liveBusinessUnconfirmedCount}
+							</span>
+						{/if}
 					</div>
 					<span class="text-[10px] leading-none {ordersActive ? 'font-bold' : 'font-medium'}">
 						Órdenes
@@ -866,7 +891,7 @@
 						<MessageSquare class="size-4.5 shrink-0" />
 						{#if liveUnconfirmedCount > 0}
 							<span
-								class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+								class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
 							>
 								{liveUnconfirmedCount > 9 ? '9+' : liveUnconfirmedCount}
 							</span>
