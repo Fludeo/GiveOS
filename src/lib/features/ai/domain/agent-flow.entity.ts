@@ -1,22 +1,7 @@
-export const AGENT_FLOW_TOOLS = [
-	'get_catalog',
-	'get_business_info',
-	'get_customer_orders',
-	'upsert_order_draft',
-	'finalize_order_draft',
-	'request_human_attention'
-] as const;
+import { AGENT_FLOW_TOOLS, AGENT_FLOW_TOOL_LABELS, type AgentFlowToolId } from './bot-tool-registry';
 
-export type AgentFlowToolId = (typeof AGENT_FLOW_TOOLS)[number];
-
-export const AGENT_FLOW_TOOL_LABELS: Record<AgentFlowToolId, string> = {
-	get_catalog: 'Consultar catálogo',
-	get_business_info: 'Info y horarios del negocio',
-	get_customer_orders: 'Consultar pedidos del cliente',
-	upsert_order_draft: 'Armar borrador de pedido',
-	finalize_order_draft: 'Confirmar comprobante / crear orden',
-	request_human_attention: 'Derivar a atención humana'
-};
+// Fuente única: ver bot-tool-registry.ts. Se re-exporta para no romper los imports existentes.
+export { AGENT_FLOW_TOOLS, AGENT_FLOW_TOOL_LABELS, type AgentFlowToolId };
 
 export interface AgentFlowTransition {
 	id: string;

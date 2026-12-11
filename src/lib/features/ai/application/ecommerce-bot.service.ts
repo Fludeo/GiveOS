@@ -1,5 +1,6 @@
 import { getServices } from '#lib/server/container';
 import { getAiProvider, type AiProviderType } from './ai-provider-factory';
+import { getBotAiTools, getBotToolDefinition } from '../domain/bot-tool-registry';
 import type { AiMessage, AiTool } from '../domain/ai-provider.interface';
 import { getDb } from '#lib/server/db/index';
 import { businesses, salesProducts, orders, orderItems, drafts } from '#lib/server/db/schema';
@@ -371,123 +372,7 @@ export class EcommerceBotService {
 		});
 	}
 
-	private readonly tools: AiTool[] = [
-		{
-			name: 'get_catalog',
-			description:
-				'Devuelve la lista de productos y servicios disponibles en el catálogo de venta del negocio, con sus códigos, nombres, precios y disponibilidad inmediata / stock actual. Úsala cuando el cliente pregunte por productos, precios o si hay stock disponible hoy / para entrega inmediata.',
-			parameters: {
-				type: 'object',
-				properties: {},
-				required: []
-			}
-		},
-		{
-			name: 'get_business_info',
-			description:
-				'Devuelve información general sobre el negocio: nombre, descripción, horarios de atención y datos de contacto.',
-			parameters: {
-				type: 'object',
-				properties: {},
-				required: []
-			}
-		},
-		{
-			name: 'get_customer_orders',
-			description:
-				'Consulta los últimos pedidos de este cliente (estado actual, fecha de entrega, productos, monto total, monto pagado y saldo pendiente). Úsala cuando el cliente pregunte por el estado de su pedido, su pago o quiera repetir un pedido anterior.',
-			parameters: {
-				type: 'object',
-				properties: {},
-				required: []
-			}
-		},
-		{
-			name: 'upsert_order_draft',
-			description:
-				'Guarda o actualiza progresivamente el borrador del pedido del cliente mientras conversan. Permite enviar datos parciales (productos, cantidades, fecha de entrega, nombre o notas) y devuelve qué datos faltan y el total estimado.',
-			parameters: {
-				type: 'object',
-				properties: {
-					customer_name: {
-						type: 'string',
-						description: 'Nombre del cliente o persona que retira/recibe'
-					},
-					items: {
-						type: 'array',
-						description:
-							'Ítems a agregar o actualizar en el borrador. Por defecto SE COMBINAN (merge) con los productos que ya están en el borrador sin borrar los anteriores. Para eliminar un producto existente envía quantity: 0. Omite este campo si solo actualizas nombre, fecha o notas generales.',
-						items: {
-							type: 'object',
-							properties: {
-								product_code_or_name: {
-									type: 'string',
-									description: 'Código o nombre del producto o servicio'
-								},
-								quantity: {
-									type: 'number',
-									description: 'Cantidad total deseada de este producto (usa 0 para quitarlo del borrador)'
-								},
-								notes: {
-									type: 'string',
-									description:
-										'Personalización, variante o detalle específico de ESTE ítem (ej. color, talla, texto/grabado o preferencias particulares). Registra aquí los detalles propios de cada ítem en lugar de las notas generales del pedido.'
-								}
-							}
-						}
-					},
-					replace_items: {
-						type: 'boolean',
-						description:
-							'Opcional (false por defecto). Usa true únicamente si el cliente quiere reemplazar toda la lista de productos desde cero o si incluye dos ítems del mismo producto con personalizaciones distintas.'
-					},
-					delivery_date: {
-						type: 'string',
-						description: 'Fecha y hora estimada de retiro, entrega o turno (ej: 2026-10-30 16:00)'
-					},
-					notes: {
-						type: 'string',
-						description: 'Notas adicionales, especificaciones o detalles del pedido'
-					}
-				},
-				required: []
-			}
-		},
-		{
-			name: 'finalize_order_draft',
-			description:
-				'Registra el pedido del borrador activo como orden pendiente de confirmación humana cuando el cliente informa que ya realizó el pago/transferencia o envía su comprobante.',
-			parameters: {
-				type: 'object',
-				properties: {
-					payment_notes: {
-						type: 'string',
-						description: 'Detalle opcional del aviso de pago o comprobante enviado por el cliente'
-					}
-				},
-				required: []
-			}
-		},
-		{
-			name: 'request_human_attention',
-			description:
-				'Deriva la conversación a un encargado humano y pausa las respuestas automáticas del bot en este chat. Úsala cuando el cliente pida hablar con una persona, tenga un reclamo, requiera una cotización especial o necesite asistencia humana.',
-			parameters: {
-				type: 'object',
-				properties: {
-					reason: {
-						type: 'string',
-						description: 'Motivo breve de la derivación para el encargado (ej. reclamo, pedido personalizado complejo, solicitud del cliente)'
-					},
-					pause_bot: {
-						type: 'boolean',
-						description: 'Si es true (por defecto), pausa el bot automático en este chat hasta que el humano lo reactive'
-					}
-				},
-				required: ['reason']
-			}
-		}
-	];
+	private readonly tools: AiTool[] = getBotAiTools();
 
 	/**
 	 * Finaliza el borrador activo del cliente cuando envía su comprobante de pago,
@@ -1413,13 +1298,9 @@ export class EcommerceBotService {
 			lastToolResultContent = toolResultContent;
 			const assistantActionText =
 				stepResponse.content?.trim() ||
-				(toolCall.name === 'get_catalog'
-					? 'Consultando el catálogo de productos disponibles...'
-					: toolCall.name === 'get_business_info'
-						? 'Consultando la información del negocio...'
-						: toolCall.name === 'transition_flow'
-							? 'Avanzando al siguiente paso de atención...'
-							: 'Procesando el pedido...');
+				(toolCall.name === 'transition_flow'
+					? 'Avanzando al siguiente paso de atención...'
+					: (getBotToolDefinition(toolCall.name)?.progressText ?? 'Procesando el pedido...'));
 
 			messages.push({
 				role: 'assistant',
@@ -1427,10 +1308,9 @@ export class EcommerceBotService {
 			});
 
 			let toolPromptInstruction = '';
-			if (toolCall.name === 'get_catalog') {
-				toolPromptInstruction = `[Resultado del sistema para get_catalog]:\n${toolResultContent}\n\nInstrucción: Presenta amablemente estos productos al cliente de forma clara y con sus precios, o continúa con la siguiente herramienta si el cliente ya indicó su pedido.`;
-			} else if (toolCall.name === 'get_business_info') {
-				toolPromptInstruction = `[Resultado del sistema para get_business_info]:\n${toolResultContent}\n\nInstrucción: Brinda amablemente los datos del negocio al cliente o continúa con el flujo.`;
+			const registryInstruction = getBotToolDefinition(toolCall.name)?.resultInstruction;
+			if (registryInstruction) {
+				toolPromptInstruction = `[Resultado del sistema para ${toolCall.name}]:\n${toolResultContent}\n\nInstrucción: ${registryInstruction}`;
 			} else if (toolCall.name === 'transition_flow') {
 				toolPromptInstruction = `[Resultado del sistema para transition_flow]:\n${toolResultContent}\n\nInstrucción: La conversación pasó al nuevo estado indicado arriba (con sus herramientas y transiciones actualizadas). Si aún falta procesar datos del último mensaje del cliente (como guardar productos/fecha/nombre en el borrador), ejecuta la herramienta correspondiente ahora; si no, responde directamente al cliente cumpliendo el nuevoObjetivo sin mencionar estados internos.`;
 			} else if (toolCall.name === 'upsert_order_draft') {
@@ -1446,10 +1326,6 @@ export class EcommerceBotService {
 					const firstMissing = draftParsed?.missingFields?.[0] ?? 'el dato faltante';
 					toolPromptInstruction = `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: El borrador se guardó parcialmente. Pregúntale al cliente ÚNICAMENTE por: ${firstMissing} en 1 oración breve.`;
 				}
-			} else if (toolCall.name === 'finalize_order_draft') {
-				toolPromptInstruction = `[Resultado del sistema para finalize_order_draft]:\n${toolResultContent}\n\nInstrucción: Agradece brevemente al cliente, confirma que recibiste su aviso de pago/comprobante y avísale que un encargado verificará la acreditación para confirmar su pedido.`;
-			} else if (toolCall.name === 'request_human_attention') {
-				toolPromptInstruction = `[Resultado del sistema para request_human_attention]:\n${toolResultContent}\n\nInstrucción: Infórmale brevemente y con amabilidad al cliente que ya derivaste la consulta a un encargado humano, quien le responderá por este mismo chat a la brevedad.`;
 			} else if (toolCall.name === 'create_unconfirmed_order') {
 				toolPromptInstruction = `[Resultado del sistema para create_unconfirmed_order]:\n${toolResultContent}\n\nInstrucción: Confirma al cliente que su pedido fue registrado con el número de orden y monto total.`;
 			} else {
