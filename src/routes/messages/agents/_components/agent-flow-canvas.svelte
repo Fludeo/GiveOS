@@ -1261,23 +1261,51 @@
 										placeholder="Buscar producto..."
 										class="h-7 text-[11px]"
 									/>
-									{#if filteredProducts.length === 0}
-										<p class="text-[11px] text-muted-foreground">Sin resultados.</p>
+									{#if normalizedSearch}
+										{@const results = filteredProducts.filter(
+											(p) => !state.allowedProductIds.includes(p.id)
+										)}
+										{#if results.length === 0}
+											<p class="text-[11px] text-muted-foreground">Sin resultados.</p>
+										{:else}
+											<div class="max-h-40 overflow-y-auto rounded-md border border-border bg-card p-1 space-y-0.5">
+												{#each results.slice(0, 20) as prod (prod.id)}
+													<button
+														type="button"
+														onclick={() => {
+															toggleStateProduct(stateIdx, prod.id);
+															productSearch = '';
+														}}
+														class="flex w-full items-center gap-1 rounded px-2 py-1 text-left text-[11px] hover:bg-muted cursor-pointer"
+													>
+														<Plus class="size-3" />
+														{prod.name}
+													</button>
+												{/each}
+											</div>
+										{/if}
 									{/if}
-									<div class="flex flex-wrap gap-1 pt-1">
-										{#each filteredProducts as prod (prod.id)}
-											{@const checked = state.allowedProductIds.includes(prod.id)}
-											<button
-												type="button"
-												onclick={() => toggleStateProduct(stateIdx, prod.id)}
-												class="rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer {checked
-													? 'border-primary bg-primary/10 text-primary font-semibold'
-													: 'border-border bg-card text-muted-foreground hover:text-foreground'}"
-											>
-												{prod.name}
-											</button>
-										{/each}
-									</div>
+									{#if state.allowedProductIds.length > 0}
+										<div class="flex flex-wrap gap-1 pt-1">
+											{#each salesProducts.filter( (p) => state.allowedProductIds.includes(p.id) ) as prod (prod.id)}
+												<button
+													type="button"
+													onclick={() => toggleStateProduct(stateIdx, prod.id)}
+													title="Quitar"
+													class="inline-flex items-center gap-1 rounded-md border border-primary bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary cursor-pointer {prod.isActive === false
+														? 'opacity-60 line-through'
+														: ''}"
+												>
+													{prod.name}
+													<X class="size-3" />
+												</button>
+											{/each}
+										</div>
+									{:else if !normalizedSearch}
+										<p class="text-[11px] text-muted-foreground">
+											Buscá un producto para agregarlo.
+										</p>
+									{/if}
 								{/if}
 							{/if}
 						</div>
