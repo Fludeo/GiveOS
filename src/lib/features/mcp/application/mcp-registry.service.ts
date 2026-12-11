@@ -301,16 +301,25 @@ export class McpRegistryService {
 				category: z
 					.enum(['items', 'sales_products', 'orders', 'all'])
 					.default('all')
-					.describe('Categoría de datos existentes a consultar en el negocio actual')
+					.describe('Categoría de datos existentes a consultar en el negocio actual'),
+				limit: z
+					.number()
+					.int()
+					.min(1)
+					.max(50)
+					.default(15)
+					.describe('Máximo de registros por categoría (para buscar uno puntual usa search_entities)')
 			}),
 			execute: async (ctx, args) => {
 				const { itemService, orderService } = getServices();
 				const category = args?.category || 'all';
+				const limit = Math.min(50, Math.max(1, Number(args?.limit ?? 15)));
 				const result: Record<string, any> = {};
 
 				if (category === 'items' || category === 'all') {
 					const items = await itemService.listItems(ctx.businessId);
-					result.items = items.map((i) => ({
+					result.itemsTotal = items.length;
+					result.items = items.slice(0, limit).map((i) => ({
 						id: i.id,
 						code: i.code,
 						name: i.name,
@@ -325,7 +334,8 @@ export class McpRegistryService {
 
 				if (category === 'sales_products' || category === 'all') {
 					const products = await orderService.listSalesProducts(ctx.businessId);
-					result.salesProducts = products.map((p) => ({
+					result.salesProductsTotal = products.length;
+					result.salesProducts = products.slice(0, limit).map((p) => ({
 						id: p.id,
 						code: p.code,
 						name: p.name,
@@ -341,7 +351,8 @@ export class McpRegistryService {
 
 				if (category === 'orders' || category === 'all') {
 					const orders = await orderService.listOrders(ctx.businessId);
-					result.orders = orders.slice(0, 20).map((o) => ({
+					result.ordersTotal = orders.length;
+					result.orders = orders.slice(0, limit).map((o) => ({
 						id: o.id,
 						orderNumber: o.orderNumber,
 						customerName: o.customerName,
@@ -515,10 +526,15 @@ export class McpRegistryService {
 			name: 'get_flow_building_blocks',
 			description:
 				'Devuelve todo lo necesario para diseñar un flujo del bot de ventas: herramientas disponibles para los estados (id, etiqueta, descripción), modos de catálogo, productos activos con su id, otros flujos existentes, reglas de validación y un flujo de ejemplo. Llámala SIEMPRE antes de create_flow.',
-			schema: z.object({}),
-			execute: async (ctx) => {
+			schema: z.object({
+				includeExample: z
+					.boolean()
+					.default(false)
+					.describe('Si es true, incluye un flujo de ejemplo completo (usa muchos tokens; solo si lo necesitas)')
+			}),
+			execute: async (ctx, args) => {
 				const { activeProducts, flows } = await buildFlowValidationContext(ctx.businessId);
-				const example = createDefaultSalesFlowTemplate();
+				const example = args?.includeExample ? createDefaultSalesFlowTemplate() : undefined;
 				return {
 					tools: describeBotToolsForAssistant(),
 					catalogModes: {
@@ -536,7 +552,7 @@ export class McpRegistryService {
 						'Cada estado necesita un objective claro. No menciones estados internos al cliente.',
 						'Los flujos nuevos se crean inactivos; usa publish_flow para activarlos.'
 					],
-					exampleFlow: example
+					...(example ? { exampleFlow: example } : {})
 				};
 			}
 		},

@@ -10,7 +10,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	const body = await request.json().catch(() => ({}));
-	const { businessId, messageText, chatHistory = [], sessionId = null, aiProvider } = body;
+	const { businessId, messageText, chatHistory = [], sessionId = null, aiProvider, currentRoute } = body;
 
 	if (!businessId || !messageText?.trim()) {
 		return json({ error: 'businessId y messageText son requeridos' }, { status: 400 });
@@ -29,6 +29,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			businessId,
 			sessionId,
 			messageText: messageText.trim(),
+			currentRoute: typeof currentRoute === 'string' ? currentRoute.slice(0, 200) : null,
 			chatHistory,
 			providerOverride
 		});

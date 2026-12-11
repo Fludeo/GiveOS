@@ -8,11 +8,36 @@ import { getServices } from '#lib/server/container';
 import { getDb } from '#lib/server/db';
 import { businesses } from '#lib/server/db/schema';
 import { getMcpRegistry } from './mcp-registry.service';
+import { resolveAssistantSection } from '../domain/assistant-sections';
+import { cleanJsonSchemaForAi } from '../domain/mcp-tool.entity';
+
+/** Máximo de rondas de herramientas por turno. */
+const MAX_TOOL_ROUNDS = 5;
+/** Historial enviado al modelo: solo los últimos mensajes, recortados. */
+const MAX_HISTORY_MESSAGES = 10;
+const MAX_HISTORY_CHARS = 1200;
+const MAX_OUTPUT_TOKENS = 4096;
+
+/**
+ * Versión reducida de un resultado de herramienta para el modelo. El resultado completo se
+ * conserva en `toolsExecuted` (UI/logs); al modelo no le hace falta releer todo el borrador:
+ * ya lo recibe, compacto, en el contexto de cada turno.
+ */
+function slimToolResultForModel(name: string, result: any): any {
+	if (!result || typeof result !== 'object') return result;
+	if (name === 'upsert_draft_entry' || name === 'remove_draft_entry' || name === 'get_draft_status') {
+		const { entries: _entries, ...rest } = result;
+		return rest;
+	}
+	return result;
+}
 
 export interface AssistantChatInput {
 	businessId: string;
 	sessionId?: string | null;
 	messageText: string;
+	/** Ruta actual de la app (solo como pista de contexto, no limita lo que puede hacer). */
+	currentRoute?: string | null;
 	chatHistory: Array<{ role: 'user' | 'assistant'; text: string }>;
 	providerOverride?: AiProviderType;
 }
@@ -51,7 +76,8 @@ export class AssistantChatService {
 			input.sessionId
 		);
 
-		const schemasOverview = getAllDraftEntityJsonSchemas();
+		const schemasOverview = cleanJsonSchemaForAi(getAllDraftEntityJsonSchemas());
+		const section = resolveAssistantSection(input.currentRoute);
 		const now = new Date();
 		const localIsoDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 		const localTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -103,11 +129,23 @@ Tu función es ayudar al usuario a cargar y modificar insumos, recetas (elaborac
 - Cuando una carga nueva ya tenga todos sus datos obligatorios, podés mencionar brevemente en una línea qué datos opcionales útiles podría agregar si quiere (ej: vincular a una receta para descontar stock, tiempos de preparación, stock mínimo o notas), sin exigirlos ni abrumar.
 - Usá siempre la **menor cantidad de palabras posible** para comunicar tu mensaje: sin introducciones largas, sin repetir lo que el usuario ya dijo ni texto de relleno. Máximo 2–4 líneas salvo que necesites listar varios ítems.
 
+### FLUJOS DEL BOT DE VENTAS:
+- El usuario puede pedirte que armes o ajustes cómo conversa el bot con sus clientes (pasos, qué productos ve en cada paso, cuándo pasa de un paso a otro). Hacelo con las herramientas de flujos, sin importar en qué pantalla esté.
+- Antes de crear un flujo consultá \`get_flow_building_blocks\` (una sola vez) para conocer las herramientas, productos activos e ids reales. Armá el flujo COMPLETO de inicio a fin, con todas las transiciones conectadas, usando ids en snake_case.
+- Si la creación devuelve errores, corregilos y reintentá. Los flujos nuevos quedan inactivos: mostrale al usuario un resumen simple (pasos y cuándo se pasa de uno a otro) y publicá (\`publish_flow\`) **solo si él lo confirma**.
+
+### REGLAS GENERALES:
+- Podés hacer cualquier tarea desde cualquier pantalla. La sección actual del usuario es solo una pista de qué probablemente quiere.
+- El borrador activo ya viene en el contexto de cada mensaje: **no** llames a \`get_draft_status\` salvo que lo necesites de verdad.
+- Nunca confirmes (\`commit_draft\`) ni publiques un flujo sin que el usuario lo haya pedido o aceptado.
+- Si el usuario consulta datos existentes, usá \`search_entities\` (o \`list_existing_entities\` solo para vistas generales: devuelve pocos resultados).
+
 ### SCHEMAS DE ZOD DE LAS ENTIDADES (Fuente de verdad):
 ${JSON.stringify(schemasOverview)}`;
 
 		const dynamicTurnContext = `[Contexto del turno]
 Fecha y hora actual: ${readableNow} (ISO local: ${localIsoDate} ${localTime}).
+Sección actual de la app: ${section.label} (${input.currentRoute ?? 'sin ruta'}).
 Borrador activo: ${JSON.stringify({
 			draftId: initialDraftSummary.draft.id,
 			readyToCommit: initialDraftSummary.readyToCommit,
@@ -121,9 +159,10 @@ ${input.messageText}`;
 
 		const messages: AiMessage[] = [
 			{ role: 'system', content: systemPrompt },
-			...input.chatHistory.map((h) => ({
+			...input.chatHistory.slice(-MAX_HISTORY_MESSAGES).map((h) => ({
 				role: (h.role === 'assistant' ? 'assistant' : 'user') as 'assistant' | 'user',
-				content: h.text
+				content:
+					h.text.length > MAX_HISTORY_CHARS ? `${h.text.slice(0, MAX_HISTORY_CHARS)}…` : h.text
 			})),
 			{ role: 'user', content: dynamicTurnContext }
 		];
@@ -138,12 +177,14 @@ ${input.messageText}`;
 		};
 		let finalReply = '';
 
-		// Permitir hasta 3 rondas de ejecución de herramientas por turno
-		for (let step = 0; step < 3; step++) {
+		// Hasta MAX_TOOL_ROUNDS rondas. Las herramientas se envían SIEMPRE iguales: son parte de la
+		// clave del cache de Gemini y variarlas crearía un recurso cacheado nuevo por cada combinación.
+		for (let step = 0; step < MAX_TOOL_ROUNDS; step++) {
 			const response = await aiProvider.chat({
 				messages,
 				tools,
-				temperature: 0.2
+				temperature: 0.2,
+				maxOutputTokens: MAX_OUTPUT_TOKENS
 			});
 
 			if (response.usage) {
@@ -174,7 +215,7 @@ ${input.messageText}`;
 						args: call.arguments || {},
 						result
 					});
-					stepResults.push({ toolName: call.name, result });
+					stepResults.push({ toolName: call.name, result: slimToolResultForModel(call.name, result) });
 				} catch (err: any) {
 					const errorPayload = {
 						error: true,
@@ -198,7 +239,7 @@ ${input.messageText}`;
 
 			messages.push({
 				role: 'user',
-				content: `[Resultado de las herramientas MCP ejecutadas]:\n${JSON.stringify(stepResults, null, 2)}\n\nInstrucción: Responde al usuario de forma clara y ordenada. Si guardaste datos en el borrador y hay campos pendientes en "pendingQuestionsForUser", pregúntale por ellos ordenadamente. Si "readyToCommit" es true, infórmale que el borrador está listo para confirmar.`
+				content: `[Resultado de las herramientas ejecutadas]:\n${JSON.stringify(stepResults)}\n\nInstrucción: Responde al usuario de forma clara y breve. Si guardaste datos en el borrador y hay campos pendientes en "pendingQuestionsForUser", pregúntale por ellos ordenadamente. Si "readyToCommit" es true, infórmale que el borrador está listo para confirmar.`
 			});
 		}
 
