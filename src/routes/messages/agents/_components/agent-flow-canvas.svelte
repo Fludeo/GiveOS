@@ -47,7 +47,7 @@
 		states: AgentFlowState[];
 		initialStateId: string;
 		otherFlows: Array<{ id: string; name: string }>;
-		salesProducts: Array<{ id: string; name: string }>;
+		salesProducts: Array<{ id: string; name: string; isActive?: boolean }>;
 		onAddState: () => string | void;
 		onRemoveState: (stateId: string) => void;
 	}
@@ -61,6 +61,28 @@
 		onAddState,
 		onRemoveState
 	}: Props = $props();
+
+	let productSearch = $state('');
+	// Solo productos activos (los archivados/pausados no se ofrecen al bot).
+	const activeProducts = $derived(salesProducts.filter((p) => p.isActive !== false));
+	const normalizedSearch = $derived(
+		productSearch
+			.normalize('NFD')
+			.replace(/[\u0300-\u036f]/g, '')
+			.toLowerCase()
+			.trim()
+	);
+	const filteredProducts = $derived(
+		normalizedSearch
+			? activeProducts.filter((p) =>
+					p.name
+						.normalize('NFD')
+						.replace(/[\u0300-\u036f]/g, '')
+						.toLowerCase()
+						.includes(normalizedSearch)
+				)
+			: activeProducts
+	);
 
 	const nodeTypes: NodeTypes = {
 		startNode: FlowStartNode,
@@ -1231,11 +1253,19 @@
 							</div>
 
 							{#if state.catalogMode === 'selected'}
-								{#if salesProducts.length === 0}
-									<p class="text-[11px] text-muted-foreground">No hay productos cargados.</p>
+								{#if activeProducts.length === 0}
+									<p class="text-[11px] text-muted-foreground">No hay productos activos.</p>
 								{:else}
+									<Input
+										bind:value={productSearch}
+										placeholder="Buscar producto..."
+										class="h-7 text-[11px]"
+									/>
+									{#if filteredProducts.length === 0}
+										<p class="text-[11px] text-muted-foreground">Sin resultados.</p>
+									{/if}
 									<div class="flex flex-wrap gap-1 pt-1">
-										{#each salesProducts as prod (prod.id)}
+										{#each filteredProducts as prod (prod.id)}
 											{@const checked = state.allowedProductIds.includes(prod.id)}
 											<button
 												type="button"
