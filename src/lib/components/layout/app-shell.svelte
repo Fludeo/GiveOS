@@ -528,7 +528,15 @@
 					<div class="my-2 border-t border-border/70"></div>
 				{/if}
 				<div class="space-y-1">
-					<div class="flex items-center gap-1">
+					<div
+						class="flex items-center {hasSubs
+							? `rounded-xl transition-colors ${
+									active
+										? 'bg-muted font-semibold text-foreground'
+										: 'font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+								}`
+							: 'gap-1'}"
+					>
 						{#if isCollapsed && hasSubItems}
 							<button
 								type="button"
@@ -550,20 +558,34 @@
 									? 'bg-muted font-semibold text-foreground'
 									: 'font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
 							>
-								<Icon
-									class="size-4 shrink-0"
-									strokeWidth={active || collapsedFlyoutId === item.id ? 2.25 : 2}
-								/>
+								<div class="relative">
+									<Icon
+										class="size-4 shrink-0"
+										strokeWidth={active || collapsedFlyoutId === item.id ? 2.25 : 2}
+									/>
+									{#if item.id === 'orders' && liveBusinessUnconfirmedCount > 0}
+										<span
+											class="absolute -top-2 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+											title={`${liveBusinessUnconfirmedCount} orden${liveBusinessUnconfirmedCount > 1 ? 'es' : ''} sin confirmar`}
+										>
+											{liveBusinessUnconfirmedCount > 9 ? '9+' : liveBusinessUnconfirmedCount}
+										</span>
+									{/if}
+								</div>
 							</button>
 						{:else}
 							<a
 								href={item.href}
 								title={item.label}
-								class="flex flex-1 min-w-0 items-center gap-3 rounded-xl py-2.5 text-sm transition-colors {isCollapsed
-									? 'justify-center px-0'
-									: 'px-3.5'} {active
-									? 'bg-muted font-semibold text-foreground'
-									: 'font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
+								class="flex flex-1 min-w-0 items-center gap-3 py-2.5 text-sm transition-colors {isCollapsed
+									? 'justify-center px-0 rounded-xl'
+									: hasSubs
+										? 'pl-3.5 pr-2'
+										: 'px-3.5 rounded-xl'} {!hasSubs
+									? active
+										? 'bg-muted font-semibold text-foreground'
+										: 'font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+									: ''}"
 							>
 								<div class="relative">
 									<Icon
@@ -612,7 +634,7 @@
 								type="button"
 								onclick={() => (openGroupId = isGroupOpen ? null : item.id)}
 								aria-label="Alternar submenú de {item.label}"
-								class="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+								class="flex size-8 mr-1 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
 							>
 								<ChevronDown class="size-4 transition-transform {isGroupOpen ? 'rotate-180' : ''}" />
 							</button>
@@ -670,7 +692,14 @@
 								class="size-3.5 shrink-0"
 								strokeWidth={sub.active ? 2.25 : 2}
 							/>
-							<span class="truncate">{sub.label}</span>
+							<span class="truncate flex-1">{sub.label}</span>
+							{#if sub.href === '/orders' && liveBusinessUnconfirmedCount > 0}
+								<span
+									class="ml-auto inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[9px] font-bold leading-none text-white shadow-xs"
+								>
+									{liveBusinessUnconfirmedCount > 99 ? '99+' : liveBusinessUnconfirmedCount}
+								</span>
+							{/if}
 						</a>
 					{/each}
 				</div>
