@@ -1,1 +1,1 @@
-ALTER TABLE "sales_products" ADD COLUMN "default_fulfillment_mode" text DEFAULT 'stock' NOT NULL;
+ALTER TABLE "sales_products" ADD COLUMN IF NOT EXISTS "default_fulfillment_mode" text DEFAULT 'stock' NOT NULL;
