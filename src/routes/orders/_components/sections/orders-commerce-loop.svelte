@@ -16,7 +16,6 @@
 	import { Badge } from '#lib/components/ui/badge';
 	import Repeat from '@lucide/svelte/icons/repeat';
 	import Boxes from '@lucide/svelte/icons/boxes';
-	import Wrench from '@lucide/svelte/icons/wrench';
 	import ClipboardList from '@lucide/svelte/icons/clipboard-list';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
@@ -506,7 +505,7 @@
 					<span class="flex size-6 items-center justify-center rounded-lg bg-secondary/15 font-mono text-xs font-bold text-secondary">
 						2
 					</span>
-					<Wrench class="size-4 text-secondary" />
+					<Factory class="size-4 text-secondary" />
 					<h3 class="text-sm font-bold text-foreground">Producción</h3>
 				</div>
 
@@ -946,7 +945,7 @@
 						? 'bg-primary/12 text-primary'
 						: 'group-hover:bg-muted/60'}"
 				>
-					<Wrench class="size-4.5" />
+					<Factory class="size-4.5" />
 					{#if producibleOrders.length > 0}
 						<span
 							class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary px-1 text-[9px] font-bold leading-none text-secondary-foreground ring-2 ring-background"
