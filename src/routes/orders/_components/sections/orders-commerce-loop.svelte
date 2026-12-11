@@ -16,7 +16,6 @@
 	import { Badge } from '#lib/components/ui/badge';
 	import Repeat from '@lucide/svelte/icons/repeat';
 	import Boxes from '@lucide/svelte/icons/boxes';
-	import Wrench from '@lucide/svelte/icons/wrench';
 	import ClipboardList from '@lucide/svelte/icons/clipboard-list';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
@@ -26,7 +25,7 @@
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 	import Check from '@lucide/svelte/icons/check';
 	import Store from '@lucide/svelte/icons/store';
-	import ChefHat from '@lucide/svelte/icons/chef-hat';
+	import Factory from '@lucide/svelte/icons/factory';
 	import Eye from '@lucide/svelte/icons/eye';
 	import Clock from '@lucide/svelte/icons/clock';
 	import Timer from '@lucide/svelte/icons/timer';
@@ -341,7 +340,7 @@
 				{/each}
 			</div>
 
-			<!-- Selector claro: Usar vidriera vs Fabricar todo -->
+			<!-- Selector claro: Usar stock vs Fabricar todo -->
 			<div
 				class="inline-flex items-center rounded-xl border border-border bg-muted/40 p-0.5 shrink-0"
 				role="group"
@@ -353,11 +352,11 @@
 					class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap {!preserveDisplayStock
 						? 'bg-emerald-600 text-white shadow-2xs'
 						: 'text-muted-foreground hover:text-foreground'}"
-					title="Usa primero tu stock disponible en vidriera y fabrica solo lo que falte"
+					title="Usa primero tu stock disponible y fabrica solo lo que falte"
 					aria-pressed={!preserveDisplayStock}
 				>
 					<Store class="size-3.5 shrink-0" />
-					<span>Usar vidriera</span>
+					<span>Usar stock</span>
 				</button>
 				<button
 					type="button"
@@ -365,10 +364,10 @@
 					class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap {preserveDisplayStock
 						? 'bg-amber-600 text-white shadow-2xs'
 						: 'text-muted-foreground hover:text-foreground'}"
-					title="No toca el stock de vidriera: calcula producción desde cero para todos los pedidos"
+					title="No toca el stock disponible: calcula producción desde cero para todos los pedidos"
 					aria-pressed={preserveDisplayStock}
 				>
-					<ChefHat class="size-3.5 shrink-0" />
+					<Factory class="size-3.5 shrink-0" />
 					<span>Fabricar todo</span>
 				</button>
 			</div>
@@ -506,7 +505,7 @@
 					<span class="flex size-6 items-center justify-center rounded-lg bg-secondary/15 font-mono text-xs font-bold text-secondary">
 						2
 					</span>
-					<Wrench class="size-4 text-secondary" />
+					<Factory class="size-4 text-secondary" />
 					<h3 class="text-sm font-bold text-foreground">Producción</h3>
 				</div>
 
@@ -669,7 +668,7 @@
 												title="Registrar producción de {totalProduceQty} {unit}"
 												onclick={() => handleOpenPreparedStockModal(item.id, totalProduceQty)}
 											>
-												<Wrench class="size-3.5" />
+												<Factory class="size-3.5" />
 												<span>Producir</span>
 											</Button>
 										</div>
@@ -822,7 +821,7 @@
 													variant="default"
 													class="h-8 sm:h-7 px-3 sm:px-2.5 text-xs font-semibold gap-1.5 cursor-pointer"
 													onclick={() => onProduceOrders([order], order.orderNumber)}
-													title="Confirmar producción (vidriera o fabricación) y dejar listo para mostrador"
+													title="Confirmar producción (stock o fabricación) y dejar listo para entregar"
 												>
 													<CheckCircle2 class="size-3.5" />
 													<span>Marcar producido</span>
@@ -946,7 +945,7 @@
 						? 'bg-primary/12 text-primary'
 						: 'group-hover:bg-muted/60'}"
 				>
-					<Wrench class="size-4.5" />
+					<Factory class="size-4.5" />
 					{#if producibleOrders.length > 0}
 						<span
 							class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary px-1 text-[9px] font-bold leading-none text-secondary-foreground ring-2 ring-background"

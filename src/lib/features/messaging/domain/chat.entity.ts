@@ -131,6 +131,7 @@ export type RealtimeChatEvent =
 			type: 'whatsapp:unconfirmed_count';
 			businessId: string;
 			count: number;
+			businessCount?: number;
 	  };
 
 /**

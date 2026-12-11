@@ -10,7 +10,7 @@
 	import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 	import Clock from '@lucide/svelte/icons/clock';
 	import Check from '@lucide/svelte/icons/check';
-	import ChefHat from '@lucide/svelte/icons/chef-hat';
+	import Factory from '@lucide/svelte/icons/factory';
 	import PackageCheck from '@lucide/svelte/icons/package-check';
 	import Eye from '@lucide/svelte/icons/eye';
 	import Zap from '@lucide/svelte/icons/zap';
@@ -583,7 +583,7 @@
 						class="h-8 gap-1.5 text-xs font-semibold shadow-2xs"
 						onclick={handleBatchProduce}
 					>
-						<ChefHat class="size-3.5" />
+						<Factory class="size-3.5" />
 						{#if selectedProducibleOrders.length > 0}
 							<span>Producir Seleccionados ({selectedProducibleOrders.length})</span>
 						{:else}
@@ -803,7 +803,7 @@
 														title="Marcar pedido como Listo y descontar insumos ahora"
 														onclick={() => onProduceOrders([order], order.orderNumber)}
 													>
-														<ChefHat class="size-3 mr-1" />
+														<Factory class="size-3 mr-1" />
 														Listo
 													</Button>
 												{/if}
@@ -984,7 +984,7 @@
 												title="Marcar pedido como Listo y descontar insumos"
 												onclick={() => onProduceOrders([order], order.orderNumber)}
 											>
-												<ChefHat class="size-3.5 shrink-0" />
+												<Factory class="size-3.5 shrink-0" />
 												<span class="hidden sm:inline">Listo</span>
 											</Button>
 										{/if}

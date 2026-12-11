@@ -14,7 +14,7 @@
 	import PackageCheck from '@lucide/svelte/icons/package-check';
 	import Loader2 from '@lucide/svelte/icons/loader-2';
 	import Store from '@lucide/svelte/icons/store';
-	import ChefHat from '@lucide/svelte/icons/chef-hat';
+	import Factory from '@lucide/svelte/icons/factory';
 	import DollarSign from '@lucide/svelte/icons/dollar-sign';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import X from '@lucide/svelte/icons/x';
@@ -157,7 +157,7 @@
 									: 'text-muted-foreground hover:text-foreground'}"
 							>
 								<Store class="size-3" />
-								<span>Usar vidriera</span>
+								<span>Usar stock</span>
 							</button>
 							<button
 								type="button"
@@ -166,7 +166,7 @@
 									? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
 									: 'text-muted-foreground hover:text-foreground'}"
 							>
-								<ChefHat class="size-3" />
+								<Factory class="size-3" />
 								<span>Desde cero</span>
 							</button>
 						</div>
@@ -484,7 +484,7 @@
 									if (current) onProduceOrder(current);
 								}}
 							>
-								<ChefHat class="size-3.5" />
+								<Factory class="size-3.5" />
 								<span>Producir pendientes</span>
 							</Button>
 						{/if}

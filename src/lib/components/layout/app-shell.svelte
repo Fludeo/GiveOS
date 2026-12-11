@@ -94,6 +94,7 @@
 	let isSigningOut = $state(false);
 	let isCollapsed = $state(false);
 	let liveUnconfirmedCount = $state(0);
+	let liveBusinessUnconfirmedCount = $state(0);
 	let collapsedFlyoutId = $state<string | null>(null);
 	let collapsedFlyoutTop = $state(96);
 	let openGroupId = $state<string | null>('orders');
@@ -106,7 +107,7 @@
 
 	// Sincronizar el badge numérico del ícono de la PWA instalada cuando cambian las órdenes por confirmar
 	$effect(() => {
-		syncAppIconBadge(liveUnconfirmedCount);
+		syncAppIconBadge(liveUnconfirmedCount + liveBusinessUnconfirmedCount);
 	});
 
 	$effect(() => {
@@ -124,6 +125,9 @@
 				const payload = JSON.parse(e.data);
 				if (typeof payload.count === 'number') {
 					liveUnconfirmedCount = Math.max(0, payload.count);
+				}
+				if (typeof payload.businessCount === 'number') {
+					liveBusinessUnconfirmedCount = Math.max(0, payload.businessCount);
 				}
 			} catch (_) {}
 		});
@@ -525,7 +529,15 @@
 					<div class="my-2 border-t border-border/70"></div>
 				{/if}
 				<div class="space-y-1">
-					<div class="flex items-center gap-1">
+					<div
+						class="flex items-center {hasSubs
+							? `rounded-xl transition-colors ${
+									active
+										? 'bg-muted font-semibold text-foreground'
+										: 'font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+								}`
+							: 'gap-1'}"
+					>
 						{#if isCollapsed && hasSubItems}
 							<button
 								type="button"
@@ -547,20 +559,34 @@
 									? 'bg-muted font-semibold text-foreground'
 									: 'font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
 							>
-								<Icon
-									class="size-4 shrink-0"
-									strokeWidth={active || collapsedFlyoutId === item.id ? 2.25 : 2}
-								/>
+								<div class="relative">
+									<Icon
+										class="size-4 shrink-0"
+										strokeWidth={active || collapsedFlyoutId === item.id ? 2.25 : 2}
+									/>
+									{#if item.id === 'orders' && liveBusinessUnconfirmedCount > 0}
+										<span
+											class="absolute -top-2 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+											title={`${liveBusinessUnconfirmedCount} orden${liveBusinessUnconfirmedCount > 1 ? 'es' : ''} sin confirmar`}
+										>
+											{liveBusinessUnconfirmedCount > 9 ? '9+' : liveBusinessUnconfirmedCount}
+										</span>
+									{/if}
+								</div>
 							</button>
 						{:else}
 							<a
 								href={item.href}
 								title={item.label}
-								class="flex flex-1 min-w-0 items-center gap-3 rounded-xl py-2.5 text-sm transition-colors {isCollapsed
-									? 'justify-center px-0'
-									: 'px-3.5'} {active
-									? 'bg-muted font-semibold text-foreground'
-									: 'font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
+								class="flex flex-1 min-w-0 items-center gap-3 py-2.5 text-sm transition-colors {isCollapsed
+									? 'justify-center px-0 rounded-xl'
+									: hasSubs
+										? 'pl-3.5 pr-2'
+										: 'px-3.5 rounded-xl'} {!hasSubs
+									? active
+										? 'bg-muted font-semibold text-foreground'
+										: 'font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+									: ''}"
 							>
 								<div class="relative">
 									<Icon
@@ -569,10 +595,17 @@
 									/>
 									{#if item.id === 'messages' && liveUnconfirmedCount > 0 && isCollapsed}
 										<span
-											class="absolute -top-2 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
-											title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar`}
+											class="absolute -top-2 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+											title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar en chat`}
 										>
 											{liveUnconfirmedCount > 9 ? '9+' : liveUnconfirmedCount}
+										</span>
+									{:else if item.id === 'orders' && liveBusinessUnconfirmedCount > 0 && isCollapsed}
+										<span
+											class="absolute -top-2 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+											title={`${liveBusinessUnconfirmedCount} orden${liveBusinessUnconfirmedCount > 1 ? 'es' : ''} sin confirmar`}
+										>
+											{liveBusinessUnconfirmedCount > 9 ? '9+' : liveBusinessUnconfirmedCount}
 										</span>
 									{/if}
 								</div>
@@ -580,10 +613,17 @@
 									<span class="truncate flex-1">{item.label}</span>
 									{#if item.id === 'messages' && liveUnconfirmedCount > 0}
 										<span
-											class="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 text-white font-bold text-[10px] px-1.5 shadow-xs"
-											title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar`}
+											class="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-violet-600 text-white font-bold text-[10px] px-1.5 shadow-xs"
+											title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar en chat`}
 										>
 											{liveUnconfirmedCount > 99 ? '99+' : liveUnconfirmedCount}
+										</span>
+									{:else if item.id === 'orders' && liveBusinessUnconfirmedCount > 0}
+										<span
+											class="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-violet-600 text-white font-bold text-[10px] px-1.5 shadow-xs"
+											title={`${liveBusinessUnconfirmedCount} orden${liveBusinessUnconfirmedCount > 1 ? 'es' : ''} sin confirmar`}
+										>
+											{liveBusinessUnconfirmedCount > 99 ? '99+' : liveBusinessUnconfirmedCount}
 										</span>
 									{/if}
 								{/if}
@@ -595,7 +635,7 @@
 								type="button"
 								onclick={() => (openGroupId = isGroupOpen ? null : item.id)}
 								aria-label="Alternar submenú de {item.label}"
-								class="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+								class="flex size-8 mr-1 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
 							>
 								<ChevronDown class="size-4 transition-transform {isGroupOpen ? 'rotate-180' : ''}" />
 							</button>
@@ -653,7 +693,14 @@
 								class="size-3.5 shrink-0"
 								strokeWidth={sub.active ? 2.25 : 2}
 							/>
-							<span class="truncate">{sub.label}</span>
+							<span class="truncate flex-1">{sub.label}</span>
+							{#if sub.href === '/orders' && liveBusinessUnconfirmedCount > 0}
+								<span
+									class="ml-auto inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[9px] font-bold leading-none text-white shadow-xs"
+								>
+									{liveBusinessUnconfirmedCount > 99 ? '99+' : liveBusinessUnconfirmedCount}
+								</span>
+							{/if}
 						</a>
 					{/each}
 				</div>
@@ -795,6 +842,13 @@
 							: 'group-hover:bg-muted/60'}"
 					>
 						<ShoppingBag class="size-4.5 shrink-0" />
+						{#if liveBusinessUnconfirmedCount > 0}
+							<span
+								class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+							>
+								{liveBusinessUnconfirmedCount > 9 ? '9+' : liveBusinessUnconfirmedCount}
+							</span>
+						{/if}
 					</div>
 					<span class="text-[10px] leading-none {ordersActive ? 'font-bold' : 'font-medium'}">
 						Órdenes
@@ -867,7 +921,7 @@
 						<MessageSquare class="size-4.5 shrink-0" />
 						{#if liveUnconfirmedCount > 0}
 							<span
-								class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+								class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
 							>
 								{liveUnconfirmedCount > 9 ? '9+' : liveUnconfirmedCount}
 							</span>

@@ -10,7 +10,7 @@
 	import Check from '@lucide/svelte/icons/check';
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
 	import Clock from '@lucide/svelte/icons/clock';
-	import ChefHat from '@lucide/svelte/icons/chef-hat';
+	import Factory from '@lucide/svelte/icons/factory';
 	import Store from '@lucide/svelte/icons/store';
 	import DollarSign from '@lucide/svelte/icons/dollar-sign';
 	import PackageCheck from '@lucide/svelte/icons/package-check';
@@ -147,7 +147,7 @@
 					</div>
 				{/if}
 
-				<!-- Elección de stock de vidriera vs fabricar desde cero (solo si hay ítems pendientes) -->
+				<!-- Elección de stock disponible vs fabricar desde cero (solo si hay ítems pendientes) -->
 				{#if hasPendingLines}
 					<div class="space-y-2">
 						<span class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
@@ -165,10 +165,10 @@
 							>
 								<div class="flex items-center gap-1.5 text-xs font-bold {useDisplayStock ? 'text-emerald-800 dark:text-emerald-300' : 'text-foreground'}">
 									<Store class="size-4 shrink-0 {useDisplayStock ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'}" />
-									<span>Usar stock de vidriera si hay disponible</span>
+									<span>Usar stock si hay disponible</span>
 								</div>
 								<p class="text-[11px] leading-snug text-muted-foreground">
-									Descuenta del mostrador primero y produce solo el faltante.
+									Descuenta del stock primero y produce solo el faltante.
 								</p>
 							</button>
 
@@ -182,11 +182,11 @@
 									: 'border-border bg-muted/15 hover:bg-muted/30'}"
 							>
 								<div class="flex items-center gap-1.5 text-xs font-bold {!useDisplayStock ? 'text-amber-800 dark:text-amber-300' : 'text-foreground'}">
-									<ChefHat class="size-4 shrink-0 {!useDisplayStock ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}" />
+									<Factory class="size-4 shrink-0 {!useDisplayStock ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}" />
 									<span>Fabricar desde cero</span>
 								</div>
 								<p class="text-[11px] leading-snug text-muted-foreground">
-									Conserva la vidriera intacta y descuenta insumos desde cero.
+									Conserva el stock intacto y descuenta insumos desde cero.
 								</p>
 							</button>
 						</div>

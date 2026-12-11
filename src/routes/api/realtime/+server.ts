@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types';
-import { and, count, eq } from 'drizzle-orm';
+import { and, count, eq, isNotNull, isNull } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
 import { orders } from '#lib/server/db/schema';
 import { getServices } from '#lib/server/container';
@@ -30,13 +30,32 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 			? whatsAppSessionManager.getSessionInfo(businessId)
 			: await zernioWhatsAppAdapter.getSessionInfoAsync(businessId);
 
-	// Contar pedidos pendientes de confirmación en BD para sincronizar el badge global en cualquier sección
+	// Contar pedidos pendientes de confirmación separados por origen (chat vs negocio) para no duplicar badges en el sidebar
 	const db = getDb();
-	const [unconfirmedRow] = await db
-		.select({ total: count() })
-		.from(orders)
-		.where(and(eq(orders.businessId, businessId), eq(orders.status, 'unconfirmed')));
-	const initialUnconfirmedCount = Number(unconfirmedRow?.total ?? 0);
+	const [[chatUnconfirmedRow], [businessUnconfirmedRow]] = await Promise.all([
+		db
+			.select({ total: count() })
+			.from(orders)
+			.where(
+				and(
+					eq(orders.businessId, businessId),
+					eq(orders.status, 'unconfirmed'),
+					isNotNull(orders.transactionId)
+				)
+			),
+		db
+			.select({ total: count() })
+			.from(orders)
+			.where(
+				and(
+					eq(orders.businessId, businessId),
+					eq(orders.status, 'unconfirmed'),
+					isNull(orders.transactionId)
+				)
+			)
+	]);
+	const initialChatUnconfirmedCount = Number(chatUnconfirmedRow?.total ?? 0);
+	const initialBusinessUnconfirmedCount = Number(businessUnconfirmedRow?.total ?? 0);
 
 	let keepAliveTimer: NodeJS.Timeout | null = null;
 	let unsubscribe: (() => void) | null = null;
@@ -62,7 +81,8 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 			sendEvent({
 				type: 'whatsapp:unconfirmed_count',
 				businessId,
-				count: initialUnconfirmedCount
+				count: initialChatUnconfirmedCount,
+				businessCount: initialBusinessUnconfirmedCount
 			});
 
 			if (sessionInfo.qr) {
