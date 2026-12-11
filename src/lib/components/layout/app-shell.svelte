@@ -49,6 +49,7 @@
 	} from '#lib/features/notifications/ui/push-notifications.svelte';
 	import PushSettingsCard from '#lib/features/notifications/ui/push-settings-card.svelte';
 	import AssistantDrawer from '#lib/features/mcp/ui/assistant-drawer.svelte';
+	import SidebarCreditsMeter from '#lib/features/ai/ui/sidebar-credits-meter.svelte';
 
 	let {
 		user,
@@ -705,6 +706,10 @@
 					{/each}
 				</div>
 			{/if}
+		{/if}
+
+		{#if activeBusiness?.id}
+			<SidebarCreditsMeter businessId={activeBusiness.id} collapsed={isCollapsed} />
 		{/if}
 
 		<!-- Pie del Sidebar: Toggle, Configuración, Usuario y Cerrar sesión -->

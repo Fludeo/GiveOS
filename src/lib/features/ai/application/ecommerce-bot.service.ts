@@ -1,5 +1,6 @@
 import { getServices } from '#lib/server/container';
 import { getAiProvider, type AiProviderType } from './ai-provider-factory';
+import { recordAiUsage } from './ai-credits.service';
 import { getBotAiTools, getBotToolDefinition } from '../domain/bot-tool-registry';
 import type { AiMessage, AiTool } from '../domain/ai-provider.interface';
 import { getDb } from '#lib/server/db/index';
@@ -1385,6 +1386,17 @@ export class EcommerceBotService {
 
 		const computedTotal =
 			accTotalTokens > 0 ? accTotalTokens : accInputTokens + accOutputTokens;
+
+		await recordAiUsage({
+			businessId: input.businessId,
+			source: 'bot',
+			provider: aiProvider.id,
+			model: aiProvider.model,
+			inputTokens: accInputTokens,
+			cachedTokens: accCachedTokens,
+			outputTokens: accOutputTokens,
+			totalTokens: computedTotal
+		});
 
 		return {
 			replyText: normalizeBotMarkdown(sanitizeBotOutput(finalReply, businessName), {

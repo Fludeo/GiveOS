@@ -73,6 +73,7 @@
 		if (open) {
 			refreshDraft();
 			loadSessions();
+			window.dispatchEvent(new CustomEvent('giveos:ai-credits-updated'));
 		}
 	});
 
@@ -203,6 +204,7 @@
 				}
 			];
 			loadSessions();
+			window.dispatchEvent(new CustomEvent('giveos:ai-credits-updated'));
 		} catch (err: any) {
 			toast.error(err?.message || 'Error al enviar mensaje');
 		} finally {

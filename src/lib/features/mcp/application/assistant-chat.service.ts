@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { getAiProvider, type AiProviderType } from '#lib/features/ai/application/ai-provider-factory';
+import { recordAiUsage } from '#lib/features/ai/application/ai-credits.service';
 import type { AiMessage, AiTokenUsage } from '#lib/features/ai/domain/ai-provider.interface';
 import { formatWeeklyScheduleSummary } from '#lib/features/businesses/domain/business.entity';
 import { getAllDraftEntityJsonSchemas } from '#lib/features/drafts/domain/draft-schema-registry';
@@ -237,6 +238,17 @@ ${input.messageText}`;
 				finalReply = 'Listo, ya procesé tu pedido.';
 			}
 		}
+
+		await recordAiUsage({
+			businessId: input.businessId,
+			source: 'assistant',
+			provider: aiProvider.id,
+			model: aiProvider.model,
+			inputTokens: tokenUsage.inputTokens,
+			cachedTokens: tokenUsage.cachedTokens,
+			outputTokens: tokenUsage.outputTokens,
+			totalTokens: tokenUsage.totalTokens
+		});
 
 		return {
 			replyText: finalReply,

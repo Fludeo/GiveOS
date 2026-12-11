@@ -1,0 +1,135 @@
+import { and, eq, gte, sql } from 'drizzle-orm';
+import { getDb } from '#lib/server/db';
+import { aiUsageLedger, type AiUsageSource } from '#lib/server/db/schema';
+
+/** 1 crédito = 1.000 tokens (redondeo hacia arriba cuando hay consumo). */
+export const TOKENS_PER_CREDIT = 1000;
+/** Cupo mensual por defecto para el plan básico (500 créditos = 500.000 tokens/mes). */
+export const DEFAULT_MONTHLY_CREDITS_LIMIT = 500;
+
+export function computeCreditsFromTokens(totalTokens: number): number {
+	if (!Number.isFinite(totalTokens) || totalTokens <= 0) return 0;
+	return Math.max(1, Math.ceil(totalTokens / TOKENS_PER_CREDIT));
+}
+
+export interface RecordAiUsageInput {
+	businessId: string;
+	source: AiUsageSource;
+	provider: string;
+	model: string;
+	inputTokens: number;
+	cachedTokens: number;
+	outputTokens: number;
+	totalTokens: number;
+}
+
+export interface MonthlyAiCreditsSummary {
+	periodStart: string;
+	creditsUsed: number;
+	monthlyLimit: number;
+	percentUsed: number;
+	tokensPerCredit: number;
+	totalTokens: number;
+	inputTokens: number;
+	cachedTokens: number;
+	outputTokens: number;
+	bySource: {
+		assistant: { credits: number; tokens: number };
+		bot: { credits: number; tokens: number };
+	};
+}
+
+/**
+ * Registra el consumo de tokens/créditos de una llamada a IA.
+ * Nunca lanza error para no interrumpir la respuesta al usuario.
+ */
+export async function recordAiUsage(input: RecordAiUsageInput): Promise<void> {
+	const totalTokens = Math.max(
+		0,
+		Math.round(input.totalTokens || input.inputTokens + input.outputTokens)
+	);
+	if (!input.businessId || totalTokens <= 0) return;
+
+	const creditsUsed = computeCreditsFromTokens(totalTokens);
+	try {
+		const db = getDb();
+		await db.insert(aiUsageLedger).values({
+			businessId: input.businessId,
+			source: input.source,
+			provider: input.provider || 'gemini',
+			model: input.model || '',
+			inputTokens: Math.max(0, Math.round(input.inputTokens || 0)),
+			cachedTokens: Math.max(0, Math.round(input.cachedTokens || 0)),
+			outputTokens: Math.max(0, Math.round(input.outputTokens || 0)),
+			totalTokens,
+			creditsUsed
+		});
+	} catch (err) {
+		console.warn('[ai-credits] No se pudo registrar uso de IA:', err);
+	}
+}
+
+export async function getMonthlyAiCreditsSummary(
+	businessId: string,
+	monthlyLimit: number = DEFAULT_MONTHLY_CREDITS_LIMIT
+): Promise<MonthlyAiCreditsSummary> {
+	const now = new Date();
+	const periodStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+	const db = getDb();
+
+	const rows = await db
+		.select({
+			source: aiUsageLedger.source,
+			credits: sql<number>`coalesce(sum(${aiUsageLedger.creditsUsed}), 0)::int`,
+			totalTokens: sql<number>`coalesce(sum(${aiUsageLedger.totalTokens}), 0)::int`,
+			inputTokens: sql<number>`coalesce(sum(${aiUsageLedger.inputTokens}), 0)::int`,
+			cachedTokens: sql<number>`coalesce(sum(${aiUsageLedger.cachedTokens}), 0)::int`,
+			outputTokens: sql<number>`coalesce(sum(${aiUsageLedger.outputTokens}), 0)::int`
+		})
+		.from(aiUsageLedger)
+		.where(
+			and(eq(aiUsageLedger.businessId, businessId), gte(aiUsageLedger.createdAt, periodStart))
+		)
+		.groupBy(aiUsageLedger.source);
+
+	let creditsUsed = 0;
+	let totalTokens = 0;
+	let inputTokens = 0;
+	let cachedTokens = 0;
+	let outputTokens = 0;
+	const bySource = {
+		assistant: { credits: 0, tokens: 0 },
+		bot: { credits: 0, tokens: 0 }
+	};
+
+	for (const r of rows) {
+		const c = Number(r.credits || 0);
+		const t = Number(r.totalTokens || 0);
+		creditsUsed += c;
+		totalTokens += t;
+		inputTokens += Number(r.inputTokens || 0);
+		cachedTokens += Number(r.cachedTokens || 0);
+		outputTokens += Number(r.outputTokens || 0);
+		if (r.source === 'assistant') {
+			bySource.assistant = { credits: c, tokens: t };
+		} else if (r.source === 'bot') {
+			bySource.bot = { credits: c, tokens: t };
+		}
+	}
+
+	const safeLimit = Math.max(1, monthlyLimit);
+	const percentUsed = Math.min(100, Math.round((creditsUsed / safeLimit) * 100));
+
+	return {
+		periodStart: periodStart.toISOString(),
+		creditsUsed,
+		monthlyLimit: safeLimit,
+		percentUsed,
+		tokensPerCredit: TOKENS_PER_CREDIT,
+		totalTokens,
+		inputTokens,
+		cachedTokens,
+		outputTokens,
+		bySource
+	};
+}

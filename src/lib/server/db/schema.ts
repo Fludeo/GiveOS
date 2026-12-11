@@ -601,3 +601,35 @@ export const assistantSessions = pgTable(
 		index('assistant_sessions_business_user_idx').on(table.businessId, table.userId, table.updatedAt)
 	]
 );
+
+// ==========================================
+// Domain Schema: AI Usage & Credits Ledger
+// ==========================================
+
+export type AiUsageSource = 'assistant' | 'bot';
+
+export const aiUsageLedger = pgTable(
+	'ai_usage_ledger',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => uuidv7()),
+		businessId: text('business_id')
+			.notNull()
+			.references(() => businesses.id, { onDelete: 'cascade' }),
+		source: text('source').$type<AiUsageSource>().notNull(),
+		provider: text('provider').notNull().default('gemini'),
+		model: text('model').notNull().default(''),
+		inputTokens: integer('input_tokens').notNull().default(0),
+		cachedTokens: integer('cached_tokens').notNull().default(0),
+		outputTokens: integer('output_tokens').notNull().default(0),
+		totalTokens: integer('total_tokens').notNull().default(0),
+		creditsUsed: integer('credits_used').notNull().default(0),
+		createdAt: timestamp('created_at', { mode: 'date' })
+			.notNull()
+			.$defaultFn(() => new Date())
+	},
+	(table) => [
+		index('ai_usage_ledger_business_created_idx').on(table.businessId, table.createdAt)
+	]
+);

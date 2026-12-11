@@ -311,6 +311,24 @@ export async function runMigrations() {
 				await migrationClient`
 					CREATE INDEX IF NOT EXISTS "assistant_sessions_business_user_idx" ON "assistant_sessions" ("business_id", "user_id", "updated_at");
 				`.catch(() => {});
+				await migrationClient`
+					CREATE TABLE IF NOT EXISTS "ai_usage_ledger" (
+						"id" text PRIMARY KEY NOT NULL,
+						"business_id" text NOT NULL REFERENCES "businesses"("id") ON DELETE CASCADE,
+						"source" text NOT NULL,
+						"provider" text DEFAULT 'gemini' NOT NULL,
+						"model" text DEFAULT '' NOT NULL,
+						"input_tokens" integer DEFAULT 0 NOT NULL,
+						"cached_tokens" integer DEFAULT 0 NOT NULL,
+						"output_tokens" integer DEFAULT 0 NOT NULL,
+						"total_tokens" integer DEFAULT 0 NOT NULL,
+						"credits_used" integer DEFAULT 0 NOT NULL,
+						"created_at" timestamp DEFAULT now() NOT NULL
+					);
+				`.catch(() => {});
+				await migrationClient`
+					CREATE INDEX IF NOT EXISTS "ai_usage_ledger_business_created_idx" ON "ai_usage_ledger" ("business_id", "created_at");
+				`.catch(() => {});
 				const db = drizzlePostgres(migrationClient);
 
 				console.log('[db:migrate] Running Drizzle migrations...');
