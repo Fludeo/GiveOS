@@ -285,6 +285,14 @@
 		businessId={data.activeBusiness.id}
 		defaultUseDisplayStock={!data.preserveDisplayStock}
 		onClose={() => (viewingOrderId = null)}
+		onConfirmOrder={(order) => (confirmingOrderId = order.id)}
+		onProduceOrder={(order) => {
+			producingOrders = [order];
+			producingPeriodLabel = `Orden ${order.orderNumber}`;
+		}}
+		onDeliverOrder={(order) => (deliveringOrderId = order.id)}
+		onPayOrder={(order) => (payingOrderId = order.id)}
+		onCancelOrder={(order) => (cancellingOrderId = order.id)}
 	/>
 
 	<PayOrderModal

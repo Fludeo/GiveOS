@@ -234,6 +234,57 @@
 		configuringProductId ? (liveProductAvailabilityMap[configuringProductId] ?? null) : null
 	);
 
+	let saleMode = $state<'immediate' | 'order'>('order');
+
+	function handleChangeSaleMode(mode: 'immediate' | 'order') {
+		saleMode = mode;
+		if (mode === 'immediate') {
+			// Venta inmediata sobrescribe todos los defaults a immediate
+			draftLines = draftLines.map((l) => ({
+				...l,
+				fulfillmentType: 'immediate',
+				deliveryDate: ''
+			}));
+		}
+	}
+
+	function canToggleLineFulfillment(index: number): boolean {
+		if (saleMode === 'immediate') return false;
+		const line = draftLines[index];
+		if (!line) return false;
+		const prod = liveProductsById.get(line.salesProductId);
+		return Boolean(prod && prod.components && prod.components.length > 0);
+	}
+
+	function handleToggleLineFulfillment(index: number) {
+		if (!canToggleLineFulfillment(index)) return;
+		const line = draftLines[index];
+		if (!line) return;
+		const nextType = line.fulfillmentType === 'immediate' ? 'preorder' : 'immediate';
+		if (nextType === 'immediate') {
+			const liveProduct = liveProductsById.get(line.salesProductId);
+			if (liveProduct && hasProductStockTracking(liveProduct)) {
+				const maxImmediate = getMaxImmediateQty(line.salesProductId);
+				if (line.quantity > maxImmediate) {
+					toast.info(
+						'Stock insuficiente para pasar a Stock',
+						`Disponible inmediato para "${line.productName}": ${maxImmediate} u.`
+					);
+					return;
+				}
+			}
+		}
+		draftLines = draftLines.map((l, idx) =>
+			idx === index
+				? {
+						...l,
+						fulfillmentType: nextType,
+						deliveryDate: nextType === 'preorder' ? (l.deliveryDate || draftDeliveryDate || '') : ''
+					}
+				: l
+		);
+	}
+
 	function handleSelectProduct(product: (typeof data.salesProducts)[number]) {
 		configuringProductId = product.id;
 	}
@@ -241,18 +292,27 @@
 	function handleQuickAddOne(product: (typeof data.salesProducts)[number]) {
 		const liveProduct = liveProductsById.get(product.id) ?? product;
 		const tracksStock = hasProductStockTracking(liveProduct);
-		const maxImmediate = getMaxImmediateQty(product.id);
+		const hasInventoryComponents = Boolean(liveProduct.components && liveProduct.components.length > 0);
+		const targetFulfillment: 'immediate' | 'preorder' =
+			saleMode === 'immediate'
+				? 'immediate'
+				: hasInventoryComponents && liveProduct.defaultFulfillmentMode === 'jit'
+					? 'preorder'
+					: 'immediate';
 
-		if (tracksStock && maxImmediate < 1) {
-			toast.info(
-				'Máximo inmediato alcanzado',
-				`Ya cargaste todo el disponible inmediato de "${product.name}". Toca la tarjeta para agregarlo por encargo.`
-			);
-			return;
+		if (targetFulfillment === 'immediate') {
+			const maxImmediate = getMaxImmediateQty(product.id);
+			if (tracksStock && maxImmediate < 1) {
+				toast.info(
+					'Máximo inmediato alcanzado',
+					`Ya cargaste todo el disponible inmediato de "${product.name}". Toca la tarjeta para agregarlo por encargo.`
+				);
+				return;
+			}
 		}
 
 		const existingIndex = draftLines.findIndex(
-			(l) => l.salesProductId === product.id && l.fulfillmentType === 'immediate' && !l.notes
+			(l) => l.salesProductId === product.id && l.fulfillmentType === targetFulfillment && !l.notes
 		);
 		const nextQty = existingIndex >= 0 ? draftLines[existingIndex].quantity + 1 : 1;
 
@@ -277,8 +337,8 @@
 					isCombo: product.isCombo,
 					quantity: 1,
 					unitPrice: priceCalc.unitPrice,
-					fulfillmentType: 'immediate',
-					deliveryDate: '',
+					fulfillmentType: targetFulfillment,
+					deliveryDate: targetFulfillment === 'preorder' ? (draftDeliveryDate || '') : '',
 					notes: ''
 				}
 			];
@@ -286,7 +346,7 @@
 
 		toast.success(
 			`+1 ${product.name}`,
-			`Total en orden: ${formatCurrency(draftLines.reduce((s, l) => s + l.quantity * l.unitPrice, 0))}`
+			`${targetFulfillment === 'preorder' ? 'JIT · ' : ''}Total en orden: ${formatCurrency(draftLines.reduce((s, l) => s + l.quantity * l.unitPrice, 0))}`
 		);
 	}
 
@@ -508,6 +568,10 @@
 						bind:draftCreateAsUnconfirmed
 						isSubmitting={$delayed}
 						isMobileDrawer={false}
+						{saleMode}
+						onChangeSaleMode={handleChangeSaleMode}
+						{canToggleLineFulfillment}
+						onToggleLineFulfillment={handleToggleLineFulfillment}
 						{canIncrementLine}
 						onChangeLineQuantity={handleChangeLineQuantity}
 						onRemoveLine={handleRemoveLine}
@@ -618,6 +682,10 @@
 								bind:draftCreateAsUnconfirmed
 								isSubmitting={$delayed}
 								isMobileDrawer={true}
+								{saleMode}
+								onChangeSaleMode={handleChangeSaleMode}
+								{canToggleLineFulfillment}
+								onToggleLineFulfillment={handleToggleLineFulfillment}
 								{canIncrementLine}
 								onChangeLineQuantity={handleChangeLineQuantity}
 								onRemoveLine={handleRemoveLine}

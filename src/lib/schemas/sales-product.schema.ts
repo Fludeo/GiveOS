@@ -50,6 +50,10 @@ export const createSalesProductSchema = z
 			.boolean()
 			.default(false)
 			.describe('Si se muestra como acceso rápido en la pantalla de toma de pedidos'),
+		defaultFulfillmentMode: z
+			.enum(['stock', 'jit'])
+			.default('stock')
+			.describe('Modo por defecto en órdenes cuando tiene ítems de inventario asociados: stock o jit'),
 		directStock: z
 			.number()
 			.min(0, 'El stock no puede ser negativo')
@@ -81,6 +85,7 @@ export const updateSalesProductSchema = z.object({
 	salePrice: z.number().min(0, 'El precio no puede ser negativo'),
 	isActive: z.boolean().default(true),
 	isShortcut: z.boolean().default(false),
+	defaultFulfillmentMode: z.enum(['stock', 'jit']).default('stock'),
 	directStock: z.number().min(0, 'El stock no puede ser negativo').nullable().optional(),
 	directCost: z.number().min(0, 'El costo no puede ser negativo').nullable().optional(),
 	components: z.array(salesProductComponentSchema).default([]),

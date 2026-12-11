@@ -207,6 +207,8 @@ export function calculateEffectiveUnitPrice(
 /**
  * Producto comercial disponible para la venta en Órdenes (simple o combo).
  */
+export type SalesProductFulfillmentMode = 'stock' | 'jit';
+
 export interface SalesProduct {
 	id: string;
 	businessId: string;
@@ -216,6 +218,7 @@ export interface SalesProduct {
 	description: string | null;
 	isActive: boolean;
 	isShortcut: boolean;
+	defaultFulfillmentMode?: SalesProductFulfillmentMode;
 	directStock?: number | null;
 	directCost?: number | null;
 	pricingTiers?: PriceTier[] | string | null;
@@ -299,6 +302,7 @@ export interface CreateSalesProductInput {
 	description?: string | null;
 	isActive?: boolean;
 	isShortcut?: boolean;
+	defaultFulfillmentMode?: SalesProductFulfillmentMode;
 	directStock?: number | null;
 	directCost?: number | null;
 	pricingTiers?: PriceTier[];
@@ -311,6 +315,7 @@ export interface UpdateSalesProductInput {
 	description?: string | null;
 	isActive?: boolean;
 	isShortcut?: boolean;
+	defaultFulfillmentMode?: SalesProductFulfillmentMode;
 	directStock?: number | null;
 	directCost?: number | null;
 	pricingTiers?: PriceTier[];
