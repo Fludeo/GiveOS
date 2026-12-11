@@ -141,6 +141,13 @@
       "when": 1796827134643,
       "tag": "0019_pink_karma",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797014420562,
+      "tag": "0020_lovely_power_man",
+      "breakpoints": true
     }
   ]
 }

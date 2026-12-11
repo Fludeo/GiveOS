@@ -1,0 +1,1 @@
+ALTER TABLE "sales_products" ADD COLUMN "default_fulfillment_mode" text DEFAULT 'stock' NOT NULL;
