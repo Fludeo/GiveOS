@@ -5,19 +5,13 @@ import { resolveTenantFromMcpRequest } from '#lib/features/mcp/application/mcp-t
 
 /**
  * GET /api/mcp
- * Devuelve metadatos del servidor MCP multi-tenant y las herramientas disponibles.
+ * Healthcheck mínimo del servidor MCP (sin exponer tools ni instrucciones sin autenticación).
  */
-export const GET: RequestHandler = async ({ url }) => {
-	const registry = getMcpRegistry();
+export const GET: RequestHandler = async () => {
 	return json({
 		name: 'giveos-mcp-server',
 		version: '1.0.0',
-		multiTenant: true,
-		protocol: 'Model Context Protocol (JSON-RPC 2.0 over Streamable HTTP)',
-		endpoint: `${url.origin}/api/mcp`,
-		auth: 'Provide tenant key via ?apiKey=gvos_mcp_... or Authorization: Bearer gvos_mcp_...',
-		instructions: GIVEOS_MCP_CORE_INSTRUCTIONS,
-		tools: registry.getMcpProtocolToolsList()
+		status: 'ok'
 	});
 };
 
@@ -43,6 +37,8 @@ export const POST: RequestHandler = async ({ request, url, locals }) => {
 	const { id = null, method, params = {} } = body;
 
 	try {
+		const tenantBusiness = await resolveTenantFromMcpRequest(request, url, locals);
+
 		if (method === 'initialize') {
 			return json({
 				jsonrpc: '2.0',
@@ -88,7 +84,6 @@ export const POST: RequestHandler = async ({ request, url, locals }) => {
 		if (method === 'tools/call') {
 			const toolName = params?.name;
 			const toolArgs = params?.arguments ?? {};
-			const tenantBusiness = await resolveTenantFromMcpRequest(request, url, locals);
 			const sessionId =
 				request.headers.get('x-session-id') || url.searchParams.get('sessionId') || null;
 
