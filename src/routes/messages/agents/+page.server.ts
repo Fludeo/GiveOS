@@ -2,11 +2,8 @@ import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
-import {
-	AGENT_FLOW_TOOLS,
-	type AgentFlowState,
-	type AgentFlowToolId
-} from '#lib/features/ai/domain/agent-flow.entity';
+import type { AgentFlowState } from '#lib/features/ai/domain/agent-flow.entity';
+import { normalizeStates } from '#lib/features/ai/domain/agent-flow-validation';
 import { getDefaultAiProviderType } from '#lib/features/ai/application/ai-provider-factory';
 
 export const load: PageServerLoad = async ({ url, locals }) => {
@@ -36,70 +33,6 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		botSettings: activeBusiness.settings?.integrations?.bot ?? null
 	};
 };
-
-function normalizeStates(rawStates: unknown): AgentFlowState[] {
-	if (!Array.isArray(rawStates)) return [];
-	const validToolSet = new Set<string>(AGENT_FLOW_TOOLS);
-	return rawStates
-		.filter((s) => s && typeof s === 'object')
-		.map((s: any, idx: number) => {
-			const id = String(s.id || `state_${idx + 1}`).trim();
-			const name = String(s.name || `Paso ${idx + 1}`).trim();
-			const objective = String(s.objective || '').trim();
-			const enabled = s.enabled !== false;
-			const catalogMode =
-				s.catalogMode === 'selected' || s.catalogMode === 'none' ? s.catalogMode : 'all';
-			const allowedProductIds = Array.isArray(s.allowedProductIds)
-				? s.allowedProductIds.map((p: any) => String(p))
-				: [];
-			const allowedTools = Array.isArray(s.allowedTools)
-				? (s.allowedTools.filter((t: any) => validToolSet.has(String(t))) as AgentFlowToolId[])
-				: [];
-			const transitions = Array.isArray(s.transitions)
-				? s.transitions
-						.filter((t: any) => t && typeof t === 'object' && t.targetId)
-						.map((t: any, tIdx: number) => {
-							const tPos = t.position;
-							const trPosition =
-								tPos &&
-								typeof tPos === 'object' &&
-								Number.isFinite(Number(tPos.x)) &&
-								Number.isFinite(Number(tPos.y))
-									? { x: Math.round(Number(tPos.x)), y: Math.round(Number(tPos.y)) }
-									: undefined;
-							const groupId =
-								typeof t.groupId === 'string' && t.groupId.trim() ? t.groupId.trim() : undefined;
-							return {
-								id: String(t.id || `tr_${idx}_${tIdx}`),
-								when: String(t.when || '').trim(),
-								targetType: (t.targetType === 'flow' ? 'flow' : 'state') as 'state' | 'flow',
-								targetId: String(t.targetId).trim(),
-								...(groupId ? { groupId } : {}),
-								...(trPosition ? { position: trPosition } : {})
-							};
-						})
-				: [];
-			const rawPos = s.position;
-			const position =
-				rawPos &&
-				typeof rawPos === 'object' &&
-				Number.isFinite(Number(rawPos.x)) &&
-				Number.isFinite(Number(rawPos.y))
-					? { x: Math.round(Number(rawPos.x)), y: Math.round(Number(rawPos.y)) }
-					: undefined;
-			return {
-				id,
-				name,
-				objective,
-				enabled,
-				catalogMode,
-				allowedProductIds,
-				allowedTools,
-				transitions,
-				...(position ? { position } : {})
-			};
-		});
-}
 
 export const actions: Actions = {
 	createFlow: async ({ request, locals, url }) => {

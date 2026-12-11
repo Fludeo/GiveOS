@@ -22,6 +22,106 @@ import {
 	type SearchCandidate,
 	type SearchableEntityType
 } from '../domain/entity-search';
+import {
+	AGENT_FLOW_TOOLS,
+	describeBotToolsForAssistant
+} from '#lib/features/ai/domain/bot-tool-registry';
+import {
+	createDefaultSalesFlowTemplate,
+	hasUnpublishedFlowChanges,
+	type AgentFlow,
+	type AgentFlowToolId
+} from '#lib/features/ai/domain/agent-flow.entity';
+import {
+	autoLayoutStates,
+	normalizeStates,
+	validateFlowGraph
+} from '#lib/features/ai/domain/agent-flow-validation';
+
+const flowStateInputSchema = z.object({
+	id: z
+		.string()
+		.min(1)
+		.describe('Id único y estable del estado en snake_case (ej: "collect_order"). Las transiciones lo referencian.'),
+	name: z.string().min(1).describe('Nombre visible del estado (ej: "2. Armado del pedido")'),
+	objective: z
+		.string()
+		.min(1)
+		.describe('Instrucción del estado: qué debe lograr o preguntar el bot en este paso.'),
+	enabled: z.boolean().default(true),
+	catalogMode: z
+		.enum(['all', 'selected', 'none'])
+		.default('all')
+		.describe('Productos visibles: "all" (todos los activos), "selected" (solo allowedProductIds) o "none".'),
+	allowedProductIds: z
+		.array(z.string())
+		.default([])
+		.describe('Ids de productos activos (ver get_flow_building_blocks). Solo si catalogMode es "selected".'),
+	allowedTools: z
+		.array(z.enum(AGENT_FLOW_TOOLS as unknown as [AgentFlowToolId, ...AgentFlowToolId[]]))
+		.default([])
+		.describe('Herramientas que el bot puede usar en este estado.'),
+	transitions: z
+		.array(
+			z.object({
+				id: z.string().optional(),
+				when: z.string().min(1).describe('Condición en lenguaje natural para pasar al destino.'),
+				targetType: z.enum(['state', 'flow']).default('state'),
+				targetId: z.string().min(1).describe('Id del estado (o del flujo si targetType es "flow").')
+			})
+		)
+		.default([])
+		.describe('Salidas del estado. Deben apuntar a estados existentes del mismo flujo.')
+});
+
+function parseOrThrow<T extends z.ZodTypeAny>(schema: T, value: unknown): z.infer<T> {
+	const parsed = schema.safeParse(value ?? {});
+	if (!parsed.success) {
+		throw new Error(
+			'Argumentos inválidos: ' +
+				parsed.error.issues.map((i) => `${i.path.join('.') || '(raíz)'}: ${i.message}`).join('; ')
+		);
+	}
+	return parsed.data;
+}
+
+function summarizeFlow(flow: AgentFlow) {
+	return {
+		id: flow.id,
+		name: flow.name,
+		description: flow.description,
+		isDefault: flow.isDefault,
+		isActive: flow.isActive,
+		initialStateId: flow.initialStateId,
+		statesCount: flow.states.length,
+		hasUnpublishedChanges: hasUnpublishedFlowChanges(flow)
+	};
+}
+
+async function buildFlowValidationContext(businessId: string, excludeFlowId?: string) {
+	const { orderService, agentFlowService } = getServices();
+	const [products, flows] = await Promise.all([
+		orderService.listSalesProducts(businessId),
+		agentFlowService.listFlows(businessId)
+	]);
+	return {
+		activeProducts: products.filter((p) => p.isActive),
+		flows,
+		ctx: {
+			activeProductIds: new Set(products.filter((p) => p.isActive).map((p) => p.id)),
+			otherFlowIds: new Set(flows.filter((f) => f.id !== excludeFlowId).map((f) => f.id))
+		}
+	};
+}
+
+function throwIfInvalid(errors: string[]) {
+	if (errors.length > 0) {
+		throw new Error(
+			`El flujo tiene ${errors.length} error(es). Corrígelos y vuelve a intentar:\n- ` +
+				errors.join('\n- ')
+		);
+	}
+}
 
 const singleEntryInputSchema = z.object({
 	entryId: z
@@ -409,6 +509,193 @@ export class McpRegistryService {
 					committed: true,
 					result: commitResult
 				};
+			}
+		},
+		{
+			name: 'get_flow_building_blocks',
+			description:
+				'Devuelve todo lo necesario para diseñar un flujo del bot de ventas: herramientas disponibles para los estados (id, etiqueta, descripción), modos de catálogo, productos activos con su id, otros flujos existentes, reglas de validación y un flujo de ejemplo. Llámala SIEMPRE antes de create_flow.',
+			schema: z.object({}),
+			execute: async (ctx) => {
+				const { activeProducts, flows } = await buildFlowValidationContext(ctx.businessId);
+				const example = createDefaultSalesFlowTemplate();
+				return {
+					tools: describeBotToolsForAssistant(),
+					catalogModes: {
+						all: 'El bot ve todos los productos activos.',
+						selected: 'El bot solo ve los productos de allowedProductIds.',
+						none: 'El bot no ve productos en este estado.'
+					},
+					activeProducts: activeProducts.map((p) => ({ id: p.id, code: p.code, name: p.name })),
+					existingFlows: flows.map(summarizeFlow),
+					rules: [
+						'initialStateId debe ser el id de un estado habilitado.',
+						'Cada transición necesita una condición (when) y debe apuntar a un estado existente y habilitado.',
+						'Todos los estados habilitados deben ser alcanzables desde el estado inicial.',
+						'catalogMode "selected" requiere al menos un producto activo en allowedProductIds.',
+						'Cada estado necesita un objective claro. No menciones estados internos al cliente.',
+						'Los flujos nuevos se crean inactivos; usa publish_flow para activarlos.'
+					],
+					exampleFlow: example
+				};
+			}
+		},
+		{
+			name: 'list_flows',
+			description: 'Lista los flujos del bot del negocio con su estado (activo, por defecto, cambios sin publicar).',
+			schema: z.object({}),
+			execute: async (ctx) => {
+				const { agentFlowService } = getServices();
+				const flows = await agentFlowService.listFlows(ctx.businessId);
+				return { flows: flows.map(summarizeFlow) };
+			}
+		},
+		{
+			name: 'get_flow',
+			description:
+				'Devuelve un flujo completo (borrador y estados con sus transiciones) y sus advertencias de validación.',
+			schema: z.object({ flowId: z.string().min(1) }),
+			execute: async (ctx, args) => {
+				const { flowId } = parseOrThrow(z.object({ flowId: z.string().min(1) }), args);
+				const { agentFlowService } = getServices();
+				const flow = await agentFlowService.getFlowById(ctx.businessId, flowId);
+				if (!flow) throw new Error('Flujo no encontrado.');
+				const { ctx: vctx } = await buildFlowValidationContext(ctx.businessId, flow.id);
+				return {
+					...summarizeFlow(flow),
+					states: flow.states,
+					validation: validateFlowGraph(flow.states, flow.initialStateId, vctx)
+				};
+			}
+		},
+		{
+			name: 'create_flow',
+			description:
+				'Crea un flujo completo del bot (estados, herramientas, productos y transiciones conectadas) y lo valida. Se crea INACTIVO: revísalo y usa publish_flow para activarlo. Si hay errores de validación no se guarda nada y se devuelve el detalle para corregir.',
+			schema: z.object({
+				name: z.string().min(1).describe('Nombre del flujo'),
+				description: z.string().optional(),
+				initialStateId: z.string().min(1).describe('Id del estado por el que empieza la conversación'),
+				states: z.array(flowStateInputSchema).min(1)
+			}),
+			execute: async (ctx, args) => {
+				const input = parseOrThrow(
+					z.object({
+						name: z.string().min(1),
+						description: z.string().optional(),
+						initialStateId: z.string().min(1),
+						states: z.array(flowStateInputSchema).min(1)
+					}),
+					args
+				);
+				const { agentFlowService } = getServices();
+				const { ctx: vctx } = await buildFlowValidationContext(ctx.businessId);
+				const states = autoLayoutStates(normalizeStates(input.states), input.initialStateId);
+				const { errors, warnings } = validateFlowGraph(states, input.initialStateId, vctx);
+				throwIfInvalid(errors);
+				const flow = await agentFlowService.createFlow({
+					businessId: ctx.businessId,
+					name: input.name,
+					description: input.description ?? null,
+					isActive: false,
+					initialStateId: input.initialStateId,
+					states
+				});
+				return {
+					created: true,
+					flow: summarizeFlow(flow),
+					warnings,
+					nextStep: 'El flujo está inactivo. Revísalo con get_flow y usa publish_flow para activarlo.'
+				};
+			}
+		},
+		{
+			name: 'update_flow',
+			description:
+				'Actualiza el BORRADOR de un flujo existente (no afecta a los clientes hasta publish_flow). Si envías states reemplaza todos los estados, así que incluye el flujo completo (usa get_flow primero). Valida el grafo antes de guardar.',
+			schema: z.object({
+				flowId: z.string().min(1),
+				name: z.string().min(1).optional(),
+				description: z.string().optional(),
+				initialStateId: z.string().min(1).optional(),
+				states: z.array(flowStateInputSchema).min(1).optional()
+			}),
+			execute: async (ctx, args) => {
+				const input = parseOrThrow(
+					z.object({
+						flowId: z.string().min(1),
+						name: z.string().min(1).optional(),
+						description: z.string().optional(),
+						initialStateId: z.string().min(1).optional(),
+						states: z.array(flowStateInputSchema).min(1).optional()
+					}),
+					args
+				);
+				const { agentFlowService } = getServices();
+				const existing = await agentFlowService.getFlowById(ctx.businessId, input.flowId);
+				if (!existing) throw new Error('Flujo no encontrado.');
+
+				const initialStateId = input.initialStateId ?? existing.initialStateId;
+				const states = autoLayoutStates(
+					input.states ? normalizeStates(input.states) : existing.states,
+					initialStateId
+				);
+				const { ctx: vctx } = await buildFlowValidationContext(ctx.businessId, existing.id);
+				const { errors, warnings } = validateFlowGraph(states, initialStateId, vctx);
+				throwIfInvalid(errors);
+
+				const updated = await agentFlowService.updateFlow(ctx.businessId, existing.id, {
+					name: input.name,
+					description: input.description,
+					initialStateId,
+					states
+				});
+				if (!updated) throw new Error('No se pudo actualizar el flujo.');
+				return {
+					updated: true,
+					flow: summarizeFlow(updated),
+					warnings,
+					nextStep: 'Cambios guardados como borrador. Usa publish_flow para aplicarlos en producción.'
+				};
+			}
+		},
+		{
+			name: 'publish_flow',
+			description:
+				'Publica el borrador de un flujo para que lo use el bot con clientes reales. Revalida el grafo antes. Opcionalmente lo activa y/o lo marca como flujo por defecto. Confirma con el usuario antes de usarla.',
+			schema: z.object({
+				flowId: z.string().min(1),
+				activate: z.boolean().default(true).describe('Si es true, deja el flujo activo'),
+				makeDefault: z
+					.boolean()
+					.default(false)
+					.describe('Si es true, lo marca como flujo por defecto (el que inicia las conversaciones nuevas)')
+			}),
+			execute: async (ctx, args) => {
+				const input = parseOrThrow(
+					z.object({
+						flowId: z.string().min(1),
+						activate: z.boolean().default(true),
+						makeDefault: z.boolean().default(false)
+					}),
+					args
+				);
+				const { agentFlowService } = getServices();
+				const existing = await agentFlowService.getFlowById(ctx.businessId, input.flowId);
+				if (!existing) throw new Error('Flujo no encontrado.');
+				const { ctx: vctx } = await buildFlowValidationContext(ctx.businessId, existing.id);
+				const { errors, warnings } = validateFlowGraph(
+					existing.states,
+					existing.initialStateId,
+					vctx
+				);
+				throwIfInvalid(errors);
+				const published = await agentFlowService.publishFlow(ctx.businessId, existing.id, {
+					isActive: input.activate,
+					...(input.makeDefault ? { isDefault: true } : {})
+				});
+				if (!published) throw new Error('No se pudo publicar el flujo.');
+				return { published: true, flow: summarizeFlow(published), warnings };
 			}
 		}
 	];

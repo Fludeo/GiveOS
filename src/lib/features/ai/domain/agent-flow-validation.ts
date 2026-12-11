@@ -1,0 +1,214 @@
+import {
+	type AgentFlowState,
+	type AgentFlowToolId
+} from './agent-flow.entity';
+import { AGENT_FLOW_TOOLS } from './bot-tool-registry';
+
+/**
+ * Normaliza estados provenientes de fuentes no confiables (formularios, MCP, IA).
+ * Descarta herramientas desconocidas y completa valores por defecto.
+ */
+export function normalizeStates(rawStates: unknown): AgentFlowState[] {
+	if (!Array.isArray(rawStates)) return [];
+	const validToolSet = new Set<string>(AGENT_FLOW_TOOLS);
+	return rawStates
+		.filter((s) => s && typeof s === 'object')
+		.map((s: any, idx: number) => {
+			const id = String(s.id || `state_${idx + 1}`).trim();
+			const name = String(s.name || `Paso ${idx + 1}`).trim();
+			const objective = String(s.objective || '').trim();
+			const enabled = s.enabled !== false;
+			const catalogMode =
+				s.catalogMode === 'selected' || s.catalogMode === 'none' ? s.catalogMode : 'all';
+			const allowedProductIds = Array.isArray(s.allowedProductIds)
+				? s.allowedProductIds.map((p: any) => String(p))
+				: [];
+			const allowedTools = Array.isArray(s.allowedTools)
+				? (s.allowedTools.filter((t: any) => validToolSet.has(String(t))) as AgentFlowToolId[])
+				: [];
+			const transitions = Array.isArray(s.transitions)
+				? s.transitions
+						.filter((t: any) => t && typeof t === 'object' && t.targetId)
+						.map((t: any, tIdx: number) => {
+							const tPos = t.position;
+							const trPosition =
+								tPos &&
+								typeof tPos === 'object' &&
+								Number.isFinite(Number(tPos.x)) &&
+								Number.isFinite(Number(tPos.y))
+									? { x: Math.round(Number(tPos.x)), y: Math.round(Number(tPos.y)) }
+									: undefined;
+							const groupId =
+								typeof t.groupId === 'string' && t.groupId.trim() ? t.groupId.trim() : undefined;
+							return {
+								id: String(t.id || `tr_${idx}_${tIdx}`),
+								when: String(t.when || '').trim(),
+								targetType: (t.targetType === 'flow' ? 'flow' : 'state') as 'state' | 'flow',
+								targetId: String(t.targetId).trim(),
+								...(groupId ? { groupId } : {}),
+								...(trPosition ? { position: trPosition } : {})
+							};
+						})
+				: [];
+			const rawPos = s.position;
+			const position =
+				rawPos &&
+				typeof rawPos === 'object' &&
+				Number.isFinite(Number(rawPos.x)) &&
+				Number.isFinite(Number(rawPos.y))
+					? { x: Math.round(Number(rawPos.x)), y: Math.round(Number(rawPos.y)) }
+					: undefined;
+			return {
+				id,
+				name,
+				objective,
+				enabled,
+				catalogMode,
+				allowedProductIds,
+				allowedTools,
+				transitions,
+				...(position ? { position } : {})
+			};
+		});
+}
+
+export interface FlowValidationContext {
+	/** Ids de productos de venta activos del negocio. */
+	activeProductIds: Set<string>;
+	/** Ids de otros flujos a los que se puede transicionar. */
+	otherFlowIds: Set<string>;
+}
+
+export interface FlowValidationResult {
+	errors: string[];
+	warnings: string[];
+}
+
+/**
+ * Valida la estructura completa del grafo: estado inicial, transiciones conectadas,
+ * estados alcanzables, productos y coherencia entre catálogo y herramientas.
+ */
+export function validateFlowGraph(
+	states: AgentFlowState[],
+	initialStateId: string,
+	ctx: FlowValidationContext
+): FlowValidationResult {
+	const errors: string[] = [];
+	const warnings: string[] = [];
+
+	if (states.length === 0) {
+		return { errors: ['El flujo no tiene estados.'], warnings };
+	}
+
+	const ids = new Set<string>();
+	for (const s of states) {
+		if (ids.has(s.id)) errors.push(`Id de estado duplicado: "${s.id}".`);
+		ids.add(s.id);
+	}
+
+	const byId = new Map(states.map((s) => [s.id, s]));
+	const initial = byId.get(initialStateId);
+	if (!initial) {
+		errors.push(`El estado inicial "${initialStateId}" no existe.`);
+	} else if (!initial.enabled) {
+		errors.push(`El estado inicial "${initialStateId}" está deshabilitado.`);
+	}
+
+	for (const s of states) {
+		const label = `Estado "${s.id}"`;
+		if (!s.objective.trim()) errors.push(`${label}: el objetivo (instrucción) está vacío.`);
+
+		if (s.catalogMode === 'selected') {
+			if (s.allowedProductIds.length === 0) {
+				errors.push(`${label}: catalogMode "selected" sin productos en allowedProductIds.`);
+			}
+			for (const pid of s.allowedProductIds) {
+				if (!ctx.activeProductIds.has(pid)) {
+					errors.push(`${label}: el producto "${pid}" no existe o no está activo.`);
+				}
+			}
+		}
+		if (s.catalogMode === 'none' && s.allowedTools.includes('get_catalog')) {
+			warnings.push(`${label}: tiene get_catalog pero catalogMode "none" (devolverá lista vacía).`);
+		}
+		if (s.allowedTools.includes('finalize_order_draft') && !s.allowedTools.includes('get_business_info')) {
+			warnings.push(
+				`${label}: finaliza pedidos sin get_business_info; el bot no podrá leer los datos de pago.`
+			);
+		}
+
+		for (const t of s.transitions) {
+			if (!t.when.trim()) {
+				errors.push(`${label}: transición "${t.id}" sin condición (when).`);
+			}
+			if (t.targetType === 'state') {
+				const target = byId.get(t.targetId);
+				if (!target) {
+					errors.push(`${label}: transición hacia el estado inexistente "${t.targetId}".`);
+				} else if (!target.enabled) {
+					errors.push(`${label}: transición hacia el estado deshabilitado "${t.targetId}".`);
+				}
+			} else if (!ctx.otherFlowIds.has(t.targetId)) {
+				errors.push(`${label}: transición hacia el flujo inexistente "${t.targetId}".`);
+			}
+		}
+	}
+
+	// Alcanzabilidad desde el estado inicial.
+	if (initial) {
+		const visited = new Set<string>([initial.id]);
+		const queue = [initial.id];
+		while (queue.length > 0) {
+			const current = byId.get(queue.shift()!)!;
+			for (const t of current.transitions) {
+				if (t.targetType === 'state' && byId.has(t.targetId) && !visited.has(t.targetId)) {
+					visited.add(t.targetId);
+					queue.push(t.targetId);
+				}
+			}
+		}
+		for (const s of states) {
+			if (s.enabled && !visited.has(s.id)) {
+				errors.push(`El estado "${s.id}" es inalcanzable desde el estado inicial.`);
+			}
+		}
+	}
+
+	const terminals = states.filter((s) => s.enabled && s.transitions.length === 0);
+	if (terminals.length === 0) {
+		warnings.push('Ningún estado es terminal (todos tienen salidas); el flujo nunca "termina".');
+	}
+
+	return { errors, warnings };
+}
+
+/**
+ * Asigna posiciones del canvas a los estados que no tengan, ordenando por distancia
+ * (BFS) desde el estado inicial: una fila por nivel.
+ */
+export function autoLayoutStates(states: AgentFlowState[], initialStateId: string): AgentFlowState[] {
+	const byId = new Map(states.map((s) => [s.id, s]));
+	const depth = new Map<string, number>();
+	if (byId.has(initialStateId)) {
+		depth.set(initialStateId, 0);
+		const queue = [initialStateId];
+		while (queue.length > 0) {
+			const id = queue.shift()!;
+			for (const t of byId.get(id)!.transitions) {
+				if (t.targetType === 'state' && byId.has(t.targetId) && !depth.has(t.targetId)) {
+					depth.set(t.targetId, depth.get(id)! + 1);
+					queue.push(t.targetId);
+				}
+			}
+		}
+	}
+	const maxDepth = Math.max(0, ...depth.values());
+	const perRow = new Map<number, number>();
+	return states.map((s) => {
+		if (s.position) return s;
+		const row = depth.get(s.id) ?? maxDepth + 1;
+		const col = perRow.get(row) ?? 0;
+		perRow.set(row, col + 1);
+		return { ...s, position: { x: 80 + col * 420, y: 40 + row * 360 } };
+	});
+}
