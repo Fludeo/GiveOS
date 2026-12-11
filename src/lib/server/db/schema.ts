@@ -206,6 +206,9 @@ export const recipeLines = pgTable('recipe_lines', {
 // Domain Schema: Sales Products & Hybrid Orders
 // ==========================================
 
+export const SALES_PRODUCT_FULFILLMENT_MODES = ['stock', 'jit'] as const;
+export type SalesProductFulfillmentMode = (typeof SALES_PRODUCT_FULFILLMENT_MODES)[number];
+
 export const salesProducts = pgTable(
 	'sales_products',
 	{
@@ -221,6 +224,10 @@ export const salesProducts = pgTable(
 		description: text('description'),
 		isActive: boolean('is_active').notNull().default(true),
 		isShortcut: boolean('is_shortcut').notNull().default(false),
+		defaultFulfillmentMode: text('default_fulfillment_mode')
+			.$type<SalesProductFulfillmentMode>()
+			.notNull()
+			.default('stock'),
 		directStock: doublePrecision('direct_stock'),
 		directCost: doublePrecision('direct_cost'),
 		pricingTiers: text('pricing_tiers'),

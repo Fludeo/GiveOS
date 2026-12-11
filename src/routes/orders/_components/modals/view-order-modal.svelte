@@ -15,6 +15,8 @@
 	import Loader2 from '@lucide/svelte/icons/loader-2';
 	import Store from '@lucide/svelte/icons/store';
 	import ChefHat from '@lucide/svelte/icons/chef-hat';
+	import DollarSign from '@lucide/svelte/icons/dollar-sign';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import X from '@lucide/svelte/icons/x';
 	import { formatCurrency, formatDateTime } from '../utils';
 
@@ -23,13 +25,23 @@
 		businessId?: string;
 		defaultUseDisplayStock?: boolean;
 		onClose: () => void;
+		onConfirmOrder?: (order: OrderWithItems) => void;
+		onProduceOrder?: (order: OrderWithItems) => void;
+		onDeliverOrder?: (order: OrderWithItems) => void;
+		onPayOrder?: (order: OrderWithItems) => void;
+		onCancelOrder?: (order: OrderWithItems) => void;
 	}
 
 	let {
 		order,
 		businessId = '',
 		defaultUseDisplayStock = true,
-		onClose
+		onClose,
+		onConfirmOrder,
+		onProduceOrder,
+		onDeliverOrder,
+		onPayOrder,
+		onCancelOrder
 	}: Props = $props();
 
 	let useDisplayStock = $state(true);
@@ -404,13 +416,99 @@
 				</div>
 			</div>
 
-			<!-- Footer -->
+			<!-- Footer con acciones rápidas contextuales -->
 			<div
-				class="flex items-center justify-end border-t border-border bg-muted/20 px-6 py-4"
+				class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-6 py-4"
 			>
-				<Button type="button" size="sm" onclick={onClose}>
-					Cerrar
-				</Button>
+				<div>
+					{#if onCancelOrder && order.status !== 'cancelled' && order.status !== 'completed'}
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							class="text-xs text-destructive hover:bg-destructive/10 hover:text-destructive gap-1.5 cursor-pointer"
+							onclick={() => {
+								const current = order;
+								onClose();
+								if (current) onCancelOrder(current);
+							}}
+						>
+							<Trash2 class="size-3.5" />
+							<span>Cancelar orden</span>
+						</Button>
+					{/if}
+				</div>
+
+				<div class="flex flex-wrap items-center gap-2">
+					{#if onPayOrder && order.status !== 'cancelled' && order.paymentStatus !== 'paid'}
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							class="gap-1.5 text-xs cursor-pointer"
+							onclick={() => {
+								const current = order;
+								onClose();
+								if (current) onPayOrder(current);
+							}}
+						>
+							<DollarSign class="size-3.5" />
+							<span>Registrar pago</span>
+						</Button>
+					{/if}
+
+					{#if order.status === 'unconfirmed' && onConfirmOrder}
+						<Button
+							type="button"
+							size="sm"
+							class="gap-1.5 text-xs cursor-pointer"
+							onclick={() => {
+								const current = order;
+								onClose();
+								if (current) onConfirmOrder(current);
+							}}
+						>
+							<CheckCircle2 class="size-3.5" />
+							<span>Confirmar pedido</span>
+						</Button>
+					{:else if order.status === 'pending'}
+						{#if hasPendingItems && onProduceOrder}
+							<Button
+								type="button"
+								variant="secondary"
+								size="sm"
+								class="gap-1.5 text-xs cursor-pointer"
+								onclick={() => {
+									const current = order;
+									onClose();
+									if (current) onProduceOrder(current);
+								}}
+							>
+								<ChefHat class="size-3.5" />
+								<span>Producir pendientes</span>
+							</Button>
+						{/if}
+						{#if onDeliverOrder}
+							<Button
+								type="button"
+								size="sm"
+								class="gap-1.5 text-xs cursor-pointer"
+								onclick={() => {
+									const current = order;
+									onClose();
+									if (current) onDeliverOrder(current);
+								}}
+							>
+								<PackageCheck class="size-3.5" />
+								<span>Entregar orden</span>
+							</Button>
+						{/if}
+					{/if}
+
+					<Button type="button" variant="outline" size="sm" onclick={onClose}>
+						Cerrar
+					</Button>
+				</div>
 			</div>
 		</div>
 	</div>

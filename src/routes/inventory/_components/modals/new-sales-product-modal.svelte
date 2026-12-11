@@ -62,6 +62,7 @@
 			$form.salePrice = 0;
 			$form.description = '';
 			$form.isShortcut = false;
+			$form.defaultFulfillmentMode = 'stock';
 			$form.directStock = null;
 			$form.directCost = null;
 			$form.pricingTiers = [];
@@ -85,6 +86,9 @@
 
 	function removeNewSalesComponentLine(index: number) {
 		$form.components = $form.components.filter((_, i) => i !== index);
+		if ($form.components.length === 0) {
+			$form.defaultFulfillmentMode = 'stock';
+		}
 	}
 
 	const tracksDirectStock = $derived(
@@ -340,8 +344,40 @@
 								</div>
 
 								{#if $form.components.length > 0}
-									<div class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-200">
-										Stock gestionado automáticamente por <strong>Inventario</strong> según los ítems vinculados.
+									<div class="space-y-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
+										<p class="text-xs text-emerald-800 dark:text-emerald-200">
+											Stock gestionado automáticamente por <strong>Inventario</strong> según los ítems vinculados.
+										</p>
+										<div class="space-y-1.5">
+											<Label for="sp-step-fulfillment-mode" class="text-xs font-semibold text-foreground">
+												Modo por defecto en pedidos / encargos
+											</Label>
+											<div class="grid grid-cols-2 gap-2">
+												<button
+													type="button"
+													onclick={() => ($form.defaultFulfillmentMode = 'stock')}
+													class="rounded-lg border px-3 py-2 text-left text-xs transition-all cursor-pointer {$form.defaultFulfillmentMode === 'stock'
+														? 'border-primary bg-primary/10 font-semibold text-foreground'
+														: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+												>
+													<span class="block">Desde Stock</span>
+													<span class="block text-[10px] opacity-75">Descuenta stock disponible</span>
+												</button>
+												<button
+													type="button"
+													onclick={() => ($form.defaultFulfillmentMode = 'jit')}
+													class="rounded-lg border px-3 py-2 text-left text-xs transition-all cursor-pointer {$form.defaultFulfillmentMode === 'jit'
+														? 'border-primary bg-primary/10 font-semibold text-foreground'
+														: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+												>
+													<span class="block">JIT (A pedido)</span>
+													<span class="block text-[10px] opacity-75">Va a cola de producción</span>
+												</button>
+											</div>
+											<p class="text-[11px] text-muted-foreground">
+												En ventas inmediatas de mostrador siempre se usa despacho inmediato. En pedidos podés cambiarlo ítem por ítem.
+											</p>
+										</div>
 									</div>
 								{:else}
 									<div class="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3.5">
@@ -477,8 +513,40 @@
 								</div>
 
 								{#if $form.components.length > 0}
-									<div class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-200">
-										Stock gestionado automáticamente por <strong>Inventario</strong> según los ítems vinculados.
+									<div class="space-y-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
+										<p class="text-xs text-emerald-800 dark:text-emerald-200">
+											Stock gestionado automáticamente por <strong>Inventario</strong> según los ítems vinculados.
+										</p>
+										<div class="space-y-1.5">
+											<Label for="sp-step-fulfillment-mode" class="text-xs font-semibold text-foreground">
+												Modo por defecto en pedidos / encargos
+											</Label>
+											<div class="grid grid-cols-2 gap-2">
+												<button
+													type="button"
+													onclick={() => ($form.defaultFulfillmentMode = 'stock')}
+													class="rounded-lg border px-3 py-2 text-left text-xs transition-all cursor-pointer {$form.defaultFulfillmentMode === 'stock'
+														? 'border-primary bg-primary/10 font-semibold text-foreground'
+														: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+												>
+													<span class="block">Desde Stock</span>
+													<span class="block text-[10px] opacity-75">Descuenta stock disponible</span>
+												</button>
+												<button
+													type="button"
+													onclick={() => ($form.defaultFulfillmentMode = 'jit')}
+													class="rounded-lg border px-3 py-2 text-left text-xs transition-all cursor-pointer {$form.defaultFulfillmentMode === 'jit'
+														? 'border-primary bg-primary/10 font-semibold text-foreground'
+														: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+												>
+													<span class="block">JIT (A pedido)</span>
+													<span class="block text-[10px] opacity-75">Va a cola de producción</span>
+												</button>
+											</div>
+											<p class="text-[11px] text-muted-foreground">
+												En ventas inmediatas de mostrador siempre se usa despacho inmediato. En pedidos podés cambiarlo ítem por ítem.
+											</p>
+										</div>
 									</div>
 								{:else}
 									<div class="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3.5">

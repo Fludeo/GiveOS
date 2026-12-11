@@ -33,6 +33,8 @@ export async function updateSalesProductAction({ request, locals, url }: Request
 			description: form.data.description?.trim() || null,
 			isActive: form.data.isActive,
 			isShortcut: form.data.isShortcut,
+			defaultFulfillmentMode:
+				form.data.components.length > 0 ? form.data.defaultFulfillmentMode : 'stock',
 			directStock: form.data.components.length > 0 ? null : (form.data.directStock ?? null),
 			directCost: form.data.components.length > 0 ? null : (form.data.directCost ?? null)
 		});

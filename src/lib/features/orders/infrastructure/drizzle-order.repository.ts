@@ -79,6 +79,8 @@ export class DrizzleOrderRepository implements IOrderRepository {
 				description: input.description?.trim() || null,
 				isActive: input.isActive ?? true,
 				isShortcut: input.isShortcut ?? false,
+				defaultFulfillmentMode:
+					input.components.length > 0 && input.defaultFulfillmentMode === 'jit' ? 'jit' : 'stock',
 				directStock:
 					input.components.length > 0
 						? null
@@ -121,6 +123,16 @@ export class DrizzleOrderRepository implements IOrderRepository {
 		}
 		if (input.isActive !== undefined) updateData.isActive = input.isActive;
 		if (input.isShortcut !== undefined) updateData.isShortcut = input.isShortcut;
+		if (input.defaultFulfillmentMode !== undefined) {
+			updateData.defaultFulfillmentMode =
+				input.components !== undefined && input.components.length === 0
+					? 'stock'
+					: input.defaultFulfillmentMode === 'jit'
+						? 'jit'
+						: 'stock';
+		} else if (input.components !== undefined && input.components.length === 0) {
+			updateData.defaultFulfillmentMode = 'stock';
+		}
 		if (input.directStock !== undefined) {
 			updateData.directStock =
 				typeof input.directStock === 'number' && Number.isFinite(input.directStock)

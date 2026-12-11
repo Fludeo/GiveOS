@@ -24,6 +24,10 @@
 		draftCreateAsUnconfirmed = $bindable(),
 		isSubmitting = false,
 		isMobileDrawer = false,
+		saleMode = 'order',
+		onChangeSaleMode,
+		canToggleLineFulfillment,
+		onToggleLineFulfillment,
 		canIncrementLine,
 		onChangeLineQuantity,
 		onRemoveLine,
@@ -40,6 +44,10 @@
 		draftCreateAsUnconfirmed: boolean;
 		isSubmitting?: boolean;
 		isMobileDrawer?: boolean;
+		saleMode?: 'immediate' | 'order';
+		onChangeSaleMode?: (mode: 'immediate' | 'order') => void;
+		canToggleLineFulfillment?: (index: number) => boolean;
+		onToggleLineFulfillment?: (index: number) => void;
 		canIncrementLine?: (index: number) => boolean;
 		onChangeLineQuantity: (index: number, delta: number) => void;
 		onRemoveLine: (index: number) => void;
@@ -135,6 +143,29 @@
 	</div>
 {/if}
 
+{#if onChangeSaleMode}
+	<div class="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/30 p-0.5">
+		<button
+			type="button"
+			onclick={() => onChangeSaleMode('order')}
+			class="rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all cursor-pointer {saleMode === 'order'
+				? 'bg-background text-foreground shadow-2xs'
+				: 'text-muted-foreground hover:text-foreground'}"
+		>
+			Pedido / Encargo
+		</button>
+		<button
+			type="button"
+			onclick={() => onChangeSaleMode('immediate')}
+			class="rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all cursor-pointer {saleMode === 'immediate'
+				? 'bg-emerald-600 text-white shadow-2xs'
+				: 'text-muted-foreground hover:text-foreground'}"
+		>
+			Venta Inmediata
+		</button>
+	</div>
+{/if}
+
 <!-- Lista de Ítems en la Comanda -->
 {#if draftLines.length === 0}
 	<div class="rounded-xl border border-dashed border-border/80 bg-muted/5 p-8 text-center">
@@ -159,7 +190,19 @@
 							<h5 class="text-xs font-bold text-foreground truncate">
 								{line.productName}
 							</h5>
-							{#if line.fulfillmentType === 'immediate'}
+							{#if canToggleLineFulfillment?.(idx) && onToggleLineFulfillment}
+								<button
+									type="button"
+									onclick={() => onToggleLineFulfillment(idx)}
+									title="Cambiar entre Stock disponible y JIT (a pedido)"
+									class="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold transition-all cursor-pointer {line.fulfillmentType === 'immediate'
+										? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300'
+										: 'border-amber-500/30 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300'}"
+								>
+									<span>{line.fulfillmentType === 'immediate' ? 'Stock' : 'JIT'}</span>
+									<span class="opacity-60">⇄</span>
+								</button>
+							{:else if line.fulfillmentType === 'immediate'}
 								<span class="rounded bg-emerald-500/15 px-1.5 py-0.2 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
 									Venta
 								</span>
@@ -233,6 +276,29 @@
 				</div>
 			</div>
 		{/each}
+	</div>
+{/if}
+
+{#if onChangeSaleMode}
+	<div class="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/30 p-0.5">
+		<button
+			type="button"
+			onclick={() => onChangeSaleMode('order')}
+			class="rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all cursor-pointer {saleMode === 'order'
+				? 'bg-background text-foreground shadow-2xs'
+				: 'text-muted-foreground hover:text-foreground'}"
+		>
+			Pedido / Encargo
+		</button>
+		<button
+			type="button"
+			onclick={() => onChangeSaleMode('immediate')}
+			class="rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all cursor-pointer {saleMode === 'immediate'
+				? 'bg-emerald-600 text-white shadow-2xs'
+				: 'text-muted-foreground hover:text-foreground'}"
+		>
+			Venta Inmediata
+		</button>
 	</div>
 {/if}
 

@@ -159,6 +159,7 @@ export async function runMigrations() {
 						CREATE INDEX IF NOT EXISTS "drafts_chat_session_idx" ON "drafts" ("chat_session_id");
 						ALTER TABLE "sales_products" ADD COLUMN IF NOT EXISTS "direct_stock" double precision;
 						ALTER TABLE "sales_products" ADD COLUMN IF NOT EXISTS "direct_cost" double precision;
+						ALTER TABLE "sales_products" ADD COLUMN IF NOT EXISTS "default_fulfillment_mode" text NOT NULL DEFAULT 'stock';
 						ALTER TABLE "agent_flows" ADD COLUMN IF NOT EXISTS "published_initial_state_id" text;
 						ALTER TABLE "agent_flows" ADD COLUMN IF NOT EXISTS "published_states" jsonb;
 						ALTER TABLE "agent_flows" ADD COLUMN IF NOT EXISTS "published_at" timestamp;
@@ -283,6 +284,9 @@ export async function runMigrations() {
 				`.catch(() => {});
 				await migrationClient`
 					ALTER TABLE IF EXISTS "sales_products" ADD COLUMN IF NOT EXISTS "direct_cost" double precision;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "sales_products" ADD COLUMN IF NOT EXISTS "default_fulfillment_mode" text NOT NULL DEFAULT 'stock';
 				`.catch(() => {});
 				await migrationClient`
 					ALTER TABLE IF EXISTS "agent_flows" ADD COLUMN IF NOT EXISTS "published_initial_state_id" text;
