@@ -211,7 +211,7 @@
 					type="button"
 					variant="ghost"
 					size="sm"
-					class="text-destructive hover:bg-destructive/10 text-xs gap-1.5"
+					class="text-destructive hover:bg-destructive/10 hover:text-destructive text-xs gap-1.5"
 					onclick={() => {
 						const currentItem = item;
 						handleClose();

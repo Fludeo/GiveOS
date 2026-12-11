@@ -1129,7 +1129,7 @@
 							type="button"
 							size="sm"
 							variant="ghost"
-							class="h-8 text-xs text-destructive hover:bg-destructive/10 gap-1 cursor-pointer"
+							class="h-8 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive gap-1 cursor-pointer"
 							onclick={() => deleteTransitionBlock(block.id)}
 						>
 							<Trash2 class="size-3.5" />

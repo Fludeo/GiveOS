@@ -480,7 +480,7 @@
 							type="button"
 							variant="outline"
 							size="sm"
-							class="text-xs h-9 sm:h-8 flex-1 sm:flex-initial text-destructive hover:bg-destructive/10 border-destructive/30 gap-1.5 cursor-pointer"
+							class="text-xs h-9 sm:h-8 flex-1 sm:flex-initial text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/30 gap-1.5 cursor-pointer"
 							onclick={() => (showDisconnectModal = true)}
 						>
 							<LogOut class="size-3.5" />

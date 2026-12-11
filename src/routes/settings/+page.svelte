@@ -418,7 +418,7 @@
 												type="button"
 												variant="ghost"
 												size="sm"
-												class="h-8 px-2 text-xs text-destructive hover:bg-destructive/10 gap-1 cursor-pointer"
+												class="h-8 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive gap-1 cursor-pointer"
 												onclick={() => removeOperationalCost(idx)}
 												aria-label="Eliminar tarifa"
 											>
@@ -466,7 +466,7 @@
 													type="button"
 													variant="ghost"
 													size="icon"
-													class="size-9 text-destructive hover:bg-destructive/10 cursor-pointer"
+													class="size-9 text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer"
 													onclick={() => removeOperationalCost(idx)}
 													aria-label="Eliminar tarifa"
 												>

@@ -1756,7 +1756,7 @@
 									<Button
 										type="button"
 										variant="outline"
-										class="h-9 text-xs border-destructive/40 text-destructive hover:bg-destructive/10 font-semibold gap-1.5 cursor-pointer"
+										class="h-9 text-xs border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive font-semibold gap-1.5 cursor-pointer"
 										onclick={() => openRejectOrderModal(activeUnconfirmedOrder)}
 									>
 										<CircleX class="size-4" />

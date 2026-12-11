@@ -11,6 +11,7 @@
 	import X from '@lucide/svelte/icons/x';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 	import { formatCurrency, formatQuantity, calculateComponentsRecipeCost } from '../utils';
 
 	interface Props {
@@ -82,8 +83,22 @@
 		$form.directCost = null;
 	}
 
-	function removeEditSalesComponentLine(index: number) {
+	let pendingRemoveComponentIndex = $state<number | null>(null);
+	const pendingRemoveComponentItem = $derived(
+		pendingRemoveComponentIndex !== null
+			? (linkableItems.find((i) => i.id === $form.components[pendingRemoveComponentIndex!]?.itemId) ?? null)
+			: null
+	);
+
+	function requestRemoveEditSalesComponentLine(index: number) {
+		pendingRemoveComponentIndex = index;
+	}
+
+	function confirmRemoveEditSalesComponentLine() {
+		if (pendingRemoveComponentIndex === null) return;
+		const index = pendingRemoveComponentIndex;
 		$form.components = $form.components.filter((_, i) => i !== index);
+		pendingRemoveComponentIndex = null;
 	}
 
 	const tracksDirectStock = $derived(
@@ -222,7 +237,7 @@
 										variant="ghost"
 										class="size-8 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
 										title="Quitar ítem"
-										onclick={() => removeEditSalesComponentLine(idx)}
+										onclick={() => requestRemoveEditSalesComponentLine(idx)}
 									>
 										<Trash2 class="size-3.5" />
 									</Button>
@@ -390,4 +405,47 @@
 			</form>
 		</div>
 	</div>
+
+	{#if pendingRemoveComponentIndex !== null}
+		<div
+			class="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-foreground/50 p-0 sm:p-4 backdrop-blur-[1px]"
+			role="dialog"
+			aria-modal="true"
+		>
+			<div class="w-full max-w-full sm:max-w-md overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl">
+				<div class="space-y-3 p-6">
+					<div class="flex size-11 items-center justify-center rounded-xl bg-destructive/10 text-destructive">
+						<AlertTriangle class="size-5" />
+					</div>
+					<div class="space-y-1.5">
+						<h3 class="text-lg font-bold text-foreground">
+							¿Quitar asociación{pendingRemoveComponentItem ? ` con "${pendingRemoveComponentItem.name}"` : ''}?
+						</h3>
+						<p class="text-sm text-muted-foreground">
+							Este ítem dejará de vincularse y descontarse de inventario al vender este producto (el ítem técnico de inventario no se eliminará).
+						</p>
+					</div>
+				</div>
+				<div class="flex items-center justify-end gap-2.5 border-t border-border bg-muted/20 px-6 py-4">
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onclick={() => (pendingRemoveComponentIndex = null)}
+					>
+						Cancelar
+					</Button>
+					<Button
+						type="button"
+						variant="destructive"
+						size="sm"
+						onclick={confirmRemoveEditSalesComponentLine}
+					>
+						<Trash2 class="size-3.5" />
+						<span>Sí, quitar asociación</span>
+					</Button>
+				</div>
+			</div>
+		</div>
+	{/if}
 {/if}

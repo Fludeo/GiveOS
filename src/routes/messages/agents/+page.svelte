@@ -1032,7 +1032,7 @@
 							type="button"
 							variant="ghost"
 							size="sm"
-							class="text-xs text-destructive hover:bg-destructive/10 gap-1.5 cursor-pointer"
+							class="text-xs text-destructive hover:bg-destructive/10 hover:text-destructive gap-1.5 cursor-pointer"
 							onclick={() => (deletingFlow = selectedFlow)}
 						>
 							<Trash2 class="size-3.5" />

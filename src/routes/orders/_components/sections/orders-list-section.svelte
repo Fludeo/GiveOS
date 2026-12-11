@@ -602,7 +602,7 @@
 											type="button"
 											size="icon"
 											variant="ghost"
-											class="size-9 text-destructive hover:bg-destructive/10"
+											class="size-9 text-destructive hover:bg-destructive/10 hover:text-destructive"
 											title="Cancelar orden"
 											aria-label="Cancelar orden"
 											onclick={() => onCancelOrder(order)}
