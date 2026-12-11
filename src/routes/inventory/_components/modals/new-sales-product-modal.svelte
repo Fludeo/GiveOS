@@ -12,6 +12,7 @@
 	import Star from '@lucide/svelte/icons/star';
 	import Check from '@lucide/svelte/icons/check';
 	import CakeSlice from '@lucide/svelte/icons/cake-slice';
+	import Layers from '@lucide/svelte/icons/layers';
 	import { formatCurrency, formatQuantity, calculateComponentsRecipeCost } from '../utils';
 
 	interface Props {
@@ -36,7 +37,7 @@
 		onOpenNewItem
 	}: Props = $props();
 
-	let newSalesStep = $state<1 | 2>(1);
+	let newSalesStep = $state<1 | 2 | 3>(1);
 	let newSalesIsCombo = $state(false);
 
 	// svelte-ignore state_referenced_locally
@@ -111,6 +112,27 @@
 		const parsed = Number(trimmed);
 		$form.directCost = Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 	}
+
+	function addPricingTier() {
+		const current = $form.pricingTiers ?? [];
+		const maxQty = current.reduce((acc, t) => Math.max(acc, t.minQuantity || 0), 0);
+		const nextMinQty = maxQty >= 2 ? maxQty + 3 : 6;
+		$form.pricingTiers = [
+			...current,
+			{ minQuantity: nextMinQty, type: 'percentage', value: 10 }
+		];
+	}
+
+	function removePricingTier(index: number) {
+		$form.pricingTiers = ($form.pricingTiers ?? []).filter((_, i) => i !== index);
+	}
+
+	function getTierPreviewUnitPrice(tier: { type: 'percentage' | 'fixed_price'; value: number }): number {
+		const base = Number($form.salePrice) || 0;
+		const val = Number(tier.value) || 0;
+		if (tier.type === 'fixed_price') return Math.max(0, val);
+		return Math.max(0, base * (1 - Math.min(100, Math.max(0, val)) / 100));
+	}
 </script>
 
 {#if open}
@@ -126,7 +148,7 @@
 				<div class="flex items-center justify-between">
 					<div class="flex items-center gap-2">
 						<span class="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-bold text-primary">
-							Paso {newSalesStep} de 2
+							Paso {newSalesStep} de 3
 						</span>
 						<span class="text-xs font-mono text-muted-foreground">{nextCode}</span>
 					</div>
@@ -144,15 +166,47 @@
 				<h2 id="new-sales-product-title" class="mt-3 text-lg font-bold text-foreground">
 					{#if newSalesStep === 1}
 						¿Qué producto vas a vender?
+					{:else if newSalesStep === 2}
+						Precio base y venta rápida
 					{:else}
-						Precio y venta rápida
+						Precios por cantidad (opcional)
 					{/if}
 				</h2>
 
-				<!-- Barra de progreso visual -->
-				<div class="mt-3 flex gap-1.5">
-					<div class="h-1 flex-1 rounded-full {newSalesStep >= 1 ? 'bg-primary' : 'bg-muted'}"></div>
-					<div class="h-1 flex-1 rounded-full {newSalesStep >= 2 ? 'bg-primary' : 'bg-muted'}"></div>
+				<!-- Pestañas / Barra de progreso visual -->
+				<div class="mt-3 grid grid-cols-3 gap-1.5">
+					<button
+						type="button"
+						onclick={() => (newSalesStep = 1)}
+						class="flex flex-col gap-1 text-left cursor-pointer"
+					>
+						<div class="h-1 w-full rounded-full {newSalesStep >= 1 ? 'bg-primary' : 'bg-muted'}"></div>
+						<span class="text-[11px] font-medium {newSalesStep === 1 ? 'text-primary font-semibold' : 'text-muted-foreground'}">
+							1. Producto
+						</span>
+					</button>
+					<button
+						type="button"
+						disabled={!$form.name.trim()}
+						onclick={() => (newSalesStep = 2)}
+						class="flex flex-col gap-1 text-left cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+					>
+						<div class="h-1 w-full rounded-full {newSalesStep >= 2 ? 'bg-primary' : 'bg-muted'}"></div>
+						<span class="text-[11px] font-medium {newSalesStep === 2 ? 'text-primary font-semibold' : 'text-muted-foreground'}">
+							2. Precio base
+						</span>
+					</button>
+					<button
+						type="button"
+						disabled={!$form.name.trim()}
+						onclick={() => (newSalesStep = 3)}
+						class="flex flex-col gap-1 text-left cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+					>
+						<div class="h-1 w-full rounded-full {newSalesStep >= 3 ? 'bg-primary' : 'bg-muted'}"></div>
+						<span class="text-[11px] font-medium {newSalesStep === 3 ? 'text-primary font-semibold' : 'text-muted-foreground'}">
+							3. Escalas ({($form.pricingTiers ?? []).length})
+						</span>
+					</button>
 				</div>
 			</div>
 
@@ -160,8 +214,9 @@
 					method="POST"
 					action="?/createSalesProduct"
 					use:enhance
+					class="flex min-h-0 flex-1 flex-col"
 				>
-					<div class="p-6">
+					<div class="min-h-0 flex-1 overflow-y-auto p-6">
 						{#if newSalesStep === 1}
 							<!-- PASO 1: Nombre y Componentes (Opcional) -->
 							<div class="space-y-4">
@@ -328,7 +383,7 @@
 									</div>
 								{/if}
 							</div>
-						{:else}
+						{:else if newSalesStep === 2}
 							<!-- PASO 2: Precio y Atajos -->
 							<div class="space-y-4">
 								<div class="grid grid-cols-1 gap-4 {$form.components.length === 0 ? 'sm:grid-cols-2' : ''}">
@@ -465,6 +520,112 @@
 									</div>
 								{/if}
 							</div>
+						{:else}
+							<!-- PASO 3: Escalas de Precios por Cantidad -->
+							<div class="space-y-4">
+								<div class="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 text-xs">
+									<span class="text-muted-foreground">Precio unitario base:</span>
+									<span class="font-mono font-bold text-foreground">
+										{formatCurrency($form.salePrice)} c/u
+									</span>
+								</div>
+
+								<div class="flex items-center justify-between gap-2">
+									<div>
+										<p class="text-xs font-semibold text-foreground">
+											Precios por volumen / cantidad
+										</p>
+										<p class="text-[11px] text-muted-foreground">
+											Define descuentos automáticos o precios fijos según las unidades vendidas.
+										</p>
+									</div>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										class="h-8 shrink-0 gap-1 px-2.5 text-xs"
+										onclick={addPricingTier}
+									>
+										<Plus class="size-3.5" />
+										<span>Agregar precio</span>
+									</Button>
+								</div>
+
+								{#if ($form.pricingTiers ?? []).length === 0}
+									<div class="rounded-xl border border-dashed border-border p-6 text-center">
+										<Layers class="mx-auto size-8 text-muted-foreground/50" />
+										<p class="mt-2 text-xs font-semibold text-foreground">
+											Sin escalas de precio configuradas
+										</p>
+										<p class="mt-1 text-[11px] text-muted-foreground">
+											Ejemplo: desde 6 unidades → 10% de descuento, o desde 12 unidades → precio fijo mayorista.
+										</p>
+									</div>
+								{:else}
+									<div class="space-y-2.5">
+										{#each $form.pricingTiers as tier, idx (idx)}
+											{@const previewUnit = getTierPreviewUnitPrice(tier)}
+											<div class="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
+												<div class="grid grid-cols-12 items-end gap-2">
+													<div class="col-span-3 space-y-1">
+														<Label class="text-[11px] text-muted-foreground">Desde (un.)</Label>
+														<Input
+															type="number"
+															min="2"
+															step="1"
+															bind:value={tier.minQuantity}
+															class="h-9 font-mono text-xs text-right"
+															required
+														/>
+													</div>
+													<div class="col-span-4 space-y-1">
+														<Label class="text-[11px] text-muted-foreground">Tipo</Label>
+														<select
+															bind:value={tier.type}
+															class="flex h-9 w-full rounded-md border border-input bg-background px-2 py-1 text-xs shadow-2xs"
+														>
+															<option value="percentage">% Descuento</option>
+															<option value="fixed_price">Precio fijo c/u</option>
+														</select>
+													</div>
+													<div class="col-span-3 space-y-1">
+														<Label class="text-[11px] text-muted-foreground">
+															{tier.type === 'percentage' ? 'Desc. (%)' : 'Precio ($)'}
+														</Label>
+														<Input
+															type="number"
+															min="0"
+															max={tier.type === 'percentage' ? 100 : undefined}
+															step="any"
+															bind:value={tier.value}
+															class="h-9 font-mono text-xs text-right"
+															required
+														/>
+													</div>
+													<div class="col-span-2 flex justify-end">
+														<Button
+															type="button"
+															size="icon"
+															variant="ghost"
+															class="size-9 text-destructive hover:bg-destructive/10 hover:text-destructive"
+															title="Eliminar escala"
+															onclick={() => removePricingTier(idx)}
+														>
+															<Trash2 class="size-3.5" />
+														</Button>
+													</div>
+												</div>
+												<div class="flex items-center justify-between text-[11px] text-muted-foreground border-t border-border/60 pt-1.5">
+													<span>Llevando {tier.minQuantity || 2}+ unidades:</span>
+													<span class="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+														{formatCurrency(previewUnit)} c/u
+													</span>
+												</div>
+											</div>
+										{/each}
+									</div>
+								{/if}
+							</div>
 						{/if}
 					</div>
 
@@ -485,11 +646,32 @@
 							>
 								Siguiente →
 							</Button>
-						{:else}
+						{:else if newSalesStep === 2}
 							<Button
 								type="button"
 								variant="outline"
 								onclick={() => (newSalesStep = 1)}
+							>
+								← Atrás
+							</Button>
+							<div class="flex items-center gap-2">
+								<Button
+									type="button"
+									variant="outline"
+									onclick={() => (newSalesStep = 3)}
+								>
+									Precios por cantidad →
+								</Button>
+								<Button type="submit" disabled={$submitting}>
+									<Check class="size-4" />
+									<span>{$submitting ? 'Guardando...' : 'Guardar'}</span>
+								</Button>
+							</div>
+						{:else}
+							<Button
+								type="button"
+								variant="outline"
+								onclick={() => (newSalesStep = 2)}
 							>
 								← Atrás
 							</Button>

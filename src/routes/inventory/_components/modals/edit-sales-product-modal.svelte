@@ -12,6 +12,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
+	import Layers from '@lucide/svelte/icons/layers';
 	import { formatCurrency, formatQuantity, calculateComponentsRecipeCost } from '../utils';
 
 	interface Props {
@@ -117,6 +118,8 @@
 				: 0
 	);
 
+	let editTab = $state<'general' | 'pricing'>('general');
+
 	function handleDirectCostInput(rawValue: string) {
 		const trimmed = rawValue.trim();
 		if (!trimmed) {
@@ -125,6 +128,27 @@
 		}
 		const parsed = Number(trimmed);
 		$form.directCost = Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+	}
+
+	function addEditPricingTier() {
+		const current = $form.pricingTiers ?? [];
+		const maxQty = current.reduce((acc, t) => Math.max(acc, t.minQuantity || 0), 0);
+		const nextMinQty = maxQty >= 2 ? maxQty + 3 : 6;
+		$form.pricingTiers = [
+			...current,
+			{ minQuantity: nextMinQty, type: 'percentage', value: 10 }
+		];
+	}
+
+	function removeEditPricingTier(index: number) {
+		$form.pricingTiers = ($form.pricingTiers ?? []).filter((_, i) => i !== index);
+	}
+
+	function getEditTierPreviewUnitPrice(tier: { type: 'percentage' | 'fixed_price'; value: number }): number {
+		const base = Number($form.salePrice) || 0;
+		const val = Number(tier.value) || 0;
+		if (tier.type === 'fixed_price') return Math.max(0, val);
+		return Math.max(0, base * (1 - Math.min(100, Math.max(0, val)) / 100));
 	}
 </script>
 
@@ -135,29 +159,53 @@
 		aria-modal="true"
 	>
 		<div class="w-full max-w-full sm:max-w-lg max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl">
-			<div class="flex items-start justify-between gap-4 border-b border-border p-6">
-				<div class="space-y-1">
-					<div class="flex items-center gap-2">
-						<Badge variant="secondary" class="font-mono text-xs">
-							{product.code}
-						</Badge>
-						{#if $form.components.length > 1}
-							<Badge variant="outline" class="text-xs">Combo</Badge>
-						{/if}
+			<div class="border-b border-border px-6 pt-5 pb-3">
+				<div class="flex items-start justify-between gap-4">
+					<div class="space-y-1">
+						<div class="flex items-center gap-2">
+							<Badge variant="secondary" class="font-mono text-xs">
+								{product.code}
+							</Badge>
+							{#if $form.components.length > 1}
+								<Badge variant="outline" class="text-xs">Combo</Badge>
+							{/if}
+						</div>
+						<h2 class="text-lg font-bold text-foreground">
+							Editar Producto de Venta "{product.name}"
+						</h2>
 					</div>
-					<h2 class="text-lg font-bold text-foreground">
-						Editar Producto de Venta "{product.name}"
-					</h2>
+					<Button
+						type="button"
+						size="icon"
+						variant="ghost"
+						class="size-8"
+						onclick={handleClose}
+					>
+						<X class="size-4" />
+					</Button>
 				</div>
-				<Button
-					type="button"
-					size="icon"
-					variant="ghost"
-					class="size-8"
-					onclick={handleClose}
-				>
-					<X class="size-4" />
-				</Button>
+
+				<div class="mt-3 flex items-center gap-1 rounded-xl border border-border bg-muted/30 p-0.5">
+					<Button
+						type="button"
+						variant={editTab === 'general' ? 'default' : 'ghost'}
+						size="sm"
+						class="h-7 flex-1 text-xs"
+						onclick={() => (editTab = 'general')}
+					>
+						General y Precio base
+					</Button>
+					<Button
+						type="button"
+						variant={editTab === 'pricing' ? 'default' : 'ghost'}
+						size="sm"
+						class="h-7 flex-1 text-xs gap-1.5"
+						onclick={() => (editTab = 'pricing')}
+					>
+						<Layers class="size-3.5" />
+						<span>Precios por cantidad ({($form.pricingTiers ?? []).length})</span>
+					</Button>
+				</div>
 			</div>
 
 			<form
@@ -165,7 +213,8 @@
 				action="?/updateSalesProduct"
 				use:enhance
 			>
-				<div class="max-h-[70vh] space-y-4 overflow-y-auto p-6">
+				<div class="max-h-[65vh] space-y-4 overflow-y-auto p-6">
+					{#if editTab === 'general'}
 					<div class="space-y-2">
 						<Label for="edit-sp-name">Nombre Comercial</Label>
 						<Input
@@ -392,6 +441,112 @@
 							</span>
 						</div>
 					</div>
+					{:else}
+						<div class="space-y-4">
+							<div class="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 text-xs">
+								<span class="text-muted-foreground">Precio unitario base:</span>
+								<span class="font-mono font-bold text-foreground">
+									{formatCurrency($form.salePrice)} c/u
+								</span>
+							</div>
+
+							<div class="flex items-center justify-between gap-2">
+								<div>
+									<p class="text-xs font-semibold text-foreground">
+										Precios por volumen / cantidad
+									</p>
+									<p class="text-[11px] text-muted-foreground">
+										Define descuentos porcentuales o precios fijos por cantidad vendida.
+									</p>
+								</div>
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									class="h-8 shrink-0 gap-1 px-2.5 text-xs"
+									onclick={addEditPricingTier}
+								>
+									<Plus class="size-3.5" />
+									<span>Agregar precio</span>
+								</Button>
+							</div>
+
+							{#if ($form.pricingTiers ?? []).length === 0}
+								<div class="rounded-xl border border-dashed border-border p-6 text-center">
+									<Layers class="mx-auto size-8 text-muted-foreground/50" />
+									<p class="mt-2 text-xs font-semibold text-foreground">
+										Sin escalas de precio configuradas
+									</p>
+									<p class="mt-1 text-[11px] text-muted-foreground">
+										Ejemplo: desde 6 unidades → 10% de descuento, o desde 12 unidades → precio fijo mayorista.
+									</p>
+								</div>
+							{:else}
+								<div class="space-y-2.5">
+									{#each $form.pricingTiers as tier, idx (idx)}
+										{@const previewUnit = getEditTierPreviewUnitPrice(tier)}
+										<div class="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
+											<div class="grid grid-cols-12 items-end gap-2">
+												<div class="col-span-3 space-y-1">
+													<Label class="text-[11px] text-muted-foreground">Desde (un.)</Label>
+													<Input
+														type="number"
+														min="2"
+														step="1"
+														bind:value={tier.minQuantity}
+														class="h-9 font-mono text-xs text-right"
+														required
+													/>
+												</div>
+												<div class="col-span-4 space-y-1">
+													<Label class="text-[11px] text-muted-foreground">Tipo</Label>
+													<select
+														bind:value={tier.type}
+														class="flex h-9 w-full rounded-md border border-input bg-background px-2 py-1 text-xs shadow-2xs"
+													>
+														<option value="percentage">% Descuento</option>
+														<option value="fixed_price">Precio fijo c/u</option>
+													</select>
+												</div>
+												<div class="col-span-3 space-y-1">
+													<Label class="text-[11px] text-muted-foreground">
+														{tier.type === 'percentage' ? 'Desc. (%)' : 'Precio ($)'}
+													</Label>
+													<Input
+														type="number"
+														min="0"
+														max={tier.type === 'percentage' ? 100 : undefined}
+														step="any"
+														bind:value={tier.value}
+														class="h-9 font-mono text-xs text-right"
+														required
+													/>
+												</div>
+												<div class="col-span-2 flex justify-end">
+													<Button
+														type="button"
+														size="icon"
+														variant="ghost"
+														class="size-9 text-destructive hover:bg-destructive/10 hover:text-destructive"
+														title="Eliminar escala"
+														onclick={() => removeEditPricingTier(idx)}
+													>
+														<Trash2 class="size-3.5" />
+													</Button>
+												</div>
+											</div>
+											<div class="flex items-center justify-between text-[11px] text-muted-foreground border-t border-border/60 pt-1.5">
+												<span>Llevando {tier.minQuantity || 2}+ unidades:</span>
+												<span class="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+													{formatCurrency(previewUnit)} c/u
+												</span>
+											</div>
+										</div>
+									{/each}
+								</div>
+							{/if}
+						</div>
+					{/if}
 				</div>
 
 				<div class="flex items-center justify-end gap-3 border-t border-border bg-muted/20 px-6 py-4">
