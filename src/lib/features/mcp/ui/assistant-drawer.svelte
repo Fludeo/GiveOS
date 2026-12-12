@@ -21,6 +21,9 @@
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import GitBranch from '@lucide/svelte/icons/git-branch';
+	import Bot from '@lucide/svelte/icons/bot';
+	import MessageSquareText from '@lucide/svelte/icons/message-square-text';
+	import Zap from '@lucide/svelte/icons/zap';
 
 	interface ChatMsg {
 		id: string;
@@ -570,16 +573,34 @@
 										{#each flowStates as st (st.id)}
 											<div class="rounded-md bg-muted/50 px-2 py-1.5 space-y-1">
 												<div class="flex items-center justify-between gap-1.5">
-													<span class="font-medium text-[11px] text-foreground truncate">
-														{st.name || st.id}
-													</span>
-													{#if st.id === entry.data?.initialStateId}
-														<Badge variant="secondary" class="text-[9px] px-1.5 py-0 h-4 shrink-0">
-															Inicio
-														</Badge>
-													{/if}
+													<div class="flex items-center gap-1 min-w-0">
+														{#if st.mode === 'static'}
+															<MessageSquareText class="size-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+														{:else}
+															<Bot class="size-3 text-primary shrink-0" />
+														{/if}
+														<span class="font-medium text-[11px] text-foreground truncate">
+															{st.name || st.id}
+														</span>
+													</div>
+													<div class="flex items-center gap-1 shrink-0">
+														{#if st.mode === 'static'}
+															<Badge variant="outline" class="text-[9px] px-1.5 py-0 h-4 border-emerald-500/40 text-emerald-700 dark:text-emerald-300">
+																Estático
+															</Badge>
+														{/if}
+														{#if st.id === entry.data?.initialStateId}
+															<Badge variant="secondary" class="text-[9px] px-1.5 py-0 h-4">
+																Inicio
+															</Badge>
+														{/if}
+													</div>
 												</div>
-												{#if st.objective}
+												{#if st.mode === 'static' && st.staticMessage}
+													<p class="text-[10px] text-muted-foreground line-clamp-2 leading-snug italic">
+														"{st.staticMessage}"
+													</p>
+												{:else if st.objective}
 													<p class="text-[10px] text-muted-foreground line-clamp-2 leading-snug">
 														{st.objective}
 													</p>
@@ -588,14 +609,22 @@
 													<div class="space-y-0.5 pt-0.5">
 														{#each st.transitions as tr (tr.id ?? `${st.id}-${tr.targetId}-${tr.when}`)}
 															<div class="flex items-start gap-1 text-[10px] text-muted-foreground">
-																<ArrowRight class="size-2.5 mt-0.5 shrink-0 text-primary" />
+																{#if tr.mode === 'deterministic'}
+																	<Zap class="size-2.5 mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+																{:else}
+																	<ArrowRight class="size-2.5 mt-0.5 shrink-0 text-primary" />
+																{/if}
 																<span class="min-w-0 leading-snug">
 																	<span class="font-medium text-foreground">
 																		{tr.targetType === 'flow'
 																			? `Flujo: ${tr.targetId}`
 																			: getFlowStateName(flowStates, tr.targetId)}
 																	</span>
-																	{#if tr.when}
+																	{#if tr.mode === 'deterministic' && Array.isArray(tr.patterns) && tr.patterns.length > 0}
+																		<span class="text-emerald-700 dark:text-emerald-300">
+																			[{tr.patterns.join(', ')}]
+																		</span>
+																	{:else if tr.when}
 																		<span> — {tr.when}</span>
 																	{/if}
 																</span>
@@ -644,16 +673,34 @@
 										{#each flowStates as st (st.id)}
 											<div class="rounded-md bg-muted/50 px-2 py-1.5 space-y-1">
 												<div class="flex items-center justify-between gap-1.5">
-													<span class="font-medium text-[11px] text-foreground truncate">
-														{st.name || st.id}
-													</span>
-													{#if st.id === entry.data?.initialStateId}
-														<Badge variant="secondary" class="text-[9px] px-1.5 py-0 h-4 shrink-0">
-															Inicio
-														</Badge>
-													{/if}
+													<div class="flex items-center gap-1 min-w-0">
+														{#if st.mode === 'static'}
+															<MessageSquareText class="size-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+														{:else}
+															<Bot class="size-3 text-primary shrink-0" />
+														{/if}
+														<span class="font-medium text-[11px] text-foreground truncate">
+															{st.name || st.id}
+														</span>
+													</div>
+													<div class="flex items-center gap-1 shrink-0">
+														{#if st.mode === 'static'}
+															<Badge variant="outline" class="text-[9px] px-1.5 py-0 h-4 border-emerald-500/40 text-emerald-700 dark:text-emerald-300">
+																Estático
+															</Badge>
+														{/if}
+														{#if st.id === entry.data?.initialStateId}
+															<Badge variant="secondary" class="text-[9px] px-1.5 py-0 h-4">
+																Inicio
+															</Badge>
+														{/if}
+													</div>
 												</div>
-												{#if st.objective}
+												{#if st.mode === 'static' && st.staticMessage}
+													<p class="text-[10px] text-muted-foreground line-clamp-2 leading-snug italic">
+														"{st.staticMessage}"
+													</p>
+												{:else if st.objective}
 													<p class="text-[10px] text-muted-foreground line-clamp-2 leading-snug">
 														{st.objective}
 													</p>
@@ -662,14 +709,22 @@
 													<div class="space-y-0.5 pt-0.5">
 														{#each st.transitions as tr (tr.id ?? `${st.id}-${tr.targetId}-${tr.when}`)}
 															<div class="flex items-start gap-1 text-[10px] text-muted-foreground">
-																<ArrowRight class="size-2.5 mt-0.5 shrink-0 text-primary" />
+																{#if tr.mode === 'deterministic'}
+																	<Zap class="size-2.5 mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+																{:else}
+																	<ArrowRight class="size-2.5 mt-0.5 shrink-0 text-primary" />
+																{/if}
 																<span class="min-w-0 leading-snug">
 																	<span class="font-medium text-foreground">
 																		{tr.targetType === 'flow'
 																			? `Flujo: ${tr.targetId}`
 																			: getFlowStateName(flowStates, tr.targetId)}
 																	</span>
-																	{#if tr.when}
+																	{#if tr.mode === 'deterministic' && Array.isArray(tr.patterns) && tr.patterns.length > 0}
+																		<span class="text-emerald-700 dark:text-emerald-300">
+																			[{tr.patterns.join(', ')}]
+																		</span>
+																	{:else if tr.when}
 																		<span> — {tr.when}</span>
 																	{/if}
 																</span>

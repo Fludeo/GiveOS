@@ -36,6 +36,9 @@
 	interface TransitionBlock {
 		id: string;
 		when: string;
+		mode?: 'ai' | 'deterministic';
+		matchType?: 'exact' | 'contains' | 'regex';
+		patterns?: string[];
 		sourceStateIds: string[];
 		targetType: 'state' | 'flow' | null;
 		targetId: string;
@@ -311,6 +314,13 @@
 						sourceStateIds: [st.id],
 						targetType: tr.targetType,
 						targetId: tr.targetId,
+						...(tr.mode === 'deterministic'
+							? {
+									mode: tr.mode,
+									matchType: tr.matchType ?? 'exact',
+									patterns: tr.patterns ?? []
+								}
+							: {}),
 						position: { x: pos.x, y: pos.y }
 					});
 					idx++;
@@ -344,6 +354,13 @@
 					when: block.when,
 					targetType: block.targetType,
 					targetId: block.targetId,
+					...(block.mode === 'deterministic'
+						? {
+								mode: block.mode,
+								matchType: block.matchType ?? 'exact',
+								patterns: block.patterns ?? []
+							}
+						: {}),
 					groupId: block.id,
 					position: { x: Math.round(block.position.x), y: Math.round(block.position.y) }
 				});
@@ -439,7 +456,9 @@
 				selected: selectedStateId === st.id && !selectedBlockId && !selectedWire,
 				data: {
 					name: st.name,
+					mode: st.mode,
 					objective: st.objective,
+					staticMessage: st.staticMessage,
 					enabled: st.enabled,
 					isInitial: initialStateId === st.id,
 					catalogMode: st.catalogMode,
@@ -504,6 +523,8 @@
 				selected: isSelectedBlock,
 				data: {
 					when: block.when,
+					mode: block.mode,
+					patterns: block.patterns,
 					isExternal,
 					highlighted: isHighlightedFromState,
 					sourceCount: block.sourceStateIds.filter((sid) => states.some((s) => s.id === sid)).length,

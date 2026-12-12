@@ -43,6 +43,7 @@ import {
 	type ChatAgentFlowState,
 	type ResolvedFlowTurn
 } from '../domain/agent-flow.entity';
+import { matchDeterministicTransition } from '../domain/agent-flow-validation';
 
 export { DEFAULT_BOT_PROMPT, buildBotSystemPrompt, DEFAULT_BOT_CONFIG };
 export { isPromptExtractionAttempt, getSafeGuardRefusal, sanitizeBotOutput };
@@ -684,6 +685,101 @@ export class EcommerceBotService {
 			}
 		} catch (flowErr) {
 			console.error('[EcommerceBotService] Error cargando flujo de estados:', flowErr);
+		}
+
+		// Motor determinista pre-LLM (0 tokens): evalúa transiciones deterministas y estados estáticos
+		if (resolvedFlow) {
+			const prevFlow = resolvedFlow.flow;
+			const prevState = resolvedFlow.state;
+			const matchedDet = matchDeterministicTransition(prevState.transitions, input.messageText);
+
+			if (matchedDet) {
+				const check = validateFlowTransition(
+					allFlows,
+					prevFlow,
+					prevState,
+					matchedDet.targetType,
+					matchedDet.targetId
+				);
+				if (check.ok) {
+					const nextFlowState: ChatAgentFlowState = {
+						activeFlowId: check.targetFlow.id,
+						currentStateId: check.targetState.id,
+						variables: resolvedFlow.variables,
+						updatedAt: now.toISOString()
+					};
+					if (isSandbox) {
+						currentSandboxFlowState = nextFlowState;
+					} else if (sessionChatId) {
+						await agentFlowService.saveSessionFlowState(
+							input.businessId,
+							activeChannel,
+							input.customerPhone,
+							nextFlowState
+						);
+					}
+					resolvedFlow = {
+						flow: check.targetFlow,
+						state: check.targetState,
+						variables: resolvedFlow.variables,
+						wasReset: false
+					};
+
+					if (check.targetState.mode === 'static' && check.targetState.staticMessage?.trim()) {
+						return {
+							replyText: check.targetState.staticMessage.trim(),
+							usage: {
+								inputTokens: 0,
+								uncachedInputTokens: 0,
+								cachedTokens: 0,
+								outputTokens: 0,
+								totalTokens: 0
+							},
+							flowTrace: {
+								flowId: prevFlow.id,
+								flowName: prevFlow.name,
+								stateId: prevState.id,
+								stateName: prevState.name,
+								variables: resolvedFlow.variables,
+								transitionedTo: {
+									flowId: check.targetFlow.id,
+									flowName: check.targetFlow.name,
+									stateId: check.targetState.id,
+									stateName: check.targetState.name
+								}
+							},
+							...(isSandbox ? { sandboxFlowState: currentSandboxFlowState } : {})
+						};
+					}
+				}
+			} else if (prevState.mode === 'static') {
+				const hasAiTransitions = prevState.transitions.some((t) => (t.mode ?? 'ai') === 'ai');
+				if (!hasAiTransitions) {
+					const staticReply = resolvedFlow.wasReset
+						? prevState.staticMessage?.trim()
+						: prevState.fallbackMessage?.trim() || prevState.staticMessage?.trim();
+					if (staticReply) {
+						return {
+							replyText: staticReply,
+							usage: {
+								inputTokens: 0,
+								uncachedInputTokens: 0,
+								cachedTokens: 0,
+								outputTokens: 0,
+								totalTokens: 0
+							},
+							flowTrace: {
+								flowId: prevFlow.id,
+								flowName: prevFlow.name,
+								stateId: prevState.id,
+								stateName: prevState.name,
+								variables: resolvedFlow.variables
+							},
+							...(isSandbox ? { sandboxFlowState: currentSandboxFlowState } : {})
+						};
+					}
+				}
+			}
 		}
 
 		const freshDraftInfo = isSandbox

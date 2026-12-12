@@ -3,21 +3,31 @@ import { AGENT_FLOW_TOOLS, AGENT_FLOW_TOOL_LABELS, type AgentFlowToolId } from '
 // Fuente única: ver bot-tool-registry.ts. Se re-exporta para no romper los imports existentes.
 export { AGENT_FLOW_TOOLS, AGENT_FLOW_TOOL_LABELS, type AgentFlowToolId };
 
+export type AgentFlowTransitionMode = 'ai' | 'deterministic';
+export type AgentFlowTransitionMatchType = 'exact' | 'contains' | 'regex';
+
 export interface AgentFlowTransition {
 	id: string;
 	when: string;
 	targetType: 'state' | 'flow';
 	targetId: string;
+	mode?: AgentFlowTransitionMode;
+	matchType?: AgentFlowTransitionMatchType;
+	patterns?: string[];
 	groupId?: string;
 	position?: { x: number; y: number };
 }
 
 export type AgentFlowCatalogMode = 'all' | 'selected' | 'none';
+export type AgentFlowStateMode = 'ai' | 'static';
 
 export interface AgentFlowState {
 	id: string;
 	name: string;
+	mode?: AgentFlowStateMode;
 	objective: string;
+	staticMessage?: string;
+	fallbackMessage?: string;
 	enabled: boolean;
 	catalogMode: AgentFlowCatalogMode;
 	allowedProductIds: string[];

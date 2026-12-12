@@ -409,6 +409,9 @@ export const draftAgentFlowTransitionSchema = z.object({
 	when: z.string().min(1, 'Cada transición necesita una condición (when)'),
 	targetType: z.enum(['state', 'flow']).default('state'),
 	targetId: z.string().min(1, 'Cada transición necesita un targetId'),
+	mode: z.enum(['ai', 'deterministic']).optional(),
+	matchType: z.enum(['exact', 'contains', 'regex']).optional(),
+	patterns: z.array(z.string()).optional(),
 	groupId: z.string().optional(),
 	position: z.object({ x: z.number(), y: z.number() }).optional()
 });
@@ -416,7 +419,10 @@ export const draftAgentFlowTransitionSchema = z.object({
 export const draftAgentFlowStateSchema = z.object({
 	id: z.string().min(1, 'Cada estado necesita un id'),
 	name: z.string().min(1, 'Cada estado necesita un nombre'),
-	objective: z.string().min(1, 'Cada estado necesita un objetivo'),
+	mode: z.enum(['ai', 'static']).optional(),
+	objective: z.string().default(''),
+	staticMessage: z.string().optional(),
+	fallbackMessage: z.string().optional(),
 	enabled: z.boolean().default(true),
 	catalogMode: z.enum(['all', 'selected', 'none']).default('all'),
 	allowedProductIds: z.array(z.string()).default([]),

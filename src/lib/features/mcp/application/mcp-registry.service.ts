@@ -44,10 +44,22 @@ const flowStateInputSchema = z.object({
 		.min(1)
 		.describe('Id único y estable del estado en snake_case (ej: "collect_order"). Las transiciones lo referencian.'),
 	name: z.string().min(1).describe('Nombre visible del estado (ej: "2. Armado del pedido")'),
+	mode: z
+		.enum(['ai', 'static'])
+		.default('ai')
+		.describe('Tipo de estado: "ai" (responde el LLM con objective/tools) o "static" (mensaje fijo sin IA, 0 tokens).'),
 	objective: z
 		.string()
-		.min(1)
-		.describe('Instrucción del estado: qué debe lograr o preguntar el bot en este paso.'),
+		.default('')
+		.describe('Instrucción del estado (obligatorio si mode es "ai"): qué debe lograr o preguntar el bot.'),
+	staticMessage: z
+		.string()
+		.optional()
+		.describe('Mensaje fijo a responder (obligatorio si mode es "static", ej: menú con opciones 1, 2, 3).'),
+	fallbackMessage: z
+		.string()
+		.optional()
+		.describe('Opcional (si mode es "static"): mensaje cuando el cliente no coincide con ninguna opción determinista.'),
 	enabled: z.boolean().default(true),
 	catalogMode: z
 		.enum(['all', 'selected', 'none'])
@@ -68,6 +80,18 @@ const flowStateInputSchema = z.object({
 				when: z.string().min(1).describe('Condición en lenguaje natural para pasar al destino.'),
 				targetType: z.enum(['state', 'flow']).default('state'),
 				targetId: z.string().min(1).describe('Id del estado (o del flujo si targetType es "flow").'),
+				mode: z
+					.enum(['ai', 'deterministic'])
+					.default('ai')
+					.describe('Tipo de transición: "ai" (evaluada por el LLM) o "deterministic" (evaluada por patrones sin IA).'),
+				matchType: z
+					.enum(['exact', 'contains', 'regex'])
+					.default('exact')
+					.describe('Solo si mode es "deterministic": cómo comparar patterns con el mensaje del cliente.'),
+				patterns: z
+					.array(z.string().min(1))
+					.optional()
+					.describe('Obligatorio si mode es "deterministic": textos/opciones que disparan esta transición (ej: ["1", "catalogo"]).'),
 				groupId: z
 					.string()
 					.optional()
@@ -559,6 +583,7 @@ export class McpRegistryService {
 						'No repitas bloques de transición: si 2 o más estados comparten la misma condición (when) hacia el mismo destino, usá el mismo groupId (snake_case).',
 						'Mantené 1 objetivo claro por estado (idealmente 4–6 estados) y condiciones (when) mutuamente excluyentes dentro de un mismo estado.',
 						'Principio de mínimo privilegio: asigná cada herramienta en allowedTools solo al estado donde corresponde y usá catalogMode "none" cuando el estado no necesite ver productos.',
+						'Bloques sin IA (0 tokens): usá estados mode "static" (con staticMessage) y transiciones mode "deterministic" (con patterns) para menús de opciones, confirmaciones simples o derivaciones rápidas.',
 						'create_flow y update_flow guardan el flujo en el borrador activo; al confirmarse con commit_draft queda inactivo hasta publish_flow.'
 					],
 					...(example ? { exampleFlow: example } : {})
