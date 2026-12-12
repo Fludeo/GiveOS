@@ -136,6 +136,15 @@ export type RealtimeChatEvent =
 			flowState: ChatFlowStateSummary | null;
 	  }
 	| {
+			type: 'whatsapp:human_attention_requested';
+			businessId: string;
+			channel?: MessagingChannelId;
+			phone: string;
+			senderName?: string;
+			reason: string;
+			botPaused: boolean;
+	  }
+	| {
 			type: 'whatsapp:order_resolved';
 			businessId: string;
 			orderId: string;

@@ -372,6 +372,13 @@ export class EcommerceBotService {
 			phone: params.customerPhone,
 			draft: null
 		});
+
+		await getChatService().setSessionBotPaused(
+			params.businessId,
+			params.customerPhone,
+			true,
+			channel
+		);
 	}
 
 	private readonly tools: AiTool[] = getBotAiTools();
@@ -459,6 +466,13 @@ export class EcommerceBotService {
 			phone: params.customerPhone,
 			draft: null
 		});
+
+		await getChatService().setSessionBotPaused(
+			params.businessId,
+			params.customerPhone,
+			true,
+			channel
+		);
 
 		const business = await db.query.businesses.findFirst({
 			where: eq(businesses.id, params.businessId)
@@ -1453,6 +1467,15 @@ export class EcommerceBotService {
 								channel
 							);
 						}
+						getChatService().broadcast(input.businessId, {
+							type: 'whatsapp:human_attention_requested',
+							businessId: input.businessId,
+							channel,
+							phone: input.customerPhone,
+							senderName: input.customerName || input.customerPhone,
+							reason,
+							botPaused: pauseBot
+						});
 						void getPushNotificationService().notifyIncomingMessage({
 							businessId: input.businessId,
 							customerPhone: input.customerPhone,

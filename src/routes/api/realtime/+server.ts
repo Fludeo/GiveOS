@@ -1,7 +1,7 @@
 import type { RequestHandler } from './$types';
 import { and, count, eq, isNotNull, isNull } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
-import { orders } from '#lib/server/db/schema';
+import { orders, chatSessions } from '#lib/server/db/schema';
 import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import type { RealtimeEvent } from '#lib/features/integrations/whatsapp/domain/whatsapp.entity';
@@ -30,11 +30,12 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 			? whatsAppSessionManager.getSessionInfo(businessId)
 			: await zernioWhatsAppAdapter.getSessionInfoAsync(businessId);
 
-	// Contar pedidos pendientes de confirmación separados por origen (chat vs negocio) para no duplicar badges en el sidebar
+	// Contar chats que requieren atención humana (pedidos unconfirmed + sesiones pausadas) deduplicados por teléfono,
+	// separados de pedidos del negocio sin chat para no duplicar badges en el sidebar
 	const db = getDb();
-	const [[chatUnconfirmedRow], [businessUnconfirmedRow]] = await Promise.all([
+	const [chatUnconfirmedRows, pausedSessionRows, [businessUnconfirmedRow]] = await Promise.all([
 		db
-			.select({ total: count() })
+			.select({ phone: orders.transactionId })
 			.from(orders)
 			.where(
 				and(
@@ -43,6 +44,10 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 					isNotNull(orders.transactionId)
 				)
 			),
+		db
+			.select({ phone: chatSessions.customerPhone })
+			.from(chatSessions)
+			.where(and(eq(chatSessions.businessId, businessId), eq(chatSessions.botPaused, true))),
 		db
 			.select({ total: count() })
 			.from(orders)
@@ -54,7 +59,16 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 				)
 			)
 	]);
-	const initialChatUnconfirmedCount = Number(chatUnconfirmedRow?.total ?? 0);
+	const attentionPhones = new Set<string>();
+	for (const r of chatUnconfirmedRows) {
+		const norm = String(r.phone || '').replace(/\D/g, '') || String(r.phone || '').trim();
+		if (norm) attentionPhones.add(norm);
+	}
+	for (const r of pausedSessionRows) {
+		const norm = String(r.phone || '').replace(/\D/g, '') || String(r.phone || '').trim();
+		if (norm) attentionPhones.add(norm);
+	}
+	const initialChatUnconfirmedCount = attentionPhones.size;
 	const initialBusinessUnconfirmedCount = Number(businessUnconfirmedRow?.total ?? 0);
 
 	let keepAliveTimer: NodeJS.Timeout | null = null;
