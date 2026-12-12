@@ -37,11 +37,14 @@
 	import X from '@lucide/svelte/icons/x';
 	import Rocket from '@lucide/svelte/icons/rocket';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+	import { page } from '$app/state';
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 
 	let { data, form }: PageProps = $props();
 
-	let activeTab = $state<'flows' | 'personality'>('flows');
+	const activeTab = $derived<'flows' | 'personality'>(
+		page.url.searchParams.get('tab') === 'personality' ? 'personality' : 'flows'
+	);
 	let flowViewMode = $state<'graph' | 'list'>('graph');
 	let showFlowSettings = $state(false);
 	let showTestDrawer = $state(false);
@@ -340,34 +343,10 @@
 	{/snippet}
 
 	<div class={activeTab === 'flows' && data.flows.length > 0 ? 'flex flex-1 min-h-0 flex-col gap-2 p-2 sm:p-3 overflow-hidden' : 'space-y-4'}>
-	<!-- Barra superior única y compacta: Tabs + Selector de flujo + Acciones -->
+	{#if activeTab === 'flows' && selectedFlow}
+	<!-- Barra superior compacta de flujo -->
 	<div class="shrink-0 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-2.5 py-1.5 shadow-2xs">
 		<div class="flex flex-wrap items-center gap-1.5 min-w-0">
-			<div class="inline-flex items-center gap-0.5 rounded-xl border border-border bg-background p-0.5">
-				<button
-					type="button"
-					onclick={() => (activeTab = 'flows')}
-					class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer {activeTab === 'flows'
-						? 'bg-primary text-primary-foreground shadow-xs font-semibold'
-						: 'text-muted-foreground hover:text-foreground'}"
-				>
-					<Bot class="size-3.5" />
-					<span>Flujos</span>
-				</button>
-				<button
-					type="button"
-					onclick={() => (activeTab = 'personality')}
-					class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer {activeTab === 'personality'
-						? 'bg-primary text-primary-foreground shadow-xs font-semibold'
-						: 'text-muted-foreground hover:text-foreground'}"
-				>
-					<SlidersHorizontal class="size-3.5" />
-					<span>Personalidad</span>
-				</button>
-			</div>
-
-			{#if activeTab === 'flows' && selectedFlow}
-				<div class="h-5 w-px bg-border hidden sm:block"></div>
 				<select
 					aria-label="Seleccionar flujo"
 					value={selectedFlow.id}
@@ -409,10 +388,8 @@
 					<SlidersHorizontal class="size-3.5" />
 					<span class="hidden lg:inline">Config</span>
 				</Button>
-			{/if}
 		</div>
 
-		{#if activeTab === 'flows' && selectedFlow}
 			<div class="flex flex-wrap items-center gap-1.5">
 				{#if hasAnyUnpublishedChanges}
 					<Badge variant="outline" class="text-[10px] border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300">
@@ -447,8 +424,8 @@
 					<span>{isSaving && submitMode === 'publish' ? 'Publicando...' : 'Publicar'}</span>
 				</Button>
 			</div>
-		{/if}
 	</div>
+	{/if}
 
 	{#if activeTab === 'personality'}
 		<Card class="border-border shadow-xs max-w-3xl">

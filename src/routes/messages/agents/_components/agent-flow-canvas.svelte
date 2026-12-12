@@ -948,7 +948,7 @@
 			onclick={() => handleCreateUnconnectedTransition()}
 		>
 			<GitBranch class="size-3" />
-			<span>+ Transición</span>
+			<span>Transición</span>
 		</Button>
 		<Button
 			type="button"
@@ -958,7 +958,7 @@
 			onclick={handleCreateStateClick}
 		>
 			<Plus class="size-3" />
-			<span>+ Estado</span>
+			<span>Estado</span>
 		</Button>
 	</div>
 		{#if isClient}
@@ -1101,8 +1101,86 @@
 
 					<div class="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
 						<div class="space-y-1.5">
+							<Label class="text-xs font-semibold">Tipo de transición</Label>
+							<div class="inline-flex w-full rounded-lg border border-border bg-background p-0.5 gap-0.5">
+								<button
+									type="button"
+									onclick={() =>
+										updateBlockField(block.id, (b) => ({
+											...b,
+											mode: 'ai',
+											matchType: undefined,
+											patterns: undefined
+										}))}
+									class="flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {block.mode !== 'deterministic'
+										? 'bg-primary text-primary-foreground'
+										: 'text-muted-foreground hover:text-foreground'}"
+								>
+									IA (lenguaje natural)
+								</button>
+								<button
+									type="button"
+									onclick={() =>
+										updateBlockField(block.id, (b) => ({
+											...b,
+											mode: 'deterministic',
+											matchType: b.matchType ?? 'exact',
+											patterns: b.patterns ?? []
+										}))}
+									class="flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {block.mode === 'deterministic'
+										? 'bg-emerald-600 text-white'
+										: 'text-muted-foreground hover:text-foreground'}"
+								>
+									Determinista (regla)
+								</button>
+							</div>
+						</div>
+
+						{#if block.mode === 'deterministic'}
+							<div class="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">
+								<div class="space-y-1">
+									<Label for="inspector-block-matchtype" class="text-xs font-semibold">Coincidencia</Label>
+									<select
+										id="inspector-block-matchtype"
+										value={block.matchType ?? 'exact'}
+										onchange={(e) => {
+											const mt = e.currentTarget.value as 'exact' | 'contains' | 'regex';
+											updateBlockField(block.id, (b) => ({ ...b, matchType: mt }));
+										}}
+										class="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+									>
+										<option value="exact">Exacta (ej. "1", "menu")</option>
+										<option value="contains">Contiene texto</option>
+										<option value="regex">Expresión regular (RegEx)</option>
+									</select>
+								</div>
+								<div class="space-y-1">
+									<Label for="inspector-block-patterns" class="text-xs font-semibold">
+										Patrones (separados por coma o línea)
+									</Label>
+									<textarea
+										id="inspector-block-patterns"
+										value={(block.patterns ?? []).join('\n')}
+										oninput={(e) => {
+											const list = e.currentTarget.value
+												.split(/[\n,]/)
+												.map((p) => p.trim())
+												.filter(Boolean);
+											updateBlockField(block.id, (b) => ({ ...b, patterns: list }));
+										}}
+										rows="3"
+										class="flex w-full rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-[11px]"
+										placeholder={'1\ncatalogo\nver productos'}
+									></textarea>
+								</div>
+							</div>
+						{/if}
+
+						<div class="space-y-1.5">
 							<Label for="inspector-block-when" class="text-xs font-semibold">
-								Condición para disparar la transición
+								{block.mode === 'deterministic'
+									? 'Etiqueta / descripción de la regla'
+									: 'Condición para disparar la transición'}
 							</Label>
 							<textarea
 								id="inspector-block-when"
@@ -1244,6 +1322,52 @@
 						</div>
 
 						<div class="space-y-1.5">
+							<Label class="text-xs font-semibold">Tipo de estado</Label>
+							<div class="inline-flex w-full rounded-lg border border-border bg-background p-0.5 gap-0.5">
+								<button
+									type="button"
+									onclick={() => (state.mode = 'ai')}
+									class="flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {state.mode !== 'static'
+										? 'bg-primary text-primary-foreground'
+										: 'text-muted-foreground hover:text-foreground'}"
+								>
+									IA (generativo)
+								</button>
+								<button
+									type="button"
+									onclick={() => (state.mode = 'static')}
+									class="flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {state.mode === 'static'
+										? 'bg-emerald-600 text-white'
+										: 'text-muted-foreground hover:text-foreground'}"
+								>
+									Estático (0 tokens)
+								</button>
+							</div>
+						</div>
+
+						{#if state.mode === 'static'}
+							<div class="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">
+								<div class="space-y-1">
+									<Label class="text-xs font-semibold">Mensaje fijo</Label>
+									<textarea
+										bind:value={state.staticMessage}
+										rows="4"
+										class="flex w-full rounded-md border border-input bg-background px-3 py-2 text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+										placeholder="Ej. ¡Hola! Elegí una opción:\n1. Ver catálogo\n2. Hacer un pedido\n3. Hablar con un humano"
+									></textarea>
+								</div>
+								<div class="space-y-1">
+									<Label class="text-xs font-semibold">Mensaje si no coincide ninguna regla (opcional)</Label>
+									<textarea
+										bind:value={state.fallbackMessage}
+										rows="2"
+										class="flex w-full rounded-md border border-input bg-background px-3 py-2 text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+										placeholder="Ej. Por favor respondé 1, 2 o 3."
+									></textarea>
+								</div>
+							</div>
+						{:else}
+						<div class="space-y-1.5">
 							<Label class="text-xs font-semibold">Objetivo del estado (instrucción)</Label>
 							<textarea
 								bind:value={state.objective}
@@ -1350,6 +1474,7 @@
 								{/each}
 							</div>
 						</div>
+						{/if}
 
 						<!-- Salidas rápidas -->
 						<div class="space-y-2 rounded-xl border border-border bg-muted/15 p-3">

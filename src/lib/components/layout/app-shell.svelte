@@ -325,7 +325,21 @@
 			mobileLabel: 'IA',
 			href: '/messages/agents',
 			icon: Bot,
-			isActive: isAgentsRoute
+			isActive: isAgentsRoute,
+			subItems: [
+				{
+					label: 'Flujos',
+					href: '/messages/agents',
+					icon: Bot,
+					active: isAgentsRoute && page.url.searchParams.get('tab') !== 'personality'
+				},
+				{
+					label: 'Bot Config',
+					href: '/messages/agents?tab=personality',
+					icon: Settings,
+					active: isAgentsRoute && page.url.searchParams.get('tab') === 'personality'
+				}
+			]
 		}
 	]);
 
