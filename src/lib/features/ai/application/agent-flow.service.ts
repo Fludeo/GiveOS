@@ -260,6 +260,64 @@ export class AgentFlowService {
 		};
 	}
 
+	async listSessionFlowStates(businessId: string): Promise<
+		Array<{
+			phone: string;
+			channel: MessagingChannelId;
+			flowId: string;
+			flowName: string;
+			stateId: string;
+			stateName: string;
+			updatedAt?: string;
+		}>
+	> {
+		const db = getDb();
+		const [sessions, flows] = await Promise.all([
+			db
+				.select({
+					customerPhone: chatSessions.customerPhone,
+					channel: chatSessions.channel,
+					agentFlowState: chatSessions.agentFlowState
+				})
+				.from(chatSessions)
+				.where(eq(chatSessions.businessId, businessId)),
+			this.listFlows(businessId)
+		]);
+
+		const flowById = new Map(flows.map((f) => [f.id, f]));
+		const results: Array<{
+			phone: string;
+			channel: MessagingChannelId;
+			flowId: string;
+			flowName: string;
+			stateId: string;
+			stateName: string;
+			updatedAt?: string;
+		}> = [];
+
+		for (const s of sessions) {
+			const st = s.agentFlowState;
+			if (!st?.activeFlowId || !st?.currentStateId) continue;
+			const flow = flowById.get(st.activeFlowId);
+			if (!flow) continue;
+			const state =
+				flow.states.find((x) => x.id === st.currentStateId) ??
+				flow.publishedSnapshot?.states.find((x) => x.id === st.currentStateId);
+			if (!state) continue;
+			results.push({
+				phone: s.customerPhone,
+				channel: s.channel as MessagingChannelId,
+				flowId: flow.id,
+				flowName: flow.name,
+				stateId: state.id,
+				stateName: state.name,
+				updatedAt: st.updatedAt
+			});
+		}
+
+		return results;
+	}
+
 	async saveSessionFlowState(
 		businessId: string,
 		channel: MessagingChannelId,

@@ -19,8 +19,14 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		requestedBusinessId
 	);
 
-	const { whatsappProvider, zernioWhatsAppAdapter, whatsAppSessionManager, chatService, orderService } =
-		getServices();
+	const {
+		whatsappProvider,
+		zernioWhatsAppAdapter,
+		whatsAppSessionManager,
+		chatService,
+		orderService,
+		agentFlowService
+	} = getServices();
 	const initialWhatsAppSession =
 		whatsappProvider === 'baileys' && whatsAppSessionManager
 			? typeof whatsAppSessionManager.getSessionInfoAsync === 'function'
@@ -80,11 +86,13 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 
 	// Cargar drafts de pedidos activos, sesiones con bot pausado y catálogo activo para edición de drafts
 	const botService = getEcommerceBotService();
-	const [activeOrderDrafts, pausedSessions, allCatalogProducts] = await Promise.all([
-		botService.listActiveOrderDrafts(activeBusiness.id),
-		chatService.getPausedSessions(activeBusiness.id),
-		orderService.listSalesProducts(activeBusiness.id)
-	]);
+	const [activeOrderDrafts, pausedSessions, allCatalogProducts, sessionFlowStates] =
+		await Promise.all([
+			botService.listActiveOrderDrafts(activeBusiness.id),
+			chatService.getPausedSessions(activeBusiness.id),
+			orderService.listSalesProducts(activeBusiness.id),
+			agentFlowService.listSessionFlowStates(activeBusiness.id)
+		]);
 
 	const catalogProducts = allCatalogProducts
 		.filter((p) => p.isActive)
@@ -105,6 +113,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		chatOrders,
 		activeOrderDrafts,
 		pausedSessions,
+		sessionFlowStates,
 		catalogProducts,
 		initialChatParam: url.searchParams.get('chat') || '',
 		botSettings

@@ -669,6 +669,7 @@ export class EcommerceBotService {
 					sessionChatId = sessionStateInfo?.chatSessionId ?? null;
 					resolvedFlow = resolveActiveStateForTurn(allFlows, sessionStateInfo?.state);
 					if (resolvedFlow && resolvedFlow.wasReset && sessionChatId) {
+						const resetTimestamp = now.toISOString();
 						await agentFlowService.saveSessionFlowState(
 							input.businessId,
 							activeChannel,
@@ -677,9 +678,24 @@ export class EcommerceBotService {
 								activeFlowId: resolvedFlow.flow.id,
 								currentStateId: resolvedFlow.state.id,
 								variables: resolvedFlow.variables,
-								updatedAt: now.toISOString()
+								updatedAt: resetTimestamp
 							}
 						);
+						getChatService().broadcast(input.businessId, {
+							type: 'whatsapp:flow_state_updated',
+							businessId: input.businessId,
+							channel: activeChannel,
+							phone: input.customerPhone,
+							flowState: {
+								phone: input.customerPhone,
+								channel: activeChannel,
+								flowId: resolvedFlow.flow.id,
+								flowName: resolvedFlow.flow.name,
+								stateId: resolvedFlow.state.id,
+								stateName: resolvedFlow.state.name,
+								updatedAt: resetTimestamp
+							}
+						});
 					}
 				}
 			}
@@ -717,6 +733,21 @@ export class EcommerceBotService {
 							input.customerPhone,
 							nextFlowState
 						);
+						getChatService().broadcast(input.businessId, {
+							type: 'whatsapp:flow_state_updated',
+							businessId: input.businessId,
+							channel: activeChannel,
+							phone: input.customerPhone,
+							flowState: {
+								phone: input.customerPhone,
+								channel: activeChannel,
+								flowId: check.targetFlow.id,
+								flowName: check.targetFlow.name,
+								stateId: check.targetState.id,
+								stateName: check.targetState.name,
+								updatedAt: nextFlowState.updatedAt
+							}
+						});
 					}
 					resolvedFlow = {
 						flow: check.targetFlow,
@@ -961,6 +992,21 @@ export class EcommerceBotService {
 							input.customerPhone,
 							nextFlowStatePayload
 						);
+						getChatService().broadcast(input.businessId, {
+							type: 'whatsapp:flow_state_updated',
+							businessId: input.businessId,
+							channel: activeChannel,
+							phone: input.customerPhone,
+							flowState: {
+								phone: input.customerPhone,
+								channel: activeChannel,
+								flowId: check.nextFlow.id,
+								flowName: check.nextFlow.name,
+								stateId: check.nextState.id,
+								stateName: check.nextState.name,
+								updatedAt: nextFlowStatePayload.updatedAt
+							}
+						});
 					}
 
 					resolvedFlow = {

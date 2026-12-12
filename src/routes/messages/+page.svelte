@@ -38,7 +38,10 @@
 	import { formatSmartDateTime, formatRelativeDistance } from '#lib/utils/format-date';
 	import { formatWeeklyScheduleSummary } from '#lib/features/businesses/domain/business.entity';
 	import OrderDraftEditorPanel from '#lib/features/drafts/ui/order-draft-editor-panel.svelte';
-	import type { ChatOrderDraftSummary } from '#lib/features/messaging/domain/chat.entity';
+	import type {
+		ChatFlowStateSummary,
+		ChatOrderDraftSummary
+	} from '#lib/features/messaging/domain/chat.entity';
 	import { DEFAULT_BOT_PROMPT } from '#lib/features/ai/domain/bot-prompt.constants';
 	import {
 		phonesMatch,
@@ -74,6 +77,7 @@
 	let unconfirmedOrders = $state<any[]>([]);
 	let allChatOrders = $state<any[]>([]);
 	let activeOrderDrafts = $state<ChatOrderDraftSummary[]>([]);
+	let sessionFlowStates = $state<ChatFlowStateSummary[]>([]);
 	let pausedSessionsMap = $state<Record<string, string | null>>({});
 	let conversationFilter = $state<'all' | 'paused' | 'drafts' | 'orders'>('all');
 	let isTogglingBotControl = $state(false);
@@ -141,6 +145,9 @@
 		}
 		if (data.activeOrderDrafts) {
 			activeOrderDrafts = data.activeOrderDrafts;
+		}
+		if (data.sessionFlowStates) {
+			sessionFlowStates = data.sessionFlowStates;
 		}
 		if (data.pausedSessions) {
 			const map: Record<string, string | null> = {};
@@ -298,6 +305,26 @@
 					}
 				}
 				pausedSessionsMap = next;
+			} catch (_) {}
+		});
+
+		es.addEventListener('whatsapp:flow_state_updated', (e) => {
+			try {
+				const payload = JSON.parse(e.data);
+				const phoneKey = String(payload.phone || '');
+				if (!phoneKey) return;
+				const nextFlowState = payload.flowState as ChatFlowStateSummary | null;
+				if (nextFlowState) {
+					const idx = sessionFlowStates.findIndex((s) => phonesMatch(s.phone, phoneKey));
+					if (idx >= 0) {
+						sessionFlowStates[idx] = nextFlowState;
+						sessionFlowStates = [...sessionFlowStates];
+					} else {
+						sessionFlowStates = [nextFlowState, ...sessionFlowStates];
+					}
+				} else {
+					sessionFlowStates = sessionFlowStates.filter((s) => !phonesMatch(s.phone, phoneKey));
+				}
 			} catch (_) {}
 		});
 
@@ -500,6 +527,12 @@
 
 	const isActiveChatBotPaused = $derived<boolean>(
 		activeConversation ? isConversationBotPaused(activeConversation.phone) : false
+	);
+
+	const activeFlowState = $derived<ChatFlowStateSummary | null>(
+		activeConversation
+			? (sessionFlowStates.find((s) => phonesMatch(s.phone, activeConversation.phone)) ?? null)
+			: null
 	);
 
 	async function handleToggleBotControl() {
@@ -1394,6 +1427,20 @@
 							</div>
 
 							<div class="flex items-center gap-1.5 shrink-0">
+								{#if activeFlowState}
+									<div
+										class="hidden sm:flex flex-col items-end justify-center px-2 py-0.5 rounded-md border border-border/70 bg-background/70 max-w-[180px]"
+										title={`Flujo: ${activeFlowState.flowName} · Estado: ${activeFlowState.stateName}`}
+									>
+										<span class="text-[11px] font-semibold text-foreground leading-tight truncate max-w-full">
+											{activeFlowState.stateName}
+										</span>
+										<span class="text-[9px] text-muted-foreground/60 leading-none truncate max-w-full">
+											{activeFlowState.flowName}
+										</span>
+									</div>
+								{/if}
+
 								{#if activeConversation && activeConversation.unreadCount > 0}
 									<Button
 										type="button"

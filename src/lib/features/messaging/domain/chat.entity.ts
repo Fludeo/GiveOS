@@ -59,6 +59,16 @@ export interface ChatOrderDraftSummary {
 	updatedAt: string;
 }
 
+export interface ChatFlowStateSummary {
+	phone: string;
+	channel: MessagingChannelId;
+	flowId: string;
+	flowName: string;
+	stateId: string;
+	stateName: string;
+	updatedAt?: string;
+}
+
 export type RealtimeChatEvent =
 	| {
 			type: 'chat:message' | 'whatsapp:message';
@@ -117,6 +127,13 @@ export type RealtimeChatEvent =
 			phone: string;
 			botPaused: boolean;
 			botPausedAt?: string | null;
+	  }
+	| {
+			type: 'whatsapp:flow_state_updated';
+			businessId: string;
+			channel?: MessagingChannelId;
+			phone: string;
+			flowState: ChatFlowStateSummary | null;
 	  }
 	| {
 			type: 'whatsapp:order_resolved';
