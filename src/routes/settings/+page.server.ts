@@ -8,6 +8,7 @@ import { ENABLE_CHAT_TEST } from '$app/env/private';
 import { getDefaultAiProviderType } from '#lib/features/ai/application/ai-provider-factory';
 import { isZernioConfigured } from '#lib/features/integrations/zernio/infrastructure/zernio-client';
 import { DEFAULT_BOT_CONFIG, type BotSettingsConfig } from '#lib/features/ai/domain/bot-config.entity';
+import { getBusinessMcpKeyStatus } from '#lib/features/mcp/application/mcp-tenant-auth';
 import { updateBusinessSchema } from '#lib/schemas/business.schema';
 import * as settingsActions from './_actions';
 
@@ -31,7 +32,10 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 				: whatsAppSessionManager.getSessionInfo(activeBusiness.id)
 			: await zernioWhatsAppAdapter.getSessionInfoAsync(activeBusiness.id);
 
-	const allProducts = await orderService.listSalesProducts(activeBusiness.id);
+	const [allProducts, mcpKeyStatus] = await Promise.all([
+		orderService.listSalesProducts(activeBusiness.id),
+		getBusinessMcpKeyStatus(activeBusiness.id)
+	]);
 	const botCatalogProducts = allProducts
 		.filter((p) => p.isActive)
 		.map((p) => ({
@@ -63,6 +67,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	return {
 		user: locals.user,
 		activeBusiness,
+		mcpKeyStatus,
 		businesses: memberships.map((m) => ({ ...m.business, role: m.role })),
 		initialWhatsAppSession,
 		whatsappProvider,

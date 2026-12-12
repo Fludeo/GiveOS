@@ -322,53 +322,130 @@
 		</div>
 	{/snippet}
 
-	<!-- Pestañas: Flujos vs Personalidad del Agente + Toggle fijo Mapa/Lista -->
-	<div class="flex flex-wrap items-center justify-between gap-2">
-		<div class="inline-flex items-center gap-1 rounded-2xl border border-border bg-card p-1.5 shadow-2xs">
-			<button
-				type="button"
-				onclick={() => (activeTab = 'flows')}
-				class="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer {activeTab === 'flows'
-					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
-					: 'text-muted-foreground hover:text-foreground'}"
-			>
-				<Bot class="size-3.5" />
-				<span>Flujos</span>
-			</button>
-			<button
-				type="button"
-				onclick={() => (activeTab = 'personality')}
-				class="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer {activeTab === 'personality'
-					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
-					: 'text-muted-foreground hover:text-foreground'}"
-			>
-				<SlidersHorizontal class="size-3.5" />
-				<span>Personalidad del Agente</span>
-			</button>
+	<!-- Barra superior única y compacta: Tabs + Selector de flujo + Acciones -->
+	<div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-2.5 py-1.5 shadow-2xs">
+		<div class="flex flex-wrap items-center gap-1.5 min-w-0">
+			<div class="inline-flex items-center gap-0.5 rounded-xl border border-border bg-background p-0.5">
+				<button
+					type="button"
+					onclick={() => (activeTab = 'flows')}
+					class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer {activeTab === 'flows'
+						? 'bg-primary text-primary-foreground shadow-xs font-semibold'
+						: 'text-muted-foreground hover:text-foreground'}"
+				>
+					<Bot class="size-3.5" />
+					<span>Flujos</span>
+				</button>
+				<button
+					type="button"
+					onclick={() => (activeTab = 'personality')}
+					class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer {activeTab === 'personality'
+						? 'bg-primary text-primary-foreground shadow-xs font-semibold'
+						: 'text-muted-foreground hover:text-foreground'}"
+				>
+					<SlidersHorizontal class="size-3.5" />
+					<span>Personalidad</span>
+				</button>
+			</div>
+
+			{#if activeTab === 'flows' && selectedFlow}
+				<div class="h-5 w-px bg-border hidden sm:block"></div>
+				<select
+					aria-label="Seleccionar flujo"
+					value={selectedFlow.id}
+					onchange={(e) => {
+						selectedFlowId = e.currentTarget.value;
+						showFlowSettings = false;
+					}}
+					class="h-8 min-w-[170px] max-w-[240px] rounded-lg border border-input bg-background px-2.5 text-xs font-bold text-foreground shadow-2xs"
+				>
+					{#each data.flows as flow (flow.id)}
+						<option value={flow.id}>
+							{flow.name}{flow.isDefault ? ' (Inicial)' : ''}
+						</option>
+					{/each}
+				</select>
+
+				<Button
+					type="button"
+					size="sm"
+					variant="outline"
+					onclick={() => (draftIsDefault = !draftIsDefault)}
+					title={draftIsDefault ? 'Este flujo es el inicial (clic para quitar)' : 'Marcar este flujo como inicial'}
+					class="h-8 gap-1 px-2 text-xs cursor-pointer {draftIsDefault
+						? 'border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold'
+						: 'text-muted-foreground'}"
+				>
+					<Star class="size-3.5 {draftIsDefault ? 'fill-current' : ''}" />
+					<span class="hidden md:inline">Inicial</span>
+				</Button>
+
+				<Button
+					type="button"
+					size="sm"
+					variant={showFlowSettings ? 'secondary' : 'ghost'}
+					class="h-8 gap-1 px-2 text-xs cursor-pointer"
+					onclick={() => (showFlowSettings = !showFlowSettings)}
+					title="Configurar nombre y descripción"
+				>
+					<SlidersHorizontal class="size-3.5" />
+					<span class="hidden lg:inline">Config</span>
+				</Button>
+
+				<form method="POST" action="?/duplicateFlow" use:enhance class="inline">
+					<input type="hidden" name="businessId" value={data.activeBusiness.id} />
+					<input type="hidden" name="flowId" value={selectedFlow.id} />
+					<Button type="submit" size="sm" variant="ghost" class="h-8 gap-1 px-2 text-xs cursor-pointer" title="Duplicar flujo">
+						<Copy class="size-3.5" />
+						<span class="hidden xl:inline">Duplicar</span>
+					</Button>
+				</form>
+
+				<form method="POST" action="?/createFlow" use:enhance class="inline">
+					<input type="hidden" name="businessId" value={data.activeBusiness.id} />
+					<input type="hidden" name="mode" value="template" />
+					<Button type="submit" size="sm" variant="ghost" class="h-8 gap-1 px-2 text-xs cursor-pointer" title="Crear flujo desde plantilla">
+						<Sparkles class="size-3.5" />
+						<span class="hidden xl:inline">+ Plantilla</span>
+					</Button>
+				</form>
+			{/if}
 		</div>
 
-		{#if activeTab === 'flows' && data.flows.length > 0}
-			<div class="inline-flex items-center gap-1 rounded-2xl border border-border bg-card p-1.5 shadow-2xs">
-				<button
+		{#if activeTab === 'flows' && selectedFlow}
+			<div class="flex flex-wrap items-center gap-1.5">
+				{#if hasAnyUnpublishedChanges}
+					<Badge variant="outline" class="text-[10px] border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300">
+						Sin publicar
+					</Badge>
+				{:else}
+					<Badge variant="outline" class="text-[10px] border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+						Publicado
+					</Badge>
+				{/if}
+
+				<Button
 					type="button"
-					onclick={() => setFlowViewMode('graph')}
-					class="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer {flowViewMode === 'graph'
-						? 'bg-primary text-primary-foreground shadow-xs font-semibold'
-						: 'text-muted-foreground hover:text-foreground'}"
+					size="sm"
+					variant="outline"
+					disabled={isSaving}
+					class="h-8 gap-1.5 px-2.5 text-xs font-medium cursor-pointer"
+					onclick={() => submitFlowForm('save')}
 				>
-					<Workflow class="size-3.5" />
-					<span>Mapa</span>
-				</button>
-				<button
+					<Check class="size-3.5" />
+					<span>{isSaving && submitMode === 'save' ? 'Guardando...' : 'Guardar'}</span>
+				</Button>
+
+				<Button
 					type="button"
-					onclick={() => setFlowViewMode('list')}
-					class="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer {flowViewMode === 'list'
-						? 'bg-primary text-primary-foreground shadow-xs font-semibold'
-						: 'text-muted-foreground hover:text-foreground'}"
+					size="sm"
+					disabled={isSaving}
+					class="h-8 gap-1.5 px-3 text-xs font-semibold cursor-pointer"
+					onclick={() => submitFlowForm('publish')}
 				>
-					<List class="size-3.5" />
-					<span>Lista</span>
-				</button>
+					<Rocket class="size-3.5" />
+					<span>{isSaving && submitMode === 'publish' ? 'Publicando...' : 'Publicar'}</span>
+				</Button>
 			</div>
 		{/if}
 	</div>
@@ -502,165 +579,10 @@
 			</CardContent>
 		</Card>
 	{:else}
-		<div class={flowViewMode === 'graph' ? 'space-y-3' : 'grid grid-cols-1 gap-6 lg:grid-cols-12 items-start'}>
-			{#if flowViewMode === 'graph' && selectedFlow}
-				<!-- Barra superior compacta de 1 línea en modo Mapa (ancho completo) -->
-				<div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-3.5 py-2.5 shadow-2xs">
-					<div class="flex flex-wrap items-center gap-2 min-w-0">
-						<select
-							aria-label="Seleccionar flujo"
-							value={selectedFlow.id}
-							onchange={(e) => {
-								selectedFlowId = e.currentTarget.value;
-								showFlowSettings = false;
-							}}
-							class="h-8 min-w-[200px] max-w-[280px] rounded-lg border border-input bg-background px-2.5 text-xs font-bold text-foreground shadow-2xs"
-						>
-							{#each data.flows as flow (flow.id)}
-								<option value={flow.id}>
-									{flow.name}{flow.isDefault ? ' (Inicial)' : ''}
-								</option>
-							{/each}
-						</select>
-
-						<Button
-							type="button"
-							size="sm"
-							variant={showFlowSettings ? 'secondary' : 'outline'}
-							class="h-8 gap-1.5 px-2.5 text-xs cursor-pointer"
-							onclick={() => (showFlowSettings = !showFlowSettings)}
-						>
-							<SlidersHorizontal class="size-3.5" />
-							<span>Configurar</span>
-						</Button>
-
-						<form method="POST" action="?/duplicateFlow" use:enhance class="inline">
-							<input type="hidden" name="businessId" value={data.activeBusiness.id} />
-							<input type="hidden" name="flowId" value={selectedFlow.id} />
-							<Button type="submit" size="sm" variant="outline" class="h-8 gap-1.5 px-2.5 text-xs cursor-pointer">
-								<Copy class="size-3.5" />
-								<span>Duplicar</span>
-							</Button>
-						</form>
-
-						<form method="POST" action="?/createFlow" use:enhance class="inline">
-							<input type="hidden" name="businessId" value={data.activeBusiness.id} />
-							<input type="hidden" name="mode" value="template" />
-							<Button type="submit" size="sm" variant="ghost" class="h-8 gap-1 px-2.5 text-xs cursor-pointer">
-								<Sparkles class="size-3.5" />
-								<span>+ Plantilla</span>
-							</Button>
-						</form>
-					</div>
-
-					<div class="flex flex-wrap items-center gap-2">
-						{#if hasAnyUnpublishedChanges}
-							<Badge variant="outline" class="text-[10px] border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300">
-								Cambios sin publicar
-							</Badge>
-						{:else}
-							<Badge variant="outline" class="text-[10px] border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
-								Publicado
-							</Badge>
-						{/if}
-
-						<Button
-							type="button"
-							size="sm"
-							variant="outline"
-							disabled={isSaving}
-							class="h-8 gap-1.5 px-3 text-xs font-medium cursor-pointer"
-							onclick={() => submitFlowForm('save')}
-						>
-							<Check class="size-3.5" />
-							<span>{isSaving && submitMode === 'save' ? 'Guardando...' : 'Guardar borrador'}</span>
-						</Button>
-
-						<Button
-							type="button"
-							size="sm"
-							disabled={isSaving}
-							class="h-8 gap-1.5 px-3 text-xs font-semibold cursor-pointer"
-							onclick={() => submitFlowForm('publish')}
-						>
-							<Rocket class="size-3.5" />
-							<span>{isSaving && submitMode === 'publish' ? 'Publicando...' : 'Publicar'}</span>
-						</Button>
-					</div>
-				</div>
-			{:else}
-				<!-- Lista de Flujos (solo en vista Lista) -->
-				<div class="lg:col-span-4 space-y-3">
-				<Card class="border-border shadow-xs">
-					<CardHeader class="p-4 pb-3">
-						<div class="flex items-center justify-between gap-2">
-							<CardTitle class="text-sm font-bold">Flujos ({data.flows.length})</CardTitle>
-							<form method="POST" action="?/createFlow" use:enhance>
-								<input type="hidden" name="businessId" value={data.activeBusiness.id} />
-								<input type="hidden" name="mode" value="template" />
-								<Button type="submit" size="sm" variant="ghost" class="h-7 px-2 text-[11px] gap-1 cursor-pointer">
-									<Sparkles class="size-3" />
-									<span>+ Plantilla</span>
-								</Button>
-							</form>
-						</div>
-						<CardDescription class="text-[11px]">
-							Selecciona un flujo para editar sus estados y transiciones.
-						</CardDescription>
-					</CardHeader>
-					<CardContent class="p-3 pt-0 space-y-2">
-						{#each data.flows as flow (flow.id)}
-							{@const isSelected = selectedFlow?.id === flow.id}
-							<div
-								class="flex items-start gap-2 rounded-xl border p-3 transition-all {isSelected
-									? 'border-primary bg-primary/8 ring-1 ring-primary/30'
-									: 'border-border bg-card hover:bg-muted/40'}"
-							>
-								<button
-									type="button"
-									onclick={() => (selectedFlowId = flow.id)}
-									class="min-w-0 flex-1 text-left cursor-pointer space-y-1.5"
-								>
-									<div class="flex items-center justify-between gap-2">
-										<span class="font-bold text-xs text-foreground truncate">{flow.name}</span>
-										<div class="flex items-center gap-1 shrink-0">
-											{#if flow.isDefault}
-												<Badge variant="outline" class="text-[10px] border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 gap-0.5 px-1.5 py-0">
-													<Star class="size-2.5 fill-current" />
-													Inicial
-												</Badge>
-											{/if}
-										</div>
-									</div>
-									<p class="text-[11px] text-muted-foreground">
-										{flow.states.length} {flow.states.length === 1 ? 'estado' : 'estados'}
-									</p>
-								</button>
-
-								<form method="POST" action="?/duplicateFlow" use:enhance class="shrink-0">
-									<input type="hidden" name="businessId" value={data.activeBusiness.id} />
-									<input type="hidden" name="flowId" value={flow.id} />
-									<Button
-										type="submit"
-										size="icon"
-										variant="ghost"
-										class="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
-										title="Duplicar flujo"
-										aria-label="Duplicar flujo {flow.name}"
-									>
-										<Copy class="size-3.5" />
-									</Button>
-								</form>
-							</div>
-						{/each}
-					</CardContent>
-				</Card>
-			</div>
-			{/if}
-
-			<!-- Editor del Flujo Seleccionado -->
+		<div class="space-y-2">
+			<!-- Editor del Flujo Seleccionado (solo Mapa) -->
 			{#if selectedFlow}
-				<div class={flowViewMode === 'graph' ? 'space-y-3' : 'lg:col-span-8 space-y-4'}>
+				<div class="space-y-2">
 					<form
 						id="save-flow-form"
 						method="POST"
@@ -672,7 +594,7 @@
 								isSaving = false;
 							};
 						}}
-						class="space-y-4"
+						class="space-y-2"
 					>
 						<input type="hidden" name="businessId" value={data.activeBusiness.id} />
 						<input type="hidden" name="flowId" value={selectedFlow.id} />
@@ -680,13 +602,13 @@
 						<input type="hidden" name="isActive" value="true" />
 						<input type="hidden" name="initialStateId" value={draftInitialStateId} />
 						<input type="hidden" name="statesJson" value={JSON.stringify(draftStates)} />
-						{#if flowViewMode === 'graph' && !showFlowSettings}
+						{#if !showFlowSettings}
 							<input type="hidden" name="name" value={draftName} />
 							<input type="hidden" name="description" value={draftDescription} />
 						{/if}
 
-						<!-- Cabecera del Flujo (siempre visible en Lista; colapsable en Mapa) -->
-						{#if flowViewMode === 'list' || showFlowSettings}
+						<!-- Cabecera del Flujo (colapsable) -->
+						{#if showFlowSettings}
 						<Card class="border-border shadow-xs">
 							<CardHeader class="p-4 sm:p-5 pb-3 border-b border-border/60">
 								<div class="flex flex-wrap items-center justify-between gap-3">
@@ -743,20 +665,7 @@
 						</Card>
 						{/if}
 
-						{#if flowViewMode === 'list'}
-							<!-- Estados del Flujo (barra solo en vista Lista) -->
-							<div class="flex flex-wrap items-center justify-between gap-2">
-								<h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-									Estados de la Máquina ({draftStates.length})
-								</h3>
-								<Button type="button" size="sm" variant="outline" class="h-8 gap-1 text-xs cursor-pointer" onclick={addState}>
-									<Plus class="size-3.5" />
-									<span>Agregar Estado</span>
-								</Button>
-							</div>
-						{/if}
 
-						{#if flowViewMode === 'graph'}
 							<AgentFlowCanvas
 								flowId={selectedFlow.id}
 								bind:states={draftStates}
@@ -766,238 +675,9 @@
 								onAddState={addState}
 								onRemoveState={removeState}
 							/>
-						{:else}
-							<div class="space-y-4">
-							{#each draftStates as state, stateIdx (state.id)}
-								<Card class="border-border shadow-xs">
-									<CardHeader class="p-4 pb-3 border-b border-border/60">
-										<div class="flex flex-wrap items-center justify-between gap-2">
-											<div class="flex items-center gap-2 flex-1 min-w-0">
-												<Input
-													bind:value={state.name}
-													class="h-8 text-sm font-bold max-w-xs"
-													placeholder="Nombre del estado"
-												/>
-												{#if draftInitialStateId === state.id}
-													<Badge variant="outline" class="text-[10px] border-primary/40 bg-primary/10 text-primary shrink-0">
-														Inicio
-													</Badge>
-												{/if}
-											</div>
-											<div class="flex items-center gap-2 shrink-0">
-												{#if draftStates.length > 1}
-													<Button
-														type="button"
-														size="icon"
-														variant="ghost"
-														class="size-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-														onclick={() => removeState(state.id)}
-														title="Eliminar estado"
-													>
-														<Trash2 class="size-3.5" />
-													</Button>
-												{/if}
-											</div>
-										</div>
-									</CardHeader>
-
-									<CardContent class="p-4 space-y-4 text-xs">
-										<!-- Objetivo -->
-										<div class="space-y-1.5">
-											<Label class="text-xs font-semibold">Objetivo del estado (instrucción para el agente)</Label>
-											<textarea
-												bind:value={state.objective}
-												rows="2"
-												class="flex w-full rounded-md border border-input bg-background px-3 py-2 text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-												placeholder="Describe qué debe lograr o preguntar el bot en este paso..."
-											></textarea>
-										</div>
-
-										<!-- Productos disponibles -->
-										<div class="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
-											<div class="flex flex-wrap items-center justify-between gap-2">
-												<span class="font-semibold text-foreground">Productos disponibles en este estado</span>
-												<div class="inline-flex rounded-lg border border-border bg-background p-0.5 gap-0.5">
-													{#each [
-														{ id: 'all', label: 'Todos' },
-														{ id: 'selected', label: 'Seleccionados' },
-														{ id: 'none', label: 'Ninguno' }
-													] as modeOpt (modeOpt.id)}
-														<button
-															type="button"
-															onclick={() => (state.catalogMode = modeOpt.id as any)}
-															class="rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer {state.catalogMode === modeOpt.id
-																? 'bg-primary text-primary-foreground'
-																: 'text-muted-foreground hover:text-foreground'}"
-														>
-															{modeOpt.label}
-														</button>
-													{/each}
-												</div>
-											</div>
-
-											{#if state.catalogMode === 'selected'}
-												{#if data.salesProducts.length === 0}
-													<p class="text-[11px] text-muted-foreground">
-														No hay productos cargados en el catálogo.
-													</p>
-												{:else}
-													<div class="flex flex-wrap gap-1.5 pt-1">
-														{#each data.salesProducts as prod (prod.id)}
-															{@const checked = state.allowedProductIds.includes(prod.id)}
-															<button
-																type="button"
-																onclick={() => toggleStateProduct(stateIdx, prod.id)}
-																class="rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer {checked
-																	? 'border-primary bg-primary/10 text-primary font-semibold'
-																	: 'border-border bg-card text-muted-foreground hover:text-foreground'}"
-															>
-																{prod.name}
-															</button>
-														{/each}
-													</div>
-												{/if}
-											{/if}
-										</div>
-
-										<!-- Tools habilitadas -->
-										<div class="space-y-2">
-											<span class="font-semibold text-foreground block">Herramientas (Tools) permitidas</span>
-											<div class="flex flex-wrap gap-1.5">
-												{#each AGENT_FLOW_TOOLS as toolId (toolId)}
-													{@const checked = state.allowedTools.includes(toolId)}
-													<button
-														type="button"
-														onclick={() => toggleStateTool(stateIdx, toolId)}
-														class="rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer {checked
-															? 'border-secondary bg-secondary/15 text-secondary font-semibold'
-															: 'border-border bg-card text-muted-foreground hover:text-foreground'}"
-													>
-														{AGENT_FLOW_TOOL_LABELS[toolId]}
-													</button>
-												{/each}
-											</div>
-										</div>
-
-										<!-- Transiciones -->
-										<div class="space-y-2 rounded-xl border border-border bg-muted/15 p-3">
-											<div class="flex items-center justify-between gap-2">
-												<span class="font-semibold text-foreground">
-													Transiciones ({state.transitions.length})
-												</span>
-												<Button
-													type="button"
-													size="sm"
-													variant="ghost"
-													class="h-7 px-2 text-[11px] gap-1 cursor-pointer"
-													onclick={() => addTransition(stateIdx)}
-												>
-													<Plus class="size-3" />
-													<span>Agregar regla</span>
-												</Button>
-											</div>
-
-											{#if state.transitions.length === 0}
-												<p class="text-[11px] text-muted-foreground">
-													Sin transiciones salientes. El agente permanecerá en este estado.
-												</p>
-											{:else}
-												<div class="space-y-2">
-													{#each state.transitions as tr, trIdx (tr.id)}
-														<div class="flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg border border-border bg-background p-2">
-															<Input
-																bind:value={tr.when}
-																placeholder="Ej. Cuando el cliente pida una torta personalizada"
-																class="h-8 text-xs flex-1"
-															/>
-															<div class="flex items-center gap-1.5 shrink-0">
-																<ArrowRight class="size-3.5 text-muted-foreground shrink-0" />
-																<select
-																	value={encodeTransitionTarget(tr.targetType, tr.targetId)}
-																	onchange={(e) =>
-																		updateTransitionTarget(
-																			stateIdx,
-																			trIdx,
-																			(e.currentTarget as HTMLSelectElement).value
-																		)}
-																	class="h-8 rounded-md border border-input bg-background px-2 text-xs max-w-[190px]"
-																>
-																	<optgroup label="Estados de este flujo">
-																		{#each draftStates as st (st.id)}
-																			<option value={encodeTransitionTarget('state', st.id)}>
-																				{st.name}
-																			</option>
-																		{/each}
-																	</optgroup>
-																	{#if data.flows.some((f) => f.id !== selectedFlow.id)}
-																		<optgroup label="Saltar a otro flujo">
-																			{#each data.flows.filter((f) => f.id !== selectedFlow.id) as otherFlow (otherFlow.id)}
-																				<option value={encodeTransitionTarget('flow', otherFlow.id)}>
-																					Flujo: {otherFlow.name}
-																				</option>
-																			{/each}
-																		</optgroup>
-																	{/if}
-																</select>
-																<Button
-																	type="button"
-																	size="icon"
-																	variant="ghost"
-																	class="size-7 text-muted-foreground hover:text-destructive"
-																	onclick={() => removeTransition(stateIdx, trIdx)}
-																>
-																	<Trash2 class="size-3.5" />
-																</Button>
-															</div>
-														</div>
-													{/each}
-												</div>
-											{/if}
-										</div>
-									</CardContent>
-								</Card>
-							{/each}
-							</div>
-						{/if}
-
-						{#if flowViewMode === 'list'}
-							<!-- Barra Guardar Borrador / Publicar -->
-							<div class="flex flex-wrap items-center justify-between gap-3 pt-2">
-								<div class="flex flex-wrap items-center gap-2">
-									<Button
-										type="button"
-										variant="outline"
-										disabled={isSaving}
-										class="gap-1.5 cursor-pointer"
-										onclick={() => submitFlowForm('save')}
-									>
-										<Check class="size-4" />
-										<span>{isSaving && submitMode === 'save' ? 'Guardando...' : 'Guardar borrador'}</span>
-									</Button>
-									<Button
-										type="button"
-										disabled={isSaving}
-										class="gap-1.5 cursor-pointer"
-										onclick={() => submitFlowForm('publish')}
-									>
-										<Rocket class="size-4" />
-										<span>{isSaving && submitMode === 'publish' ? 'Publicando...' : 'Publicar en vivo'}</span>
-									</Button>
-								</div>
-								{#if hasAnyUnpublishedChanges}
-									<Badge variant="outline" class="text-[11px] border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300">
-										Cambios sin publicar
-									</Badge>
-								{:else}
-									<Badge variant="outline" class="text-[11px] border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
-										Publicado en vivo
-									</Badge>
-								{/if}
-							</div>
-						{/if}
 					</form>
 
-					{#if flowViewMode === 'list' || showFlowSettings}
+					{#if showFlowSettings}
 					<div class="flex flex-wrap items-center justify-end gap-2">
 						{#if hasSavedDraftPendingPublish}
 							<form method="POST" action="?/discardDraft" use:enhance>

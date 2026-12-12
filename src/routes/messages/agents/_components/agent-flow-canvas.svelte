@@ -904,61 +904,54 @@
 	}
 </script>
 
-<div class="space-y-2.5">
-	<!-- Toolbar compacta del Canvas -->
-	<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 shadow-2xs">
-		<span class="text-[11px] text-muted-foreground">
-			Crea estados y transiciones sueltas, arrástralas y conéctalas · Varios estados pueden compartir una transición
-		</span>
-		<div class="flex flex-wrap items-center gap-1.5">
-			<div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 gap-0.5">
-				<select
-					aria-label="Tipo de ordenamiento"
-					value={layoutPreset}
-					onchange={(e) => applyAutoLayout(e.currentTarget.value as LayoutPreset)}
-					class="h-6 rounded-md bg-transparent px-2 text-[11px] font-medium text-foreground focus:outline-none cursor-pointer"
-				>
-					<option value="TB">Vertical (↓)</option>
-					<option value="LR">Horizontal (→)</option>
-					<option value="GRID">Grilla compacta</option>
-				</select>
-				<Button
-					type="button"
-					size="sm"
-					variant="ghost"
-					class="h-6 gap-1 px-2 text-[11px] cursor-pointer"
-					onclick={() => applyAutoLayout()}
-					title="Aplicar auto-ordenamiento"
-				>
-					<LayoutGrid class="size-3" />
-					<span>Ordenar</span>
-				</Button>
-			</div>
+<!-- Canvas Full-Width + Controles e Inspector Flotantes -->
+<div class="agent-flow-canvas-wrap relative h-[calc(100vh-145px)] min-h-[620px] w-full overflow-hidden rounded-2xl border border-border bg-muted/30 shadow-xs">
+	<!-- Toolbar flotante sobre el canvas -->
+	<div class="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card/95 backdrop-blur-md px-2 py-1.5 shadow-md">
+		<div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 gap-0.5">
+			<select
+				aria-label="Tipo de ordenamiento"
+				value={layoutPreset}
+				onchange={(e) => applyAutoLayout(e.currentTarget.value as LayoutPreset)}
+				class="h-6 rounded-md bg-transparent px-1.5 text-[11px] font-medium text-foreground focus:outline-none cursor-pointer"
+			>
+				<option value="TB">Vertical (↓)</option>
+				<option value="LR">Horizontal (→)</option>
+				<option value="GRID">Grilla</option>
+			</select>
 			<Button
 				type="button"
 				size="sm"
-				variant="outline"
-				class="h-7 gap-1 px-2.5 text-[11px] cursor-pointer"
-				onclick={() => handleCreateUnconnectedTransition()}
+				variant="ghost"
+				class="h-6 gap-1 px-2 text-[11px] cursor-pointer"
+				onclick={() => applyAutoLayout()}
+				title="Aplicar auto-ordenamiento"
 			>
-				<GitBranch class="size-3" />
-				<span>+ Transición</span>
-			</Button>
-			<Button
-				type="button"
-				size="sm"
-				variant="secondary"
-				class="h-7 gap-1 px-2.5 text-[11px] cursor-pointer"
-				onclick={handleCreateStateClick}
-			>
-				<Plus class="size-3" />
-				<span>+ Estado</span>
+				<LayoutGrid class="size-3" />
+				<span>Ordenar</span>
 			</Button>
 		</div>
+		<Button
+			type="button"
+			size="sm"
+			variant="outline"
+			class="h-7 gap-1 px-2.5 text-[11px] bg-background cursor-pointer"
+			onclick={() => handleCreateUnconnectedTransition()}
+		>
+			<GitBranch class="size-3" />
+			<span>+ Transición</span>
+		</Button>
+		<Button
+			type="button"
+			size="sm"
+			variant="secondary"
+			class="h-7 gap-1 px-2.5 text-[11px] cursor-pointer"
+			onclick={handleCreateStateClick}
+		>
+			<Plus class="size-3" />
+			<span>+ Estado</span>
+		</Button>
 	</div>
-
-	<!-- Canvas Full-Width + Inspector Flotante -->
-	<div class="agent-flow-canvas-wrap relative h-[calc(100vh-240px)] min-h-[600px] w-full overflow-hidden rounded-2xl border border-border bg-muted/30 shadow-xs">
 		{#if isClient}
 			<SvelteFlow
 				bind:nodes
@@ -1400,7 +1393,6 @@
 				{/if}
 			</aside>
 		{/if}
-	</div>
 </div>
 
 <style>

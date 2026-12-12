@@ -321,25 +321,11 @@
 		{
 			id: 'ai' as const,
 			group: 'automation' as const,
-			label: 'IA & Automatización',
+			label: 'Agentes y Flujos',
 			mobileLabel: 'IA',
-			href: '/assistant',
-			icon: Sparkles,
-			isActive: currentSection === 'assistant' || isAgentsRoute,
-			subItems: [
-				{
-					label: 'Agentes y Flujos',
-					href: '/messages/agents',
-					icon: Bot,
-					active: isAgentsRoute
-				},
-				{
-					label: 'Asistente & MCP',
-					href: '/assistant',
-					icon: Sparkles,
-					active: page.url.pathname.startsWith('/assistant')
-				}
-			]
+			href: '/messages/agents',
+			icon: Bot,
+			isActive: isAgentsRoute
 		}
 	]);
 
@@ -383,13 +369,6 @@
 			mobileLabel: 'Agentes',
 			href: '/messages/agents',
 			icon: Bot
-		},
-		{
-			id: 'assistant' as const,
-			label: 'Asistente & MCP',
-			mobileLabel: 'Asistente',
-			href: '/assistant',
-			icon: Sparkles
 		},
 		settingsNavItem
 	]);

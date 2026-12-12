@@ -41,6 +41,7 @@
 	import Palette from '@lucide/svelte/icons/palette';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import WhatsAppSettingsPanel from '#lib/features/integrations/whatsapp/ui/whatsapp-settings-panel.svelte';
+	import McpKeySettingsCard from '#lib/features/mcp/ui/mcp-key-settings-card.svelte';
 	import SlugField, { type SlugCheckStatus } from '#lib/features/businesses/ui/slug-field.svelte';
 	import PushSettingsCard from '#lib/features/notifications/ui/push-settings-card.svelte';
 	import { buildStorefrontUrl, PUBLIC_ROOT_DOMAIN } from '#lib/utils/tenant-host';
@@ -281,27 +282,33 @@
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
 				<Blocks class="size-4 shrink-0" />
-				<span class="truncate sm:hidden">WhatsApp</span>
-				<span class="hidden sm:inline">WhatsApp</span>
+				<span class="truncate sm:hidden">Integraciones</span>
+				<span class="hidden sm:inline">Integraciones</span>
 			</button>
 		</div>
 
 		{#if currentTab === 'integrations'}
-			<WhatsAppSettingsPanel
-				businessId={data.activeBusiness.id}
-				business={data.activeBusiness}
-				provider={data.whatsappProvider}
-				zernioConfigured={data.zernioConfigured}
-				allowSandbox={data.allowSandbox}
-				isLocalDev={data.isLocalDev}
-				defaultAiProvider={data.defaultAiProvider}
-				catalogProducts={data.botCatalogProducts}
-				initialStatus={data.initialWhatsAppSession?.status}
-				initialPhone={data.initialWhatsAppSession?.phone}
-				initialPushName={data.initialWhatsAppSession?.pushName}
-				initialQr={data.initialWhatsAppSession?.qr}
-				initialBotSettings={data.botSettings}
-			/>
+			<div class="space-y-6">
+				<WhatsAppSettingsPanel
+					businessId={data.activeBusiness.id}
+					business={data.activeBusiness}
+					provider={data.whatsappProvider}
+					zernioConfigured={data.zernioConfigured}
+					allowSandbox={data.allowSandbox}
+					isLocalDev={data.isLocalDev}
+					defaultAiProvider={data.defaultAiProvider}
+					catalogProducts={data.botCatalogProducts}
+					initialStatus={data.initialWhatsAppSession?.status}
+					initialPhone={data.initialWhatsAppSession?.phone}
+					initialPushName={data.initialWhatsAppSession?.pushName}
+					initialQr={data.initialWhatsAppSession?.qr}
+					initialBotSettings={data.botSettings}
+				/>
+				<McpKeySettingsCard
+					businessId={data.activeBusiness.id}
+					initialStatus={data.mcpKeyStatus}
+				/>
+			</div>
 		{:else}
 			<Card>
 			<CardHeader class="space-y-1 p-4 sm:p-6 sm:pb-4">
