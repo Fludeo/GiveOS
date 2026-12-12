@@ -19,6 +19,8 @@
 	import History from '@lucide/svelte/icons/history';
 	import Layers from '@lucide/svelte/icons/layers';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import GitBranch from '@lucide/svelte/icons/git-branch';
 
 	interface ChatMsg {
 		id: string;
@@ -237,8 +239,14 @@
 		item: 'Insumo / Receta',
 		recipe_line: 'Ingrediente',
 		sales_product: 'Producto',
-		order: 'Pedido / Venta'
+		order: 'Pedido / Venta',
+		agent_flow: 'Flujo del Bot'
 	};
+
+	function getFlowStateName(states: any[], targetId: string): string {
+		const found = states.find((s) => s?.id === targetId);
+		return found?.name || targetId;
+	}
 </script>
 
 <!-- Botón flotante -->
@@ -521,7 +529,7 @@
 				<div class="flex-1 overflow-y-auto p-3 space-y-2 text-xs">
 					{#if !draftSummary || draftSummary.draft.payload.entries.length === 0}
 						<p class="py-8 text-center text-muted-foreground">
-							El borrador está vacío. Cuando cargues insumos, productos o pedidos desde el chat,
+							El borrador está vacío. Cuando cargues insumos, productos, pedidos o flujos desde el chat,
 							aparecerán acá para revisarlos antes de guardar.
 						</p>
 					{:else}
@@ -540,7 +548,66 @@
 										</p>
 									</div>
 									<div class="flex items-center gap-1 shrink-0">
-										{#if issue}
+										{#if entry.entityType === 'agent_flow' && Array.isArray(entry.data?.states)}
+									{@const flowStates = entry.data.states}
+									{@const totalTransitions = flowStates.reduce(
+										(acc: number, s: any) => acc + (Array.isArray(s?.transitions) ? s.transitions.length : 0),
+										0
+									)}
+									{#if entry.data?.description}
+										<p class="text-[11px] text-muted-foreground line-clamp-2">
+											{entry.data.description}
+										</p>
+									{/if}
+									<div class="flex items-center gap-1.5 pt-0.5 text-[10px] text-muted-foreground">
+										<GitBranch class="size-3 text-primary shrink-0" />
+										<span>
+											{flowStates.length} {flowStates.length === 1 ? 'estado' : 'estados'} · {totalTransitions}
+											{totalTransitions === 1 ? 'transición' : 'transiciones'}
+										</span>
+									</div>
+									<div class="mt-1.5 space-y-1.5 border-t border-border/60 pt-1.5">
+										{#each flowStates as st (st.id)}
+											<div class="rounded-md bg-muted/50 px-2 py-1.5 space-y-1">
+												<div class="flex items-center justify-between gap-1.5">
+													<span class="font-medium text-[11px] text-foreground truncate">
+														{st.name || st.id}
+													</span>
+													{#if st.id === entry.data?.initialStateId}
+														<Badge variant="secondary" class="text-[9px] px-1.5 py-0 h-4 shrink-0">
+															Inicio
+														</Badge>
+													{/if}
+												</div>
+												{#if st.objective}
+													<p class="text-[10px] text-muted-foreground line-clamp-2 leading-snug">
+														{st.objective}
+													</p>
+												{/if}
+												{#if Array.isArray(st.transitions) && st.transitions.length > 0}
+													<div class="space-y-0.5 pt-0.5">
+														{#each st.transitions as tr (tr.id ?? `${st.id}-${tr.targetId}-${tr.when}`)}
+															<div class="flex items-start gap-1 text-[10px] text-muted-foreground">
+																<ArrowRight class="size-2.5 mt-0.5 shrink-0 text-primary" />
+																<span class="min-w-0 leading-snug">
+																	<span class="font-medium text-foreground">
+																		{tr.targetType === 'flow'
+																			? `Flujo: ${tr.targetId}`
+																			: getFlowStateName(flowStates, tr.targetId)}
+																	</span>
+																	{#if tr.when}
+																		<span> — {tr.when}</span>
+																	{/if}
+																</span>
+															</div>
+														{/each}
+													</div>
+												{/if}
+											</div>
+										{/each}
+									</div>
+								{/if}
+								{#if issue}
 											<AlertCircle class="size-3.5 text-amber-500" />
 										{:else}
 											<CheckCircle2 class="size-3.5 text-emerald-500" />
@@ -555,6 +622,65 @@
 										</button>
 									</div>
 								</div>
+								{#if entry.entityType === 'agent_flow' && Array.isArray(entry.data?.states)}
+									{@const flowStates = entry.data.states}
+									{@const totalTransitions = flowStates.reduce(
+										(acc: number, s: any) => acc + (Array.isArray(s?.transitions) ? s.transitions.length : 0),
+										0
+									)}
+									{#if entry.data?.description}
+										<p class="text-[11px] text-muted-foreground line-clamp-2">
+											{entry.data.description}
+										</p>
+									{/if}
+									<div class="flex items-center gap-1.5 pt-0.5 text-[10px] text-muted-foreground">
+										<GitBranch class="size-3 text-primary shrink-0" />
+										<span>
+											{flowStates.length} {flowStates.length === 1 ? 'estado' : 'estados'} · {totalTransitions}
+											{totalTransitions === 1 ? 'transición' : 'transiciones'}
+										</span>
+									</div>
+									<div class="mt-1.5 space-y-1.5 border-t border-border/60 pt-1.5">
+										{#each flowStates as st (st.id)}
+											<div class="rounded-md bg-muted/50 px-2 py-1.5 space-y-1">
+												<div class="flex items-center justify-between gap-1.5">
+													<span class="font-medium text-[11px] text-foreground truncate">
+														{st.name || st.id}
+													</span>
+													{#if st.id === entry.data?.initialStateId}
+														<Badge variant="secondary" class="text-[9px] px-1.5 py-0 h-4 shrink-0">
+															Inicio
+														</Badge>
+													{/if}
+												</div>
+												{#if st.objective}
+													<p class="text-[10px] text-muted-foreground line-clamp-2 leading-snug">
+														{st.objective}
+													</p>
+												{/if}
+												{#if Array.isArray(st.transitions) && st.transitions.length > 0}
+													<div class="space-y-0.5 pt-0.5">
+														{#each st.transitions as tr (tr.id ?? `${st.id}-${tr.targetId}-${tr.when}`)}
+															<div class="flex items-start gap-1 text-[10px] text-muted-foreground">
+																<ArrowRight class="size-2.5 mt-0.5 shrink-0 text-primary" />
+																<span class="min-w-0 leading-snug">
+																	<span class="font-medium text-foreground">
+																		{tr.targetType === 'flow'
+																			? `Flujo: ${tr.targetId}`
+																			: getFlowStateName(flowStates, tr.targetId)}
+																	</span>
+																	{#if tr.when}
+																		<span> — {tr.when}</span>
+																	{/if}
+																</span>
+															</div>
+														{/each}
+													</div>
+												{/if}
+											</div>
+										{/each}
+									</div>
+								{/if}
 								{#if issue}
 									<p class="text-[11px] text-amber-600 dark:text-amber-400">
 										Falta: {issue.issues.map((i) => i.message).join('; ')}

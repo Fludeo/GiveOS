@@ -1,7 +1,7 @@
 export const DRAFT_STATUSES = ['active', 'committed', 'discarded'] as const;
 export type DraftStatus = (typeof DRAFT_STATUSES)[number];
 
-export const DRAFT_ENTITY_TYPES = ['item', 'recipe_line', 'sales_product', 'order'] as const;
+export const DRAFT_ENTITY_TYPES = ['item', 'recipe_line', 'sales_product', 'order', 'agent_flow'] as const;
 export type DraftEntityType = (typeof DRAFT_ENTITY_TYPES)[number];
 
 export const DRAFT_ACTIONS = ['create', 'update', 'delete'] as const;
@@ -11,7 +11,8 @@ export const DRAFT_ENTITY_LABELS: Record<DraftEntityType, string> = {
 	item: 'Ítem de Inventario (Insumo / Elaboración)',
 	recipe_line: 'Ingrediente de Receta',
 	sales_product: 'Producto de Venta (Catálogo)',
-	order: 'Pedido / Orden'
+	order: 'Pedido / Orden',
+	agent_flow: 'Flujo del Bot'
 };
 
 export const DRAFT_ACTION_LABELS: Record<DraftAction, string> = {

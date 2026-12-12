@@ -587,7 +587,7 @@ export class McpRegistryService {
 		{
 			name: 'create_flow',
 			description:
-				'Crea un flujo completo del bot (estados, herramientas, productos y transiciones conectadas) y lo valida. Se crea INACTIVO: revísalo y usa publish_flow para activarlo. Si hay errores de validación no se guarda nada y se devuelve el detalle para corregir.',
+				'Valida y guarda en el BORRADOR ACTIVO un flujo completo del bot (estados, herramientas, productos y transiciones conectadas) para que el usuario revise sus estados y transiciones antes de confirmarlo con commit_draft. Si hay errores de validación no se guarda nada y se devuelve el detalle para corregir.',
 			schema: z.object({
 				name: z.string().min(1).describe('Nombre del flujo'),
 				description: z.string().optional(),
@@ -604,37 +604,65 @@ export class McpRegistryService {
 					}),
 					args
 				);
-				const { agentFlowService } = getServices();
+				const { draftService } = getServices();
 				const { ctx: vctx } = await buildFlowValidationContext(ctx.businessId);
 				const states = autoLayoutStates(normalizeStates(input.states), input.initialStateId);
 				const { errors, warnings } = validateFlowGraph(states, input.initialStateId, vctx);
 				throwIfInvalid(errors);
-				const flow = await agentFlowService.createFlow({
+				const { entry, summary } = await draftService.upsertEntry({
 					businessId: ctx.businessId,
-					name: input.name,
-					description: input.description ?? null,
-					isActive: false,
-					initialStateId: input.initialStateId,
-					states
+					sessionId: ctx.sessionId,
+					entityType: 'agent_flow',
+					action: 'create',
+					data: {
+						name: input.name,
+						description: input.description ?? null,
+						initialStateId: input.initialStateId,
+						states
+					},
+					merge: false
 				});
+				const transitionsCount = states.reduce((acc, s) => acc + s.transitions.length, 0);
 				return {
-					created: true,
-					flow: summarizeFlow(flow),
+					savedInDraft: true,
+					entryId: entry.entryId,
+					flowPreview: {
+						name: input.name,
+						initialStateId: input.initialStateId,
+						statesCount: states.length,
+						transitionsCount
+					},
+					readyToCommit: summary.readyToCommit,
 					warnings,
-					nextStep: 'El flujo está inactivo. Revísalo con get_flow y usa publish_flow para activarlo.'
+					nextStep:
+						'El flujo quedó en el borrador activo mostrando sus estados y transiciones. Pedile confirmación al usuario para ejecutar commit_draft (o que toque "Confirmar todo").'
 				};
 			}
 		},
 		{
 			name: 'update_flow',
 			description:
-				'Actualiza el BORRADOR de un flujo existente (no afecta a los clientes hasta publish_flow). Si envías states reemplaza todos los estados, así que incluye el flujo completo (usa get_flow primero). Valida el grafo antes de guardar.',
+				'Valida y guarda en el BORRADOR ACTIVO la actualización de un flujo existente para que el usuario revise los estados y transiciones antes de confirmar con commit_draft. Para ahorrar tokens, preferí enviar solo el delta con upsertStates y/o removeStateIds (se fusiona sobre el borrador o flujo actual). Si enviás states reemplaza todos los estados.',
 			schema: z.object({
 				flowId: z.string().min(1),
 				name: z.string().min(1).optional(),
 				description: z.string().optional(),
 				initialStateId: z.string().min(1).optional(),
-				states: z.array(flowStateInputSchema).min(1).optional()
+				upsertStates: z
+					.array(flowStateInputSchema)
+					.min(1)
+					.optional()
+					.describe('Delta: estados a agregar o reemplazar por id sin reenviar el resto del flujo'),
+				removeStateIds: z
+					.array(z.string().min(1))
+					.min(1)
+					.optional()
+					.describe('Delta: ids de estados a eliminar del flujo'),
+				states: z
+					.array(flowStateInputSchema)
+					.min(1)
+					.optional()
+					.describe('Reemplazo completo de todos los estados (usar solo si cambiás casi todo el flujo)')
 			}),
 			execute: async (ctx, args) => {
 				const input = parseOrThrow(
@@ -643,35 +671,82 @@ export class McpRegistryService {
 						name: z.string().min(1).optional(),
 						description: z.string().optional(),
 						initialStateId: z.string().min(1).optional(),
+						upsertStates: z.array(flowStateInputSchema).min(1).optional(),
+						removeStateIds: z.array(z.string().min(1)).min(1).optional(),
 						states: z.array(flowStateInputSchema).min(1).optional()
 					}),
 					args
 				);
-				const { agentFlowService } = getServices();
+				const { agentFlowService, draftService } = getServices();
 				const existing = await agentFlowService.getFlowById(ctx.businessId, input.flowId);
 				if (!existing) throw new Error('Flujo no encontrado.');
 
-				const initialStateId = input.initialStateId ?? existing.initialStateId;
-				const states = autoLayoutStates(
-					input.states ? normalizeStates(input.states) : existing.states,
-					initialStateId
+				// Si ya existe un borrador activo para este flujo, aplicamos el delta sobre ese borrador
+				const activeDraft = await draftService.getOrCreateActiveDraft(ctx.businessId, ctx.sessionId);
+				const draftEntryId = `agent_flow:${existing.id}`;
+				const existingDraftEntry = activeDraft.draft.payload.entries.find(
+					(e) => e.entryId === draftEntryId && e.entityType === 'agent_flow'
 				);
+				const baseData = existingDraftEntry?.data;
+				const baseStates = Array.isArray(baseData?.states)
+					? normalizeStates(baseData.states)
+					: existing.states;
+
+				let mergedStates = baseStates;
+				if (input.states) {
+					mergedStates = normalizeStates(input.states);
+				} else if (input.upsertStates || input.removeStateIds) {
+					const removeSet = new Set(input.removeStateIds ?? []);
+					const remaining = baseStates.filter((s) => !removeSet.has(s.id));
+					const incoming = input.upsertStates ? normalizeStates(input.upsertStates) : [];
+					const byId = new Map(remaining.map((s) => [s.id, s]));
+					for (const st of incoming) {
+						byId.set(st.id, st);
+					}
+					mergedStates = Array.from(byId.values());
+				}
+
+				const initialStateId =
+					input.initialStateId ?? baseData?.initialStateId ?? existing.initialStateId;
+				const states = autoLayoutStates(mergedStates, initialStateId);
 				const { ctx: vctx } = await buildFlowValidationContext(ctx.businessId, existing.id);
 				const { errors, warnings } = validateFlowGraph(states, initialStateId, vctx);
 				throwIfInvalid(errors);
 
-				const updated = await agentFlowService.updateFlow(ctx.businessId, existing.id, {
-					name: input.name,
-					description: input.description,
-					initialStateId,
-					states
+				const finalName = input.name ?? baseData?.name ?? existing.name;
+				const finalDescription =
+					input.description ?? baseData?.description ?? existing.description ?? null;
+
+				const { entry, summary } = await draftService.upsertEntry({
+					businessId: ctx.businessId,
+					sessionId: ctx.sessionId,
+					entryId: draftEntryId,
+					entityType: 'agent_flow',
+					action: 'update',
+					targetId: existing.id,
+					data: {
+						name: finalName,
+						description: finalDescription,
+						initialStateId,
+						states
+					},
+					merge: false
 				});
-				if (!updated) throw new Error('No se pudo actualizar el flujo.');
+				const transitionsCount = states.reduce((acc, s) => acc + s.transitions.length, 0);
 				return {
-					updated: true,
-					flow: summarizeFlow(updated),
+					savedInDraft: true,
+					entryId: entry.entryId,
+					flowPreview: {
+						id: existing.id,
+						name: finalName,
+						initialStateId,
+						statesCount: states.length,
+						transitionsCount
+					},
+					readyToCommit: summary.readyToCommit,
 					warnings,
-					nextStep: 'Cambios guardados como borrador. Usa publish_flow para aplicarlos en producción.'
+					nextStep:
+						'Los cambios del flujo quedaron en el borrador activo. Pedile confirmación al usuario para ejecutar commit_draft y luego publish_flow si quiere activarlo.'
 				};
 			}
 		},

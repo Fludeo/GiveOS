@@ -1,3 +1,5 @@
+import type { AgentFlowService } from '#lib/features/ai/application/agent-flow.service';
+import { autoLayoutStates, normalizeStates } from '#lib/features/ai/domain/agent-flow-validation';
 import type { ItemService } from '#lib/features/items/application/item.service';
 import type { Item, UnitOfMeasure } from '#lib/features/items/domain/item.entity';
 import type { OrderService } from '#lib/features/orders/application/order.service';
@@ -42,6 +44,8 @@ export interface CommitDraftResult {
 	updatedSalesProducts: Array<{ id: string; code: string; name: string }>;
 	deletedSalesProductIds: string[];
 	createdOrders: Array<{ id: string; orderNumber: string; customerName: string; totalAmount: number }>;
+	createdFlows: Array<{ id: string; name: string }>;
+	updatedFlows: Array<{ id: string; name: string }>;
 }
 
 function slugifyEntryId(text: string): string {
@@ -59,7 +63,8 @@ export class DraftService {
 		private readonly draftRepo: IDraftRepository,
 		private readonly itemService: ItemService,
 		private readonly recipeService: RecipeService,
-		private readonly orderService: OrderService
+		private readonly orderService: OrderService,
+		private readonly agentFlowService?: AgentFlowService
 	) {}
 
 	private buildSummary(draft: Draft): DraftSummaryStatus {
@@ -613,7 +618,9 @@ export class DraftService {
 			createdSalesProducts: [],
 			updatedSalesProducts: [],
 			deletedSalesProductIds: [],
-			createdOrders: []
+			createdOrders: [],
+			createdFlows: [],
+			updatedFlows: []
 		};
 
 		// 1. Crear y actualizar Ítems (primero raw_material y luego prepared para permitir referencias en cadena)
@@ -956,7 +963,51 @@ export class DraftService {
 			});
 		}
 
-		// 5. Ejecutar eliminaciones en orden inverso de dependencia (sales_product -> item)
+		// 5. Crear y actualizar Flujos del Bot (agent_flow)
+		const flowEntries = entries.filter(
+			(e) => e.entityType === 'agent_flow' && (e.action === 'create' || e.action === 'update')
+		);
+		if (flowEntries.length > 0) {
+			if (!this.agentFlowService) {
+				throw new Error('AgentFlowService no está configurado en DraftService.');
+			}
+			for (const entry of flowEntries) {
+				const d = entry.data;
+				if (entry.action === 'create') {
+					const states = autoLayoutStates(normalizeStates(d.states), d.initialStateId);
+					const createdFlow = await this.agentFlowService.createFlow({
+						businessId,
+						name: d.name,
+						description: d.description ?? null,
+						isActive: false,
+						initialStateId: d.initialStateId,
+						states
+					});
+					result.createdFlows.push({ id: createdFlow.id, name: createdFlow.name });
+				} else if (entry.action === 'update' && entry.targetId) {
+					const existing = await this.agentFlowService.getFlowById(businessId, entry.targetId);
+					if (!existing) {
+						throw new Error(`No se encontró el flujo "${entry.targetId}" para actualizar.`);
+					}
+					const initialStateId = d.initialStateId ?? existing.initialStateId;
+					const states = autoLayoutStates(
+						d.states ? normalizeStates(d.states) : existing.states,
+						initialStateId
+					);
+					const updatedFlow = await this.agentFlowService.updateFlow(businessId, existing.id, {
+						name: d.name,
+						description: d.description,
+						initialStateId,
+						states
+					});
+					if (updatedFlow) {
+						result.updatedFlows.push({ id: updatedFlow.id, name: updatedFlow.name });
+					}
+				}
+			}
+		}
+
+		// 6. Ejecutar eliminaciones en orden inverso de dependencia (sales_product -> item)
 		const deleteProductEntries = entries.filter(
 			(e) => e.entityType === 'sales_product' && e.action === 'delete' && e.targetId
 		);

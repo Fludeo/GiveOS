@@ -85,8 +85,14 @@ export function getServices() {
 		businessRepository,
 		reconcileExpiredStock
 	);
-	const draftService = new DraftService(draftRepository, itemService, recipeService, orderService);
 	const agentFlowService = new AgentFlowService();
+	const draftService = new DraftService(
+		draftRepository,
+		itemService,
+		recipeService,
+		orderService,
+		agentFlowService
+	);
 	const chatService = getChatService();
 	const webChatAdapter = getWebChatAdapter();
 	chatService.registerChannelAdapter(webChatAdapter);

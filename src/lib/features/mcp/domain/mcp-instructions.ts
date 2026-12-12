@@ -12,5 +12,5 @@ export const GIVEOS_MCP_CORE_INSTRUCTIONS = `### REGLAS OPERATIVAS DE GIVEOS:
    - **Venta directa (mostrador)**: \`entityType: "order"\` con \`fulfillmentType: "immediate"\`. No requiere nombre de cliente ni fecha de entrega; si ya cobró, \`paymentStatus: "paid"\`.
    - **Pedido / encargo**: \`entityType: "order"\` con \`fulfillmentType: "preorder"\`. Requiere nombre del cliente y fecha/hora de entrega.
    - **Referencias en recetas**: podés referenciar insumos por \`entryId\` (ej. \`"item:harina"\`) aunque todavía estén en el borrador.
-3. **Flujos del bot**: consultá \`get_flow_building_blocks\` antes de \`create_flow\`. Armá el flujo completo con todas las transiciones conectadas (ids en snake_case). Los flujos nuevos quedan inactivos hasta \`publish_flow\`.
+3. **Flujos del bot**: consultá \`get_flow_building_blocks\` antes de \`create_flow\`. Armá el flujo completo con todas las transiciones conectadas (ids en snake_case). \`create_flow\` y \`update_flow\` guardan el flujo en el borrador activo para que el usuario revise estados y transiciones antes de confirmar (\`commit_draft\`); en \`update_flow\` preferí enviar solo el delta (\`upsertStates\` / \`removeStateIds\`). Al confirmarse quedan inactivos hasta \`publish_flow\`.
 4. **Confirmación obligatoria**: nunca ejecutes \`commit_draft\` ni \`publish_flow\` sin que el usuario lo pida o confirme.`;

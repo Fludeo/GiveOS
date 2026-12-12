@@ -404,6 +404,49 @@ export const draftOrderUpdateSchema = z
 	})
 	.describe('Esquema para modificar un pedido existente');
 
+export const draftAgentFlowTransitionSchema = z.object({
+	id: z.string().optional(),
+	when: z.string().min(1, 'Cada transición necesita una condición (when)'),
+	targetType: z.enum(['state', 'flow']).default('state'),
+	targetId: z.string().min(1, 'Cada transición necesita un targetId'),
+	groupId: z.string().optional(),
+	position: z.object({ x: z.number(), y: z.number() }).optional()
+});
+
+export const draftAgentFlowStateSchema = z.object({
+	id: z.string().min(1, 'Cada estado necesita un id'),
+	name: z.string().min(1, 'Cada estado necesita un nombre'),
+	objective: z.string().min(1, 'Cada estado necesita un objetivo'),
+	enabled: z.boolean().default(true),
+	catalogMode: z.enum(['all', 'selected', 'none']).default('all'),
+	allowedProductIds: z.array(z.string()).default([]),
+	allowedTools: z.array(z.string()).default([]),
+	transitions: z.array(draftAgentFlowTransitionSchema).default([]),
+	position: z.object({ x: z.number(), y: z.number() }).optional()
+});
+
+export const draftAgentFlowCreateSchema = z
+	.object({
+		name: z.string({ error: 'Falta el nombre del flujo' }).min(1, 'El nombre del flujo es obligatorio'),
+		description: z.string().nullable().optional(),
+		initialStateId: z
+			.string({ error: 'Falta definir el estado inicial (initialStateId)' })
+			.min(1, 'El estado inicial es obligatorio'),
+		states: z
+			.array(draftAgentFlowStateSchema)
+			.min(1, 'El flujo debe tener al menos un estado')
+	})
+	.describe('Esquema para crear un flujo del bot de ventas en el borrador');
+
+export const draftAgentFlowUpdateSchema = z
+	.object({
+		name: z.string().min(1).optional(),
+		description: z.string().nullable().optional(),
+		initialStateId: z.string().min(1).optional(),
+		states: z.array(draftAgentFlowStateSchema).min(1).optional()
+	})
+	.describe('Esquema para actualizar un flujo existente del bot en el borrador');
+
 export const draftDeleteSchema = z
 	.object({
 		reason: z.string().optional().describe('Motivo opcional de eliminación')
@@ -423,6 +466,8 @@ export function getDraftZodSchema(entityType: DraftEntityType, action: DraftActi
 			return action === 'create' ? draftSalesProductCreateSchema : draftSalesProductUpdateSchema;
 		case 'order':
 			return action === 'create' ? draftOrderCreateSchema : draftOrderUpdateSchema;
+		case 'agent_flow':
+			return action === 'create' ? draftAgentFlowCreateSchema : draftAgentFlowUpdateSchema;
 	}
 }
 
@@ -528,6 +573,10 @@ export function getAllDraftEntityJsonSchemas(): Record<
 		order: {
 			create: z.toJSONSchema(draftOrderCreateSchema) as Record<string, any>,
 			update: z.toJSONSchema(draftOrderUpdateSchema) as Record<string, any>
+		},
+		agent_flow: {
+			create: z.toJSONSchema(draftAgentFlowCreateSchema) as Record<string, any>,
+			update: z.toJSONSchema(draftAgentFlowUpdateSchema) as Record<string, any>
 		}
 	};
 }

@@ -34,6 +34,42 @@ function slimToolResultForModel(name: string, result: any): any {
 	return result;
 }
 
+/**
+ * Compacta entradas grandes del borrador (como `agent_flow`) antes de inyectarlas en el contexto
+ * del modelo para evitar reenviar todo el grafo en cada turno. La UI sigue recibiendo el borrador completo.
+ */
+function compactDraftEntriesForModel(entries: any[]): any[] {
+	return entries.map((entry) => {
+		if (entry?.entityType !== 'agent_flow' || !Array.isArray(entry?.data?.states)) {
+			return entry;
+		}
+		const states = entry.data.states;
+		const transitionsCount = states.reduce(
+			(acc: number, s: any) => acc + (Array.isArray(s?.transitions) ? s.transitions.length : 0),
+			0
+		);
+		return {
+			entryId: entry.entryId,
+			entityType: entry.entityType,
+			action: entry.action,
+			targetId: entry.targetId,
+			isValid: entry.isValid,
+			data: {
+				name: entry.data.name,
+				description: entry.data.description,
+				initialStateId: entry.data.initialStateId,
+				statesCount: states.length,
+				transitionsCount,
+				states: states.map((s: any) => ({
+					id: s.id,
+					name: s.name,
+					transitionsCount: Array.isArray(s.transitions) ? s.transitions.length : 0
+				}))
+			}
+		};
+	});
+}
+
 export interface AssistantChatInput {
 	businessId: string;
 	sessionId?: string | null;
@@ -125,7 +161,7 @@ Borrador activo: ${JSON.stringify({
 			draftId: initialDraftSummary.draft.id,
 			readyToCommit: initialDraftSummary.readyToCommit,
 			totalEntries: initialDraftSummary.totalEntries,
-			entries: initialDraftSummary.draft.payload.entries,
+			entries: compactDraftEntriesForModel(initialDraftSummary.draft.payload.entries),
 			pendingQuestionsForUser: initialDraftSummary.pendingQuestionsSummary
 		})}
 
