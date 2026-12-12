@@ -312,6 +312,7 @@
 	currentSection="messages"
 	title="Agentes y Flujos"
 	description="Configura máquinas de estados para controlar objetivos, catálogo, tools y saltos condicionales de tu bot"
+	fullBleed={activeTab === 'flows' && data.flows.length > 0}
 >
 	{#snippet headerActions()}
 		<div class="flex items-center gap-2">
@@ -338,8 +339,9 @@
 		</div>
 	{/snippet}
 
+	<div class={activeTab === 'flows' && data.flows.length > 0 ? 'flex flex-1 min-h-0 flex-col gap-2 p-2 sm:p-3 overflow-hidden' : 'space-y-4'}>
 	<!-- Barra superior única y compacta: Tabs + Selector de flujo + Acciones -->
-	<div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-2.5 py-1.5 shadow-2xs">
+	<div class="shrink-0 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-2.5 py-1.5 shadow-2xs">
 		<div class="flex flex-wrap items-center gap-1.5 min-w-0">
 			<div class="inline-flex items-center gap-0.5 rounded-xl border border-border bg-background p-0.5">
 				<button
@@ -577,10 +579,10 @@
 			</CardContent>
 		</Card>
 	{:else}
-		<div class="space-y-2">
+		<div class="flex flex-1 min-h-0 flex-col gap-2">
 			<!-- Editor del Flujo Seleccionado (solo Mapa) -->
 			{#if selectedFlow}
-				<div class="space-y-2">
+				<div class="flex flex-1 min-h-0 flex-col gap-2">
 					<form
 						id="save-flow-form"
 						method="POST"
@@ -592,7 +594,7 @@
 								isSaving = false;
 							};
 						}}
-						class="space-y-2"
+						class="flex flex-1 min-h-0 flex-col gap-2"
 					>
 						<input type="hidden" name="businessId" value={data.activeBusiness.id} />
 						<input type="hidden" name="flowId" value={selectedFlow.id} />
@@ -808,6 +810,7 @@
 			</div>
 		</div>
 	{/if}
+	</div>
 
 	<AgentTestDrawer
 		bind:open={showTestDrawer}
