@@ -905,7 +905,7 @@
 </script>
 
 <!-- Canvas Full-Width + Controles e Inspector Flotantes -->
-<div class="agent-flow-canvas-wrap relative h-[calc(100vh-145px)] min-h-[620px] w-full overflow-hidden rounded-2xl border border-border bg-muted/30 shadow-xs">
+<div class="agent-flow-canvas-wrap relative h-[calc(100vh-148px)] min-h-[500px] w-full overflow-hidden rounded-2xl border border-border bg-muted/30 shadow-xs">
 	<!-- Toolbar flotante sobre el canvas -->
 	<div class="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card/95 backdrop-blur-md px-2 py-1.5 shadow-md">
 		<div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 gap-0.5">

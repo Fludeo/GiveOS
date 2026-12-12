@@ -770,10 +770,9 @@
 	<!-- Contenedor Derecho: Encabezado compacto (solo título 1 línea en mobile, oculto si hideMobileHeader) + Contenido -->
 	<div class="flex h-full min-w-0 flex-1 flex-col {fullBleed ? 'overflow-hidden' : 'overflow-y-auto'}">
 		<header class="shrink-0 border-b border-border bg-background pt-[env(safe-area-inset-top)] {hideMobileHeader ? 'hidden lg:block' : ''}">
-			<div class="flex items-center justify-between gap-2 sm:gap-3 {fullBleed ? 'px-3 py-2 lg:px-5 lg:py-3' : 'px-3 py-2 sm:px-5 lg:px-8 lg:py-4'}">
-				<div class="min-w-0 flex-1 lg:space-y-1">
-					<h1 class="truncate text-base sm:text-lg lg:text-2xl font-bold tracking-tight text-foreground">{title}</h1>
-					<p class="hidden lg:block text-sm text-muted-foreground">{description}</p>
+			<div class="flex items-center justify-between gap-2 sm:gap-3 {fullBleed ? 'px-3 py-2 lg:px-5 lg:py-2.5' : 'px-3 py-2 sm:px-5 lg:px-8 lg:py-2.5'}">
+				<div class="min-w-0 flex-1">
+					<h1 class="truncate text-base sm:text-lg font-bold tracking-tight text-foreground">{title}</h1>
 				</div>
 
 				{#if headerActions}

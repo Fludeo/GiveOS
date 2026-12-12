@@ -937,8 +937,8 @@
 											? 'border-border/40 bg-muted/10 opacity-55'
 											: 'border-border bg-card'}"
 								>
-									<div class="flex flex-wrap items-center justify-between gap-2">
-										<div class="flex flex-wrap items-center gap-2">
+									<div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+										<div class="flex flex-wrap items-center gap-2 min-w-0">
 											<span class="font-mono text-xs font-semibold text-foreground">
 												{formatDate(batch.createdAt)}
 											</span>
@@ -1018,7 +1018,7 @@
 											{/if}
 										</div>
 
-										<div class="flex items-center gap-2">
+										<div class="flex items-center gap-2 ml-auto shrink-0">
 											<div class="text-right">
 												{#if item.type === 'raw_material'}
 													{@const totalCostVal = batch.totalCost != null && batch.totalCost > 0
