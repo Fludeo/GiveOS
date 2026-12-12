@@ -81,6 +81,7 @@
 	let pausedSessionsMap = $state<Record<string, string | null>>({});
 	let conversationFilter = $state<'all' | 'paused' | 'drafts' | 'orders'>('all');
 	let isTogglingBotControl = $state(false);
+	let isResettingFlowState = $state(false);
 	let mobileView = $state<'list' | 'chat'>('list');
 	let showOrderPanel = $state(false);
 	let showConfirmOrderModal = $state(false);
@@ -884,6 +885,34 @@
 		return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 	}
 
+	async function handleResetFlowState() {
+		if (!activeConversation || isResettingFlowState) return;
+		const targetPhone = activeConversation.phone;
+		isResettingFlowState = true;
+		try {
+			const res = await fetch('/api/integrations/whatsapp/chat/flow-reset', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					businessId: data.activeBusiness.id,
+					contactId: targetPhone,
+					channel: 'whatsapp'
+				})
+			});
+			const result = await res.json();
+			if (res.ok && result.success) {
+				sessionFlowStates = sessionFlowStates.filter((s) => !phonesMatch(s.phone, targetPhone));
+				toast.success('Flujo reiniciado', 'El cliente volverá al estado inicial en su próximo mensaje.');
+			} else {
+				toast.error('Error al reiniciar', result.error || 'No se pudo reiniciar el estado.');
+			}
+		} catch (e: any) {
+			toast.error('Error de red', e.message || 'No se pudo reiniciar el estado.');
+		} finally {
+			isResettingFlowState = false;
+		}
+	}
+
 	function openRenameModal() {
 		if (!activeConversation) return;
 		renameContactInput = activeConversation.contactName;
@@ -1429,15 +1458,27 @@
 							<div class="flex items-center gap-1.5 shrink-0">
 								{#if activeFlowState}
 									<div
-										class="hidden sm:flex flex-col items-end justify-center px-2 py-0.5 rounded-md border border-border/70 bg-background/70 max-w-[180px]"
+										class="hidden sm:flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-md border border-border/70 bg-background/70 max-w-[210px]"
 										title={`Flujo: ${activeFlowState.flowName} · Estado: ${activeFlowState.stateName}`}
 									>
-										<span class="text-[11px] font-semibold text-foreground leading-tight truncate max-w-full">
-											{activeFlowState.stateName}
-										</span>
-										<span class="text-[9px] text-muted-foreground/60 leading-none truncate max-w-full">
-											{activeFlowState.flowName}
-										</span>
+										<div class="flex flex-col items-end justify-center min-w-0">
+											<span class="text-[11px] font-semibold text-foreground leading-tight truncate max-w-full">
+												{activeFlowState.stateName}
+											</span>
+											<span class="text-[9px] text-muted-foreground/60 leading-none truncate max-w-full">
+												{activeFlowState.flowName}
+											</span>
+										</div>
+										<button
+											type="button"
+											disabled={isResettingFlowState}
+											onclick={handleResetFlowState}
+											class="p-1 rounded text-muted-foreground/70 hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+											title="Reiniciar estado del flujo al inicio"
+											aria-label="Reiniciar estado del flujo al inicio"
+										>
+											<RefreshCw class="size-3 {isResettingFlowState ? 'animate-spin' : ''}" />
+										</button>
 									</div>
 								{/if}
 
