@@ -44,21 +44,52 @@ export const actions: Actions = {
 		const { agentFlowService } = getServices();
 
 		const mode = String(formData.get('mode') ?? 'template');
-		if (mode === 'template') {
-			const created = await agentFlowService.createFromDefaultTemplate(activeBusiness.id);
+		const customName = String(formData.get('name') ?? '').trim();
+		const customDescription = String(formData.get('description') ?? '').trim();
+
+		if (mode === 'duplicate') {
+			const sourceFlowId = String(formData.get('sourceFlowId') ?? '').trim();
+			if (!sourceFlowId) {
+				return fail(400, { error: 'Selecciona el flujo que deseas duplicar.' });
+			}
+			const duplicated = await agentFlowService.duplicateFlow(activeBusiness.id, sourceFlowId);
+			if (!duplicated) {
+				return fail(404, { error: 'No se encontró el flujo origen.' });
+			}
+			if (customName || customDescription) {
+				await agentFlowService.updateFlow(activeBusiness.id, duplicated.id, {
+					...(customName ? { name: customName } : {}),
+					...(customDescription ? { description: customDescription } : {})
+				});
+			}
 			return {
 				success: true,
-				createdId: created.id,
-				message: `Flujo "${created.name}" creado con plantilla inicial.`
+				createdId: duplicated.id,
+				message: `Flujo "${customName || duplicated.name}" duplicado correctamente.`
 			};
 		}
 
-		const name = String(formData.get('name') ?? 'Nuevo Flujo').trim() || 'Nuevo Flujo';
+		if (mode === 'template') {
+			const created = await agentFlowService.createFromDefaultTemplate(activeBusiness.id);
+			if (customName || customDescription) {
+				await agentFlowService.updateFlow(activeBusiness.id, created.id, {
+					...(customName ? { name: customName } : {}),
+					...(customDescription ? { description: customDescription } : {})
+				});
+			}
+			return {
+				success: true,
+				createdId: created.id,
+				message: `Flujo "${customName || created.name}" creado con plantilla básica.`
+			};
+		}
+
+		const name = customName || 'Nuevo Flujo';
 		const initialStateId = 'start';
 		const created = await agentFlowService.createFlow({
 			businessId: activeBusiness.id,
 			name,
-			description: '',
+			description: customDescription,
 			isActive: true,
 			initialStateId,
 			states: [

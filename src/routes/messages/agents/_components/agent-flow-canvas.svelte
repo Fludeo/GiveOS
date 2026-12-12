@@ -100,7 +100,7 @@
 	const START_EDGE_ID = '__flow_start_edge__';
 
 	type LayoutDirection = 'TB' | 'LR' | 'BT' | 'RL';
-	type LayoutPreset = LayoutDirection | 'GRID';
+	type LayoutPreset = LayoutDirection | 'GRID' | 'COMPACT';
 
 	let selectedStateId = $state<string | null>(null);
 	let selectedBlockId = $state<string | null>(null);
@@ -114,7 +114,7 @@
 	let layoutPreset = $state<LayoutPreset>('TB');
 
 	const layoutDirection = $derived<LayoutDirection>(
-		layoutPreset === 'GRID' ? 'TB' : layoutPreset
+		layoutPreset === 'GRID' ? 'TB' : layoutPreset === 'COMPACT' ? 'LR' : layoutPreset
 	);
 
 	let isClient = $state(false);
@@ -198,6 +198,11 @@
 					positions.set(st.id, {
 						x: depth * 560 + 220,
 						y: colIdx * 300 + 80
+					});
+				} else if (preset === 'COMPACT') {
+					positions.set(st.id, {
+						x: depth * 390 + 140,
+						y: colIdx * 230 + 60
 					});
 				} else if (preset === 'RL') {
 					positions.set(st.id, {
@@ -400,7 +405,8 @@
 			localStorage.setItem('giveos-agent-flow-layout', activePreset);
 		} catch {}
 
-		const activeDir: LayoutDirection = activePreset === 'GRID' ? 'TB' : activePreset;
+		const activeDir: LayoutDirection =
+			activePreset === 'GRID' ? 'TB' : activePreset === 'COMPACT' ? 'LR' : activePreset;
 		const statePosMap = computeStatePositions(states, initialStateId, activePreset);
 		states = states.map((s) => ({
 			...s,
@@ -905,7 +911,7 @@
 </script>
 
 <!-- Canvas Full-Width + Controles e Inspector Flotantes -->
-<div class="agent-flow-canvas-wrap relative h-[calc(100vh-148px)] min-h-[500px] w-full overflow-hidden rounded-2xl border border-border bg-muted/30 shadow-xs">
+<div class="agent-flow-canvas-wrap relative h-[calc(100vh-172px)] min-h-[460px] w-full overflow-hidden rounded-2xl border border-border bg-muted/30 shadow-xs">
 	<!-- Toolbar flotante sobre el canvas -->
 	<div class="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card/95 backdrop-blur-md px-2 py-1.5 shadow-md">
 		<div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5 gap-0.5">
@@ -917,6 +923,9 @@
 			>
 				<option value="TB">Vertical (↓)</option>
 				<option value="LR">Horizontal (→)</option>
+				<option value="COMPACT">Compacto (→)</option>
+				<option value="RL">Invertido (←)</option>
+				<option value="BT">Ascendente (↑)</option>
 				<option value="GRID">Grilla</option>
 			</select>
 			<Button

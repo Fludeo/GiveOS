@@ -45,7 +45,21 @@
 	let flowViewMode = $state<'graph' | 'list'>('graph');
 	let showFlowSettings = $state(false);
 	let showTestDrawer = $state(false);
+	let showNewFlowModal = $state(false);
+	let newFlowMode = $state<'template' | 'duplicate'>('template');
+	let newFlowName = $state('');
+	let newFlowDescription = $state('');
+	let newFlowSourceId = $state('');
+	let isCreatingFlow = $state(false);
 	let deletingFlow = $state<AgentFlow | null>(null);
+
+	function openNewFlowModal() {
+		newFlowMode = 'template';
+		newFlowName = '';
+		newFlowDescription = '';
+		newFlowSourceId = selectedFlow?.id ?? data.flows[0]?.id ?? '';
+		showNewFlowModal = true;
+	}
 	let isDeletingFlow = $state(false);
 
 	$effect(() => {
@@ -311,14 +325,16 @@
 				<Play class="size-3.5" />
 				<span>Probar Agente</span>
 			</Button>
-			<form method="POST" action="?/createFlow" use:enhance class="flex items-center gap-2">
-				<input type="hidden" name="businessId" value={data.activeBusiness.id} />
-				<input type="hidden" name="mode" value="blank" />
-				<Button type="submit" size="sm" variant="outline" class="h-8 gap-1.5 text-xs cursor-pointer">
-					<Plus class="size-3.5" />
-					<span>Nuevo flujo</span>
-				</Button>
-			</form>
+			<Button
+				type="button"
+				size="sm"
+				variant="outline"
+				class="h-8 gap-1.5 text-xs cursor-pointer"
+				onclick={openNewFlowModal}
+			>
+				<Plus class="size-3.5" />
+				<span>Nuevo flujo</span>
+			</Button>
 		</div>
 	{/snippet}
 
@@ -386,29 +402,11 @@
 					variant={showFlowSettings ? 'secondary' : 'ghost'}
 					class="h-8 gap-1 px-2 text-xs cursor-pointer"
 					onclick={() => (showFlowSettings = !showFlowSettings)}
-					title="Configurar nombre y descripción"
+					title="Configurar nombre, descripción o eliminar"
 				>
 					<SlidersHorizontal class="size-3.5" />
 					<span class="hidden lg:inline">Config</span>
 				</Button>
-
-				<form method="POST" action="?/duplicateFlow" use:enhance class="inline">
-					<input type="hidden" name="businessId" value={data.activeBusiness.id} />
-					<input type="hidden" name="flowId" value={selectedFlow.id} />
-					<Button type="submit" size="sm" variant="ghost" class="h-8 gap-1 px-2 text-xs cursor-pointer" title="Duplicar flujo">
-						<Copy class="size-3.5" />
-						<span class="hidden xl:inline">Duplicar</span>
-					</Button>
-				</form>
-
-				<form method="POST" action="?/createFlow" use:enhance class="inline">
-					<input type="hidden" name="businessId" value={data.activeBusiness.id} />
-					<input type="hidden" name="mode" value="template" />
-					<Button type="submit" size="sm" variant="ghost" class="h-8 gap-1 px-2 text-xs cursor-pointer" title="Crear flujo desde plantilla">
-						<Sparkles class="size-3.5" />
-						<span class="hidden xl:inline">+ Plantilla</span>
-					</Button>
-				</form>
 			{/if}
 		</div>
 
@@ -828,4 +826,130 @@
 		hasUnsavedDraft={hasAnyUnpublishedChanges}
 		onClose={() => (showTestDrawer = false)}
 	/>
+
+	{#if showNewFlowModal}
+		<div
+			class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+			role="dialog"
+			aria-modal="true"
+			aria-label="Nuevo flujo"
+		>
+			<div class="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl space-y-4">
+				<div class="flex items-center justify-between gap-2">
+					<h2 class="text-base font-bold text-foreground">Nuevo flujo</h2>
+					<button
+						type="button"
+						onclick={() => (showNewFlowModal = false)}
+						class="text-muted-foreground hover:text-foreground cursor-pointer text-xs"
+					>
+						Cerrar
+					</button>
+				</div>
+
+				<form
+					method="POST"
+					action="?/createFlow"
+					use:enhance={() => {
+						isCreatingFlow = true;
+						return async ({ update }) => {
+							await update();
+							isCreatingFlow = false;
+							showNewFlowModal = false;
+						};
+					}}
+					class="space-y-3.5 text-xs"
+				>
+					<input type="hidden" name="businessId" value={data.activeBusiness.id} />
+					<input type="hidden" name="mode" value={newFlowMode} />
+
+					{#if data.flows.length > 0}
+						<div class="inline-flex w-full rounded-xl border border-border bg-background p-1 gap-1">
+							<button
+								type="button"
+								onclick={() => (newFlowMode = 'template')}
+								class="flex-1 rounded-lg py-1.5 text-xs font-medium transition-colors cursor-pointer {newFlowMode === 'template'
+									? 'bg-primary text-primary-foreground font-semibold'
+									: 'text-muted-foreground hover:text-foreground'}"
+							>
+								Plantilla básica
+							</button>
+							<button
+								type="button"
+								onclick={() => (newFlowMode = 'duplicate')}
+								class="flex-1 rounded-lg py-1.5 text-xs font-medium transition-colors cursor-pointer {newFlowMode === 'duplicate'
+									? 'bg-primary text-primary-foreground font-semibold'
+									: 'text-muted-foreground hover:text-foreground'}"
+							>
+								Duplicar existente
+							</button>
+						</div>
+					{/if}
+
+					{#if newFlowMode === 'duplicate' && data.flows.length > 0}
+						<div class="space-y-1">
+							<Label for="new-flow-source" class="text-xs font-semibold">Flujo a duplicar</Label>
+							<select
+								id="new-flow-source"
+								name="sourceFlowId"
+								bind:value={newFlowSourceId}
+								class="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-2xs"
+								required
+							>
+								{#each data.flows as flow (flow.id)}
+									<option value={flow.id}>{flow.name}</option>
+								{/each}
+							</select>
+						</div>
+					{/if}
+
+					<div class="space-y-1">
+						<Label for="new-flow-name" class="text-xs font-semibold">Nombre del flujo</Label>
+						<Input
+							id="new-flow-name"
+							name="name"
+							bind:value={newFlowName}
+							placeholder={newFlowMode === 'duplicate' ? 'Opcional (ej. Ventas Navidad)' : 'Ej. Flujo de Ventas'}
+							required={newFlowMode !== 'duplicate'}
+							class="h-9 text-xs"
+						/>
+					</div>
+
+					<div class="space-y-1">
+						<Label for="new-flow-desc" class="text-xs font-semibold">Descripción (opcional)</Label>
+						<Input
+							id="new-flow-desc"
+							name="description"
+							bind:value={newFlowDescription}
+							placeholder="Ej. Atención para pedidos por encargo y consultas"
+							class="h-9 text-xs"
+						/>
+					</div>
+
+					<div class="flex items-center justify-end gap-2 pt-2">
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							class="h-8 text-xs cursor-pointer"
+							onclick={() => (showNewFlowModal = false)}
+						>
+							Cancelar
+						</Button>
+						<Button
+							type="submit"
+							size="sm"
+							disabled={isCreatingFlow}
+							class="h-8 text-xs font-semibold cursor-pointer"
+						>
+							{isCreatingFlow
+								? 'Creando...'
+								: newFlowMode === 'duplicate'
+									? 'Duplicar flujo'
+									: 'Crear flujo'}
+						</Button>
+					</div>
+				</form>
+			</div>
+		</div>
+	{/if}
 </AppShell>
