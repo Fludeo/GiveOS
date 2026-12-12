@@ -176,13 +176,17 @@ export class GeminiAiProvider implements AiProvider {
 		}
 
 		const generationConfig: Record<string, any> = {
-			temperature: request.temperature ?? 0.2
+			temperature: request.temperature ?? 0.2,
+			thinkingConfig: {
+				thinkingLevel: 'LOW'
+			}
 		};
 		if (typeof request.topP === 'number') {
 			generationConfig.topP = request.topP;
 		}
 		if (typeof request.maxOutputTokens === 'number') {
-			generationConfig.maxOutputTokens = request.maxOutputTokens;
+			// Con thinking activo, los tokens de razonamiento comparten presupuesto con maxOutputTokens
+			generationConfig.maxOutputTokens = Math.max(1024, request.maxOutputTokens);
 		}
 
 		const body: Record<string, any> = {

@@ -852,7 +852,7 @@ export class EcommerceBotService {
 		if (resolvedFlow) {
 			const { flow, state, variables } = resolvedFlow;
 			const varsJson = Object.keys(variables).length > 0 ? JSON.stringify(variables) : '{}';
-			flowStateBlock = `\n\n[ESTADO ACTUAL DEL FLUJO: "${flow.name}" -> "${state.name}"]\nObjetivo de este paso: ${state.objective}\nVariables capturadas: ${varsJson}\nTransiciones permitidas:\n${formatTransitionsList(resolvedFlow)}`;
+			flowStateBlock = `\n\n[ESTADO ACTUAL DEL FLUJO: "${flow.name}" -> "${state.name}"]\nObjetivo obligatorio de este paso (PRIORIDAD MÁXIMA): ${state.objective}\nVariables capturadas: ${varsJson}\nTransiciones permitidas:\n${formatTransitionsList(resolvedFlow)}\nRegla del paso: Cumple TODOS los requisitos del objetivo de este paso (incluyendo notas, personalizaciones o datos obligatorios) antes de cerrar el pedido o llamar a transition_flow.`;
 		}
 
 		const userMessageWithTime = `[Fecha/hora actual: ${humanNow} (${isoToday})]${staleDraftHint}${flowStateBlock}\n${input.messageText}`;
@@ -1113,10 +1113,21 @@ export class EcommerceBotService {
 				try {
 					const args = toolCall.arguments || {};
 					const { draftService, orderService } = getServices();
-					const fullCatalog = await orderService.listSalesProducts(input.businessId);
-					const catalog = allowedProductIds
-						? fullCatalog.filter((p) => allowedProductIds.has(p.id))
-						: fullCatalog;
+					const fullCatalog = (await orderService.listSalesProducts(input.businessId)).filter(
+						(p) => p.isActive
+					);
+					const stateAllowedIds =
+						resolvedFlow?.state.catalogMode === 'selected'
+							? new Set(resolvedFlow.state.allowedProductIds ?? [])
+							: null;
+					const catalog =
+						resolvedFlow?.state.catalogMode === 'none'
+							? []
+							: stateAllowedIds
+								? fullCatalog.filter((p) => stateAllowedIds.has(p.id))
+								: allowedProductIds
+									? fullCatalog.filter((p) => allowedProductIds.has(p.id))
+									: fullCatalog;
 
 					const channel = input.channel || 'whatsapp';
 					const sessionId = this.getDraftSessionId(channel, input.customerPhone);
@@ -1151,6 +1162,8 @@ export class EcommerceBotService {
 						notes?: string | null;
 					}> = Array.isArray(prevData.lines) ? [...prevData.lines] : [];
 
+					const unmatchedItems: string[] = [];
+
 					if (Array.isArray(args.items) && args.items.length > 0) {
 						const prevLinesSnapshot = [...resolvedLines];
 						const shouldReplaceAll = args.replace_items === true;
@@ -1158,14 +1171,29 @@ export class EcommerceBotService {
 							resolvedLines.length = 0;
 						}
 						for (const item of args.items) {
-							const search = String(item.product_code_or_name || '').toLowerCase().trim();
+							const rawQuery = String(item.product_code_or_name || '').trim();
+							const search = rawQuery.toLowerCase();
 							if (!search) continue;
-							const found = catalog.find(
-								(p) =>
-									p.code.toLowerCase() === search ||
-									p.name.toLowerCase().includes(search) ||
-									search.includes(p.name.toLowerCase())
-							);
+
+							const searchNumbers = search.match(/\d+/g) ?? [];
+							const matchesNumbers = (productNameLower: string) =>
+								searchNumbers.every((num) => productNameLower.includes(num));
+
+							const found =
+								catalog.find(
+									(p) =>
+										p.code.toLowerCase() === search || p.name.toLowerCase().trim() === search
+								) ??
+								catalog.find((p) => {
+									const nameLower = p.name.toLowerCase();
+									if (!matchesNumbers(nameLower)) return false;
+									return nameLower.includes(search) || search.includes(nameLower);
+								});
+
+							if (!found) {
+								unmatchedItems.push(rawQuery);
+								continue;
+							}
 
 							if (found) {
 								const rawQty = item.quantity !== undefined ? Number(item.quantity) : 1;
@@ -1230,7 +1258,7 @@ export class EcommerceBotService {
 					if (!mergedData.deliveryDate) missingFields.push('fecha y horario de entrega/retiro');
 					if (!mergedData.customerName) missingFields.push('nombre completo del cliente');
 
-					const readyForPayment = missingFields.length === 0;
+					const readyForPayment = missingFields.length === 0 && unmatchedItems.length === 0;
 					let draftIdOut = 'sandbox-draft';
 
 					if (isSandbox) {
@@ -1286,16 +1314,23 @@ export class EcommerceBotService {
 					}
 
 					toolResultContent = JSON.stringify({
-						exito: true,
+						exito: unmatchedItems.length === 0,
 						draftId: draftIdOut,
 						customerName: mergedData.customerName || null,
 						deliveryDate: mergedData.deliveryDate || null,
+						notes: mergedData.notes || null,
 						items: resolvedLines.map((l) => ({
 							producto: l.productName,
 							cantidad: l.quantity,
 							subtotal: `${currency}${(l.unitPrice * l.quantity).toLocaleString('es-AR')}`,
 							...(l.notes ? { notas: l.notes } : {})
 						})),
+						...(unmatchedItems.length > 0
+							? {
+									unmatchedItems,
+									availableProducts: catalog.map((p) => p.name)
+								}
+							: {}),
 						estimatedTotal: `${currency}${estimatedTotal.toLocaleString('es-AR')}`,
 						missingFields,
 						readyForPayment,
@@ -1407,7 +1442,10 @@ export class EcommerceBotService {
 			let toolPromptInstruction = '';
 			const registryInstruction = getBotToolDefinition(toolCall.name)?.resultInstruction;
 			if (registryInstruction) {
-				toolPromptInstruction = `[Resultado del sistema para ${toolCall.name}]:\n${toolResultContent}\n\nInstrucción: ${registryInstruction}`;
+				const stateReminder = resolvedFlow
+					? ` Respeta siempre el objetivo del estado actual ("${resolvedFlow.state.objective}") y no inventes productos o variantes fuera del resultado devuelto.`
+					: '';
+				toolPromptInstruction = `[Resultado del sistema para ${toolCall.name}]:\n${toolResultContent}\n\nInstrucción: ${registryInstruction}${stateReminder}`;
 			} else if (toolCall.name === 'transition_flow') {
 				toolPromptInstruction = `[Resultado del sistema para transition_flow]:\n${toolResultContent}\n\nInstrucción: La conversación pasó al nuevo estado indicado arriba (con sus herramientas y transiciones actualizadas). Si aún falta procesar datos del último mensaje del cliente (como guardar productos/fecha/nombre en el borrador), ejecuta la herramienta correspondiente ahora; si no, responde directamente al cliente cumpliendo el nuevoObjetivo sin mencionar estados internos.`;
 			} else if (toolCall.name === 'upsert_order_draft') {
@@ -1415,8 +1453,10 @@ export class EcommerceBotService {
 				try {
 					draftParsed = JSON.parse(toolResultContent);
 				} catch {}
-				if (resolvedFlow) {
-					toolPromptInstruction = `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: El borrador se actualizó. Prioriza el objetivo del estado actual ("${resolvedFlow.state.objective}"): si todavía falta algún dato o especificación pedida en ese objetivo (para guardar en notes del ítem o del pedido) o algún campo en missingFields, haz 1 pregunta breve por el siguiente dato faltante. Solo cuando se cumpla TODO el objetivo del estado y readyForPayment sea true, llama a transition_flow (si corresponde) o presenta el resumen final usando exactamente los ítems y el estimatedTotal devueltos arriba.`;
+				if (Array.isArray(draftParsed?.unmatchedItems) && draftParsed.unmatchedItems.length > 0) {
+					toolPromptInstruction = `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: ATENCIÓN: Los siguientes productos NO existen en el catálogo: ${draftParsed.unmatchedItems.join(', ')}. NO los confirmes ni digas que están disponibles. Infórmale brevemente al cliente que no disponemos de esa opción y ofrécele únicamente los productos reales listados en availableProducts.`;
+				} else if (resolvedFlow) {
+					toolPromptInstruction = `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: El borrador se actualizó. Prioriza el objetivo obligatorio del estado actual ("${resolvedFlow.state.objective}"): revisa si falta algún dato, nota o especificación pedida en ese objetivo (verificando los campos notes del borrador y de cada ítem) o algún campo en missingFields. Si falta algo, haz 1 pregunta breve por el siguiente dato faltante y NO muestres el resumen final ni cierres el pedido todavía. Solo cuando se cumpla TODO el objetivo del estado y readyForPayment sea true, llama a transition_flow (si corresponde) o presenta el resumen final usando exactamente los ítems y el estimatedTotal devueltos arriba.`;
 				} else if (draftParsed?.readyForPayment) {
 					toolPromptInstruction = `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: El borrador ya está COMPLETO (readyForPayment = true). Muestra el **Resumen de tu pedido** usando exactamente los ítems y el estimatedTotal devueltos arriba, incluye los datos de pago/seña y pídele al cliente que envíe **"comprobante"** al transferir.`;
 				} else {
