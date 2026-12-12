@@ -11,7 +11,7 @@ import { AGENT_FLOW_TOOLS } from './bot-tool-registry';
 export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 	if (!Array.isArray(rawStates)) return [];
 	const validToolSet = new Set<string>(AGENT_FLOW_TOOLS);
-	return rawStates
+	const normalized: AgentFlowState[] = rawStates
 		.filter((s) => s && typeof s === 'object')
 		.map((s: any, idx: number) => {
 			const id = String(s.id || `state_${idx + 1}`).trim();
@@ -70,6 +70,58 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 				...(position ? { position } : {})
 			};
 		});
+	return autoGroupSharedTransitions(normalized);
+}
+
+/**
+ * Agrupa automáticamente transiciones repetidas entre distintos estados que comparten
+ * el mismo destino (targetType + targetId) y la misma condición (when normalizado),
+ * asignándoles un `groupId` común si no traían uno.
+ */
+export function autoGroupSharedTransitions(states: AgentFlowState[]): AgentFlowState[] {
+	const normalizeWhen = (text: string) =>
+		text
+			.toLowerCase()
+			.normalize('NFD')
+			.replace(/[\u0300-\u036f]/g, '')
+			.replace(/\s+/g, ' ')
+			.trim();
+
+	const keyToEntries = new Map<string, Array<{ stateIdx: number; trIdx: number; groupId?: string }>>();
+
+	states.forEach((st, stateIdx) => {
+		st.transitions.forEach((tr, trIdx) => {
+			const normWhen = normalizeWhen(tr.when || '');
+			if (!normWhen || !tr.targetId) return;
+			const key = `${tr.targetType}::${tr.targetId}::${normWhen}`;
+			const list = keyToEntries.get(key) ?? [];
+			list.push({ stateIdx, trIdx, groupId: tr.groupId });
+			keyToEntries.set(key, list);
+		});
+	});
+
+	let groupCounter = 1;
+	const assignments = new Map<string, string>();
+	for (const [key, list] of keyToEntries.entries()) {
+		if (list.length < 2) continue;
+		const existingGroupId = list.find((item) => item.groupId)?.groupId;
+		const groupId = existingGroupId ?? `grp_shared_${groupCounter++}`;
+		assignments.set(key, groupId);
+	}
+
+	if (assignments.size === 0) return states;
+
+	return states.map((st) => ({
+		...st,
+		transitions: st.transitions.map((tr) => {
+			if (tr.groupId) return tr;
+			const normWhen = normalizeWhen(tr.when || '');
+			if (!normWhen || !tr.targetId) return tr;
+			const key = `${tr.targetType}::${tr.targetId}::${normWhen}`;
+			const assigned = assignments.get(key);
+			return assigned ? { ...tr, groupId: assigned } : tr;
+		})
+	}));
 }
 
 export interface FlowValidationContext {

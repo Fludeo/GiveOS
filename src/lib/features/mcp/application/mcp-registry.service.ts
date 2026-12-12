@@ -67,7 +67,13 @@ const flowStateInputSchema = z.object({
 				id: z.string().optional(),
 				when: z.string().min(1).describe('Condición en lenguaje natural para pasar al destino.'),
 				targetType: z.enum(['state', 'flow']).default('state'),
-				targetId: z.string().min(1).describe('Id del estado (o del flujo si targetType es "flow").')
+				targetId: z.string().min(1).describe('Id del estado (o del flujo si targetType es "flow").'),
+				groupId: z
+					.string()
+					.optional()
+					.describe(
+						'Opcional: id compartido (snake_case) para agrupar en un solo bloque visual varias transiciones con la misma condición y destino.'
+					)
 			})
 		)
 		.default([])
@@ -550,7 +556,10 @@ export class McpRegistryService {
 						'Todos los estados habilitados deben ser alcanzables desde el estado inicial.',
 						'catalogMode "selected" requiere al menos un producto activo en allowedProductIds.',
 						'Cada estado necesita un objective claro. No menciones estados internos al cliente.',
-						'Los flujos nuevos se crean inactivos; usa publish_flow para activarlos.'
+						'No repitas bloques de transición: si 2 o más estados comparten la misma condición (when) hacia el mismo destino, usá el mismo groupId (snake_case).',
+						'Mantené 1 objetivo claro por estado (idealmente 4–6 estados) y condiciones (when) mutuamente excluyentes dentro de un mismo estado.',
+						'Principio de mínimo privilegio: asigná cada herramienta en allowedTools solo al estado donde corresponde y usá catalogMode "none" cuando el estado no necesite ver productos.',
+						'create_flow y update_flow guardan el flujo en el borrador activo; al confirmarse con commit_draft queda inactivo hasta publish_flow.'
 					],
 					...(example ? { exampleFlow: example } : {})
 				};
