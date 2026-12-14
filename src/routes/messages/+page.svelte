@@ -1591,6 +1591,7 @@
 							class="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 bg-muted/5 flex flex-col"
 						>
 							{#each activeConversation.messages as msg, i (`${msg.id}_${i}`)}
+								{@const attachments = getMessageAttachments(msg)}
 								<div class="flex flex-col {msg.fromMe ? 'items-end' : 'items-start'}">
 									<div
 										class="max-w-[85%] sm:max-w-lg lg:max-w-xl rounded-2xl p-3 text-xs space-y-1.5 shadow-2xs relative group {msg.fromMe
@@ -1610,7 +1611,6 @@
 											</div>
 										{/if}
 
-										{@const attachments = getMessageAttachments(msg)}
 										{#if attachments.length > 0}
 											<div class="flex flex-col gap-1.5 mb-1.5">
 												{#each attachments as att, attIdx (`${msg.id}-att-${attIdx}`)}
