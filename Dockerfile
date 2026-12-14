@@ -27,6 +27,6 @@ COPY --from=builder /app/drizzle ./drizzle
 EXPOSE 3000
 
 HEALTHCHECK --interval=15s --timeout=10s --start-period=60s --retries=5 \
-  CMD curl -fsS http://127.0.0.1:3000/api/health || exit 1
+  CMD curl -fsS http://127.0.0.1:3000/health-check || exit 1
 
 CMD ["node", "build"]
