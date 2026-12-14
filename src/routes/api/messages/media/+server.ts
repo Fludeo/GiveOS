@@ -7,7 +7,7 @@ function resolveUpstreamAuthHeaders(parsed: URL): { headers: Record<string, stri
 	}
 
 	const host = parsed.hostname.toLowerCase();
-	if (host === 'api.zernio.com' || host.endsWith('.zernio.com')) {
+	if (host === 'zernio.com' || host.endsWith('.zernio.com')) {
 		const apiKey = getZernioApiKey();
 		if (!apiKey) {
 			return { error: 'ZERNIO_API_KEY no configurada', status: 503 };

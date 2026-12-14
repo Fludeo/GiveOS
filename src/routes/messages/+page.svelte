@@ -928,7 +928,7 @@
 		try {
 			const parsed = new URL(url);
 			const host = parsed.hostname.toLowerCase();
-			if (host === 'api.zernio.com' || host.endsWith('.zernio.com')) {
+			if (host === 'zernio.com' || host.endsWith('.zernio.com')) {
 				return `/api/messages/media?url=${encodeURIComponent(url)}`;
 			}
 		} catch {
