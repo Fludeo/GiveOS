@@ -8,6 +8,8 @@ import {
 	contactsMatch,
 	type ChannelSessionInfo,
 	type ChatMessage,
+	type ChatMessageAttachment,
+	type ChatMessageAttachmentType,
 	type ChatMessageKey
 } from '#lib/features/messaging/domain/chat.entity';
 import type { MessagingChannelPort } from '#lib/features/messaging/domain/messaging-channel.port';
@@ -630,8 +632,54 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 		const messageId: string | undefined =
 			message?.id || message?.platformMessageId || message?._id || data?.messageId || payload?.id;
 
-		if (!rawPhone || !text.trim()) {
-			return { handled: false, reason: 'Payload sin remitente o sin texto' };
+		const rawAttachments: any[] = Array.isArray(message?.attachments)
+			? message.attachments
+			: Array.isArray(data?.attachments)
+				? data.attachments
+				: [];
+
+		const attachments: ChatMessageAttachment[] = rawAttachments
+			.map((att): ChatMessageAttachment | null => {
+				const url = typeof att?.url === 'string' ? att.url.trim() : '';
+				if (!url) return null;
+				const rawType = String(att?.type || '').toLowerCase();
+				const mime = typeof att?.mimeType === 'string' ? att.mimeType.toLowerCase() : '';
+				let type: ChatMessageAttachmentType = 'document';
+				if (rawType === 'image' || mime.startsWith('image/')) type = 'image';
+				else if (rawType === 'audio' || rawType === 'voice' || mime.startsWith('audio/')) type = 'audio';
+				else if (rawType === 'video' || mime.startsWith('video/')) type = 'video';
+				else if (rawType === 'sticker') type = 'sticker';
+				else if (rawType === 'document' || rawType === 'file') type = 'document';
+				return {
+					type,
+					url,
+					mimeType: typeof att?.mimeType === 'string' ? att.mimeType : null,
+					filename:
+						typeof att?.filename === 'string'
+							? att.filename
+							: typeof att?.name === 'string'
+								? att.name
+								: null
+				};
+			})
+			.filter((a): a is ChatMessageAttachment => a !== null);
+
+		const attachmentFallbackLabel = (() => {
+			if (attachments.length === 0) return '';
+			const labels: Record<ChatMessageAttachmentType, string> = {
+				image: '[Imagen]',
+				audio: '[Audio]',
+				video: '[Video]',
+				document: '[Archivo]',
+				sticker: '[Sticker]'
+			};
+			return attachments.map((a) => labels[a.type]).join(' ');
+		})();
+
+		const normalizedText = text.trim() || attachmentFallbackLabel;
+
+		if (!rawPhone || !normalizedText) {
+			return { handled: false, reason: 'Payload sin remitente ni contenido' };
 		}
 
 		const businessId = await this.resolveBusinessIdByAccountId(accountId);
@@ -650,14 +698,15 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 			channel: 'whatsapp',
 			customerPhone: cleanPhone,
 			senderName,
-			text: text.trim(),
+			text: normalizedText,
 			timestamp: Number.isFinite(timestamp) ? timestamp : Date.now(),
 			messageId,
 			rawKey: {
 				zernioConversationId: conversationId || null,
 				zernioAccountId: accountId || null,
 				zernioMessageId: messageId || null,
-				fromMe: false
+				fromMe: false,
+				...(attachments.length > 0 ? { attachments } : {})
 			}
 		});
 

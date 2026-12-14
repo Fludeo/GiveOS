@@ -2,11 +2,21 @@ export type MessagingChannelId = 'whatsapp' | 'telegram' | 'instagram' | 'web' |
 
 export type ChannelSessionStatus = 'disconnected' | 'connecting' | 'scanning_qr' | 'connected';
 
+export type ChatMessageAttachmentType = 'image' | 'audio' | 'video' | 'document' | 'sticker';
+
+export interface ChatMessageAttachment {
+	type: ChatMessageAttachmentType;
+	url: string;
+	mimeType?: string | null;
+	filename?: string | null;
+}
+
 export interface ChatMessageKey {
 	remoteJid?: string | null;
 	id?: string | null;
 	fromMe?: boolean | null;
 	participant?: string | null;
+	attachments?: ChatMessageAttachment[];
 	[key: string]: unknown;
 }
 

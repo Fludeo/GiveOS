@@ -40,6 +40,7 @@
 	import OrderDraftEditorPanel from '#lib/features/drafts/ui/order-draft-editor-panel.svelte';
 	import type {
 		ChatFlowStateSummary,
+		ChatMessageAttachment,
 		ChatOrderDraftSummary
 	} from '#lib/features/messaging/domain/chat.entity';
 	import { DEFAULT_BOT_PROMPT } from '#lib/features/ai/domain/bot-prompt.constants';
@@ -82,6 +83,7 @@
 	let conversationFilter = $state<'all' | 'paused' | 'drafts' | 'orders'>('all');
 	let isTogglingBotControl = $state(false);
 	let isResettingFlowState = $state(false);
+	let failedMediaUrls = $state<Record<string, boolean>>({});
 	let mobileView = $state<'list' | 'chat'>('list');
 	let showOrderPanel = $state(false);
 	let showConfirmOrderModal = $state(false);
@@ -913,6 +915,39 @@
 		}
 	}
 
+	function getMessageAttachments(msg: WhatsAppMessage): ChatMessageAttachment[] {
+		const raw = msg?.key?.attachments;
+		return Array.isArray(raw) ? (raw as ChatMessageAttachment[]) : [];
+	}
+
+	function resolveMediaUrl(url: string): string {
+		if (!url) return '';
+		if (url.startsWith('/') || url.startsWith('data:') || url.startsWith('blob:')) {
+			return url;
+		}
+		try {
+			const parsed = new URL(url);
+			const host = parsed.hostname.toLowerCase();
+			if (host === 'api.zernio.com' || host.endsWith('.zernio.com')) {
+				return `/api/messages/media?url=${encodeURIComponent(url)}`;
+			}
+		} catch {
+			// URL relativa o no estándar: usar directo
+		}
+		return url;
+	}
+
+	function isAttachmentPlaceholderOnly(
+		text: string,
+		attachments: ChatMessageAttachment[]
+	): boolean {
+		if (attachments.length === 0) return false;
+		const cleaned = text
+			.replace(/\[(Imagen|Audio|Video|Archivo|Sticker)\]/g, '')
+			.trim();
+		return cleaned.length === 0;
+	}
+
 	function openRenameModal() {
 		if (!activeConversation) return;
 		renameContactInput = activeConversation.contactName;
@@ -1575,9 +1610,70 @@
 											</div>
 										{/if}
 
-										<div class="leading-relaxed select-text break-words [&_strong]:font-bold [&_ul]:my-1 [&_ol]:my-1 [&_p]:mb-1.5 [&_p:last-child]:mb-0">
-											{@html renderSimpleMarkdown(msg.text)}
-										</div>
+										{@const attachments = getMessageAttachments(msg)}
+										{#if attachments.length > 0}
+											<div class="flex flex-col gap-1.5 mb-1.5">
+												{#each attachments as att, attIdx (`${msg.id}-att-${attIdx}`)}
+													{@const proxyUrl = resolveMediaUrl(att.url)}
+													{#if att.type === 'image' || att.type === 'sticker'}
+														{#if failedMediaUrls[att.url]}
+															<div
+																class="px-2.5 py-2 rounded-lg border border-border/50 bg-muted/40 text-[11px] text-muted-foreground"
+															>
+																Imagen expirada o no disponible
+															</div>
+														{:else}
+															<a
+																href={proxyUrl}
+																target="_blank"
+																rel="noopener noreferrer"
+																class="block overflow-hidden rounded-lg border border-border/40"
+																title="Abrir imagen en tamaño completo"
+															>
+																<img
+																	src={proxyUrl}
+																	alt={att.filename || 'Imagen'}
+																	class="max-w-[240px] max-h-[260px] rounded-lg object-cover"
+																	loading="lazy"
+																	onerror={() => {
+																		failedMediaUrls = { ...failedMediaUrls, [att.url]: true };
+																	}}
+																/>
+															</a>
+														{/if}
+													{:else if att.type === 'audio'}
+														<audio controls preload="metadata" src={proxyUrl} class="max-w-[240px] h-9">
+															Tu navegador no soporta audio.
+														</audio>
+													{:else if att.type === 'video'}
+														<video
+															controls
+															preload="metadata"
+															src={proxyUrl}
+															class="max-w-[260px] max-h-[240px] rounded-lg"
+														>
+															<track kind="captions" />
+														</video>
+													{:else}
+														<a
+															href={proxyUrl}
+															target="_blank"
+															rel="noopener noreferrer"
+															class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border/60 bg-background/60 text-xs font-medium hover:bg-background transition-colors truncate max-w-[240px]"
+														>
+															<ReceiptText class="size-3.5 shrink-0" />
+															<span class="truncate">{att.filename || 'Abrir archivo'}</span>
+														</a>
+													{/if}
+												{/each}
+											</div>
+										{/if}
+
+										{#if !isAttachmentPlaceholderOnly(msg.text, attachments)}
+											<div class="leading-relaxed select-text break-words [&_strong]:font-bold [&_ul]:my-1 [&_ol]:my-1 [&_p]:mb-1.5 [&_p:last-child]:mb-0">
+												{@html renderSimpleMarkdown(msg.text)}
+											</div>
+										{/if}
 
 										<div
 											class="flex items-center justify-end gap-1.5 text-[10px] {msg.fromMe
