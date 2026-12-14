@@ -84,6 +84,16 @@ export interface BotSettingsConfig {
 	customRules?: string;
 	/** Override de proveedor de IA (solo usado en entorno local) */
 	aiProvider?: BotAiProviderOverride;
+	/** Transcribir audios entrantes con IA para que el bot los entienda */
+	transcribeAudio?: boolean;
+	/** Tamaño máximo de audio en KB antes de responder con fallback automático (0 tokens) */
+	maxAudioSizeKb?: number;
+	/** Mensaje automático cuando el cliente envía un audio demasiado largo */
+	rejectLongAudioMessage?: string;
+	/** Permitir que el bot procese mensajes de video (si es false, responde con fallback automático) */
+	allowVideos?: boolean;
+	/** Mensaje automático cuando el cliente envía un video y allowVideos es false */
+	rejectVideoMessage?: string;
 	updatedAt?: string;
 }
 
@@ -203,5 +213,12 @@ export const DEFAULT_BOT_CONFIG: BotSettingsConfig = {
 	toneLevel: 2,
 	useEmojis: false,
 	responseDelaySeconds: BOT_RESPONSE_DELAY_DEFAULT_SECONDS,
-	customRules: ''
+	customRules: '',
+	transcribeAudio: true,
+	maxAudioSizeKb: 1500,
+	rejectLongAudioMessage:
+		'Ese audio es un poco largo para procesarlo automáticamente. ¿Me lo podrías resumir en un audio más corto o por texto?',
+	allowVideos: false,
+	rejectVideoMessage:
+		'Por el momento no puedo procesar videos por este medio. ¿Me lo podrías explicar por texto?'
 };

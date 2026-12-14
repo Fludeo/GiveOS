@@ -17,6 +17,7 @@ export interface ChatMessageKey {
 	fromMe?: boolean | null;
 	participant?: string | null;
 	attachments?: ChatMessageAttachment[];
+	isAudioTranscript?: boolean;
 	[key: string]: unknown;
 }
 

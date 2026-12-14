@@ -15,7 +15,9 @@ import {
 import type { MessagingChannelPort } from '#lib/features/messaging/domain/messaging-channel.port';
 import { DrizzleChatRepository } from '#lib/features/messaging/infrastructure/drizzle-chat.repository';
 import { formatMarkdownForWhatsApp } from '#lib/features/ai/domain/bot-message-formatter';
-import { getZernioClient, isZernioConfigured } from '../infrastructure/zernio-client';
+import { getZernioApiKey, getZernioClient, isZernioConfigured } from '../infrastructure/zernio-client';
+import { DEFAULT_BOT_CONFIG } from '#lib/features/ai/domain/bot-config.entity';
+import { transcribeAudioWithGemini } from '#lib/features/ai/infrastructure/gemini-ai-provider';
 
 export interface ZernioSandboxStartResult {
 	sandboxNumber: string | null;
@@ -676,7 +678,7 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 			return attachments.map((a) => labels[a.type]).join(' ');
 		})();
 
-		const normalizedText = text.trim() || attachmentFallbackLabel;
+		let normalizedText = text.trim() || attachmentFallbackLabel;
 
 		if (!rawPhone || !normalizedText) {
 			return { handled: false, reason: 'Payload sin remitente ni contenido' };
@@ -693,6 +695,67 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 		const cleanPhone = rawPhone.replace(/\D/g, '') || rawPhone;
 		const timestamp = message?.timestamp ? new Date(message.timestamp).getTime() : Date.now();
 
+		const db = getDb();
+		const business = await db.query.businesses.findFirst({
+			where: eq(businesses.id, businessId)
+		});
+		const botConfig = {
+			...DEFAULT_BOT_CONFIG,
+			...(business?.settings?.integrations?.bot || {})
+		};
+
+		let isAudioTranscript = false;
+		let skipBotFallbackMessage: string | null = null;
+
+		const hasVideo = attachments.some((a) => a.type === 'video');
+		const firstAudio = attachments.find((a) => a.type === 'audio');
+
+		if (hasVideo && !text.trim() && botConfig.allowVideos === false) {
+			skipBotFallbackMessage =
+				botConfig.rejectVideoMessage?.trim() || DEFAULT_BOT_CONFIG.rejectVideoMessage!;
+		} else if (firstAudio && !text.trim() && botConfig.transcribeAudio !== false) {
+			const maxBytes = Math.max(100, botConfig.maxAudioSizeKb ?? 1500) * 1024;
+			const zernioApiKey = getZernioApiKey();
+			if (zernioApiKey) {
+				try {
+					const mediaRes = await fetch(firstAudio.url, {
+						headers: { Authorization: `Bearer ${zernioApiKey}` }
+					});
+					if (mediaRes.ok) {
+						const contentLen = Number(mediaRes.headers.get('content-length') || '0');
+						if (contentLen > maxBytes) {
+							skipBotFallbackMessage =
+								botConfig.rejectLongAudioMessage?.trim() ||
+								DEFAULT_BOT_CONFIG.rejectLongAudioMessage!;
+						} else {
+							const audioBuffer = Buffer.from(await mediaRes.arrayBuffer());
+							if (audioBuffer.byteLength > maxBytes) {
+								skipBotFallbackMessage =
+									botConfig.rejectLongAudioMessage?.trim() ||
+									DEFAULT_BOT_CONFIG.rejectLongAudioMessage!;
+							} else {
+								const mime =
+									firstAudio.mimeType ||
+									mediaRes.headers.get('content-type') ||
+									'audio/ogg';
+								const transcribed = await transcribeAudioWithGemini({
+									audioBuffer,
+									mimeType: mime,
+									businessId
+								});
+								if (transcribed?.text) {
+									normalizedText = transcribed.text;
+									isAudioTranscript = true;
+								}
+							}
+						}
+					}
+				} catch (err) {
+					console.warn('[ZernioWhatsAppAdapter] Error descargando/transcribiendo audio:', err);
+				}
+			}
+		}
+
 		const savedMsg = await this.chatRepository.saveIncomingMessage({
 			businessId,
 			channel: 'whatsapp',
@@ -706,7 +769,8 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 				zernioAccountId: accountId || null,
 				zernioMessageId: messageId || null,
 				fromMe: false,
-				...(attachments.length > 0 ? { attachments } : {})
+				...(attachments.length > 0 ? { attachments } : {}),
+				...(isAudioTranscript ? { isAudioTranscript: true } : {})
 			}
 		});
 
@@ -718,13 +782,22 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 			message: savedMsg
 		});
 
-		// Delegar al Bot de IA agnóstico al canal
-		chatService.scheduleBotResponse({
-			businessId,
-			channel: 'whatsapp',
-			customerPhone: cleanPhone,
-			customerName: senderName
-		});
+		if (skipBotFallbackMessage) {
+			const isPaused = await chatService.isSessionBotPaused(businessId, cleanPhone, 'whatsapp');
+			if (botConfig.enabled && !isPaused) {
+				void this.sendMessage(businessId, cleanPhone, skipBotFallbackMessage, true).catch((err) => {
+					console.error('[ZernioWhatsAppAdapter] Error enviando fallback de media:', err);
+				});
+			}
+		} else {
+			// Delegar al Bot de IA agnóstico al canal
+			chatService.scheduleBotResponse({
+				businessId,
+				channel: 'whatsapp',
+				customerPhone: cleanPhone,
+				customerName: senderName
+			});
+		}
 
 		return { handled: true };
 	}

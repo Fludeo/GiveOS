@@ -1,5 +1,6 @@
 import { v7 as uuidv7 } from 'uuid';
 import { createHash } from 'crypto';
+import { recordAiUsage } from '../application/ai-credits.service';
 import type {
 	AiChatRequest,
 	AiChatResponse,
@@ -283,5 +284,82 @@ export class GeminiAiProvider implements AiProvider {
 			toolCalls,
 			usage
 		};
+	}
+}
+
+export async function transcribeAudioWithGemini(params: {
+	audioBuffer: Buffer;
+	mimeType: string;
+	businessId: string;
+}): Promise<{ text: string } | null> {
+	const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+	if (!apiKey || !params.audioBuffer || params.audioBuffer.length === 0) {
+		return null;
+	}
+
+	const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
+	const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+
+	try {
+		const res = await fetch(url, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({
+				contents: [
+					{
+						role: 'user',
+						parts: [
+							{
+								inlineData: {
+									mimeType: params.mimeType || 'audio/ogg',
+									data: params.audioBuffer.toString('base64')
+								}
+							},
+							{
+								text: 'Transcribe literalmente este audio en español. Devuelve únicamente el texto transcrito, sin comillas ni explicaciones.'
+							}
+						]
+					}
+				],
+				generationConfig: {
+					temperature: 0,
+					maxOutputTokens: 512
+				}
+			})
+		});
+
+		if (!res.ok) {
+			return null;
+		}
+
+		const data = await res.json();
+		const parts = data.candidates?.[0]?.content?.parts || [];
+		const transcript = parts
+			.map((p: any) => (typeof p?.text === 'string' ? p.text : ''))
+			.join(' ')
+			.trim();
+
+		const meta = data.usageMetadata;
+		if (meta) {
+			const inputTokens = Number(meta.promptTokenCount ?? 0);
+			const cachedTokens = Number(meta.cachedContentTokenCount ?? 0);
+			const outputTokens = Number(meta.candidatesTokenCount ?? 0);
+			const totalTokens = Number(meta.totalTokenCount ?? inputTokens + outputTokens);
+			await recordAiUsage({
+				businessId: params.businessId,
+				source: 'bot',
+				provider: 'gemini',
+				model,
+				inputTokens,
+				cachedTokens,
+				outputTokens,
+				totalTokens
+			});
+		}
+
+		return transcript ? { text: transcript } : null;
+	} catch (err) {
+		console.warn('[transcribeAudioWithGemini] Error transcribiendo audio:', err);
+		return null;
 	}
 }

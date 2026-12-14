@@ -1670,9 +1670,15 @@
 										{/if}
 
 										{#if !isAttachmentPlaceholderOnly(msg.text, attachments)}
-											<div class="leading-relaxed select-text break-words [&_strong]:font-bold [&_ul]:my-1 [&_ol]:my-1 [&_p]:mb-1.5 [&_p:last-child]:mb-0">
-												{@html renderSimpleMarkdown(msg.text)}
-											</div>
+											{#if msg.key?.isAudioTranscript}
+												<div class="text-xs text-muted-foreground italic leading-relaxed select-text break-words pt-0.5">
+													<span class="not-italic font-medium text-[10px] uppercase tracking-wide opacity-75 mr-1">Transcripción:</span>{msg.text}
+												</div>
+											{:else}
+												<div class="leading-relaxed select-text break-words [&_strong]:font-bold [&_ul]:my-1 [&_ol]:my-1 [&_p]:mb-1.5 [&_p:last-child]:mb-0">
+													{@html renderSimpleMarkdown(msg.text)}
+												</div>
+											{/if}
 										{/if}
 
 										<div
