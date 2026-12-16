@@ -11,6 +11,7 @@ import {
 	isPaymentProofMessage
 } from '#lib/features/ai/application/ecommerce-bot.service';
 import { normalizeBotResponseDelaySeconds } from '#lib/features/ai/domain/bot-config.entity';
+import { sliceHistoryByBlocks } from '#lib/features/ai/domain/prompt-cache.utils';
 import {
 	contactsMatch,
 	type ChatMessage,
@@ -420,12 +421,11 @@ export class ChatService {
 
 			if (!combinedText) return;
 
-			// 3. Historial conversacional previo (últimos 10 mensajes individuales con su timestamp)
-			const historySource = (
-				lastAssistantIndex === -1
-					? []
-					: contactMsgs.slice(lastAssistantIndex, lastAssistantIndex + 10)
+			// 3. Historial conversacional previo recortado por bloques (preserva prefijo para caché de Gemini)
+			const fullPriorHistory = (
+				lastAssistantIndex === -1 ? [] : contactMsgs.slice(lastAssistantIndex)
 			).reverse();
+			const historySource = sliceHistoryByBlocks(fullPriorHistory, 20, 10);
 
 			const chatHistory: Array<{ role: 'user' | 'assistant'; text: string; timestamp?: number }> = [];
 			for (const msg of historySource) {

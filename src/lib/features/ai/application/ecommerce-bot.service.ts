@@ -44,10 +44,11 @@ import {
 } from './bot-order-drafts.helper';
 import {
 	buildFlowStatePromptBlock,
-	buildFlowTools,
+	buildStableBotTools,
 	evaluateDeterministicFlowTurn,
 	resolveBotFlowForTurn
 } from './bot-flow-runtime';
+import { sliceHistoryByBlocks } from '../domain/prompt-cache.utils';
 import { executeBotToolCall } from './bot-tool-executor';
 
 export { DEFAULT_BOT_PROMPT, buildBotSystemPrompt, DEFAULT_BOT_CONFIG };
@@ -483,7 +484,7 @@ export class EcommerceBotService {
 			}
 		}
 
-		let currentTools = buildFlowTools(this.tools, resolvedFlow, allFlows);
+		const stableTools = buildStableBotTools(this.tools);
 		const flowStateBlock = resolvedFlow ? buildFlowStatePromptBlock(resolvedFlow, allFlows) : '';
 
 		const formatHistoryTimestamp = (ts?: number | string | Date): string => {
@@ -506,6 +507,7 @@ export class EcommerceBotService {
 			return `[${formatted}] `;
 		};
 
+		const stableHistory = sliceHistoryByBlocks(input.chatHistory, 20, 10);
 		const userMessageWithTime = `[Fecha/hora actual: ${humanNow} (${isoToday})]${staleDraftHint}${flowStateBlock}\n${input.messageText}`;
 		const messages: AiMessage[] = [
 			{ role: 'system', content: systemPrompt },
@@ -515,7 +517,7 @@ export class EcommerceBotService {
 				content:
 					'Entendido. Aplicaré el contexto, el tono, las reglas de brevedad y el formato de este negocio.'
 			},
-			...input.chatHistory.map((h) => ({
+			...stableHistory.map((h) => ({
 				role: (h.role === 'assistant' ? 'assistant' : 'user') as any,
 				content: `${formatHistoryTimestamp(h.timestamp)}${h.text}`
 			})),
@@ -546,7 +548,7 @@ export class EcommerceBotService {
 		for (let step = 0; step < MAX_TOOL_STEPS; step++) {
 			const stepResponse = await aiProvider.chat({
 				messages,
-				tools: currentTools,
+				tools: stableTools,
 				temperature,
 				topP,
 				maxOutputTokens,
@@ -602,7 +604,6 @@ export class EcommerceBotService {
 			currentSandboxDraft = execRes.sandboxDraft;
 			if (execRes.orderCreated) orderCreated = execRes.orderCreated;
 			if (execRes.flowTransitionedTo) {
-				currentTools = buildFlowTools(this.tools, resolvedFlow, allFlows);
 				if (flowTrace) {
 					flowTrace = {
 						...flowTrace,

@@ -17,11 +17,13 @@ import { getMcpRegistry, type McpRegistryService } from './mcp-registry.service'
 import { resolveAssistantSection } from '../domain/assistant-sections';
 import { GIVEOS_MCP_CORE_INSTRUCTIONS } from '../domain/mcp-instructions';
 import { cleanJsonSchemaForAi } from '../domain/mcp-tool.entity';
+import { sliceHistoryByBlocks } from '#lib/features/ai/domain/prompt-cache.utils';
 
 /** Máximo de rondas de herramientas por turno. */
 const MAX_TOOL_ROUNDS = 5;
-/** Historial enviado al modelo: solo los últimos mensajes, recortados. */
-const MAX_HISTORY_MESSAGES = 10;
+/** Historial enviado al modelo recortado por bloques (crece hasta 20 y descarta 10 de golpe para mantener caché). */
+const MAX_HISTORY_MESSAGES = 20;
+const HISTORY_BLOCK_SIZE = 10;
 const MAX_HISTORY_CHARS = 1200;
 const MAX_OUTPUT_TOKENS = 4096;
 /** TTL (1h por defecto, configurable vía env para subir en prod) para el caché global único del Asistente. */
@@ -232,9 +234,14 @@ Borrador activo: ${draftContext}
 Mensaje del usuario:
 ${input.messageText}`;
 
+		const stableHistory = sliceHistoryByBlocks(
+			input.chatHistory,
+			MAX_HISTORY_MESSAGES,
+			HISTORY_BLOCK_SIZE
+		);
 		const messages: AiMessage[] = [
 			{ role: 'system', content: systemPrompt },
-			...input.chatHistory.slice(-MAX_HISTORY_MESSAGES).map((h) => ({
+			...stableHistory.map((h) => ({
 				role: (h.role === 'assistant' ? 'assistant' : 'user') as 'assistant' | 'user',
 				content:
 					h.text.length > MAX_HISTORY_CHARS ? `${h.text.slice(0, MAX_HISTORY_CHARS)}…` : h.text

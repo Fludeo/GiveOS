@@ -17,6 +17,7 @@ import type {
 } from '#lib/features/messaging/domain/chat.entity';
 import { getPushNotificationService } from '#lib/features/notifications/application/push-notification.service';
 import {
+	getActiveStateTransitions,
 	validateFlowTransition,
 	type AgentFlow,
 	type ChatAgentFlowState,
@@ -99,6 +100,43 @@ export async function executeBotToolCall(
 	let flowTransitionedTo: BotToolExecutionResult['flowTransitionedTo'] = undefined;
 	let orderCreated: BotToolExecutionResult['orderCreated'] = undefined;
 	let toolResultContent = '';
+
+	// Guard estricto de servidor: aunque todas las tools se declaran de forma fija para no romper el caché
+	// de Gemini, solo se permite ejecutar las herramientas habilitadas en el estado actual del flujo.
+	if (resolvedFlow) {
+		if (toolCall.name === 'transition_flow') {
+			const activeTransitions = getActiveStateTransitions(
+				resolvedFlow.flow,
+				resolvedFlow.state,
+				ctx.allFlows
+			);
+			if (activeTransitions.length === 0) {
+				return {
+					toolResultContent: JSON.stringify({
+						exito: false,
+						error: `No hay transiciones salientes habilitadas en el estado "${resolvedFlow.state.name}".`
+					}),
+					resolvedFlow,
+					sandboxFlowState: currentSandboxFlowState,
+					sandboxDraft: currentSandboxDraft
+				};
+			}
+		} else {
+			const allowedSet = new Set<string>(resolvedFlow.state.allowedTools ?? []);
+			if (!allowedSet.has(toolCall.name)) {
+				const allowedList = [...allowedSet].join(', ') || 'ninguna';
+				return {
+					toolResultContent: JSON.stringify({
+						exito: false,
+						error: `La herramienta "${toolCall.name}" no está habilitada en el estado "${resolvedFlow.state.name}". Herramientas permitidas en este paso: ${allowedList}.`
+					}),
+					resolvedFlow,
+					sandboxFlowState: currentSandboxFlowState,
+					sandboxDraft: currentSandboxDraft
+				};
+			}
+		}
+	}
 
 	if (toolCall.name === 'transition_flow' && resolvedFlow) {
 		const args = toolCall.arguments || {};

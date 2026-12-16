@@ -285,42 +285,50 @@ export async function evaluateDeterministicFlowTurn(params: {
 	};
 }
 
+export const TRANSITION_FLOW_TOOL: AiTool = {
+	name: 'transition_flow',
+	description:
+		'Cambia la conversación al siguiente estado o flujo permitido cuando se cumple la condición indicada, y opcionalmente guarda variables clave del cliente.',
+	parameters: {
+		type: 'object',
+		properties: {
+			target_type: {
+				type: 'string',
+				description: '"state" para ir a otro paso de este flujo, o "flow" para saltar a otro flujo.'
+			},
+			target_id: {
+				type: 'string',
+				description: 'ID exacto del estado o flujo destino listado en las transiciones permitidas.'
+			},
+			variables: {
+				type: 'object',
+				description: 'Mapa clave-valor de datos recolectados en este paso (opcional).'
+			}
+		},
+		required: ['target_type', 'target_id']
+	}
+};
+
+/**
+ * Devuelve SIEMPRE el mismo set estable y determinista de herramientas para el bot
+ * (todas las tools base + `transition_flow`) para preservar intacta la clave de Context Caching
+ * y el caché implícito de Gemini entre estados y transiciones.
+ * La restricción real por estado se aplica tanto en las instrucciones del paso como en
+ * el guard estricto de servidor dentro de `executeBotToolCall`.
+ */
+export function buildStableBotTools(baseTools: AiTool[]): AiTool[] {
+	if (baseTools.some((t) => t.name === TRANSITION_FLOW_TOOL.name)) {
+		return [...baseTools];
+	}
+	return [...baseTools, TRANSITION_FLOW_TOOL];
+}
+
 export function buildFlowTools(
 	baseTools: AiTool[],
-	turnFlow: ResolvedFlowTurn | null,
-	allFlows: AgentFlow[]
+	_turnFlow: ResolvedFlowTurn | null,
+	_allFlows: AgentFlow[]
 ): AiTool[] {
-	if (!turnFlow) return baseTools;
-	const allowedToolSet = new Set<string>(turnFlow.state.allowedTools ?? []);
-	const filtered = baseTools.filter((t) => allowedToolSet.has(t.name));
-	const activeTransitions = getActiveStateTransitions(turnFlow.flow, turnFlow.state, allFlows);
-	if (activeTransitions.length === 0) return filtered;
-	return [
-		...filtered,
-		{
-			name: 'transition_flow',
-			description:
-				'Cambia la conversación al siguiente estado o flujo permitido cuando se cumple la condición indicada, y opcionalmente guarda variables clave del cliente.',
-			parameters: {
-				type: 'object',
-				properties: {
-					target_type: {
-						type: 'string',
-						description: '"state" para ir a otro paso de este flujo, o "flow" para saltar a otro flujo.'
-					},
-					target_id: {
-						type: 'string',
-						description: 'ID exacto del estado o flujo destino listado en las transiciones permitidas.'
-					},
-					variables: {
-						type: 'object',
-						description: 'Mapa clave-valor de datos recolectados en este paso (opcional).'
-					}
-				},
-				required: ['target_type', 'target_id']
-			}
-		}
-	];
+	return buildStableBotTools(baseTools);
 }
 
 export function formatFlowTransitionsList(
@@ -329,9 +337,7 @@ export function formatFlowTransitionsList(
 ): string {
 	const activeTransitions = getActiveStateTransitions(turnFlow.flow, turnFlow.state, allFlows);
 	if (activeTransitions.length === 0) {
-		return turnFlow.state.isEnd
-			? '(Estado final de cierre del flujo)'
-			: '(Sin transiciones salientes en este paso)';
+		return '(Sin transiciones salientes en este paso)';
 	}
 	return activeTransitions
 		.map((t) => {
@@ -351,5 +357,15 @@ export function buildFlowStatePromptBlock(
 ): string {
 	const { flow, state, variables } = resolvedFlow;
 	const varsJson = Object.keys(variables).length > 0 ? JSON.stringify(variables) : '{}';
-	return `\n\n[ESTADO ACTUAL DEL FLUJO: "${flow.name}" -> "${state.name}"]\nObjetivo obligatorio de este paso (PRIORIDAD MÁXIMA): ${state.objective}\nVariables capturadas: ${varsJson}\nTransiciones permitidas:\n${formatFlowTransitionsList(resolvedFlow, allFlows)}\nRegla del paso: Cumple TODOS los requisitos del objetivo de este paso (incluyendo notas, personalizaciones o datos obligatorios) antes de cerrar el pedido o llamar a transition_flow.`;
+	const activeTransitions = getActiveStateTransitions(flow, state, allFlows);
+	const allowedToolNames = [...(state.allowedTools ?? [])];
+	if (activeTransitions.length > 0) {
+		allowedToolNames.push('transition_flow' as any);
+	}
+	const toolsLine =
+		allowedToolNames.length > 0
+			? allowedToolNames.join(', ')
+			: '(ninguna — respondé únicamente con texto sin invocar herramientas)';
+
+	return `\n\n[ESTADO ACTUAL DEL FLUJO: "${flow.name}" -> "${state.name}"]\nObjetivo obligatorio de este paso (PRIORIDAD MÁXIMA): ${state.objective}\nHerramientas permitidas en este paso (PROHIBIDO usar otras): ${toolsLine}\nVariables capturadas: ${varsJson}\nTransiciones permitidas:\n${formatFlowTransitionsList(resolvedFlow, allFlows)}\nRegla del paso: Cumple TODOS los requisitos del objetivo de este paso (incluyendo notas, personalizaciones o datos obligatorios) antes de cerrar el pedido o llamar a transition_flow.`;
 }

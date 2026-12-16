@@ -24,6 +24,10 @@ interface CachedContentEntry {
 
 // Registro en memoria de recursos cacheados para reutilizar entre peticiones y reducir consumo de tokens
 const geminiCacheRegistry = new Map<string, CachedContentEntry>();
+// Caché negativo en memoria: evita reintentar POST /cachedContents en cada turno si el prefijo
+// fue rechazado por Gemini (ej. por debajo del umbral mínimo de tokens para caché explícito)
+const geminiCacheSkipRegistry = new Map<string, number>();
+const CACHE_SKIP_TTL_MS = 60 * 60 * 1000;
 
 const UNSUPPORTED_GEMINI_SCHEMA_KEYS = new Set([
 	'propertyNames',
@@ -85,6 +89,10 @@ export class GeminiAiProvider implements AiProvider {
 			.digest('hex');
 
 		const nowMs = Date.now();
+		const skipUntil = geminiCacheSkipRegistry.get(cacheKey);
+		if (skipUntil && skipUntil > nowMs) {
+			return null;
+		}
 		const existingMem = geminiCacheRegistry.get(cacheKey);
 		if (existingMem && existingMem.expiresAt > nowMs) {
 			return existingMem.resourceName;
@@ -160,8 +168,16 @@ export class GeminiAiProvider implements AiProvider {
 					return data.name;
 				}
 			} else {
-				// Si la API rechaza el cache explícito (ej: umbral mínimo de tokens no alcanzado o tier),
-				// continúa en silencio usando inyección estándar en el cuerpo
+				// Si la API rechaza el caché explícito (ej: prefijo por debajo del umbral mínimo de tokens),
+				// memoizamos la omisión por 1h para no repetir un POST /cachedContents innecesario en cada turno
+				// y delegamos al caché implícito automático de Gemini.
+				if (res.status === 400 || res.status === 403 || res.status === 404) {
+					geminiCacheSkipRegistry.set(cacheKey, nowMs + CACHE_SKIP_TTL_MS);
+					const reason = await res.text().catch(() => '');
+					console.info(
+						`[GeminiAiProvider] Caché explícito omitido (HTTP ${res.status}); usando caché implícito automático. ${reason.slice(0, 160)}`
+					);
+				}
 			}
 		} catch (_) {
 			// En caso de fallo de red al crear el cache, fallback transparente
