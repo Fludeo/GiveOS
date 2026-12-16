@@ -28,6 +28,7 @@
 	import Star from '@lucide/svelte/icons/star';
 	import GitBranch from '@lucide/svelte/icons/git-branch';
 	import X from '@lucide/svelte/icons/x';
+	import Info from '@lucide/svelte/icons/info';
 	import FlowStateNode from './flow-state-node.svelte';
 	import FlowExternalNode from './flow-external-node.svelte';
 	import FlowTransitionNode from './flow-transition-node.svelte';
@@ -112,6 +113,7 @@
 	} | null>(null);
 	let transitionBlocks = $state<TransitionBlock[]>([]);
 	let layoutPreset = $state<LayoutPreset>('TB');
+	let showCanvasInfo = $state(false);
 
 	const layoutDirection = $derived<LayoutDirection>(
 		layoutPreset === 'GRID' ? 'TB' : layoutPreset === 'COMPACT' ? 'LR' : layoutPreset
@@ -961,16 +963,59 @@
 			<span>Estado</span>
 		</Button>
 	</div>
+		<div class="absolute top-3 right-3 z-10">
+			<button
+				type="button"
+				onclick={() => (showCanvasInfo = !showCanvasInfo)}
+				class="flex size-7 items-center justify-center rounded-lg border border-border bg-card/90 text-muted-foreground shadow-sm backdrop-blur-md transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+				title="Información del canvas"
+				aria-label="Información del canvas"
+				aria-expanded={showCanvasInfo}
+			>
+				<Info class="size-3.5" />
+			</button>
+			{#if showCanvasInfo}
+				<div
+					class="absolute right-0 mt-1.5 w-60 rounded-xl border border-border bg-card/95 p-3 text-xs text-foreground shadow-lg backdrop-blur-md"
+				>
+					<div class="flex items-start justify-between gap-2">
+						<p class="leading-relaxed text-muted-foreground">
+							Este canvas visual está hecho con
+							<a
+								href="https://svelteflow.dev"
+								target="_blank"
+								rel="noopener noreferrer"
+								class="font-semibold text-foreground underline underline-offset-2 hover:text-primary"
+							>
+								Svelte Flow
+							</a>.
+						</p>
+						<button
+							type="button"
+							onclick={() => (showCanvasInfo = false)}
+							class="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+							aria-label="Cerrar"
+						>
+							<X class="size-3.5" />
+						</button>
+					</div>
+				</div>
+			{/if}
+		</div>
 		{#if isClient}
 			<SvelteFlow
 				bind:nodes
 				bind:edges
 				{nodeTypes}
+				proOptions={{ hideAttribution: true }}
 				fitView
 				fitViewOptions={{ padding: 0.2 }}
 				onnodeclick={handleNodeClick}
 				onedgeclick={handleEdgeClick}
-				onpaneclick={closeInspector}
+				onpaneclick={() => {
+					showCanvasInfo = false;
+					closeInspector();
+				}}
 				onnodedragstop={handleNodeDragStop}
 				onconnect={handleConnect}
 				deleteKey={null}
