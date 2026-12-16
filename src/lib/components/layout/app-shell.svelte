@@ -92,6 +92,7 @@
 	let showSignOutModal = $state(false);
 	let showNotificationsModal = $state(false);
 	let showMobileMoreMenu = $state(false);
+	let assistantOpen = $state(false);
 	let isSigningOut = $state(false);
 	let isCollapsed = $state(false);
 	let liveUnconfirmedCount = $state(0);
@@ -864,31 +865,52 @@
 			class="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_-4px_rgba(0,0,0,0.08)] lg:hidden"
 		>
 			<div class="mx-auto grid h-16 max-w-lg grid-cols-5 items-center px-2">
-				<!-- 1. Órdenes -->
-				<a
-					href="/orders"
-					class="group flex flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {ordersActive
-						? 'text-primary'
-						: 'text-muted-foreground hover:text-foreground'}"
-				>
-					<div
-						class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {ordersActive
-							? 'bg-primary/12 text-primary'
-							: 'group-hover:bg-muted/60'}"
+				<!-- 1. Órdenes (+ botón flotante compacto de Nueva Orden encima) -->
+				<div class="relative flex flex-col items-center justify-center">
+					{#if !assistantOpen}
+						<a
+							href="/orders/new"
+							aria-label="Nueva Orden"
+							title={draftOrderCount > 0 ? `Continuar Orden (${draftOrderCount} prod.)` : 'Nueva Orden'}
+							class="group absolute -top-12 left-1/2 -translate-x-1/2 flex size-9 items-center justify-center rounded-xl shadow-md ring-2 ring-background transition-all duration-150 active:scale-95 {isNewOrderRoute
+								? 'bg-primary text-primary-foreground shadow-primary/30'
+								: 'bg-tertiary text-tertiary-foreground hover:brightness-95'}"
+						>
+							<ShoppingCart class="size-4 stroke-[2.25]" />
+							{#if draftOrderCount > 0}
+								<span
+									class="absolute -top-1.5 -right-1.5 flex size-4.5 items-center justify-center rounded-full bg-primary text-primary-foreground text-[10px] font-bold shadow-sm ring-2 ring-background"
+								>
+									{draftOrderCount}
+								</span>
+							{/if}
+						</a>
+					{/if}
+					<a
+						href="/orders"
+						class="group flex w-full flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {ordersActive
+							? 'text-primary'
+							: 'text-muted-foreground hover:text-foreground'}"
 					>
-						<ShoppingBag class="size-4.5 shrink-0" />
-						{#if liveBusinessUnconfirmedCount > 0}
-							<span
-								class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
-							>
-								{liveBusinessUnconfirmedCount > 9 ? '9+' : liveBusinessUnconfirmedCount}
-							</span>
-						{/if}
-					</div>
-					<span class="text-[10px] leading-none {ordersActive ? 'font-bold' : 'font-medium'}">
-						Órdenes
-					</span>
-				</a>
+						<div
+							class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {ordersActive
+								? 'bg-primary/12 text-primary'
+								: 'group-hover:bg-muted/60'}"
+						>
+							<ShoppingBag class="size-4.5 shrink-0" />
+							{#if liveBusinessUnconfirmedCount > 0}
+								<span
+									class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+								>
+									{liveBusinessUnconfirmedCount > 9 ? '9+' : liveBusinessUnconfirmedCount}
+								</span>
+							{/if}
+						</div>
+						<span class="text-[10px] leading-none {ordersActive ? 'font-bold' : 'font-medium'}">
+							Órdenes
+						</span>
+					</a>
+				</div>
 
 				<!-- 2. Flujo Operativo -->
 				<a
@@ -909,36 +931,31 @@
 					</span>
 				</a>
 
-				<!-- 3. Botón Central Destacado: Nueva Orden / Continuar Orden -->
+				<!-- 3. Botón Central Destacado: Asistente IA -->
 				<div class="flex flex-col items-center justify-center">
-					<a
-						href="/orders/new"
-						aria-label="Nueva Orden"
-						title={draftOrderCount > 0 ? `Continuar Orden (${draftOrderCount} prod.)` : 'Nueva Orden'}
-						class="group relative -mt-6 flex flex-col items-center justify-center focus-visible:outline-none"
+					<button
+						type="button"
+						onclick={() => (assistantOpen = !assistantOpen)}
+						aria-label={assistantOpen ? 'Cerrar Asistente' : 'Abrir Asistente'}
+						aria-expanded={assistantOpen}
+						title="Asistente IA"
+						class="group relative -mt-6 flex flex-col items-center justify-center focus-visible:outline-none cursor-pointer"
 					>
 						<div
-							class="relative flex size-13 items-center justify-center rounded-2xl shadow-lg ring-4 ring-background transition-all duration-150 group-active:scale-95 {isNewOrderRoute
+							class="relative flex size-13 items-center justify-center rounded-2xl shadow-lg ring-4 ring-background transition-all duration-150 group-active:scale-95 {assistantOpen
 								? 'bg-primary text-primary-foreground shadow-primary/30'
-								: 'bg-tertiary text-tertiary-foreground hover:brightness-95'}"
+								: 'bg-primary/90 text-primary-foreground hover:bg-primary'}"
 						>
-							<ShoppingCart class="size-5.5 stroke-[2.25]" />
-							{#if draftOrderCount > 0}
-								<span
-									class="absolute -top-1.5 -right-1.5 flex size-5.5 items-center justify-center rounded-full bg-primary text-primary-foreground text-[11px] font-bold shadow-md ring-2 ring-background animate-in zoom-in"
-								>
-									{draftOrderCount}
-								</span>
-							{/if}
+							<Sparkles class="size-5.5 stroke-[2.25]" />
 						</div>
 						<span
-							class="mt-1 text-[10px] leading-none font-bold tracking-tight {isNewOrderRoute
+							class="mt-1 text-[10px] leading-none font-bold tracking-tight {assistantOpen
 								? 'text-primary'
 								: 'text-foreground'}"
 						>
-							{draftOrderCount > 0 ? `Orden (${draftOrderCount})` : 'Nueva Orden'}
+							Asistente
 						</span>
-					</a>
+					</button>
 				</div>
 
 				<!-- 4. Mensajes -->
@@ -1314,5 +1331,10 @@
 {/if}
 
 {#if activeBusiness?.id && currentSection !== 'assistant'}
-	<AssistantDrawer businessId={activeBusiness.id} sidebarCollapsed={isCollapsed} />
+	<AssistantDrawer
+		businessId={activeBusiness.id}
+		sidebarCollapsed={isCollapsed}
+		bind:isOpen={assistantOpen}
+		hideMobileTrigger={!shouldHideMobileDock}
+	/>
 {/if}

@@ -47,13 +47,16 @@
 
 	let {
 		businessId,
-		sidebarCollapsed = false
+		sidebarCollapsed = false,
+		isOpen = $bindable(false),
+		hideMobileTrigger = false
 	}: {
 		businessId: string;
 		sidebarCollapsed?: boolean;
+		isOpen?: boolean;
+		hideMobileTrigger?: boolean;
 	} = $props();
 
-	let isOpen = $state(false);
 	let isHoveringTrigger = $state(false);
 	let showHistory = $state(false);
 	let draftMinimized = $state(false);
@@ -121,15 +124,15 @@
 
 	const dockPositionClass = $derived(
 		dockPosition === 'top-center'
-			? 'top-4 left-1/2 -translate-x-1/2'
+			? 'lg:top-4 lg:bottom-auto lg:left-1/2 lg:-translate-x-1/2'
 			: dockPosition === 'bottom-left'
 				? sidebarCollapsed
-					? 'bottom-4 left-4 lg:left-[6rem]'
-					: 'bottom-4 left-4 lg:left-[17rem] xl:left-[19rem]'
-				: 'bottom-4 left-1/2 -translate-x-1/2'
+					? 'lg:bottom-4 lg:top-auto lg:left-[6rem] lg:translate-x-0'
+					: 'lg:bottom-4 lg:top-auto lg:left-[17rem] xl:left-[19rem] lg:translate-x-0'
+				: 'lg:bottom-4 lg:top-auto lg:left-1/2 lg:-translate-x-1/2'
 	);
 
-	const dockWidthClass = $derived(isWide ? 'w-[500px]' : 'w-[340px]');
+	const dockWidthClass = $derived(isWide ? 'lg:w-[500px]' : 'lg:w-[340px]');
 	let loadingSessions = $state(false);
 
 	let draftSummary = $state<DraftSummaryStatus | null>(null);
@@ -446,9 +449,11 @@
 <svelte:window onkeydown={handleWindowKeydown} />
 
 {#if !isOpen}
-	<!-- Acceso discreto según posición guardada -->
+	<!-- Acceso discreto según posición guardada (en mobile se abre desde el dock central) -->
 	<div
-		class="fixed z-40 flex items-end justify-center {dockPositionClass}"
+		class="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 items-end justify-center {hideMobileTrigger
+			? 'hidden lg:flex'
+			: 'flex'} {dockPositionClass}"
 		role="region"
 		aria-label="Acceso rápido al asistente"
 		onmouseenter={handleTriggerEnter}
@@ -511,12 +516,20 @@
 		{/if}
 	</div>
 {:else}
+	<!-- Backdrop solo en mobile para cerrar tocando afuera -->
+	<button
+		type="button"
+		aria-label="Cerrar asistente"
+		onclick={closeDrawer}
+		class="fixed inset-0 z-40 bg-background/60 backdrop-blur-[2px] lg:hidden"
+	></button>
+
 	<!-- Panel derecho independiente: Borrador activo (solo visible si tiene elementos) -->
 	{#if hasDraft && draftSummary}
 		<section
-			class="fixed bottom-4 right-4 z-40 flex w-[340px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-border/70 bg-card/95 shadow-2xl backdrop-blur-md transition-all {draftMinimized
+			class="fixed top-3 inset-x-3 z-50 flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card/95 shadow-2xl backdrop-blur-md transition-all lg:top-auto lg:left-auto lg:bottom-4 lg:right-4 lg:z-40 lg:w-[340px] lg:max-w-[calc(100vw-2rem)] {draftMinimized
 				? ''
-				: 'max-h-[75vh]'}"
+				: 'max-h-[34vh] lg:max-h-[75vh]'}"
 			aria-label="Borrador activo"
 		>
 				<div class="flex items-center justify-between px-3 py-2 {draftMinimized ? '' : 'border-b border-border/60'}">
@@ -857,9 +870,9 @@
 
 	<!-- Asistente minimalista flotante -->
 	<aside
-		class="pointer-events-none fixed z-40 flex max-w-[calc(100vw-2rem)] items-center gap-2 {dockPositionClass} {dockWidthClass} {dockPosition === 'top-center'
-			? 'flex-col-reverse'
-			: 'flex-col'}"
+		class="pointer-events-none fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-50 flex flex-col items-center gap-2 lg:inset-x-auto lg:z-40 lg:max-w-[calc(100vw-2rem)] {dockPositionClass} {dockWidthClass} {dockPosition === 'top-center'
+			? 'lg:flex-col-reverse'
+			: 'lg:flex-col'}"
 		role="region"
 		aria-label="Asistente global"
 	>
@@ -875,7 +888,7 @@
 						type="button"
 						variant="ghost"
 						size="icon"
-						class="size-6 cursor-pointer {isWide ? 'bg-primary/15 text-primary' : ''}"
+						class="hidden lg:inline-flex size-6 cursor-pointer {isWide ? 'bg-primary/15 text-primary' : ''}"
 						onclick={toggleWide}
 						title={isWide ? 'Hacer más compacto' : 'Hacer más ancho'}
 						aria-label={isWide ? 'Hacer más compacto' : 'Hacer más ancho'}
@@ -890,7 +903,7 @@
 						type="button"
 						variant="ghost"
 						size="icon"
-						class="size-6 cursor-pointer"
+						class="hidden lg:inline-flex size-6 cursor-pointer"
 						onclick={cycleDockPosition}
 						title={dockPosition === 'bottom-center'
 							? 'Posición: abajo centro (clic para mover arriba)'
@@ -1021,7 +1034,7 @@
 			{:else if messages.length > 0 || isSending}
 				<div
 					bind:this={chatContainer}
-					class="max-h-52 overflow-y-auto p-2.5 space-y-1.5 text-xs"
+					class="max-h-[42vh] lg:max-h-52 overflow-y-auto p-2.5 space-y-1.5 text-xs"
 				>
 					{#each messages as msg (msg.id)}
 						<div class="flex {msg.role === 'user' ? 'justify-end' : 'justify-start'}">
