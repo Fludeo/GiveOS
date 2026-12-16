@@ -1335,6 +1335,6 @@
 		businessId={activeBusiness.id}
 		sidebarCollapsed={isCollapsed}
 		bind:isOpen={assistantOpen}
-		hideMobileTrigger={!shouldHideMobileDock}
+		hideMobileTrigger={true}
 	/>
 {/if}
