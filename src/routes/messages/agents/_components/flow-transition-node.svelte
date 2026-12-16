@@ -10,6 +10,8 @@
 	export interface FlowTransitionNodeData extends Record<string, unknown> {
 		when: string;
 		enabled?: boolean;
+		canToggleEnabled?: boolean;
+		toggleDisabledReason?: string;
 		mode?: AgentFlowTransitionMode;
 		patterns?: string[];
 		isExternal: boolean;
@@ -44,6 +46,7 @@
 
 	const isDeterministic = $derived(data.mode === 'deterministic');
 	const isDisabled = $derived(data.enabled === false);
+	const canToggle = $derived(data.canToggleEnabled !== false);
 	const isUnconnected = $derived(data.sourceCount === 0 || !data.hasTarget);
 	const labelText = $derived(data.when?.trim() || 'Define la condición de esta transición...');
 </script>
@@ -131,23 +134,35 @@
 				{#if data.onToggleEnabled}
 					<button
 						type="button"
+						disabled={!canToggle}
 						onclick={(e) => {
 							e.stopPropagation();
-							data.onToggleEnabled?.();
+							if (canToggle) data.onToggleEnabled?.();
 						}}
-						title={isDisabled ? 'Activar transición' : 'Desactivar transición (no se evalúa)'}
+						title={!canToggle
+							? (data.toggleDisabledReason || 'Conecta origen activo y destino para activar')
+							: isDisabled
+								? 'Activar transición'
+								: 'Desactivar transición y su rama'}
 						aria-label={isDisabled ? 'Activar transición' : 'Desactivar transición'}
-						class="nodrag nopan inline-flex size-5 items-center justify-center rounded-md border transition-colors cursor-pointer {isDisabled
-							? 'border-muted-foreground/40 bg-background text-muted-foreground hover:border-emerald-500 hover:text-emerald-600'
-							: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive dark:text-emerald-400'}"
+						aria-pressed={!isDisabled}
+						class="nodrag nopan relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors {!canToggle
+							? 'border-border bg-muted/60 opacity-45 cursor-not-allowed'
+							: !isDisabled
+								? 'border-emerald-600/40 bg-emerald-500 cursor-pointer'
+								: 'border-muted-foreground/30 bg-muted-foreground/25 hover:bg-muted-foreground/35 cursor-pointer'}"
 					>
-						<Power class="size-2.5" />
+						<span
+							class="pointer-events-none inline-block size-3 rounded-full bg-white shadow-xs transition-transform {!isDisabled
+								? 'translate-x-3.5'
+								: 'translate-x-0.5'}"
+						></span>
 					</button>
 				{/if}
 			</div>
 		</div>
 
-		<p class="line-clamp-2 text-[11px] font-medium leading-snug {isDisabled ? 'text-muted-foreground line-through' : 'text-foreground'}">
+		<p class="line-clamp-2 text-[11px] font-medium leading-snug {isDisabled ? 'text-muted-foreground' : 'text-foreground'}">
 			{labelText}
 		</p>
 

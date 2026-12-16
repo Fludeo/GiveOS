@@ -29,15 +29,15 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 					? s.fallbackMessage.trim()
 					: undefined;
 			const enabled = s.enabled !== false;
-			const isEnd = s.isEnd === true;
-			const endResetMode: AgentFlowEndResetMode | undefined = isEnd
-				? s.endResetMode === 'timeout'
+			const endResetMode: AgentFlowEndResetMode | undefined =
+				s.endResetMode === 'timeout'
 					? 'timeout'
-					: 'manual'
-				: undefined;
+					: s.endResetMode === 'manual'
+						? 'manual'
+						: undefined;
 			const rawResetMinutes = Number(s.endResetMinutes);
 			const endResetMinutes =
-				isEnd && endResetMode === 'timeout'
+				endResetMode === 'timeout'
 					? Number.isFinite(rawResetMinutes) && rawResetMinutes > 0
 						? Math.round(rawResetMinutes)
 						: 60
@@ -113,9 +113,8 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 				...(staticMessage ? { staticMessage } : {}),
 				...(fallbackMessage ? { fallbackMessage } : {}),
 				enabled,
-				...(isEnd
+				...(endResetMode
 					? {
-							isEnd: true,
 							endResetMode,
 							...(endResetMinutes !== undefined ? { endResetMinutes } : {})
 						}
@@ -341,7 +340,7 @@ export function validateFlowGraph(
 				pushIssue({
 					severity: 'error',
 					code: 'empty_static_message',
-					message: `${label}: el estado estático (sin IA) requiere staticMessage.`,
+					message: `${label}: el estado estático requiere un mensaje fijo.`,
 					stateId: s.id
 				});
 			}
@@ -354,7 +353,7 @@ export function validateFlowGraph(
 			});
 		}
 
-		if (s.isEnd && s.endResetMode === 'timeout') {
+		if (s.endResetMode === 'timeout') {
 			const mins = Number(s.endResetMinutes);
 			if (!Number.isFinite(mins) || mins < 1) {
 				pushIssue({
@@ -404,15 +403,6 @@ export function validateFlowGraph(
 		}
 
 		const activeTransitions = s.transitions.filter((t) => isTransitionEnabled(t));
-
-		if (s.isEnd && activeTransitions.length > 0) {
-			pushIssue({
-				severity: 'warning',
-				code: 'end_state_with_outgoing',
-				message: `${label}: está marcado como Fin (cierre) pero tiene ${activeTransitions.length} ${activeTransitions.length === 1 ? 'salida activa' : 'salidas activas'}.`,
-				stateId: s.id
-			});
-		}
 
 		for (const t of activeTransitions) {
 			if (!t.when.trim()) {
@@ -518,85 +508,8 @@ export function validateFlowGraph(
 		}
 	}
 
-	// 2. Comprobación de cierre correcto (Fin / End o salto a otro flujo) y callejones sin salida / ciclos sin salida.
-	const closingSeedIds = new Set<string>();
-	const reverseAdj = new Map<string, string[]>();
-	let endStatesCount = 0;
-
-	for (const s of enabledStates) {
-		const activeOut = s.transitions.filter((t) => {
-			if (!isTransitionEnabled(t)) return false;
-			if (t.targetType === 'state') {
-				const target = byId.get(t.targetId);
-				return Boolean(target && target.enabled);
-			}
-			return ctx.otherFlowIds.has(t.targetId);
-		});
-
-		if (s.isEnd) {
-			endStatesCount++;
-			closingSeedIds.add(s.id);
-		}
-		if (activeOut.some((t) => t.targetType === 'flow')) {
-			closingSeedIds.add(s.id);
-		}
-		if (activeOut.length === 0 && !s.isEnd) {
-			pushIssue({
-				severity: 'warning',
-				code: 'dead_end_state',
-				message: `El estado "${s.name || s.id}" no tiene salidas activas y no está marcado como Fin (cierre).`,
-				stateId: s.id
-			});
-		}
-
-		for (const t of activeOut) {
-			if (t.targetType === 'state') {
-				const list = reverseAdj.get(t.targetId) ?? [];
-				list.push(s.id);
-				reverseAdj.set(t.targetId, list);
-			}
-		}
-	}
-
-	// BFS inverso desde todos los estados que cierran (isEnd o salto a otro flujo)
-	const canClose = new Set<string>(closingSeedIds);
-	const revQueue = Array.from(closingSeedIds);
-	while (revQueue.length > 0) {
-		const cur = revQueue.shift()!;
-		for (const prev of reverseAdj.get(cur) ?? []) {
-			if (!canClose.has(prev)) {
-				canClose.add(prev);
-				revQueue.push(prev);
-			}
-		}
-	}
-
-	if (closingSeedIds.size === 0) {
-		pushIssue({
-			severity: 'warning',
-			code: 'no_end_or_exit',
-			message:
-				'El flujo no tiene ningún estado marcado como Fin (cierre) ni salida a otro flujo; la conversación nunca cierra formalmente.'
-		});
-	} else {
-		for (const s of enabledStates) {
-			if (visited.has(s.id) && !canClose.has(s.id)) {
-				pushIssue({
-					severity: 'warning',
-					code: 'cannot_reach_end',
-					message: `Desde "${s.name || s.id}" no existe ningún camino hacia un estado de Fin (cierre) ni hacia otro flujo.`,
-					stateId: s.id
-				});
-			}
-		}
-	}
-
-	return buildResult(
-		Array.from(visited),
-		Array.from(canClose),
-		endStatesCount,
-		externalExitsCount
-	);
+	// 2. Conteo de estados alcanzables (sin exigir un nodo "Fin" único; cada estado define su propio reinicio por inactividad).
+	return buildResult(Array.from(visited), Array.from(visited), 0, externalExitsCount);
 }
 
 /**

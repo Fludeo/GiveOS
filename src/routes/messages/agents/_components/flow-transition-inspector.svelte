@@ -12,6 +12,8 @@
 	interface Props {
 		selectedWire: SelectedWire | null;
 		selectedBlock: TransitionBlock | null;
+		canToggleBlockEnabled?: boolean;
+		toggleBlockDisabledReason?: string;
 		wireBlock: TransitionBlock | null;
 		states: AgentFlowState[];
 		otherFlows: Array<{ id: string; name: string }>;
@@ -28,6 +30,8 @@
 	let {
 		selectedWire,
 		selectedBlock,
+		canToggleBlockEnabled = true,
+		toggleBlockDisabledReason,
 		wireBlock,
 		states,
 		otherFlows,
@@ -170,15 +174,27 @@
 			</div>
 			<button
 				type="button"
-				onclick={() => onToggleBlockEnabled(block.id)}
-				class="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors cursor-pointer {block.enabled
-					? 'border-emerald-500/50 bg-emerald-600 text-white hover:opacity-90'
-					: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+				disabled={!canToggleBlockEnabled}
+				onclick={() => {
+					if (canToggleBlockEnabled) onToggleBlockEnabled(block.id);
+				}}
+				title={!canToggleBlockEnabled ? toggleBlockDisabledReason : undefined}
+				class="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors {!canToggleBlockEnabled
+					? 'border-border bg-muted text-muted-foreground opacity-50 cursor-not-allowed'
+					: block.enabled
+						? 'border-emerald-500/50 bg-emerald-600 text-white hover:opacity-90 cursor-pointer'
+						: 'border-border bg-background text-muted-foreground hover:text-foreground cursor-pointer'}"
 			>
 				<Power class="size-3" />
 				<span>{block.enabled ? 'Activa' : 'Inactiva'}</span>
 			</button>
 		</div>
+
+		{#if !canToggleBlockEnabled && toggleBlockDisabledReason}
+			<p class="text-[11px] text-muted-foreground px-1">
+				{toggleBlockDisabledReason}
+			</p>
+		{/if}
 
 		<div class="space-y-1.5">
 			<Label class="text-xs font-semibold">Tipo de transición</Label>
@@ -196,7 +212,7 @@
 						? 'bg-primary text-primary-foreground'
 						: 'text-muted-foreground hover:text-foreground'}"
 				>
-					IA (lenguaje natural)
+					IA
 				</button>
 				<button
 					type="button"
@@ -211,7 +227,7 @@
 						? 'bg-emerald-600 text-white'
 						: 'text-muted-foreground hover:text-foreground'}"
 				>
-					Determinista (regla)
+					Determinista
 				</button>
 			</div>
 		</div>

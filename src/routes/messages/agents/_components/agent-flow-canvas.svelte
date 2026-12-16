@@ -20,6 +20,13 @@
 		validateFlowGraph,
 		type FlowGraphIssue
 	} from '#lib/features/ai/domain/agent-flow-validation';
+	import {
+		canToggleBlockActivation,
+		canToggleStateActivation,
+		cascadeDisableUnreachable,
+		toggleBlockWithCascade,
+		toggleStateWithCascade
+	} from '#lib/features/ai/domain/agent-flow-activation';
 	import { Button } from '#lib/components/ui/button';
 	import Plus from '@lucide/svelte/icons/plus';
 	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
@@ -141,23 +148,27 @@
 		return map;
 	});
 
+	function applyActivationResult(nextStates: AgentFlowState[], nextBlocks: TransitionBlock[]) {
+		for (let i = 0; i < states.length; i++) {
+			const updated = nextStates.find((s) => s.id === states[i].id);
+			if (updated && states[i].enabled !== updated.enabled) {
+				states[i].enabled = updated.enabled;
+			}
+		}
+		transitionBlocks = nextBlocks;
+		syncBlocksToStates(nextBlocks);
+	}
+
 	function toggleStateEnabled(stateId: string) {
-		const idx = states.findIndex((s) => s.id === stateId);
-		if (idx < 0) return;
-		states[idx].enabled = !states[idx].enabled;
+		const res = toggleStateWithCascade(stateId, states, transitionBlocks, initialStateId);
+		if (!res.changed) return;
+		applyActivationResult(res.states, res.blocks);
 	}
 
 	function toggleBlockEnabled(blockId: string) {
-		updateBlockField(blockId, (b) => ({ ...b, enabled: !b.enabled }));
-	}
-
-	function disableIncomingBlocksForState(stateId: string) {
-		transitionBlocks = transitionBlocks.map((b) =>
-			b.enabled && b.targetType === 'state' && b.targetId === stateId
-				? { ...b, enabled: false }
-				: b
-		);
-		syncBlocksToStates(transitionBlocks);
+		const res = toggleBlockWithCascade(blockId, states, transitionBlocks, initialStateId);
+		if (!res.changed) return;
+		applyActivationResult(res.states, res.blocks);
 	}
 
 	function focusIssue(issue: FlowGraphIssue) {
@@ -520,6 +531,12 @@
 			const outHandleIds = outgoingHandlesByState.get(st.id) ?? [];
 			const stIssue = stateIssueMap.get(st.id);
 			const stateIdRef = st.id;
+			const stateToggleCheck = canToggleStateActivation(
+				st.id,
+				states,
+				transitionBlocks,
+				initialStateId
+			);
 			nextNodes.push({
 				id: st.id,
 				type: 'stateNode',
@@ -531,17 +548,17 @@
 					objective: st.objective,
 					staticMessage: st.staticMessage,
 					enabled: st.enabled,
+					canToggleEnabled: stateToggleCheck.allowed,
+					toggleDisabledReason: stateToggleCheck.reason,
 					isInitial: initialStateId === st.id,
-					isEnd: st.isEnd === true,
 					endResetMode: st.endResetMode,
 					endResetMinutes: st.endResetMinutes,
-					issueSeverity: stIssue?.severity ?? null,
-					issueCount: stIssue?.count ?? 0,
+					issueSeverity: st.enabled ? (stIssue?.severity ?? null) : null,
+					issueCount: st.enabled ? (stIssue?.count ?? 0) : 0,
 					onToggleEnabled: () => toggleStateEnabled(stateIdRef),
 					catalogMode: st.catalogMode,
 					allowedProductCount: st.allowedProductIds.length,
 					allowedTools: st.allowedTools,
-					transitionsCount: outHandleIds.length,
 					outgoingHandleIds: outHandleIds,
 					direction: layoutDirection
 				}
@@ -594,7 +611,13 @@
 				isExternal;
 			const blockIdRef = block.id;
 			const blockDisabled = !block.enabled;
-			const blockIssue = blockIssueMap.get(block.id) ?? null;
+			const blockIssue = block.enabled ? (blockIssueMap.get(block.id) ?? null) : null;
+			const blockToggleCheck = canToggleBlockActivation(
+				block.id,
+				states,
+				transitionBlocks,
+				initialStateId
+			);
 
 			nextNodes.push({
 				id: trNodeId,
@@ -604,6 +627,8 @@
 				data: {
 					when: block.when,
 					enabled: block.enabled,
+					canToggleEnabled: blockToggleCheck.allowed,
+					toggleDisabledReason: blockToggleCheck.reason,
 					mode: block.mode,
 					patterns: block.patterns,
 					isExternal,
@@ -748,26 +773,36 @@
 	function disconnectSelectedWire() {
 		if (!selectedWire) return;
 		const { kind, blockId, sourceStateId } = selectedWire;
+		let updatedBlocks = transitionBlocks;
 		if (kind === 'in' && sourceStateId) {
-			updateBlockField(blockId, (b) => ({
-				...b,
-				sourceStateIds: b.sourceStateIds.filter((sid) => sid !== sourceStateId)
-			}));
+			updatedBlocks = transitionBlocks.map((b) =>
+				b.id === blockId
+					? { ...b, sourceStateIds: b.sourceStateIds.filter((sid) => sid !== sourceStateId) }
+					: b
+			);
 		} else if (kind === 'out') {
-			updateBlockField(blockId, (b) => ({
-				...b,
-				targetType: null,
-				targetId: ''
-			}));
+			updatedBlocks = transitionBlocks.map((b) =>
+				b.id === blockId ? { ...b, targetType: null, targetId: '' } : b
+			);
 		}
+		const cascaded = cascadeDisableUnreachable(states, updatedBlocks, initialStateId);
+		applyActivationResult(cascaded.states, cascaded.blocks);
 		selectedWire = null;
 	}
 
 	function handleCreateStateClick() {
 		const newId = onAddState();
-		selectedBlockId = null;
-		selectedStateId =
+		const createdId =
 			typeof newId === 'string' && newId ? newId : (states[states.length - 1]?.id ?? null);
+		// Un estado recién creado sin conectar nace desactivado (gris, sin error rojo) hasta conectarlo
+		if (createdId && createdId !== initialStateId) {
+			const idx = states.findIndex((s) => s.id === createdId);
+			if (idx >= 0) {
+				states[idx].enabled = false;
+			}
+		}
+		selectedBlockId = null;
+		selectedStateId = createdId;
 	}
 
 	function handleCreateUnconnectedTransition(preferredSourceId?: string) {
@@ -783,7 +818,8 @@
 		const newBlock: TransitionBlock = {
 			id,
 			when: '',
-			enabled: true,
+			// Una transición sin origen/destino nace desactivada hasta completarse
+			enabled: false,
 			sourceStateIds: preferredSourceId ? [preferredSourceId] : [],
 			targetType: null,
 			targetId: '',
@@ -799,8 +835,9 @@
 	}
 
 	function deleteTransitionBlock(blockId: string) {
-		transitionBlocks = transitionBlocks.filter((b) => b.id !== blockId);
-		syncBlocksToStates(transitionBlocks);
+		const remaining = transitionBlocks.filter((b) => b.id !== blockId);
+		const cascaded = cascadeDisableUnreachable(states, remaining, initialStateId);
+		applyActivationResult(cascaded.states, cascaded.blocks);
 		if (selectedBlockId === blockId) {
 			selectedBlockId = null;
 		}
@@ -916,12 +953,25 @@
 		// Caso 1: Estado -> Bloque de Transición (soporta compartir 1 transición entre varios estados)
 		if (!sourceIsTr && targetIsTr) {
 			const blockId = connection.target.slice(TR_PREFIX.length);
-			updateBlockField(blockId, (b) => ({
-				...b,
-				sourceStateIds: b.sourceStateIds.includes(connection.source!)
-					? b.sourceStateIds
-					: [...b.sourceStateIds, connection.source!]
-			}));
+			const srcEnabled = states.find((s) => s.id === connection.source)?.enabled === true;
+			const updated = transitionBlocks.map((b) =>
+				b.id === blockId
+					? {
+							...b,
+							sourceStateIds: b.sourceStateIds.includes(connection.source!)
+								? b.sourceStateIds
+								: [...b.sourceStateIds, connection.source!]
+						}
+					: b
+			);
+			const blockAfter = updated.find((b) => b.id === blockId);
+			if (srcEnabled && blockAfter && !blockAfter.enabled && blockAfter.targetType && blockAfter.targetId) {
+				const res = toggleBlockWithCascade(blockId, states, updated, initialStateId);
+				applyActivationResult(res.states, res.blocks);
+			} else {
+				transitionBlocks = updated;
+				syncBlocksToStates(updated);
+			}
 			selectedStateId = null;
 			selectedBlockId = blockId;
 			return;
@@ -932,7 +982,26 @@
 			const blockId = connection.source.slice(TR_PREFIX.length);
 			const targetType: 'state' | 'flow' = targetIsExt ? 'flow' : 'state';
 			const targetId = targetIsExt ? connection.target.slice(EXT_PREFIX.length) : connection.target;
-			updateBlockField(blockId, (b) => ({ ...b, targetType, targetId }));
+			const updated = transitionBlocks.map((b) =>
+				b.id === blockId ? { ...b, targetType, targetId } : b
+			);
+			const blockAfter = updated.find((b) => b.id === blockId);
+			const hasActiveSrc =
+				blockAfter?.sourceStateIds.some((sid) => states.find((s) => s.id === sid)?.enabled) ?? false;
+			if (hasActiveSrc && blockAfter && !blockAfter.enabled) {
+				const res = toggleBlockWithCascade(blockId, states, updated, initialStateId);
+				applyActivationResult(res.states, res.blocks);
+			} else if (hasActiveSrc && blockAfter?.enabled && targetType === 'state') {
+				const targetIdx = states.findIndex((s) => s.id === targetId);
+				if (targetIdx >= 0 && !states[targetIdx].enabled) {
+					states[targetIdx].enabled = true;
+				}
+				transitionBlocks = updated;
+				syncBlocksToStates(updated);
+			} else {
+				transitionBlocks = updated;
+				syncBlocksToStates(updated);
+			}
 			selectedStateId = null;
 			selectedBlockId = blockId;
 			return;
@@ -942,6 +1011,7 @@
 		if (!sourceIsTr && !targetIsTr) {
 			const targetType: 'state' | 'flow' = targetIsExt ? 'flow' : 'state';
 			const targetId = targetIsExt ? connection.target.slice(EXT_PREFIX.length) : connection.target;
+			const srcEnabled = states.find((s) => s.id === connection.source)?.enabled === true;
 
 			const statePosMap = new Map<string, { x: number; y: number }>();
 			for (const st of states) {
@@ -959,14 +1029,21 @@
 			const newBlock: TransitionBlock = {
 				id: newId,
 				when: 'Cuando se cumpla el objetivo de este paso.',
-				enabled: true,
+				enabled: srcEnabled,
 				sourceStateIds: [connection.source],
 				targetType,
 				targetId,
 				position: pos
 			};
-			transitionBlocks = [...transitionBlocks, newBlock];
-			syncBlocksToStates(transitionBlocks);
+			const nextBlocks = [...transitionBlocks, newBlock];
+			if (srcEnabled && targetType === 'state') {
+				const targetIdx = states.findIndex((s) => s.id === targetId);
+				if (targetIdx >= 0 && !states[targetIdx].enabled) {
+					states[targetIdx].enabled = true;
+				}
+			}
+			transitionBlocks = nextBlocks;
+			syncBlocksToStates(nextBlocks);
 			selectedStateId = null;
 			selectedBlockId = newId;
 		}
@@ -1138,9 +1215,14 @@
 					{@const wireBlock = selectedWire
 						? (transitionBlocks.find((b) => b.id === selectedWire!.blockId) ?? null)
 						: null}
+					{@const blockToggleCheck = selectedBlock
+						? canToggleBlockActivation(selectedBlock.id, states, transitionBlocks, initialStateId)
+						: { allowed: true, reason: undefined }}
 					<FlowTransitionInspector
 						{selectedWire}
 						{selectedBlock}
+						canToggleBlockEnabled={blockToggleCheck.allowed}
+						toggleBlockDisabledReason={blockToggleCheck.reason}
 						{wireBlock}
 						{states}
 						{otherFlows}
@@ -1160,23 +1242,26 @@
 					{@const outgoingBlocks = transitionBlocks.filter((b) =>
 						b.sourceStateIds.includes(selectedState.id)
 					)}
-					{@const activeIncomingToThis = transitionBlocks.filter(
-						(b) => b.enabled && b.targetType === 'state' && b.targetId === selectedState.id
+					{@const stateToggleCheck = canToggleStateActivation(
+						selectedState.id,
+						states,
+						transitionBlocks,
+						initialStateId
 					)}
 					<FlowStateInspector
 						state={selectedState}
 						stateIdx={selectedStateIndex}
 						{states}
 						{initialStateId}
+						canToggleEnabled={stateToggleCheck.allowed}
+						toggleDisabledReason={stateToggleCheck.reason}
 						{outgoingBlocks}
-						{activeIncomingToThis}
 						{otherFlows}
 						{salesProducts}
 						onSetInitialState={(id) => (initialStateId = id)}
 						onRemoveState={handleRemoveStateAndCleanup}
 						onClose={closeInspector}
 						onToggleEnabled={toggleStateEnabled}
-						onDisableIncomingBlocks={disableIncomingBlocksForState}
 						onToggleTool={toggleStateTool}
 						onToggleProduct={toggleStateProduct}
 						onCreateTransition={handleCreateUnconnectedTransition}

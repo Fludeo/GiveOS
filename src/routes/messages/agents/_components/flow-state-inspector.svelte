@@ -11,10 +11,10 @@
 	import { Badge } from '#lib/components/ui/badge';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import Clock from '@lucide/svelte/icons/clock';
-	import Flag from '@lucide/svelte/icons/flag';
 	import Hand from '@lucide/svelte/icons/hand';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Power from '@lucide/svelte/icons/power';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Star from '@lucide/svelte/icons/star';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import X from '@lucide/svelte/icons/x';
@@ -25,15 +25,15 @@
 		stateIdx: number;
 		states: AgentFlowState[];
 		initialStateId: string;
+		canToggleEnabled?: boolean;
+		toggleDisabledReason?: string;
 		outgoingBlocks: TransitionBlock[];
-		activeIncomingToThis: TransitionBlock[];
 		otherFlows: Array<{ id: string; name: string }>;
 		salesProducts: Array<{ id: string; name: string; isActive?: boolean }>;
 		onSetInitialState: (stateId: string) => void;
 		onRemoveState: (stateId: string) => void;
 		onClose: () => void;
 		onToggleEnabled: (stateId: string) => void;
-		onDisableIncomingBlocks: (stateId: string) => void;
 		onToggleTool: (stateIdx: number, toolId: AgentFlowToolId) => void;
 		onToggleProduct: (stateIdx: number, productId: string) => void;
 		onCreateTransition: (stateId: string) => void;
@@ -45,15 +45,15 @@
 		stateIdx,
 		states,
 		initialStateId,
+		canToggleEnabled = true,
+		toggleDisabledReason,
 		outgoingBlocks,
-		activeIncomingToThis,
 		otherFlows,
 		salesProducts,
 		onSetInitialState,
 		onRemoveState,
 		onClose,
 		onToggleEnabled,
-		onDisableIncomingBlocks,
 		onToggleTool,
 		onToggleProduct,
 		onCreateTransition,
@@ -145,31 +145,26 @@
 		</div>
 		<button
 			type="button"
-			onclick={() => onToggleEnabled(flowState.id)}
-			class="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors cursor-pointer {flowState.enabled
-				? 'border-emerald-500/50 bg-emerald-600 text-white hover:opacity-90'
-				: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+			disabled={!canToggleEnabled}
+			onclick={() => {
+				if (canToggleEnabled) onToggleEnabled(flowState.id);
+			}}
+			title={!canToggleEnabled ? toggleDisabledReason : undefined}
+			class="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors {!canToggleEnabled
+				? 'border-border bg-muted text-muted-foreground opacity-50 cursor-not-allowed'
+				: flowState.enabled
+					? 'border-emerald-500/50 bg-emerald-600 text-white hover:opacity-90 cursor-pointer'
+					: 'border-border bg-background text-muted-foreground hover:text-foreground cursor-pointer'}"
 		>
 			<Power class="size-3" />
 			<span>{flowState.enabled ? 'Activo' : 'Inactivo'}</span>
 		</button>
 	</div>
 
-	{#if !flowState.enabled && activeIncomingToThis.length > 0}
-		<div class="flex items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-2.5 text-[11px]">
-			<span class="text-destructive leading-snug">
-				Hay {activeIncomingToThis.length} {activeIncomingToThis.length === 1 ? 'transición activa apuntando' : 'transiciones activas apuntando'} aquí.
-			</span>
-			<Button
-				type="button"
-				size="sm"
-				variant="outline"
-				class="h-7 shrink-0 px-2 text-[10px] border-destructive/40 text-destructive hover:bg-destructive/10 cursor-pointer"
-				onclick={() => onDisableIncomingBlocks(flowState.id)}
-			>
-				Desactivarlas
-			</Button>
-		</div>
+	{#if !canToggleEnabled && toggleDisabledReason}
+		<p class="text-[11px] text-muted-foreground px-1">
+			{toggleDisabledReason}
+		</p>
 	{/if}
 
 	<div class="space-y-1">
@@ -177,121 +172,91 @@
 		<Input bind:value={flowState.name} class="h-8 text-xs font-semibold" />
 	</div>
 
-	<!-- Cierre del flujo (End) y política de reinicio -->
-	<div class="space-y-2.5 rounded-xl border p-3 {flowState.isEnd
-		? 'border-rose-500/40 bg-rose-500/5'
-		: 'border-border bg-muted/15'}">
-		<div class="flex items-center justify-between gap-2">
-			<div class="flex items-center gap-1.5">
-				<Flag class="size-3.5 {flowState.isEnd ? 'text-rose-600 dark:text-rose-400' : 'text-muted-foreground'}" />
-				<span class="font-semibold text-foreground">Estado de cierre (Fin)</span>
-			</div>
+	<!-- Reinicio al principio por inactividad -->
+	<div class="space-y-2.5 rounded-xl border border-border bg-muted/15 p-3">
+		<div class="flex items-center gap-1.5">
+			<RefreshCw class="size-3.5 text-primary" />
+			<span class="font-semibold text-foreground">Reinicio al principio</span>
+		</div>
+
+		<div class="inline-flex w-full rounded-lg border border-border bg-background p-0.5 gap-0.5">
 			<button
 				type="button"
 				onclick={() => {
-					if (flowState.isEnd) {
-						flowState.isEnd = false;
-						flowState.endResetMode = undefined;
-						flowState.endResetMinutes = undefined;
-					} else {
-						flowState.isEnd = true;
-						flowState.endResetMode = flowState.endResetMode ?? 'manual';
-						if (flowState.endResetMode === 'timeout' && !flowState.endResetMinutes) {
-							flowState.endResetMinutes = 60;
-						}
+					flowState.endResetMode = 'timeout';
+					if (!flowState.endResetMinutes || flowState.endResetMinutes < 1) {
+						flowState.endResetMinutes = 60;
 					}
 				}}
-				class="inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-semibold transition-colors cursor-pointer {flowState.isEnd
-					? 'border-rose-500 bg-rose-600 text-white'
-					: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+				class="flex-1 inline-flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {flowState.endResetMode !== 'manual'
+					? 'bg-primary text-primary-foreground'
+					: 'text-muted-foreground hover:text-foreground'}"
 			>
-				<span>{flowState.isEnd ? 'Es Fin' : 'Marcar Fin'}</span>
+				<Clock class="size-3" />
+				<span>Por inactividad</span>
+			</button>
+			<button
+				type="button"
+				onclick={() => {
+					flowState.endResetMode = 'manual';
+					flowState.endResetMinutes = undefined;
+				}}
+				class="flex-1 inline-flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {flowState.endResetMode === 'manual'
+					? 'bg-primary text-primary-foreground'
+					: 'text-muted-foreground hover:text-foreground'}"
+			>
+				<Hand class="size-3" />
+				<span>Manual</span>
 			</button>
 		</div>
 
-		{#if flowState.isEnd}
-			<div class="space-y-2 pt-1 border-t border-rose-500/20">
-				<Label class="text-[11px] font-semibold">¿Cómo se reinicia la conversación?</Label>
-				<div class="inline-flex w-full rounded-lg border border-border bg-background p-0.5 gap-0.5">
-					<button
-						type="button"
-						onclick={() => {
-							flowState.endResetMode = 'manual';
-							flowState.endResetMinutes = undefined;
-						}}
-						class="flex-1 inline-flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {(flowState.endResetMode ?? 'manual') === 'manual'
-							? 'bg-rose-600 text-white'
-							: 'text-muted-foreground hover:text-foreground'}"
-					>
-						<Hand class="size-3" />
-						<span>Manual</span>
-					</button>
-					<button
-						type="button"
-						onclick={() => {
+		{#if flowState.endResetMode !== 'manual'}
+			<div class="space-y-1.5">
+				<Label for="inspector-end-reset-mins" class="text-[11px] text-muted-foreground">
+					Minutos de inactividad para reiniciar al inicio:
+				</Label>
+				<div class="flex items-center gap-2">
+					<Input
+						id="inspector-end-reset-mins"
+						type="number"
+						min="1"
+						step="1"
+						value={String(flowState.endResetMode === 'timeout' ? (flowState.endResetMinutes ?? 60) : 1440)}
+						oninput={(e) => {
+							const v = Number(e.currentTarget.value);
 							flowState.endResetMode = 'timeout';
-							if (!flowState.endResetMinutes || flowState.endResetMinutes < 1) {
-								flowState.endResetMinutes = 60;
-							}
+							flowState.endResetMinutes = Number.isFinite(v) && v >= 1 ? Math.round(v) : 0;
 						}}
-						class="flex-1 inline-flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {flowState.endResetMode === 'timeout'
-							? 'bg-rose-600 text-white'
-							: 'text-muted-foreground hover:text-foreground'}"
-					>
-						<Clock class="size-3" />
-						<span>Por inactividad</span>
-					</button>
+						class="h-8 w-24 text-xs font-mono"
+					/>
+					<span class="text-[11px] text-muted-foreground">min</span>
 				</div>
-
-				{#if flowState.endResetMode === 'timeout'}
-					<div class="space-y-1.5">
-						<Label for="inspector-end-reset-mins" class="text-[11px] text-muted-foreground">
-							Reiniciar al pasar (minutos desde último mensaje):
-						</Label>
-						<div class="flex items-center gap-2">
-							<Input
-								id="inspector-end-reset-mins"
-								type="number"
-								min="1"
-								step="1"
-								value={String(flowState.endResetMinutes ?? 60)}
-								oninput={(e) => {
-									const v = Number(e.currentTarget.value);
-									flowState.endResetMinutes = Number.isFinite(v) && v >= 1 ? Math.round(v) : 0;
-								}}
-								class="h-8 w-24 text-xs font-mono"
-							/>
-							<span class="text-[11px] text-muted-foreground">min</span>
-						</div>
-						<div class="flex flex-wrap gap-1">
-							{#each [
-								{ label: '15m', mins: 15 },
-								{ label: '30m', mins: 30 },
-								{ label: '1h', mins: 60 },
-								{ label: '4h', mins: 240 },
-								{ label: '24h', mins: 1440 }
-							] as preset (preset.mins)}
-								<button
-									type="button"
-									onclick={() => (flowState.endResetMinutes = preset.mins)}
-									class="rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer {flowState.endResetMinutes === preset.mins
-										? 'border-rose-500 bg-rose-500/15 text-rose-700 dark:text-rose-300 font-semibold'
-										: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
-								>
-									{preset.label}
-								</button>
-							{/each}
-						</div>
-					</div>
-				{:else}
-					<p class="text-[10px] text-muted-foreground leading-snug">
-						La conversación quedará en este cierre hasta que la reinicies manualmente desde el chat.
-					</p>
-				{/if}
+				<div class="flex flex-wrap gap-1">
+					{#each [
+						{ label: '15m', mins: 15 },
+						{ label: '30m', mins: 30 },
+						{ label: '1h', mins: 60 },
+						{ label: '4h', mins: 240 },
+						{ label: '24h', mins: 1440 }
+					] as preset (preset.mins)}
+						<button
+							type="button"
+							onclick={() => {
+								flowState.endResetMode = 'timeout';
+								flowState.endResetMinutes = preset.mins;
+							}}
+							class="rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer {(flowState.endResetMode === 'timeout' ? flowState.endResetMinutes : 1440) === preset.mins
+								? 'border-primary bg-primary/15 text-primary font-semibold'
+								: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+						>
+							{preset.label}
+						</button>
+					{/each}
+				</div>
 			</div>
 		{:else}
 			<p class="text-[10px] text-muted-foreground leading-snug">
-				Márcalo como Fin para validar que el flujo cierra correctamente y definir cuándo reiniciar.
+				Permanece en este estado hasta que reinicies la conversación manualmente desde el chat.
 			</p>
 		{/if}
 	</div>
@@ -306,7 +271,7 @@
 					? 'bg-primary text-primary-foreground'
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
-				IA (generativo)
+				IA
 			</button>
 			<button
 				type="button"
@@ -315,7 +280,7 @@
 					? 'bg-emerald-600 text-white'
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
-				Estático (0 tokens)
+				Estático
 			</button>
 		</div>
 	</div>

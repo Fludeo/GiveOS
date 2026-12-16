@@ -87,9 +87,6 @@
 						{summary.disabledStatesCount} deshabilitados
 					</span>
 				{/if}
-				<span class="rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 font-medium text-rose-700 dark:text-rose-300">
-					{summary.endStatesCount} Fin (cierre)
-				</span>
 				{#if summary.externalExitsCount > 0}
 					<span class="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-medium text-amber-700 dark:text-amber-300">
 						{summary.externalExitsCount} salto(s) a flujo
@@ -99,7 +96,7 @@
 
 			{#if issues.length === 0}
 				<p class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-[11px] text-emerald-700 dark:text-emerald-300 leading-relaxed">
-					Todos los estados activos son alcanzables desde el inicio y tienen camino hacia un cierre válido. Los estados o transiciones deshabilitados quedan excluidos del prompt.
+					Todos los estados activos son alcanzables desde el inicio. Los estados y ramas deshabilitados quedan excluidos del prompt.
 				</p>
 			{:else}
 				<div class="max-h-64 overflow-y-auto space-y-1.5 pr-0.5">

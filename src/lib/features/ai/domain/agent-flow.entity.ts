@@ -234,15 +234,13 @@ export function resolveActiveStateForTurn(
 
 		if (matchedFlow && matchedState) {
 			let isExpired = false;
-			if (matchedState.isEnd) {
-				if ((matchedState.endResetMode ?? 'manual') === 'timeout') {
-					const resetMinutes = Math.max(1, Number(matchedState.endResetMinutes) || 60);
-					const resetMs = resetMinutes * 60_000;
-					isExpired = !Number.isFinite(updatedMs) || nowMs - updatedMs >= resetMs;
-				} else {
-					// Reinicio manual: permanece en el estado de cierre hasta que se reinicie manualmente.
-					isExpired = false;
-				}
+			if (matchedState.endResetMode === 'timeout') {
+				const resetMinutes = Math.max(1, Number(matchedState.endResetMinutes) || 60);
+				const resetMs = resetMinutes * 60_000;
+				isExpired = !Number.isFinite(updatedMs) || nowMs - updatedMs >= resetMs;
+			} else if (matchedState.endResetMode === 'manual') {
+				// Reinicio manual: permanece en este estado hasta que se reinicie manualmente.
+				isExpired = false;
 			} else {
 				isExpired = !Number.isFinite(updatedMs) || nowMs - updatedMs > ttlMs;
 			}
