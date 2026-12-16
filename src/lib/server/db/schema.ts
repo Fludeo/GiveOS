@@ -633,3 +633,14 @@ export const aiUsageLedger = pgTable(
 		index('ai_usage_ledger_business_created_idx').on(table.businessId, table.createdAt)
 	]
 );
+
+export const aiPromptCaches = pgTable('ai_prompt_caches', {
+	cacheKey: text('cache_key').primaryKey(),
+	provider: text('provider').notNull().default('gemini'),
+	model: text('model').notNull(),
+	resourceName: text('resource_name').notNull(),
+	expiresAt: timestamp('expires_at', { mode: 'date' }).notNull(),
+	updatedAt: timestamp('updated_at', { mode: 'date' })
+		.notNull()
+		.$defaultFn(() => new Date())
+});

@@ -825,12 +825,21 @@ export class McpRegistryService {
 		}
 	];
 
+	private static readonly INTERNAL_REDUNDANT_TOOLS = new Set([
+		'get_tenant_info',
+		'get_entity_schemas',
+		'get_draft_status'
+	]);
+
 	getToolDefinitions(): McpToolDefinition<any>[] {
 		return this.tools;
 	}
 
-	getAiTools(): AiTool[] {
-		return this.tools.map((t) => toAiTool(t));
+	getAiTools(options?: { excludeInternalRedundant?: boolean }): AiTool[] {
+		const list = options?.excludeInternalRedundant
+			? this.tools.filter((t) => !McpRegistryService.INTERNAL_REDUNDANT_TOOLS.has(t.name))
+			: this.tools;
+		return list.map((t) => toAiTool(t));
 	}
 
 	getMcpProtocolToolsList() {

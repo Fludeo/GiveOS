@@ -2,14 +2,32 @@ import { and, eq, gte, sql } from 'drizzle-orm';
 import { getDb } from '#lib/server/db';
 import { aiUsageLedger, type AiUsageSource } from '#lib/server/db/schema';
 
-/** 1 crédito = 1.000 tokens (redondeo hacia arriba cuando hay consumo). */
+/** 1 crédito = 1.000 tokens efectivos (redondeo hacia arriba cuando hay consumo). */
 export const TOKENS_PER_CREDIT = 1000;
+/** Peso de tokens cacheados (en Gemini cuestan ~90% menos que los tokens nuevos). */
+export const CACHED_TOKEN_WEIGHT = 0.1;
 /** Cupo mensual por defecto para el plan básico (500 créditos = 500.000 tokens/mes). */
 export const DEFAULT_MONTHLY_CREDITS_LIMIT = 500;
 
 export function computeCreditsFromTokens(totalTokens: number): number {
 	if (!Number.isFinite(totalTokens) || totalTokens <= 0) return 0;
 	return Math.max(1, Math.ceil(totalTokens / TOKENS_PER_CREDIT));
+}
+
+export function computeEffectiveBillableTokens(params: {
+	inputTokens: number;
+	cachedTokens: number;
+	outputTokens: number;
+	totalTokens: number;
+}): number {
+	const input = Math.max(0, params.inputTokens || 0);
+	const cached = Math.min(input, Math.max(0, params.cachedTokens || 0));
+	const output = Math.max(0, params.outputTokens || 0);
+	if (input === 0 && output === 0) {
+		return Math.max(0, Math.round(params.totalTokens || 0));
+	}
+	const uncachedInput = Math.max(0, input - cached);
+	return Math.round(uncachedInput + cached * CACHED_TOKEN_WEIGHT + output);
 }
 
 export interface RecordAiUsageInput {
@@ -50,7 +68,13 @@ export async function recordAiUsage(input: RecordAiUsageInput): Promise<void> {
 	);
 	if (!input.businessId || totalTokens <= 0) return;
 
-	const creditsUsed = computeCreditsFromTokens(totalTokens);
+	const effectiveTokens = computeEffectiveBillableTokens({
+		inputTokens: input.inputTokens,
+		cachedTokens: input.cachedTokens,
+		outputTokens: input.outputTokens,
+		totalTokens
+	});
+	const creditsUsed = computeCreditsFromTokens(effectiveTokens);
 	try {
 		const db = getDb();
 		await db.insert(aiUsageLedger).values({

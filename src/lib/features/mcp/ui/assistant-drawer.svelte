@@ -6,6 +6,7 @@
 	import { Input } from '#lib/components/ui/input';
 	import { Badge } from '#lib/components/ui/badge';
 	import { toast } from '#lib/components/ui/toast';
+	import VoiceHoldButton from '#lib/components/ui/voice-hold-button.svelte';
 	import { renderSimpleMarkdown } from '#lib/utils/simple-markdown';
 	import type { DraftSummaryStatus } from '#lib/features/drafts/domain/draft.entity';
 	import { resolveAssistantSection } from '#lib/features/mcp/domain/assistant-sections';
@@ -24,6 +25,7 @@
 	import Bot from '@lucide/svelte/icons/bot';
 	import MessageSquareText from '@lucide/svelte/icons/message-square-text';
 	import Zap from '@lucide/svelte/icons/zap';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 
 	interface ChatMsg {
 		id: string;
@@ -42,14 +44,17 @@
 
 	let { businessId }: { businessId: string } = $props();
 
-	let open = $state(false);
-	let mobileTab = $state<'chat' | 'draft'>('chat');
+	let isHovered = $state(false);
+	let isFocused = $state(false);
+	let isPinned = $state(false);
 	let showHistory = $state(false);
+	let draftMinimized = $state(false);
 
 	let messages = $state<ChatMsg[]>([]);
 	let inputText = $state('');
 	let isSending = $state(false);
 	let chatContainer = $state<HTMLDivElement | null>(null);
+	let leaveTimer: ReturnType<typeof setTimeout> | null = null;
 
 	let sessions = $state<SessionSummary[]>([]);
 	let activeSessionId = $state<string | null>(null);
@@ -63,11 +68,45 @@
 
 	const currentRoute = $derived(page.url.pathname);
 	const currentSection = $derived(resolveAssistantSection(currentRoute));
+	const draftEntries = $derived(draftSummary?.draft?.payload?.entries ?? []);
 	const draftCount = $derived(draftSummary?.totalEntries ?? 0);
+	const hasDraft = $derived(draftCount > 0 && draftEntries.length > 0);
+
+	const isExpanded = $derived(
+		isHovered || isFocused || isPinned || showHistory || isSending || inputText.trim().length > 0
+	);
+
+	function handleDockEnter() {
+		if (leaveTimer) {
+			clearTimeout(leaveTimer);
+			leaveTimer = null;
+		}
+		isHovered = true;
+	}
+
+	function handleDockLeave() {
+		if (leaveTimer) clearTimeout(leaveTimer);
+		leaveTimer = setTimeout(() => {
+			isHovered = false;
+			leaveTimer = null;
+		}, 260);
+	}
+
+	function collapseDock() {
+		isPinned = false;
+		isHovered = false;
+		isFocused = false;
+		showHistory = false;
+	}
+
+	$effect(() => {
+		return () => {
+			if (leaveTimer) clearTimeout(leaveTimer);
+		};
+	});
 
 	$effect(() => {
 		if (!businessId) return;
-		// Al cambiar de negocio, limpiar estado local y recargar borrador.
 		messages = [];
 		activeSessionId = null;
 		sessions = [];
@@ -75,7 +114,7 @@
 	});
 
 	$effect(() => {
-		if (open) {
+		if (isExpanded) {
 			refreshDraft();
 			loadSessions();
 			window.dispatchEvent(new CustomEvent('giveos:ai-credits-updated'));
@@ -131,6 +170,7 @@
 			activeSessionId = data.session.id;
 			messages = Array.isArray(data.session.messages) ? data.session.messages : [];
 			showHistory = false;
+			isPinned = true;
 			await scrollToBottom();
 		} catch {
 			toast.error('No se pudo cargar la conversación');
@@ -166,6 +206,7 @@
 		const text = (customText ?? inputText).trim();
 		if (!text || isSending) return;
 
+		isPinned = true;
 		const historyForApi = messages.map((m) => ({ role: m.role, text: m.text }));
 		messages = [
 			...messages,
@@ -197,6 +238,9 @@
 			}
 			if (data.output?.draftSummary) {
 				draftSummary = data.output.draftSummary;
+				if ((data.output.draftSummary?.totalEntries ?? 0) > 0) {
+					draftMinimized = false;
+				}
 			}
 			messages = [
 				...messages,
@@ -252,134 +296,41 @@
 	}
 </script>
 
-<!-- Botón flotante -->
-<button
-	type="button"
-	onclick={() => (open = true)}
-	aria-label="Abrir asistente"
-	class="fixed bottom-20 right-4 z-40 flex items-center gap-2 rounded-full bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-lg transition hover:brightness-110 active:scale-95 lg:bottom-6 lg:right-6 cursor-pointer"
->
-	<Sparkles class="size-4" />
-	<span class="hidden sm:inline">Asistente</span>
-	{#if draftCount > 0}
-		<span
-			class="flex size-5 items-center justify-center rounded-full bg-background text-[11px] font-bold text-foreground"
-		>
-			{draftCount}
-		</span>
-	{/if}
-</button>
-
-{#if open}
-	<!-- Backdrop -->
+<!-- Capa flotante no bloqueante -->
+<div class="pointer-events-none fixed inset-0 z-40">
+	<!-- Asistente centrado al borde inferior -->
 	<div
-		class="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px]"
-		role="presentation"
-		onclick={() => (open = false)}
-	></div>
-
-	<!-- Drawer lateral derecho -->
-	<aside
-		class="fixed inset-y-0 right-0 z-50 flex w-full max-w-5xl flex-col border-l border-border bg-background shadow-2xl"
+		class="pointer-events-auto fixed bottom-0 left-1/2 z-40 flex w-full max-w-xl -translate-x-1/2 flex-col items-center px-3"
+		role="region"
 		aria-label="Asistente global"
+		onmouseenter={handleDockEnter}
+		onmouseleave={handleDockLeave}
 	>
-		<!-- Header superior con opciones -->
-		<header class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-			<div class="flex items-center gap-2 min-w-0">
-				<Sparkles class="size-4 text-primary shrink-0" />
-				<span class="font-semibold text-sm truncate">Asistente</span>
-				<Badge variant="secondary" class="text-[11px]">{currentSection.label}</Badge>
-			</div>
-
-			<div class="flex items-center gap-1.5">
-				{#if dev}
-					<div class="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-[11px]">
-						<button
-							type="button"
-							onclick={() => (selectedAiProvider = 'gemini')}
-							class="rounded px-2 py-0.5 font-medium cursor-pointer {selectedAiProvider === 'gemini'
-								? 'bg-primary text-primary-foreground'
-								: 'text-muted-foreground hover:text-foreground'}"
-						>
-							Gemini
-						</button>
-						<button
-							type="button"
-							onclick={() => (selectedAiProvider = 'ollama')}
-							class="rounded px-2 py-0.5 font-medium cursor-pointer {selectedAiProvider === 'ollama'
-								? 'bg-primary text-primary-foreground'
-								: 'text-muted-foreground hover:text-foreground'}"
-						>
-							Ollama
-						</button>
-					</div>
+		{#if !isExpanded}
+			<!-- Botón acoplado al borde inferior -->
+			<button
+				type="button"
+				onclick={() => (isPinned = true)}
+				aria-label="Abrir asistente"
+				class="group flex items-center gap-2 rounded-t-2xl border border-b-0 border-border/80 bg-primary/95 px-5 py-2 text-xs font-semibold text-primary-foreground shadow-lg backdrop-blur-md transition-all duration-200 hover:bg-primary hover:py-2.5 active:scale-95 cursor-pointer"
+			>
+				<Sparkles class="size-4 transition-transform group-hover:scale-110" />
+				<span>Asistente</span>
+				{#if draftCount > 0}
+					<span
+						class="flex size-4 items-center justify-center rounded-full bg-background text-[10px] font-bold text-foreground"
+					>
+						{draftCount}
+					</span>
 				{/if}
-
-				<Button
-					type="button"
-					variant="ghost"
-					size="sm"
-					class="h-7 px-2 text-xs gap-1 cursor-pointer"
-					onclick={() => (showHistory = !showHistory)}
-				>
-					<History class="size-3.5" />
-					<span class="hidden sm:inline">Historial</span>
-				</Button>
-
-				<Button
-					type="button"
-					variant="ghost"
-					size="sm"
-					class="h-7 px-2 text-xs gap-1 cursor-pointer"
-					onclick={startNewChat}
-				>
-					<Plus class="size-3.5" />
-					<span class="hidden sm:inline">Nueva</span>
-				</Button>
-
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					class="size-7 cursor-pointer"
-					onclick={() => (open = false)}
-					aria-label="Cerrar asistente"
-				>
-					<X class="size-4" />
-				</Button>
-			</div>
-		</header>
-
-		<!-- Tabs móvil (Chat / Borrador) -->
-		<div class="flex border-b border-border lg:hidden text-xs font-medium">
-			<button
-				type="button"
-				onclick={() => (mobileTab = 'chat')}
-				class="flex-1 py-2 text-center border-b-2 cursor-pointer {mobileTab === 'chat'
-					? 'border-primary text-primary'
-					: 'border-transparent text-muted-foreground'}"
-			>
-				Chat
 			</button>
-			<button
-				type="button"
-				onclick={() => (mobileTab = 'draft')}
-				class="flex-1 py-2 text-center border-b-2 cursor-pointer {mobileTab === 'draft'
-					? 'border-primary text-primary'
-					: 'border-transparent text-muted-foreground'}"
-			>
-				Borrador ({draftCount})
-			</button>
-		</div>
-
-		<!-- Cuerpo 2 columnas: Chat (izq) + Borrador (der) -->
-		<div class="relative flex flex-1 min-h-0 overflow-hidden">
-			<!-- Panel de historial desplegable -->
+		{:else}
+			<!-- Historial flotante (si está abierto) -->
 			{#if showHistory}
 				<div
-					class="absolute inset-y-0 left-0 z-20 flex w-72 flex-col border-r border-border bg-card shadow-lg"
+					class="mb-2 flex max-h-64 w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-border/70 bg-card/90 shadow-xl backdrop-blur-md"
 				>
-					<div class="flex items-center justify-between border-b border-border px-3 py-2 text-xs font-semibold">
+					<div class="flex items-center justify-between border-b border-border/60 px-3 py-2 text-xs font-semibold">
 						<span>Conversaciones</span>
 						<button
 							type="button"
@@ -391,16 +342,16 @@
 					</div>
 					<div class="flex-1 overflow-y-auto p-2 space-y-1">
 						{#if loadingSessions}
-							<p class="px-2 py-4 text-xs text-muted-foreground">Cargando...</p>
+							<p class="px-2 py-3 text-xs text-muted-foreground">Cargando...</p>
 						{:else if sessions.length === 0}
-							<p class="px-2 py-4 text-xs text-muted-foreground">Sin conversaciones guardadas.</p>
+							<p class="px-2 py-3 text-xs text-muted-foreground">Sin conversaciones guardadas.</p>
 						{:else}
 							{#each sessions as sess (sess.id)}
 								<div
 									class="group flex items-center justify-between gap-1 rounded-md px-2 py-1.5 text-xs transition {activeSessionId ===
 									sess.id
-										? 'bg-primary/10 text-primary font-semibold'
-										: 'hover:bg-muted'}"
+										? 'bg-primary/15 text-primary font-semibold'
+										: 'hover:bg-muted/70'}"
 								>
 									<button
 										type="button"
@@ -425,62 +376,131 @@
 				</div>
 			{/if}
 
-			<!-- Columna izquierda: Chat -->
-			<div
-				class="flex flex-1 flex-col min-w-0 {mobileTab === 'chat' ? 'flex' : 'hidden lg:flex'}"
-			>
-				<div bind:this={chatContainer} class="flex-1 overflow-y-auto p-4 space-y-3">
-					{#if messages.length === 0}
-						<div class="space-y-3 py-6">
-							<p class="text-sm font-medium text-foreground">
-								¿Qué hacemos en <span class="text-primary">{currentSection.label}</span>?
-							</p>
-							<p class="text-xs text-muted-foreground">
-								Podés pedirme cualquier tarea de la app desde acá. Algunas ideas para esta sección:
-							</p>
-							<div class="flex flex-wrap gap-1.5">
-								{#each currentSection.suggestions as sug (sug)}
-									<button
-										type="button"
-										onclick={() => handleSend(sug)}
-										class="rounded-full border border-border bg-card px-3 py-1.5 text-xs text-foreground hover:border-primary hover:text-primary transition cursor-pointer"
-									>
-										{sug}
-									</button>
-								{/each}
+			<!-- Mensajes flotantes con degradado progresivo hacia transparente arriba -->
+			{#if messages.length > 0 || isSending}
+				<div
+					bind:this={chatContainer}
+					class="assistant-fade-top mb-2 max-h-[42vh] w-full overflow-y-auto px-1 pt-10 pb-1 space-y-2"
+				>
+					{#each messages as msg (msg.id)}
+						<div class="flex {msg.role === 'user' ? 'justify-end' : 'justify-start'}">
+							<div
+								class="max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed shadow-sm backdrop-blur-md {msg.role === 'user'
+									? 'bg-primary/90 text-primary-foreground'
+									: 'border border-border/60 bg-background/80 text-foreground'}"
+							>
+								{#if msg.role === 'assistant'}
+									<div class="prose prose-xs dark:prose-invert max-w-none">
+										{@html renderSimpleMarkdown(msg.text)}
+									</div>
+								{:else}
+									<p class="whitespace-pre-wrap">{msg.text}</p>
+								{/if}
 							</div>
 						</div>
-					{:else}
-						{#each messages as msg (msg.id)}
-							<div class="flex {msg.role === 'user' ? 'justify-end' : 'justify-start'}">
-								<div
-									class="max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed {msg.role === 'user'
-										? 'bg-primary text-primary-foreground'
-										: 'bg-muted text-foreground'}"
-								>
-									{#if msg.role === 'assistant'}
-										<div class="prose prose-xs dark:prose-invert max-w-none">
-											{@html renderSimpleMarkdown(msg.text)}
-										</div>
-									{:else}
-										<p class="whitespace-pre-wrap">{msg.text}</p>
-									{/if}
-								</div>
+					{/each}
+					{#if isSending}
+						<div class="flex justify-start">
+							<div
+								class="rounded-2xl border border-border/60 bg-background/80 px-3.5 py-2 text-xs text-muted-foreground backdrop-blur-md"
+							>
+								Pensando...
 							</div>
-						{/each}
-						{#if isSending}
-							<div class="flex justify-start">
-								<div class="rounded-2xl bg-muted px-3.5 py-2 text-xs text-muted-foreground">
-									Pensando...
-								</div>
-							</div>
-						{/if}
+						</div>
 					{/if}
 				</div>
+			{:else if currentSection.suggestions.length > 0}
+				<!-- Sugerencias rápidas sutiles -->
+				<div class="mb-2 flex flex-wrap justify-center gap-1.5 px-2">
+					{#each currentSection.suggestions.slice(0, 3) as sug (sug)}
+						<button
+							type="button"
+							onclick={() => handleSend(sug)}
+							class="rounded-full border border-border/70 bg-background/75 px-3 py-1 text-[11px] text-foreground shadow-sm backdrop-blur-md transition hover:border-primary hover:text-primary cursor-pointer"
+						>
+							{sug}
+						</button>
+					{/each}
+				</div>
+			{/if}
 
-				<!-- Input -->
+			<!-- Caja de entrada inferior con degradado sutil hacia arriba -->
+			<div
+				class="w-full rounded-t-2xl border border-b-0 border-border/70 bg-gradient-to-t from-background/95 via-background/85 to-background/65 px-3 pt-2 pb-3 shadow-2xl backdrop-blur-md transition-all"
+			>
+				<!-- Mini barra de utilidades -->
+				<div class="mb-2 flex items-center justify-between gap-2 text-[11px]">
+					<div class="flex items-center gap-1.5 min-w-0">
+						<Sparkles class="size-3.5 text-primary shrink-0" />
+						<span class="font-semibold text-foreground/90 truncate">Asistente</span>
+						<Badge variant="secondary" class="h-4 px-1.5 text-[10px]">{currentSection.label}</Badge>
+					</div>
+
+					<div class="flex items-center gap-1">
+						{#if dev}
+							<div class="inline-flex rounded-md border border-border/70 bg-muted/40 p-0.5 text-[10px]">
+								<button
+									type="button"
+									onclick={() => (selectedAiProvider = 'gemini')}
+									class="rounded px-1.5 py-0.5 font-medium cursor-pointer {selectedAiProvider === 'gemini'
+										? 'bg-primary text-primary-foreground'
+										: 'text-muted-foreground hover:text-foreground'}"
+								>
+									Gemini
+								</button>
+								<button
+									type="button"
+									onclick={() => (selectedAiProvider = 'ollama')}
+									class="rounded px-1.5 py-0.5 font-medium cursor-pointer {selectedAiProvider === 'ollama'
+										? 'bg-primary text-primary-foreground'
+										: 'text-muted-foreground hover:text-foreground'}"
+								>
+									Ollama
+								</button>
+							</div>
+						{/if}
+
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							class="size-6 cursor-pointer"
+							onclick={() => (showHistory = !showHistory)}
+							title="Historial"
+							aria-label="Historial"
+						>
+							<History class="size-3.5" />
+						</Button>
+
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							class="size-6 cursor-pointer"
+							onclick={startNewChat}
+							title="Nueva conversación"
+							aria-label="Nueva conversación"
+						>
+							<Plus class="size-3.5" />
+						</Button>
+
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							class="size-6 cursor-pointer"
+							onclick={collapseDock}
+							title="Minimizar asistente"
+							aria-label="Minimizar asistente"
+						>
+							<ChevronDown class="size-3.5" />
+						</Button>
+					</div>
+				</div>
+
+				<!-- Input + Botón de audio + Enviar -->
 				<form
-					class="flex items-center gap-2 border-t border-border p-3"
+					class="flex items-center gap-2"
 					onsubmit={(e) => {
 						e.preventDefault();
 						handleSend();
@@ -488,205 +508,246 @@
 				>
 					<Input
 						bind:value={inputText}
-						placeholder="Escribí lo que necesitás hacer..."
+						onfocus={() => (isFocused = true)}
+						onblur={() => (isFocused = false)}
+						onkeydown={(e) => {
+							if (e.key === 'Escape') collapseDock();
+						}}
+						placeholder="Escribí o mantené el micrófono para hablar..."
 						disabled={isSending}
-						class="h-9 text-xs"
+						class="h-10 flex-1 bg-background/70 text-xs backdrop-blur-sm"
 					/>
+					<VoiceHoldButton bind:value={inputText} disabled={isSending} />
 					<Button
 						type="submit"
-						size="sm"
+						size="icon"
 						disabled={isSending || !inputText.trim()}
-						class="h-9 px-3 cursor-pointer"
+						class="h-10 w-10 shrink-0 cursor-pointer"
+						aria-label="Enviar mensaje"
 					>
-						<Send class="size-3.5" />
+						<Send class="size-4" />
 					</Button>
 				</form>
 			</div>
+		{/if}
+	</div>
 
-			<!-- Columna derecha: Borrador activo -->
-			<div
-				class="w-full lg:w-80 xl:w-96 shrink-0 flex-col border-l border-border bg-muted/20 {mobileTab ===
-				'draft'
-					? 'flex'
-					: 'hidden lg:flex'}"
-			>
-				<div class="flex items-center justify-between border-b border-border px-3 py-2.5">
-					<div class="flex items-center gap-1.5 text-xs font-semibold">
-						<Layers class="size-3.5 text-primary" />
-						<span>Borrador activo</span>
-						<Badge variant="outline" class="text-[10px]">{draftCount}</Badge>
-					</div>
+	<!-- Borrador flotante al costado como un toast (solo visible si tiene elementos) -->
+	{#if hasDraft && draftSummary}
+		<aside
+			class="pointer-events-auto fixed bottom-4 right-4 z-40 flex w-[calc(100vw-2rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-border/80 bg-card/90 shadow-2xl backdrop-blur-md transition-all"
+			aria-label="Borrador activo"
+		>
+			<div class="flex items-center justify-between border-b border-border/60 px-3 py-2">
+				<button
+					type="button"
+					onclick={() => (draftMinimized = !draftMinimized)}
+					class="flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+				>
+					<Layers class="size-3.5 text-primary" />
+					<span>Borrador</span>
+					<Badge variant="outline" class="text-[10px]">{draftCount}</Badge>
+				</button>
+				<div class="flex items-center gap-1">
 					<Button
 						type="button"
 						variant="ghost"
 						size="icon"
-						class="size-7 cursor-pointer"
+						class="size-6 cursor-pointer"
 						onclick={refreshDraft}
 						disabled={loadingDraft}
 						title="Actualizar borrador"
 					>
-						<RefreshCw class="size-3.5 {loadingDraft ? 'animate-spin' : ''}" />
+						<RefreshCw class="size-3 {loadingDraft ? 'animate-spin' : ''}" />
+					</Button>
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon"
+						class="size-6 cursor-pointer"
+						onclick={() => (draftMinimized = !draftMinimized)}
+						title={draftMinimized ? 'Expandir borrador' : 'Minimizar borrador'}
+					>
+						<ChevronDown
+							class="size-3.5 transition-transform {draftMinimized ? 'rotate-180' : ''}"
+						/>
 					</Button>
 				</div>
+			</div>
 
-				<div class="flex-1 overflow-y-auto p-3 space-y-2 text-xs">
-					{#if !draftSummary || draftSummary.draft.payload.entries.length === 0}
-						<p class="py-8 text-center text-muted-foreground">
-							El borrador está vacío. Cuando cargues insumos, productos, pedidos o flujos desde el chat,
-							aparecerán acá para revisarlos antes de guardar.
-						</p>
-					{:else}
-						{#each draftSummary.draft.payload.entries as entry (entry.entryId)}
-							{@const issue = draftSummary.pendingQuestionsSummary.find(
-								(p) => p.entryId === entry.entryId
-							)}
-							<div class="rounded-lg border border-border bg-card p-2.5 space-y-1">
-								<div class="flex items-start justify-between gap-2">
-									<div class="min-w-0">
-										<span class="text-[10px] uppercase tracking-wide text-muted-foreground">
-											{ENTITY_LABELS[entry.entityType] ?? entry.entityType} · {entry.action}
-										</span>
-										<p class="font-semibold text-foreground truncate">
-											{entry.data?.name || entry.data?.customerName || entry.entryId}
-										</p>
-									</div>
-									<div class="flex items-center gap-1 shrink-0">
-								{#if issue}
-											<AlertCircle class="size-3.5 text-amber-500" />
-										{:else}
-											<CheckCircle2 class="size-3.5 text-emerald-500" />
-										{/if}
-										<button
-											type="button"
-											onclick={() => handleDraftAction('remove_entry', entry.entryId)}
-											class="text-muted-foreground hover:text-destructive cursor-pointer"
-											title="Quitar del borrador"
-										>
-											<X class="size-3.5" />
-										</button>
-									</div>
+			{#if !draftMinimized}
+				<div class="max-h-[45vh] overflow-y-auto p-2.5 space-y-2 text-xs">
+					{#each draftEntries as entry (entry.entryId)}
+						{@const issue = draftSummary.pendingQuestionsSummary.find(
+							(p) => p.entryId === entry.entryId
+						)}
+						<div class="rounded-xl border border-border/70 bg-background/80 p-2.5 space-y-1">
+							<div class="flex items-start justify-between gap-2">
+								<div class="min-w-0">
+									<span class="text-[10px] uppercase tracking-wide text-muted-foreground">
+										{ENTITY_LABELS[entry.entityType] ?? entry.entityType} · {entry.action}
+									</span>
+									<p class="font-semibold text-foreground truncate">
+										{entry.data?.name || entry.data?.customerName || entry.entryId}
+									</p>
 								</div>
-								{#if entry.entityType === 'agent_flow' && Array.isArray(entry.data?.states)}
-									{@const flowStates = entry.data.states}
-									{@const totalTransitions = flowStates.reduce(
-										(acc: number, s: any) => acc + (Array.isArray(s?.transitions) ? s.transitions.length : 0),
-										0
-									)}
-									{#if entry.data?.description}
-										<p class="text-[11px] text-muted-foreground line-clamp-2">
-											{entry.data.description}
-										</p>
+								<div class="flex items-center gap-1 shrink-0">
+									{#if issue}
+										<AlertCircle class="size-3.5 text-amber-500" />
+									{:else}
+										<CheckCircle2 class="size-3.5 text-emerald-500" />
 									{/if}
-									<div class="flex items-center gap-1.5 pt-0.5 text-[10px] text-muted-foreground">
-										<GitBranch class="size-3 text-primary shrink-0" />
-										<span>
-											{flowStates.length} {flowStates.length === 1 ? 'estado' : 'estados'} · {totalTransitions}
-											{totalTransitions === 1 ? 'transición' : 'transiciones'}
-										</span>
-									</div>
-									<div class="mt-1.5 space-y-1.5 border-t border-border/60 pt-1.5">
-										{#each flowStates as st (st.id)}
-											<div class="rounded-md bg-muted/50 px-2 py-1.5 space-y-1">
-												<div class="flex items-center justify-between gap-1.5">
-													<div class="flex items-center gap-1 min-w-0">
-														{#if st.mode === 'static'}
-															<MessageSquareText class="size-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-														{:else}
-															<Bot class="size-3 text-primary shrink-0" />
-														{/if}
-														<span class="font-medium text-[11px] text-foreground truncate">
-															{st.name || st.id}
-														</span>
-													</div>
-													<div class="flex items-center gap-1 shrink-0">
-														{#if st.mode === 'static'}
-															<Badge variant="outline" class="text-[9px] px-1.5 py-0 h-4 border-emerald-500/40 text-emerald-700 dark:text-emerald-300">
-																Estático
-															</Badge>
-														{/if}
-														{#if st.id === entry.data?.initialStateId}
-															<Badge variant="secondary" class="text-[9px] px-1.5 py-0 h-4">
-																Inicio
-															</Badge>
-														{/if}
-													</div>
-												</div>
-												{#if st.mode === 'static' && st.staticMessage}
-													<p class="text-[10px] text-muted-foreground line-clamp-2 leading-snug italic">
-														"{st.staticMessage}"
-													</p>
-												{:else if st.objective}
-													<p class="text-[10px] text-muted-foreground line-clamp-2 leading-snug">
-														{st.objective}
-													</p>
-												{/if}
-												{#if Array.isArray(st.transitions) && st.transitions.length > 0}
-													<div class="space-y-0.5 pt-0.5">
-														{#each st.transitions as tr (tr.id ?? `${st.id}-${tr.targetId}-${tr.when}`)}
-															<div class="flex items-start gap-1 text-[10px] text-muted-foreground">
-																{#if tr.mode === 'deterministic'}
-																	<Zap class="size-2.5 mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-																{:else}
-																	<ArrowRight class="size-2.5 mt-0.5 shrink-0 text-primary" />
-																{/if}
-																<span class="min-w-0 leading-snug">
-																	<span class="font-medium text-foreground">
-																		{tr.targetType === 'flow'
-																			? `Flujo: ${tr.targetId}`
-																			: getFlowStateName(flowStates, tr.targetId)}
-																	</span>
-																	{#if tr.mode === 'deterministic' && Array.isArray(tr.patterns) && tr.patterns.length > 0}
-																		<span class="text-emerald-700 dark:text-emerald-300">
-																			[{tr.patterns.join(', ')}]
-																		</span>
-																	{:else if tr.when}
-																		<span> — {tr.when}</span>
-																	{/if}
-																</span>
-															</div>
-														{/each}
-													</div>
-												{/if}
-											</div>
-										{/each}
-									</div>
-								{/if}
-								{#if issue}
-									<p class="text-[11px] text-amber-600 dark:text-amber-400">
-										Falta: {issue.issues.map((i) => i.message).join('; ')}
+									<button
+										type="button"
+										onclick={() => handleDraftAction('remove_entry', entry.entryId)}
+										class="text-muted-foreground hover:text-destructive cursor-pointer"
+										title="Quitar del borrador"
+									>
+										<X class="size-3.5" />
+									</button>
+								</div>
+							</div>
+
+							{#if entry.entityType === 'agent_flow' && Array.isArray(entry.data?.states)}
+								{@const flowStates = entry.data.states}
+								{@const totalTransitions = flowStates.reduce(
+									(acc: number, s: any) => acc + (Array.isArray(s?.transitions) ? s.transitions.length : 0),
+									0
+								)}
+								{#if entry.data?.description}
+									<p class="text-[11px] text-muted-foreground line-clamp-2">
+										{entry.data.description}
 									</p>
 								{/if}
-							</div>
-						{/each}
-					{/if}
+								<div class="flex items-center gap-1.5 pt-0.5 text-[10px] text-muted-foreground">
+									<GitBranch class="size-3 text-primary shrink-0" />
+									<span>
+										{flowStates.length} {flowStates.length === 1 ? 'estado' : 'estados'} · {totalTransitions}
+										{totalTransitions === 1 ? 'transición' : 'transiciones'}
+									</span>
+								</div>
+								<div class="mt-1.5 space-y-1.5 border-t border-border/60 pt-1.5">
+									{#each flowStates as st (st.id)}
+										<div class="rounded-md bg-muted/50 px-2 py-1.5 space-y-1">
+											<div class="flex items-center justify-between gap-1.5">
+												<div class="flex items-center gap-1 min-w-0">
+													{#if st.mode === 'static'}
+														<MessageSquareText class="size-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+													{:else}
+														<Bot class="size-3 text-primary shrink-0" />
+													{/if}
+													<span class="font-medium text-[11px] text-foreground truncate">
+														{st.name || st.id}
+													</span>
+												</div>
+												<div class="flex items-center gap-1 shrink-0">
+													{#if st.mode === 'static'}
+														<Badge variant="outline" class="text-[9px] px-1.5 py-0 h-4 border-emerald-500/40 text-emerald-700 dark:text-emerald-300">
+															Estático
+														</Badge>
+													{/if}
+													{#if st.id === entry.data?.initialStateId}
+														<Badge variant="secondary" class="text-[9px] px-1.5 py-0 h-4">
+															Inicio
+														</Badge>
+													{/if}
+												</div>
+											</div>
+											{#if st.mode === 'static' && st.staticMessage}
+												<p class="text-[10px] text-muted-foreground line-clamp-2 leading-snug italic">
+													"{st.staticMessage}"
+												</p>
+											{:else if st.objective}
+												<p class="text-[10px] text-muted-foreground line-clamp-2 leading-snug">
+													{st.objective}
+												</p>
+											{/if}
+											{#if Array.isArray(st.transitions) && st.transitions.length > 0}
+												<div class="space-y-0.5 pt-0.5">
+													{#each st.transitions as tr (tr.id ?? `${st.id}-${tr.targetId}-${tr.when}`)}
+														<div class="flex items-start gap-1 text-[10px] text-muted-foreground">
+															{#if tr.mode === 'deterministic'}
+																<Zap class="size-2.5 mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+															{:else}
+																<ArrowRight class="size-2.5 mt-0.5 shrink-0 text-primary" />
+															{/if}
+															<span class="min-w-0 leading-snug">
+																<span class="font-medium text-foreground">
+																	{tr.targetType === 'flow'
+																		? `Flujo: ${tr.targetId}`
+																		: getFlowStateName(flowStates, tr.targetId)}
+																</span>
+																{#if tr.mode === 'deterministic' && Array.isArray(tr.patterns) && tr.patterns.length > 0}
+																	<span class="text-emerald-700 dark:text-emerald-300">
+																		[{tr.patterns.join(', ')}]
+																	</span>
+																{:else if tr.when}
+																	<span> — {tr.when}</span>
+																{/if}
+															</span>
+														</div>
+													{/each}
+												</div>
+											{/if}
+										</div>
+									{/each}
+								</div>
+							{/if}
+
+							{#if issue}
+								<p class="text-[11px] text-amber-600 dark:text-amber-400">
+									Falta: {issue.issues.map((i) => i.message).join('; ')}
+								</p>
+							{/if}
+						</div>
+					{/each}
 				</div>
 
-				{#if draftSummary && draftCount > 0}
-					<div class="flex items-center gap-2 border-t border-border p-3">
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							class="h-8 text-xs cursor-pointer"
-							onclick={() => handleDraftAction('clear')}
-							disabled={committingDraft}
-						>
-							<Trash2 class="size-3.5 mr-1" />
-							Vaciar
-						</Button>
-						<Button
-							type="button"
-							size="sm"
-							class="h-8 flex-1 text-xs cursor-pointer"
-							onclick={() => handleDraftAction('commit')}
-							disabled={committingDraft || !draftSummary.readyToCommit}
-						>
-							<CheckCircle2 class="size-3.5 mr-1" />
-							{committingDraft ? 'Guardando...' : 'Confirmar todo'}
-						</Button>
-					</div>
-				{/if}
-			</div>
-		</div>
-	</aside>
-{/if}
+				<div class="flex items-center gap-2 border-t border-border/60 p-2.5">
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						class="h-8 text-xs cursor-pointer"
+						onclick={() => handleDraftAction('clear')}
+						disabled={committingDraft}
+					>
+						<Trash2 class="size-3.5 mr-1" />
+						Vaciar
+					</Button>
+					<Button
+						type="button"
+						size="sm"
+						class="h-8 flex-1 text-xs cursor-pointer"
+						onclick={() => handleDraftAction('commit')}
+						disabled={committingDraft || !draftSummary.readyToCommit}
+					>
+						<CheckCircle2 class="size-3.5 mr-1" />
+						{committingDraft ? 'Guardando...' : 'Confirmar todo'}
+					</Button>
+				</div>
+			{/if}
+		</aside>
+	{/if}
+</div>
+
+<style>
+	.assistant-fade-top {
+		-webkit-mask-image: linear-gradient(
+			to bottom,
+			transparent 0%,
+			rgba(0, 0, 0, 0.25) 18%,
+			rgba(0, 0, 0, 0.85) 45%,
+			black 70%,
+			black 100%
+		);
+		mask-image: linear-gradient(
+			to bottom,
+			transparent 0%,
+			rgba(0, 0, 0, 0.25) 18%,
+			rgba(0, 0, 0, 0.85) 45%,
+			black 70%,
+			black 100%
+		);
+	}
+</style>

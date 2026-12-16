@@ -1,5 +1,8 @@
 import { v7 as uuidv7 } from 'uuid';
 import { createHash } from 'crypto';
+import { eq } from 'drizzle-orm';
+import { getDb } from '#lib/server/db';
+import { aiPromptCaches } from '#lib/server/db/schema';
 import { recordAiUsage } from '../application/ai-credits.service';
 import type {
 	AiChatRequest,
@@ -59,13 +62,19 @@ export class GeminiAiProvider implements AiProvider {
 	}
 
 	/**
-	 * Crea u obtiene un recurso de Context Caching en la API de Gemini si está habilitado y es admitido
+	 * Crea u obtiene un recurso de Context Caching en la API de Gemini si está habilitado y es admitido.
+	 * Persiste el resourceName en DB (con caché L1 en RAM) para sobrevivir reinicios/deploys.
 	 */
 	private async getOrSetCachedContent(
 		systemInstruction: string,
-		toolsConfig?: Array<Record<string, any>>
+		toolsConfig?: Array<Record<string, any>>,
+		ttlSeconds?: number
 	): Promise<string | null> {
 		if (!this.enableCache || !systemInstruction) return null;
+
+		const defaultTtl = Number(process.env.GEMINI_CACHE_TTL_SECONDS) || 3600;
+		const effectiveTtlSeconds = Math.max(300, Math.round(ttlSeconds ?? defaultTtl));
+		const safetyMarginMs = Math.min(10 * 60 * 1000, Math.round(effectiveTtlSeconds * 1000 * 0.1));
 
 		const normalizedModel = this.model.startsWith('models/')
 			? this.model
@@ -75,9 +84,27 @@ export class GeminiAiProvider implements AiProvider {
 			.update(`${normalizedModel}::${systemInstruction}::${JSON.stringify(toolsConfig || [])}`)
 			.digest('hex');
 
-		const existing = geminiCacheRegistry.get(cacheKey);
-		if (existing && existing.expiresAt > Date.now()) {
-			return existing.resourceName;
+		const nowMs = Date.now();
+		const existingMem = geminiCacheRegistry.get(cacheKey);
+		if (existingMem && existingMem.expiresAt > nowMs) {
+			return existingMem.resourceName;
+		}
+
+		// Buscar en DB si no está en RAM (ej. tras reinicio del servidor)
+		try {
+			const db = getDb();
+			const row = await db.query.aiPromptCaches.findFirst({
+				where: eq(aiPromptCaches.cacheKey, cacheKey)
+			});
+			if (row && row.expiresAt.getTime() - safetyMarginMs > nowMs) {
+				geminiCacheRegistry.set(cacheKey, {
+					resourceName: row.resourceName,
+					expiresAt: row.expiresAt.getTime() - safetyMarginMs
+				});
+				return row.resourceName;
+			}
+		} catch {
+			// Si la tabla aún no existe o falla DB, continuar con RAM
 		}
 
 		try {
@@ -92,20 +119,43 @@ export class GeminiAiProvider implements AiProvider {
 						parts: [{ text: systemInstruction }]
 					},
 					tools: toolsConfig,
-					ttl: '3600s' // 1 hora de TTL en servidor Gemini
+					ttl: `${effectiveTtlSeconds}s`
 				})
 			});
 
 			if (res.ok) {
 				const data = await res.json();
 				if (data.name) {
-					// Guardar en memoria con margen de seguridad (50 minutos)
+					const expiresAtDate = new Date(nowMs + effectiveTtlSeconds * 1000);
 					geminiCacheRegistry.set(cacheKey, {
 						resourceName: data.name,
-						expiresAt: Date.now() + 50 * 60 * 1000
+						expiresAt: expiresAtDate.getTime() - safetyMarginMs
 					});
+					try {
+						const db = getDb();
+						await db
+							.insert(aiPromptCaches)
+							.values({
+								cacheKey,
+								provider: this.id,
+								model: normalizedModel,
+								resourceName: data.name,
+								expiresAt: expiresAtDate,
+								updatedAt: new Date()
+							})
+							.onConflictDoUpdate({
+								target: aiPromptCaches.cacheKey,
+								set: {
+									resourceName: data.name,
+									expiresAt: expiresAtDate,
+									updatedAt: new Date()
+								}
+							});
+					} catch {
+						// Fallback silencioso a RAM
+					}
 					console.log(
-						`[GeminiAiProvider] Context Caching activado en API: "${data.name}". System prompt y herramientas cacheados con éxito.`
+						`[GeminiAiProvider] Context Caching activado en API: "${data.name}" (TTL ${effectiveTtlSeconds}s).`
 					);
 					return data.name;
 				}
@@ -173,13 +223,17 @@ export class GeminiAiProvider implements AiProvider {
 		// Intentar obtener o crear cache en el servidor de la API de Gemini
 		let cachedContentName: string | null = null;
 		if (systemInstruction) {
-			cachedContentName = await this.getOrSetCachedContent(systemInstruction, toolsConfig);
+			cachedContentName = await this.getOrSetCachedContent(
+				systemInstruction,
+				toolsConfig,
+				request.cacheTtlSeconds
+			);
 		}
 
 		const generationConfig: Record<string, any> = {
 			temperature: request.temperature ?? 0.2,
 			thinkingConfig: {
-				thinkingLevel: 'LOW'
+				thinkingLevel: request.thinkingLevel ?? 'LOW'
 			}
 		};
 		if (typeof request.topP === 'number') {
@@ -224,6 +278,14 @@ export class GeminiAiProvider implements AiProvider {
 				if (val.resourceName === cachedContentName) {
 					geminiCacheRegistry.delete(key);
 				}
+			}
+			try {
+				const db = getDb();
+				await db
+					.delete(aiPromptCaches)
+					.where(eq(aiPromptCaches.resourceName, cachedContentName));
+			} catch {
+				// silencioso
 			}
 			delete body.cachedContent;
 			if (systemInstruction) {

@@ -19,6 +19,49 @@ const MAX_TOOL_ROUNDS = 5;
 const MAX_HISTORY_MESSAGES = 10;
 const MAX_HISTORY_CHARS = 1200;
 const MAX_OUTPUT_TOKENS = 4096;
+/** TTL largo (24h por defecto) para el caché global único del Asistente. */
+const ASSISTANT_CACHE_TTL_SECONDS = Number(process.env.ASSISTANT_CACHE_TTL_SECONDS) || 86400;
+
+/**
+ * Convierte automáticamente un JSON Schema generado desde Zod a una representación compacta
+ * manteniendo a Zod (.describe(), tipos, enums, required) como única fuente de verdad,
+ * pero eliminando la verbosidad sintáctica de JSON Schema para ahorrar tokens.
+ */
+function formatCompactJsonSchema(schema: any, indent = 0): string {
+	if (!schema || typeof schema !== 'object') return 'any';
+	const pad = '  '.repeat(indent);
+
+	if (Array.isArray(schema.enum)) {
+		return schema.enum.map((v: any) => JSON.stringify(v)).join('|');
+	}
+	if (Array.isArray(schema.anyOf)) {
+		const nonNull = schema.anyOf.filter((s: any) => s?.type !== 'null');
+		const nullable = nonNull.length < schema.anyOf.length;
+		const inner = nonNull.map((s: any) => formatCompactJsonSchema(s, indent)).join(' | ');
+		return nullable ? `${inner}|null` : inner;
+	}
+	if (schema.type === 'array') {
+		const itemStr = formatCompactJsonSchema(schema.items, indent);
+		return itemStr.includes('\n') ? `[\n${pad}  ${itemStr.replace(/\n/g, `\n${pad}  `)}\n${pad}]` : `${itemStr}[]`;
+	}
+	if (schema.type === 'object' && schema.properties) {
+		const requiredSet = new Set<string>(Array.isArray(schema.required) ? schema.required : []);
+		const lines = Object.entries(schema.properties).map(([key, prop]: [string, any]) => {
+			const reqMark = requiredSet.has(key) ? '*' : '?';
+			const typeStr = formatCompactJsonSchema(prop, indent + 1);
+			const desc = typeof prop?.description === 'string' ? ` // ${prop.description}` : '';
+			return `${pad}  ${key}${reqMark}: ${typeStr}${desc}`;
+		});
+		return `{\n${lines.join('\n')}\n${pad}}`;
+	}
+	return String(schema.type || 'any');
+}
+
+function formatCompactSchemasOverview(schemasOverview: Record<string, any>): string {
+	return Object.entries(schemasOverview)
+		.map(([entityType, schema]) => `${entityType}: ${formatCompactJsonSchema(schema, 0)}`)
+		.join('\n');
+}
 
 /**
  * Versión reducida de un resultado de herramienta para el modelo. El resultado completo se
@@ -136,13 +179,13 @@ export class AssistantChatService {
 			hour12: false
 		}).format(now);
 
-		// System prompt 100% ESTÁTICO por negocio para que Context Caching de Gemini reutilice
-		// un único recurso cacheado entre todos los mensajes (sin invalidarse en cada turno).
-		const systemPrompt = `Eres el Asistente Copiloto de GiveOS para "${businessName}" (Moneda: ${currency}).
-Horarios del local: ${openingHoursSummary}.
+		// System prompt 100% GLOBAL y ESTÁTICO para toda la app (sin datos por negocio)
+		// para que Context Caching de Gemini reutilice un único recurso cacheado entre todos los negocios y turnos.
+		const compactSchemasText = formatCompactSchemasOverview(schemasOverview);
+		const systemPrompt = `Eres el Asistente Copiloto de GiveOS. Los datos del negocio actual (nombre, moneda, horarios) vienen en el contexto de cada turno.
 Podés ejecutar cualquier tarea de la app desde cualquier pantalla (la sección actual es solo una pista).
-El borrador activo ya viene en el contexto de cada turno: no llames a \`get_draft_status\` salvo que sea imprescindible.
-Resolvé fechas en lenguaje natural usando la fecha actual del turno y los horarios del local.
+El borrador activo ya viene en el contexto de cada turno. Resolvé fechas en lenguaje natural usando la fecha actual del turno y los horarios del local.
+Para minimizar rondas, agrupá búsquedas en un solo \`search_entities\` y múltiples cargas en un solo \`upsert_draft_entry\` usando \`entries\`.
 
 ${GIVEOS_MCP_CORE_INSTRUCTIONS}
 
@@ -151,19 +194,25 @@ ${GIVEOS_MCP_CORE_INSTRUCTIONS}
 - **NUNCA** escribas nombres de propiedades en inglés/camelCase ni términos técnicos o nombres de herramientas (\`search_entities\`, \`upsert_draft_entry\`, \`commit_draft\`, MCP, Zod, JSON, schemas, base de datos). Usá nombres cotidianos en español.
 - **NO inventes campos** que no existan en los schemas.
 
-### SCHEMAS DE ZOD DE LAS ENTIDADES (create — para update todos los campos son opcionales; para delete no hace falta data):
-${JSON.stringify(schemasOverview)}`;
+### SCHEMAS DE ENTIDADES (derivados de Zod; * = obligatorio en create; en update todo es opcional; en delete no hace falta data):
+${compactSchemasText}`;
+
+		const draftContext =
+			initialDraftSummary.totalEntries > 0
+				? JSON.stringify({
+						draftId: initialDraftSummary.draft.id,
+						readyToCommit: initialDraftSummary.readyToCommit,
+						totalEntries: initialDraftSummary.totalEntries,
+						entries: compactDraftEntriesForModel(initialDraftSummary.draft.payload.entries),
+						pendingQuestionsForUser: initialDraftSummary.pendingQuestionsSummary
+					})
+				: 'vacío (0 entradas)';
 
 		const dynamicTurnContext = `[Contexto del turno]
+Negocio: "${businessName}" | Moneda: ${currency} | Horarios: ${openingHoursSummary}
 Fecha y hora actual: ${readableNow} (ISO local: ${localIsoDate} ${localTime}).
-Sección actual de la app: ${section.label} (${input.currentRoute ?? 'sin ruta'}).
-Borrador activo: ${JSON.stringify({
-			draftId: initialDraftSummary.draft.id,
-			readyToCommit: initialDraftSummary.readyToCommit,
-			totalEntries: initialDraftSummary.totalEntries,
-			entries: compactDraftEntriesForModel(initialDraftSummary.draft.payload.entries),
-			pendingQuestionsForUser: initialDraftSummary.pendingQuestionsSummary
-		})}
+Sección actual: ${section.label} (${input.currentRoute ?? 'sin ruta'}).
+Borrador activo: ${draftContext}
 
 Mensaje del usuario:
 ${input.messageText}`;
@@ -178,7 +227,7 @@ ${input.messageText}`;
 			{ role: 'user', content: dynamicTurnContext }
 		];
 
-		const tools = mcpRegistry.getAiTools();
+		const tools = mcpRegistry.getAiTools({ excludeInternalRedundant: true });
 		const toolsExecuted: ExecutedToolLog[] = [];
 		const tokenUsage: AiTokenUsage = {
 			inputTokens: 0,
@@ -195,7 +244,9 @@ ${input.messageText}`;
 				messages,
 				tools,
 				temperature: 0.2,
-				maxOutputTokens: MAX_OUTPUT_TOKENS
+				maxOutputTokens: MAX_OUTPUT_TOKENS,
+				cacheTtlSeconds: ASSISTANT_CACHE_TTL_SECONDS,
+				thinkingLevel: 'LOW'
 			});
 
 			if (response.usage) {

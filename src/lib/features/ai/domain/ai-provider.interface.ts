@@ -35,12 +35,18 @@ export interface AiMessage {
 	toolCalls?: AiToolCall[];
 }
 
+export type AiThinkingLevel = 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH';
+
 export interface AiChatRequest {
 	messages: AiMessage[];
 	tools?: AiTool[];
 	temperature?: number;
 	topP?: number;
 	maxOutputTokens?: number;
+	/** TTL deseado (en segundos) para el caché explícito del prefijo (systemPrompt + tools). */
+	cacheTtlSeconds?: number;
+	/** Nivel de razonamiento (thinking) para modelos compatibles. */
+	thinkingLevel?: AiThinkingLevel;
 }
 
 export interface AiTokenUsage {
