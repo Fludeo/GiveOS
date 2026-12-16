@@ -13,10 +13,16 @@
 	import {
 		AGENT_FLOW_TOOLS,
 		AGENT_FLOW_TOOL_LABELS,
+		isTransitionEnabled,
+		type AgentFlowEndResetMode,
 		type AgentFlowState,
 		type AgentFlowToolId,
 		type AgentFlowTransition
 	} from '#lib/features/ai/domain/agent-flow.entity';
+	import {
+		validateFlowGraph,
+		type FlowGraphIssue
+	} from '#lib/features/ai/domain/agent-flow-validation';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
@@ -29,6 +35,13 @@
 	import GitBranch from '@lucide/svelte/icons/git-branch';
 	import X from '@lucide/svelte/icons/x';
 	import Info from '@lucide/svelte/icons/info';
+	import Power from '@lucide/svelte/icons/power';
+	import Flag from '@lucide/svelte/icons/flag';
+	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
+	import AlertCircle from '@lucide/svelte/icons/alert-circle';
+	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
+	import Clock from '@lucide/svelte/icons/clock';
+	import Hand from '@lucide/svelte/icons/hand';
 	import FlowStateNode from './flow-state-node.svelte';
 	import FlowExternalNode from './flow-external-node.svelte';
 	import FlowTransitionNode from './flow-transition-node.svelte';
@@ -37,6 +50,7 @@
 	interface TransitionBlock {
 		id: string;
 		when: string;
+		enabled: boolean;
 		mode?: 'ai' | 'deterministic';
 		matchType?: 'exact' | 'contains' | 'regex';
 		patterns?: string[];
@@ -114,6 +128,99 @@
 	let transitionBlocks = $state<TransitionBlock[]>([]);
 	let layoutPreset = $state<LayoutPreset>('TB');
 	let showCanvasInfo = $state(false);
+	let showCoherencePanel = $state(false);
+
+	// Validación en vivo de coherencia del grafo ante cada modificación
+	const graphValidation = $derived.by(() => {
+		return validateFlowGraph(states, initialStateId, {
+			activeProductIds: new Set(activeProducts.map((p) => p.id)),
+			otherFlowIds: new Set(otherFlows.map((f) => f.id))
+		});
+	});
+
+	const unconnectedActiveBlocks = $derived(
+		transitionBlocks.filter(
+			(b) =>
+				b.enabled &&
+				(b.sourceStateIds.filter((sid) => states.some((s) => s.id === sid)).length === 0 ||
+					!b.targetType ||
+					!b.targetId)
+		)
+	);
+
+	const allLiveIssues = $derived.by<FlowGraphIssue[]>(() => {
+		const extra: FlowGraphIssue[] = unconnectedActiveBlocks.map((b) => ({
+			severity: 'warning',
+			code: 'dead_end_state',
+			message: `Bloque de transición "${b.when?.trim() || 'sin condición'}" está activo pero incompleto (sin origen o destino).`,
+			groupId: b.id
+		}));
+		return [...graphValidation.issues, ...extra];
+	});
+
+	const liveErrorCount = $derived(allLiveIssues.filter((i) => i.severity === 'error').length);
+	const liveWarningCount = $derived(allLiveIssues.filter((i) => i.severity === 'warning').length);
+
+	const stateIssueMap = $derived.by(() => {
+		const map = new Map<string, { severity: 'error' | 'warning'; count: number }>();
+		for (const issue of allLiveIssues) {
+			if (!issue.stateId) continue;
+			const cur = map.get(issue.stateId);
+			if (!cur) {
+				map.set(issue.stateId, { severity: issue.severity, count: 1 });
+			} else {
+				map.set(issue.stateId, {
+					severity: cur.severity === 'error' || issue.severity === 'error' ? 'error' : 'warning',
+					count: cur.count + 1
+				});
+			}
+		}
+		return map;
+	});
+
+	const blockIssueMap = $derived.by(() => {
+		const map = new Map<string, 'error' | 'warning'>();
+		for (const issue of allLiveIssues) {
+			if (!issue.groupId) continue;
+			const cur = map.get(issue.groupId);
+			if (!cur || issue.severity === 'error') {
+				map.set(issue.groupId, issue.severity);
+			}
+		}
+		return map;
+	});
+
+	function toggleStateEnabled(stateId: string) {
+		const idx = states.findIndex((s) => s.id === stateId);
+		if (idx < 0) return;
+		states[idx].enabled = !states[idx].enabled;
+	}
+
+	function toggleBlockEnabled(blockId: string) {
+		updateBlockField(blockId, (b) => ({ ...b, enabled: !b.enabled }));
+	}
+
+	function disableIncomingBlocksForState(stateId: string) {
+		transitionBlocks = transitionBlocks.map((b) =>
+			b.enabled && b.targetType === 'state' && b.targetId === stateId
+				? { ...b, enabled: false }
+				: b
+		);
+		syncBlocksToStates(transitionBlocks);
+	}
+
+	function focusIssue(issue: FlowGraphIssue) {
+		selectedWire = null;
+		if (issue.groupId && transitionBlocks.some((b) => b.id === issue.groupId)) {
+			selectedStateId = null;
+			selectedBlockId = issue.groupId;
+			return;
+		}
+		if (issue.stateId && states.some((s) => s.id === issue.stateId)) {
+			selectedBlockId = null;
+			selectedStateId = issue.stateId;
+		}
+	}
 
 	const layoutDirection = $derived<LayoutDirection>(
 		layoutPreset === 'GRID' ? 'TB' : layoutPreset === 'COMPACT' ? 'LR' : layoutPreset
@@ -318,6 +425,7 @@
 					grouped.set(key, {
 						id: key,
 						when: tr.when,
+						enabled: isTransitionEnabled(tr),
 						sourceStateIds: [st.id],
 						targetType: tr.targetType,
 						targetId: tr.targetId,
@@ -361,6 +469,7 @@
 					when: block.when,
 					targetType: block.targetType,
 					targetId: block.targetId,
+					...(block.enabled ? {} : { enabled: false }),
 					...(block.mode === 'deterministic'
 						? {
 								mode: block.mode,
@@ -454,9 +563,12 @@
 		}
 
 		// 1. Nodos de Estado
+		const stateById = new Map(states.map((s) => [s.id, s]));
 		for (const st of states) {
 			const pos = st.position ?? fallbackLayout.get(st.id) ?? { x: 80, y: 140 };
 			const outHandleIds = outgoingHandlesByState.get(st.id) ?? [];
+			const stIssue = stateIssueMap.get(st.id);
+			const stateIdRef = st.id;
 			nextNodes.push({
 				id: st.id,
 				type: 'stateNode',
@@ -469,6 +581,12 @@
 					staticMessage: st.staticMessage,
 					enabled: st.enabled,
 					isInitial: initialStateId === st.id,
+					isEnd: st.isEnd === true,
+					endResetMode: st.endResetMode,
+					endResetMinutes: st.endResetMinutes,
+					issueSeverity: stIssue?.severity ?? null,
+					issueCount: stIssue?.count ?? 0,
+					onToggleEnabled: () => toggleStateEnabled(stateIdRef),
 					catalogMode: st.catalogMode,
 					allowedProductCount: st.allowedProductIds.length,
 					allowedTools: st.allowedTools,
@@ -523,6 +641,9 @@
 			const hasTarget =
 				(block.targetType === 'state' && states.some((s) => s.id === block.targetId)) ||
 				isExternal;
+			const blockIdRef = block.id;
+			const blockDisabled = !block.enabled;
+			const blockIssue = blockIssueMap.get(block.id) ?? null;
 
 			nextNodes.push({
 				id: trNodeId,
@@ -531,25 +652,31 @@
 				selected: isSelectedBlock,
 				data: {
 					when: block.when,
+					enabled: block.enabled,
 					mode: block.mode,
 					patterns: block.patterns,
 					isExternal,
 					highlighted: isHighlightedFromState,
 					sourceCount: block.sourceStateIds.filter((sid) => states.some((s) => s.id === sid)).length,
 					hasTarget,
+					issueSeverity: blockIssue,
+					onToggleEnabled: () => toggleBlockEnabled(blockIdRef),
 					direction: layoutDirection
 				}
 			});
 
 			// Aristas: Estados origen -> Bloque de Transición (cada salida usa su propio handle separado)
 			for (const srcId of block.sourceStateIds) {
-				if (!states.some((s) => s.id === srcId)) continue;
+				const srcState = stateById.get(srcId);
+				if (!srcState) continue;
 				const edgeId = `in__${srcId}__${block.id}`;
 				const isThisWireSelected = selectedWire?.edgeId === edgeId;
+				const edgeInactive = blockDisabled || !srcState.enabled;
 				const activeWire =
-					isThisWireSelected ||
-					isSelectedBlock ||
-					(isHighlightedFromState && selectedStateId === srcId);
+					!edgeInactive &&
+					(isThisWireSelected ||
+						isSelectedBlock ||
+						(isHighlightedFromState && selectedStateId === srcId));
 				nextEdges.push({
 					id: edgeId,
 					source: srcId,
@@ -561,11 +688,13 @@
 					markerEnd: { type: MarkerType.ArrowClosed },
 					style: isThisWireSelected
 						? 'stroke: var(--destructive); stroke-width: 2.5px;'
-						: activeWire
-							? isExternal
-								? 'stroke: #f59e0b; stroke-width: 2.25px;'
-								: 'stroke: var(--primary); stroke-width: 2.25px;'
-							: 'stroke-width: 1.6px;',
+						: edgeInactive
+							? 'stroke-dasharray: 5 5; opacity: 0.4; stroke-width: 1.5px;'
+							: activeWire
+								? isExternal
+									? 'stroke: #f59e0b; stroke-width: 2.25px;'
+									: 'stroke: var(--primary); stroke-width: 2.25px;'
+								: 'stroke-width: 1.6px;',
 					data: { kind: 'in', blockId: block.id, sourceStateId: srcId }
 				});
 			}
@@ -586,18 +715,24 @@
 					source: trNodeId,
 					target: extNodeId,
 					type: 'smoothstep',
-					animated: true,
+					animated: !blockDisabled,
 					selected: isThisWireSelected,
 					markerEnd: { type: MarkerType.ArrowClosed },
 					style: isThisWireSelected
 						? 'stroke: var(--destructive); stroke-width: 2.5px;'
-						: 'stroke: #f59e0b; stroke-width: 2px;',
+						: blockDisabled
+							? 'stroke-dasharray: 5 5; opacity: 0.4; stroke-width: 1.5px;'
+							: 'stroke: #f59e0b; stroke-width: 2px;',
 					data: { kind: 'out', blockId: block.id }
 				});
-			} else if (block.targetType === 'state' && states.some((s) => s.id === block.targetId)) {
+			} else if (block.targetType === 'state' && stateById.has(block.targetId)) {
+				const targetState = stateById.get(block.targetId)!;
 				const edgeId = `out__${block.id}__${block.targetId}`;
 				const isThisWireSelected = selectedWire?.edgeId === edgeId;
-				const activeOut = isThisWireSelected || isSelectedBlock || isHighlightedFromState;
+				const edgeInactive = blockDisabled || !targetState.enabled;
+				const isBrokenTarget = !blockDisabled && !targetState.enabled;
+				const activeOut =
+					!edgeInactive && (isThisWireSelected || isSelectedBlock || isHighlightedFromState);
 				nextEdges.push({
 					id: edgeId,
 					source: trNodeId,
@@ -608,9 +743,13 @@
 					markerEnd: { type: MarkerType.ArrowClosed },
 					style: isThisWireSelected
 						? 'stroke: var(--destructive); stroke-width: 2.5px;'
-						: activeOut
-							? 'stroke: var(--primary); stroke-width: 2.25px;'
-							: 'stroke-width: 1.6px;',
+						: isBrokenTarget
+							? 'stroke: var(--destructive); stroke-dasharray: 4 4; stroke-width: 2px;'
+							: edgeInactive
+								? 'stroke-dasharray: 5 5; opacity: 0.4; stroke-width: 1.5px;'
+								: activeOut
+									? 'stroke: var(--primary); stroke-width: 2.25px;'
+									: 'stroke-width: 1.6px;',
 					data: { kind: 'out', blockId: block.id }
 				});
 			}
@@ -693,6 +832,7 @@
 		const newBlock: TransitionBlock = {
 			id,
 			when: '',
+			enabled: true,
 			sourceStateIds: preferredSourceId ? [preferredSourceId] : [],
 			targetType: null,
 			targetId: '',
@@ -868,6 +1008,7 @@
 			const newBlock: TransitionBlock = {
 				id: newId,
 				when: 'Cuando se cumpla el objetivo de este paso.',
+				enabled: true,
 				sourceStateIds: [connection.source],
 				targetType,
 				targetId,
@@ -962,6 +1103,104 @@
 			<Plus class="size-3" />
 			<span>Estado</span>
 		</Button>
+
+		<div class="relative">
+			<button
+				type="button"
+				onclick={() => (showCoherencePanel = !showCoherencePanel)}
+				class="inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors cursor-pointer {liveErrorCount > 0
+					? 'border-destructive/50 bg-destructive/10 text-destructive hover:bg-destructive/15'
+					: liveWarningCount > 0
+						? 'border-amber-500/50 bg-amber-500/10 text-amber-700 hover:bg-amber-500/15 dark:text-amber-300'
+						: 'border-emerald-500/50 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300'}"
+				title="Ver diagnóstico de coherencia del grafo en vivo"
+				aria-expanded={showCoherencePanel}
+			>
+				{#if liveErrorCount > 0}
+					<AlertCircle class="size-3.5 shrink-0" />
+					<span>{liveErrorCount} {liveErrorCount === 1 ? 'error' : 'errores'}</span>
+				{:else if liveWarningCount > 0}
+					<AlertTriangle class="size-3.5 shrink-0" />
+					<span>{liveWarningCount} {liveWarningCount === 1 ? 'aviso' : 'avisos'}</span>
+				{:else}
+					<CheckCircle2 class="size-3.5 shrink-0" />
+					<span>Coherente</span>
+				{/if}
+			</button>
+
+			{#if showCoherencePanel}
+				<div
+					class="absolute left-0 mt-2 w-[340px] max-w-[calc(100vw-2.5rem)] rounded-xl border border-border bg-card/98 p-3 text-xs shadow-xl backdrop-blur-md z-30"
+				>
+					<div class="flex items-center justify-between gap-2 pb-2 border-b border-border/70">
+						<div class="flex items-center gap-1.5 font-bold text-foreground">
+							{#if liveErrorCount > 0}
+								<AlertCircle class="size-4 text-destructive" />
+								<span>Coherencia del grafo</span>
+							{:else if liveWarningCount > 0}
+								<AlertTriangle class="size-4 text-amber-500" />
+								<span>Coherencia del grafo</span>
+							{:else}
+								<CheckCircle2 class="size-4 text-emerald-500" />
+								<span>Grafo coherente</span>
+							{/if}
+						</div>
+						<button
+							type="button"
+							onclick={() => (showCoherencePanel = false)}
+							class="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+							aria-label="Cerrar panel de coherencia"
+						>
+							<X class="size-3.5" />
+						</button>
+					</div>
+
+					<div class="flex flex-wrap gap-1.5 py-2 text-[10px]">
+						<span class="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-medium text-foreground">
+							{graphValidation.summary.enabledStatesCount} activos
+						</span>
+						{#if graphValidation.summary.disabledStatesCount > 0}
+							<span class="rounded-md border border-dashed border-muted-foreground/40 bg-muted/30 px-2 py-0.5 font-medium text-muted-foreground">
+								{graphValidation.summary.disabledStatesCount} deshabilitados
+							</span>
+						{/if}
+						<span class="rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 font-medium text-rose-700 dark:text-rose-300">
+							{graphValidation.summary.endStatesCount} Fin (cierre)
+						</span>
+						{#if graphValidation.summary.externalExitsCount > 0}
+							<span class="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-medium text-amber-700 dark:text-amber-300">
+								{graphValidation.summary.externalExitsCount} salto(s) a flujo
+							</span>
+						{/if}
+					</div>
+
+					{#if allLiveIssues.length === 0}
+						<p class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-[11px] text-emerald-700 dark:text-emerald-300 leading-relaxed">
+							Todos los estados activos son alcanzables desde el inicio y tienen camino hacia un cierre válido. Los estados o transiciones deshabilitados quedan excluidos del prompt.
+						</p>
+					{:else}
+						<div class="max-h-64 overflow-y-auto space-y-1.5 pr-0.5">
+							{#each allLiveIssues as issue, idx (`${issue.code}-${issue.stateId ?? ''}-${issue.transitionId ?? ''}-${idx}`)}
+								<button
+									type="button"
+									onclick={() => focusIssue(issue)}
+									class="flex w-full items-start gap-2 rounded-lg border p-2 text-left text-[11px] leading-snug transition-colors cursor-pointer {issue.severity === 'error'
+										? 'border-destructive/40 bg-destructive/5 text-foreground hover:bg-destructive/10'
+										: 'border-amber-500/40 bg-amber-500/5 text-foreground hover:bg-amber-500/10'}"
+								>
+									{#if issue.severity === 'error'}
+										<AlertCircle class="size-3.5 shrink-0 text-destructive mt-0.5" />
+									{:else}
+										<AlertTriangle class="size-3.5 shrink-0 text-amber-500 mt-0.5" />
+									{/if}
+									<span class="flex-1">{issue.message}</span>
+								</button>
+							{/each}
+						</div>
+					{/if}
+				</div>
+			{/if}
+		</div>
 	</div>
 		<div class="absolute top-3 right-3 z-10">
 			<button
@@ -1145,6 +1384,31 @@
 					</div>
 
 					<div class="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+						<div class="flex items-center justify-between gap-2 rounded-xl border p-2.5 {block.enabled
+							? 'border-emerald-500/30 bg-emerald-500/5'
+							: 'border-dashed border-muted-foreground/50 bg-muted/30'}">
+							<div class="min-w-0">
+								<span class="block text-xs font-semibold text-foreground">
+									{block.enabled ? 'Transición activa' : 'Transición deshabilitada'}
+								</span>
+								<span class="block text-[10px] text-muted-foreground">
+									{block.enabled
+										? 'Se evalúa y envía al bot cuando corresponde.'
+										: 'Ignorada por completo: no se evalúa ni se envía al prompt.'}
+								</span>
+							</div>
+							<button
+								type="button"
+								onclick={() => toggleBlockEnabled(block.id)}
+								class="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors cursor-pointer {block.enabled
+									? 'border-emerald-500/50 bg-emerald-600 text-white hover:opacity-90'
+									: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+							>
+								<Power class="size-3" />
+								<span>{block.enabled ? 'Activa' : 'Inactiva'}</span>
+							</button>
+						</div>
+
 						<div class="space-y-1.5">
 							<Label class="text-xs font-semibold">Tipo de transición</Label>
 							<div class="inline-flex w-full rounded-lg border border-border bg-background p-0.5 gap-0.5">
@@ -1255,9 +1519,11 @@
 										onclick={() => toggleBlockSource(block.id, st.id)}
 										class="rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer {connected
 											? 'border-primary bg-primary/10 text-primary font-semibold'
-											: 'border-border bg-card text-muted-foreground hover:text-foreground'}"
+											: 'border-border bg-card text-muted-foreground hover:text-foreground'} {!st.enabled
+											? 'opacity-60 line-through'
+											: ''}"
 									>
-										{st.name}
+										{st.name}{st.enabled ? '' : ' (off)'}
 									</button>
 								{/each}
 							</div>
@@ -1275,7 +1541,7 @@
 								<optgroup label="Estados de este flujo">
 									{#each states as destState (destState.id)}
 										<option value={encodeTarget('state', destState.id)}>
-											Ir a: {destState.name}
+											Ir a: {destState.name}{destState.enabled ? '' : ' (Deshabilitado)'}
 										</option>
 									{/each}
 								</optgroup>
@@ -1312,6 +1578,9 @@
 					{@const stateIdx = selectedStateIndex}
 					{@const outgoingBlocks = transitionBlocks.filter((b) =>
 						b.sourceStateIds.includes(state.id)
+					)}
+					{@const activeIncomingToThis = transitionBlocks.filter(
+						(b) => b.enabled && b.targetType === 'state' && b.targetId === state.id
 					)}
 					<div class="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
 						<div class="flex items-center gap-2 min-w-0">
@@ -1361,9 +1630,170 @@
 					</div>
 
 					<div class="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+						<div class="flex items-center justify-between gap-2 rounded-xl border p-2.5 {state.enabled
+							? 'border-emerald-500/30 bg-emerald-500/5'
+							: 'border-dashed border-muted-foreground/50 bg-muted/30'}">
+							<div class="min-w-0">
+								<span class="block text-xs font-semibold text-foreground">
+									{state.enabled ? 'Estado activo' : 'Estado deshabilitado'}
+								</span>
+								<span class="block text-[10px] text-muted-foreground">
+									{state.enabled
+										? 'Visible para el bot y validado en el grafo.'
+										: 'Nunca se envía como prompt ni se ejecuta en runtime.'}
+								</span>
+							</div>
+							<button
+								type="button"
+								onclick={() => toggleStateEnabled(state.id)}
+								class="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors cursor-pointer {state.enabled
+									? 'border-emerald-500/50 bg-emerald-600 text-white hover:opacity-90'
+									: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+							>
+								<Power class="size-3" />
+								<span>{state.enabled ? 'Activo' : 'Inactivo'}</span>
+							</button>
+						</div>
+
+						{#if !state.enabled && activeIncomingToThis.length > 0}
+							<div class="flex items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-2.5 text-[11px]">
+								<span class="text-destructive leading-snug">
+									Hay {activeIncomingToThis.length} {activeIncomingToThis.length === 1 ? 'transición activa apuntando' : 'transiciones activas apuntando'} aquí.
+								</span>
+								<Button
+									type="button"
+									size="sm"
+									variant="outline"
+									class="h-7 shrink-0 px-2 text-[10px] border-destructive/40 text-destructive hover:bg-destructive/10 cursor-pointer"
+									onclick={() => disableIncomingBlocksForState(state.id)}
+								>
+									Desactivarlas
+								</Button>
+							</div>
+						{/if}
+
 						<div class="space-y-1">
 							<Label class="text-xs font-semibold">Nombre del estado</Label>
 							<Input bind:value={state.name} class="h-8 text-xs font-semibold" />
+						</div>
+
+						<!-- Cierre del flujo (End) y política de reinicio -->
+						<div class="space-y-2.5 rounded-xl border p-3 {state.isEnd
+							? 'border-rose-500/40 bg-rose-500/5'
+							: 'border-border bg-muted/15'}">
+							<div class="flex items-center justify-between gap-2">
+								<div class="flex items-center gap-1.5">
+									<Flag class="size-3.5 {state.isEnd ? 'text-rose-600 dark:text-rose-400' : 'text-muted-foreground'}" />
+									<span class="font-semibold text-foreground">Estado de cierre (Fin)</span>
+								</div>
+								<button
+									type="button"
+									onclick={() => {
+										if (state.isEnd) {
+											state.isEnd = false;
+											state.endResetMode = undefined;
+											state.endResetMinutes = undefined;
+										} else {
+											state.isEnd = true;
+											state.endResetMode = state.endResetMode ?? 'manual';
+											if (state.endResetMode === 'timeout' && !state.endResetMinutes) {
+												state.endResetMinutes = 60;
+											}
+										}
+									}}
+									class="inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-semibold transition-colors cursor-pointer {state.isEnd
+										? 'border-rose-500 bg-rose-600 text-white'
+										: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+								>
+									<span>{state.isEnd ? 'Es Fin' : 'Marcar Fin'}</span>
+								</button>
+							</div>
+
+							{#if state.isEnd}
+								<div class="space-y-2 pt-1 border-t border-rose-500/20">
+									<Label class="text-[11px] font-semibold">¿Cómo se reinicia la conversación?</Label>
+									<div class="inline-flex w-full rounded-lg border border-border bg-background p-0.5 gap-0.5">
+										<button
+											type="button"
+											onclick={() => {
+												state.endResetMode = 'manual';
+												state.endResetMinutes = undefined;
+											}}
+											class="flex-1 inline-flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {(state.endResetMode ?? 'manual') === 'manual'
+												? 'bg-rose-600 text-white'
+												: 'text-muted-foreground hover:text-foreground'}"
+										>
+											<Hand class="size-3" />
+											<span>Manual</span>
+										</button>
+										<button
+											type="button"
+											onclick={() => {
+												state.endResetMode = 'timeout';
+												if (!state.endResetMinutes || state.endResetMinutes < 1) {
+													state.endResetMinutes = 60;
+												}
+											}}
+											class="flex-1 inline-flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {state.endResetMode === 'timeout'
+												? 'bg-rose-600 text-white'
+												: 'text-muted-foreground hover:text-foreground'}"
+										>
+											<Clock class="size-3" />
+											<span>Por inactividad</span>
+										</button>
+									</div>
+
+									{#if state.endResetMode === 'timeout'}
+										<div class="space-y-1.5">
+											<Label for="inspector-end-reset-mins" class="text-[11px] text-muted-foreground">
+												Reiniciar al pasar (minutos desde último mensaje):
+											</Label>
+											<div class="flex items-center gap-2">
+												<Input
+													id="inspector-end-reset-mins"
+													type="number"
+													min="1"
+													step="1"
+													value={String(state.endResetMinutes ?? 60)}
+													oninput={(e) => {
+														const v = Number(e.currentTarget.value);
+														state.endResetMinutes = Number.isFinite(v) && v >= 1 ? Math.round(v) : 0;
+													}}
+													class="h-8 w-24 text-xs font-mono"
+												/>
+												<span class="text-[11px] text-muted-foreground">min</span>
+											</div>
+											<div class="flex flex-wrap gap-1">
+												{#each [
+													{ label: '15m', mins: 15 },
+													{ label: '30m', mins: 30 },
+													{ label: '1h', mins: 60 },
+													{ label: '4h', mins: 240 },
+													{ label: '24h', mins: 1440 }
+												] as preset (preset.mins)}
+													<button
+														type="button"
+														onclick={() => (state.endResetMinutes = preset.mins)}
+														class="rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer {state.endResetMinutes === preset.mins
+															? 'border-rose-500 bg-rose-500/15 text-rose-700 dark:text-rose-300 font-semibold'
+															: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+													>
+														{preset.label}
+													</button>
+												{/each}
+											</div>
+										</div>
+									{:else}
+										<p class="text-[10px] text-muted-foreground leading-snug">
+											La conversación quedará en este cierre hasta que la reinicies manualmente desde el chat.
+										</p>
+									{/if}
+								</div>
+							{:else}
+								<p class="text-[10px] text-muted-foreground leading-snug">
+									Márcalo como Fin para validar que el flujo cierra correctamente y definir cuándo reiniciar.
+								</p>
+							{/if}
 						</div>
 
 						<div class="space-y-1.5">

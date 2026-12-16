@@ -35,6 +35,7 @@ import {
 	sanitizeBotOutput
 } from '../domain/prompt-guard.utils';
 import {
+	getActiveStateTransitions,
 	getPublishedFlowView,
 	resolveActiveStateForTurn,
 	validateFlowTransition,
@@ -683,9 +684,9 @@ export class EcommerceBotService {
 						input.customerPhone
 					);
 					sessionChatId = sessionStateInfo?.chatSessionId ?? null;
-					resolvedFlow = resolveActiveStateForTurn(allFlows, sessionStateInfo?.state);
-					if (resolvedFlow && resolvedFlow.wasReset && sessionChatId) {
-						const resetTimestamp = now.toISOString();
+					resolvedFlow = resolveActiveStateForTurn(allFlows, sessionStateInfo?.state, now.getTime());
+					if (resolvedFlow && sessionChatId) {
+						const turnTimestamp = now.toISOString();
 						await agentFlowService.saveSessionFlowState(
 							input.businessId,
 							activeChannel,
@@ -694,24 +695,26 @@ export class EcommerceBotService {
 								activeFlowId: resolvedFlow.flow.id,
 								currentStateId: resolvedFlow.state.id,
 								variables: resolvedFlow.variables,
-								updatedAt: resetTimestamp
+								updatedAt: turnTimestamp
 							}
 						);
-						getChatService().broadcast(input.businessId, {
-							type: 'whatsapp:flow_state_updated',
-							businessId: input.businessId,
-							channel: activeChannel,
-							phone: input.customerPhone,
-							flowState: {
-								phone: input.customerPhone,
+						if (resolvedFlow.wasReset) {
+							getChatService().broadcast(input.businessId, {
+								type: 'whatsapp:flow_state_updated',
+								businessId: input.businessId,
 								channel: activeChannel,
-								flowId: resolvedFlow.flow.id,
-								flowName: resolvedFlow.flow.name,
-								stateId: resolvedFlow.state.id,
-								stateName: resolvedFlow.state.name,
-								updatedAt: resetTimestamp
-							}
-						});
+								phone: input.customerPhone,
+								flowState: {
+									phone: input.customerPhone,
+									channel: activeChannel,
+									flowId: resolvedFlow.flow.id,
+									flowName: resolvedFlow.flow.name,
+									stateId: resolvedFlow.state.id,
+									stateName: resolvedFlow.state.name,
+									updatedAt: turnTimestamp
+								}
+							});
+						}
 					}
 				}
 			}
@@ -719,11 +722,12 @@ export class EcommerceBotService {
 			console.error('[EcommerceBotService] Error cargando flujo de estados:', flowErr);
 		}
 
-		// Motor determinista pre-LLM (0 tokens): evalúa transiciones deterministas y estados estáticos
+		// Motor determinista pre-LLM (0 tokens): evalúa transiciones deterministas activas y estados estáticos
 		if (resolvedFlow) {
 			const prevFlow = resolvedFlow.flow;
 			const prevState = resolvedFlow.state;
-			const matchedDet = matchDeterministicTransition(prevState.transitions, input.messageText);
+			const activePrevTransitions = getActiveStateTransitions(prevFlow, prevState, allFlows);
+			const matchedDet = matchDeterministicTransition(activePrevTransitions, input.messageText);
 
 			if (matchedDet) {
 				const check = validateFlowTransition(
@@ -733,10 +737,10 @@ export class EcommerceBotService {
 					matchedDet.targetType,
 					matchedDet.targetId
 				);
-				if (check.ok) {
+				if (check.valid) {
 					const nextFlowState: ChatAgentFlowState = {
-						activeFlowId: check.targetFlow.id,
-						currentStateId: check.targetState.id,
+						activeFlowId: check.nextFlow.id,
+						currentStateId: check.nextState.id,
 						variables: resolvedFlow.variables,
 						updatedAt: now.toISOString()
 					};
@@ -757,24 +761,24 @@ export class EcommerceBotService {
 							flowState: {
 								phone: input.customerPhone,
 								channel: activeChannel,
-								flowId: check.targetFlow.id,
-								flowName: check.targetFlow.name,
-								stateId: check.targetState.id,
-								stateName: check.targetState.name,
+								flowId: check.nextFlow.id,
+								flowName: check.nextFlow.name,
+								stateId: check.nextState.id,
+								stateName: check.nextState.name,
 								updatedAt: nextFlowState.updatedAt
 							}
 						});
 					}
 					resolvedFlow = {
-						flow: check.targetFlow,
-						state: check.targetState,
+						flow: check.nextFlow,
+						state: check.nextState,
 						variables: resolvedFlow.variables,
 						wasReset: false
 					};
 
-					if (check.targetState.mode === 'static' && check.targetState.staticMessage?.trim()) {
+					if (check.nextState.mode === 'static' && check.nextState.staticMessage?.trim()) {
 						return {
-							replyText: check.targetState.staticMessage.trim(),
+							replyText: check.nextState.staticMessage.trim(),
 							usage: {
 								inputTokens: 0,
 								uncachedInputTokens: 0,
@@ -789,10 +793,10 @@ export class EcommerceBotService {
 								stateName: prevState.name,
 								variables: resolvedFlow.variables,
 								transitionedTo: {
-									flowId: check.targetFlow.id,
-									flowName: check.targetFlow.name,
-									stateId: check.targetState.id,
-									stateName: check.targetState.name
+									flowId: check.nextFlow.id,
+									flowName: check.nextFlow.name,
+									stateId: check.nextState.id,
+									stateName: check.nextState.name
 								}
 							},
 							...(isSandbox ? { sandboxFlowState: currentSandboxFlowState } : {})
@@ -800,7 +804,7 @@ export class EcommerceBotService {
 					}
 				}
 			} else if (prevState.mode === 'static') {
-				const hasAiTransitions = prevState.transitions.some((t) => (t.mode ?? 'ai') === 'ai');
+				const hasAiTransitions = activePrevTransitions.some((t) => (t.mode ?? 'ai') === 'ai');
 				if (!hasAiTransitions) {
 					const staticReply = resolvedFlow.wasReset
 						? prevState.staticMessage?.trim()
@@ -849,7 +853,8 @@ export class EcommerceBotService {
 			if (!turnFlow) return this.tools;
 			const allowedToolSet = new Set<string>(turnFlow.state.allowedTools ?? []);
 			const filtered = this.tools.filter((t) => allowedToolSet.has(t.name));
-			if (turnFlow.state.transitions.length === 0) return filtered;
+			const activeTransitions = getActiveStateTransitions(turnFlow.flow, turnFlow.state, allFlows);
+			if (activeTransitions.length === 0) return filtered;
 			return [
 				...filtered,
 				{
@@ -879,16 +884,19 @@ export class EcommerceBotService {
 		};
 
 		const formatTransitionsList = (turnFlow: ResolvedFlowTurn): string => {
-			if (turnFlow.state.transitions.length === 0) {
-				return '(Sin transiciones salientes en este paso)';
+			const activeTransitions = getActiveStateTransitions(turnFlow.flow, turnFlow.state, allFlows);
+			if (activeTransitions.length === 0) {
+				return turnFlow.state.isEnd
+					? '(Estado final de cierre del flujo)'
+					: '(Sin transiciones salientes en este paso)';
 			}
-			return turnFlow.state.transitions
+			return activeTransitions
 				.map((t) => {
 					if (t.targetType === 'state') {
-						const st = turnFlow.flow.states.find((s) => s.id === t.targetId);
+						const st = turnFlow.flow.states.find((s) => s.id === t.targetId && s.enabled);
 						return `- target_type="state", target_id="${t.targetId}" (${st?.name ?? t.targetId}) -> Cuando: ${t.when}`;
 					}
-					const fl = allFlows.find((f) => f.id === t.targetId);
+					const fl = allFlows.find((f) => f.id === t.targetId && f.isActive);
 					return `- target_type="flow", target_id="${t.targetId}" (Flujo: ${fl?.name ?? t.targetId}) -> Cuando: ${t.when}`;
 				})
 				.join('\n');
@@ -1618,6 +1626,11 @@ export class EcommerceBotService {
 		await recordAiUsage({
 			businessId: input.businessId,
 			source: 'bot',
+			sessionId: `bot:${input.channel || 'whatsapp'}:${input.customerPhone}`,
+			operation: 'bot_chat',
+			promptPreview: input.messageText,
+			toolsUsed: toolExecuted ? [toolExecuted] : [],
+			rounds: toolExecuted ? 2 : 1,
 			provider: aiProvider.id,
 			model: aiProvider.model,
 			inputTokens: accInputTokens,

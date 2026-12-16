@@ -9,6 +9,7 @@
 		type AgentFlowState,
 		type AgentFlowToolId
 	} from '#lib/features/ai/domain/agent-flow.entity';
+	import { validateFlowGraph } from '#lib/features/ai/domain/agent-flow-validation';
 	import {
 		normalizeBotResponseDelaySeconds,
 		type BotToneLevel
@@ -163,6 +164,11 @@
 			if (f.createdId) {
 				selectedFlowId = f.createdId;
 			}
+			if (typeof f.error === 'string' && f.error) {
+				toast.error('No se pudo completar', f.error);
+			} else if (typeof f.message === 'string' && f.message) {
+				toast.success('Listo', f.message);
+			}
 		}
 	});
 
@@ -186,8 +192,25 @@
 	);
 	const hasAnyUnpublishedChanges = $derived(hasUnsavedFlowChanges || hasSavedDraftPendingPublish);
 
+	const draftGraphValidation = $derived.by(() => {
+		if (!selectedFlow) return null;
+		return validateFlowGraph(draftStates, draftInitialStateId, {
+			activeProductIds: new Set(
+				data.salesProducts.filter((p: any) => p.isActive !== false).map((p: any) => p.id)
+			),
+			otherFlowIds: new Set(data.flows.filter((f) => f.id !== selectedFlow.id).map((f) => f.id))
+		});
+	});
+
 	let submitMode = $state<'save' | 'publish'>('save');
 	function submitFlowForm(mode: 'save' | 'publish') {
+		if (mode === 'publish' && draftGraphValidation && draftGraphValidation.errors.length > 0) {
+			toast.error(
+				'El grafo tiene errores de coherencia',
+				draftGraphValidation.errors[0]
+			);
+			return;
+		}
 		submitMode = mode;
 		const formEl = document.getElementById('save-flow-form') as HTMLFormElement | null;
 		if (!formEl) return;

@@ -618,6 +618,11 @@ export const aiUsageLedger = pgTable(
 			.notNull()
 			.references(() => businesses.id, { onDelete: 'cascade' }),
 		source: text('source').$type<AiUsageSource>().notNull(),
+		sessionId: text('session_id'),
+		operation: text('operation').notNull().default('chat'),
+		promptPreview: text('prompt_preview'),
+		toolsUsed: jsonb('tools_used').$type<string[]>().notNull().default([]),
+		rounds: integer('rounds').notNull().default(1),
 		provider: text('provider').notNull().default('gemini'),
 		model: text('model').notNull().default(''),
 		inputTokens: integer('input_tokens').notNull().default(0),
@@ -630,7 +635,8 @@ export const aiUsageLedger = pgTable(
 			.$defaultFn(() => new Date())
 	},
 	(table) => [
-		index('ai_usage_ledger_business_created_idx').on(table.businessId, table.createdAt)
+		index('ai_usage_ledger_business_created_idx').on(table.businessId, table.createdAt),
+		index('ai_usage_ledger_business_session_idx').on(table.businessId, table.sessionId, table.createdAt)
 	]
 );
 

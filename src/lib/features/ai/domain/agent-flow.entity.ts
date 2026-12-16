@@ -5,12 +5,14 @@ export { AGENT_FLOW_TOOLS, AGENT_FLOW_TOOL_LABELS, type AgentFlowToolId };
 
 export type AgentFlowTransitionMode = 'ai' | 'deterministic';
 export type AgentFlowTransitionMatchType = 'exact' | 'contains' | 'regex';
+export type AgentFlowEndResetMode = 'manual' | 'timeout';
 
 export interface AgentFlowTransition {
 	id: string;
 	when: string;
 	targetType: 'state' | 'flow';
 	targetId: string;
+	enabled?: boolean;
 	mode?: AgentFlowTransitionMode;
 	matchType?: AgentFlowTransitionMatchType;
 	patterns?: string[];
@@ -29,11 +31,43 @@ export interface AgentFlowState {
 	staticMessage?: string;
 	fallbackMessage?: string;
 	enabled: boolean;
+	isEnd?: boolean;
+	endResetMode?: AgentFlowEndResetMode;
+	endResetMinutes?: number;
 	catalogMode: AgentFlowCatalogMode;
 	allowedProductIds: string[];
 	allowedTools: AgentFlowToolId[];
 	transitions: AgentFlowTransition[];
 	position?: { x: number; y: number };
+}
+
+export function isTransitionEnabled(tr: Pick<AgentFlowTransition, 'enabled'>): boolean {
+	return tr.enabled !== false;
+}
+
+/**
+ * Devuelve únicamente las transiciones efectivamente ejecutables desde un estado:
+ * - La transición está habilitada (`enabled !== false`).
+ * - Si apunta a un estado del mismo flujo, ese estado existe y está habilitado (`enabled === true`).
+ * - Si apunta a otro flujo y se provee `allFlows`, ese flujo está activo y tiene al menos un estado habilitado.
+ * Garantiza que nunca se envíen estados o transiciones deshabilitadas al prompt ni al motor determinista.
+ */
+export function getActiveStateTransitions(
+	flow: Pick<AgentFlow, 'states'>,
+	state: AgentFlowState,
+	allFlows?: Array<Pick<AgentFlow, 'id' | 'isActive' | 'states'>>
+): AgentFlowTransition[] {
+	if (!state.enabled) return [];
+	const enabledStateIds = new Set(flow.states.filter((s) => s.enabled).map((s) => s.id));
+	return state.transitions.filter((t) => {
+		if (!isTransitionEnabled(t)) return false;
+		if (t.targetType === 'state') {
+			return enabledStateIds.has(t.targetId);
+		}
+		if (!allFlows) return Boolean(t.targetId);
+		const targetFlow = allFlows.find((f) => f.id === t.targetId && f.isActive);
+		return Boolean(targetFlow && targetFlow.states.some((s) => s.enabled));
+	});
 }
 
 export interface AgentFlow {
@@ -193,22 +227,33 @@ export function resolveActiveStateForTurn(
 
 	if (currentSessionState) {
 		const updatedMs = new Date(currentSessionState.updatedAt).getTime();
-		const isExpired = !Number.isFinite(updatedMs) || nowMs - updatedMs > ttlMs;
+		const matchedFlow = activeFlows.find((f) => f.id === currentSessionState.activeFlowId);
+		const matchedState = matchedFlow?.states.find(
+			(s) => s.id === currentSessionState.currentStateId && s.enabled
+		);
 
-		if (!isExpired) {
-			const matchedFlow = activeFlows.find((f) => f.id === currentSessionState.activeFlowId);
-			if (matchedFlow) {
-				const matchedState = matchedFlow.states.find(
-					(s) => s.id === currentSessionState.currentStateId && s.enabled
-				);
-				if (matchedState) {
-					return {
-						flow: matchedFlow,
-						state: matchedState,
-						variables: { ...(currentSessionState.variables ?? {}) },
-						wasReset: false
-					};
+		if (matchedFlow && matchedState) {
+			let isExpired = false;
+			if (matchedState.isEnd) {
+				if ((matchedState.endResetMode ?? 'manual') === 'timeout') {
+					const resetMinutes = Math.max(1, Number(matchedState.endResetMinutes) || 60);
+					const resetMs = resetMinutes * 60_000;
+					isExpired = !Number.isFinite(updatedMs) || nowMs - updatedMs >= resetMs;
+				} else {
+					// Reinicio manual: permanece en el estado de cierre hasta que se reinicie manualmente.
+					isExpired = false;
 				}
+			} else {
+				isExpired = !Number.isFinite(updatedMs) || nowMs - updatedMs > ttlMs;
+			}
+
+			if (!isExpired) {
+				return {
+					flow: matchedFlow,
+					state: matchedState,
+					variables: { ...(currentSessionState.variables ?? {}) },
+					wasReset: false
+				};
 			}
 		}
 	}
@@ -243,7 +288,7 @@ export function validateFlowTransition(
 	targetId: string
 ): TransitionValidationResult {
 	const allowed = currentState.transitions.some(
-		(t) => t.targetType === targetType && t.targetId === targetId
+		(t) => isTransitionEnabled(t) && t.targetType === targetType && t.targetId === targetId
 	);
 	if (!allowed) {
 		return {

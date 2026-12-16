@@ -1,4 +1,6 @@
 import {
+	isTransitionEnabled,
+	type AgentFlowEndResetMode,
 	type AgentFlowState,
 	type AgentFlowToolId
 } from './agent-flow.entity';
@@ -27,6 +29,19 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 					? s.fallbackMessage.trim()
 					: undefined;
 			const enabled = s.enabled !== false;
+			const isEnd = s.isEnd === true;
+			const endResetMode: AgentFlowEndResetMode | undefined = isEnd
+				? s.endResetMode === 'timeout'
+					? 'timeout'
+					: 'manual'
+				: undefined;
+			const rawResetMinutes = Number(s.endResetMinutes);
+			const endResetMinutes =
+				isEnd && endResetMode === 'timeout'
+					? Number.isFinite(rawResetMinutes) && rawResetMinutes > 0
+						? Math.round(rawResetMinutes)
+						: 60
+					: undefined;
 			const catalogMode =
 				mode === 'static'
 					? 'none'
@@ -59,6 +74,7 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 									: undefined;
 							const groupId =
 								typeof t.groupId === 'string' && t.groupId.trim() ? t.groupId.trim() : undefined;
+							const trEnabled = t.enabled !== false;
 							const trMode = t.mode === 'deterministic' ? ('deterministic' as const) : ('ai' as const);
 							const matchType =
 								t.matchType === 'contains' || t.matchType === 'regex'
@@ -72,6 +88,7 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 								when: String(t.when || '').trim(),
 								targetType: (t.targetType === 'flow' ? 'flow' : 'state') as 'state' | 'flow',
 								targetId: String(t.targetId).trim(),
+								...(trEnabled ? {} : { enabled: false }),
 								...(trMode === 'deterministic'
 									? { mode: trMode, matchType, patterns: patterns ?? [] }
 									: {}),
@@ -96,6 +113,13 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 				...(staticMessage ? { staticMessage } : {}),
 				...(fallbackMessage ? { fallbackMessage } : {}),
 				enabled,
+				...(isEnd
+					? {
+							isEnd: true,
+							endResetMode,
+							...(endResetMinutes !== undefined ? { endResetMinutes } : {})
+						}
+					: {}),
 				catalogMode,
 				allowedProductIds,
 				allowedTools,
@@ -164,83 +188,266 @@ export interface FlowValidationContext {
 	otherFlowIds: Set<string>;
 }
 
+export type FlowGraphIssueCode =
+	| 'empty_flow'
+	| 'no_enabled_states'
+	| 'duplicate_state_id'
+	| 'invalid_initial_state'
+	| 'disabled_initial_state'
+	| 'empty_objective'
+	| 'empty_static_message'
+	| 'invalid_products'
+	| 'catalog_tool_mismatch'
+	| 'missing_business_info'
+	| 'empty_transition_when'
+	| 'invalid_deterministic_pattern'
+	| 'missing_target_state'
+	| 'target_state_disabled'
+	| 'missing_target_flow'
+	| 'unreachable_state'
+	| 'dead_end_state'
+	| 'no_end_or_exit'
+	| 'cannot_reach_end'
+	| 'end_state_with_outgoing'
+	| 'invalid_end_reset_minutes';
+
+export interface FlowGraphIssue {
+	severity: 'error' | 'warning';
+	code: FlowGraphIssueCode;
+	message: string;
+	stateId?: string;
+	transitionId?: string;
+	groupId?: string;
+}
+
+export interface FlowValidationSummary {
+	isCoherent: boolean;
+	enabledStatesCount: number;
+	disabledStatesCount: number;
+	endStatesCount: number;
+	externalExitsCount: number;
+	reachableStateIds: string[];
+	canCloseStateIds: string[];
+}
+
 export interface FlowValidationResult {
 	errors: string[];
 	warnings: string[];
+	issues: FlowGraphIssue[];
+	summary: FlowValidationSummary;
 }
 
 /**
- * Valida la estructura completa del grafo: estado inicial, transiciones conectadas,
- * estados alcanzables, productos y coherencia entre catálogo y herramientas.
+ * Valida la coherencia completa del grafo en tiempo real considerando únicamente
+ * estados y transiciones habilitados:
+ * - Estado inicial existente y habilitado
+ * - Transiciones activas conectadas a estados habilitados o flujos válidos
+ * - Alcanzabilidad (BFS directo desde el estado inicial)
+ * - Cierre del flujo (estados Fin/End, salidas a otros flujos, callejones sin salida y ciclos sin salida vía BFS inverso)
+ * - Coherencia de productos, herramientas y configuración de reinicio en Fin
  */
 export function validateFlowGraph(
 	states: AgentFlowState[],
 	initialStateId: string,
 	ctx: FlowValidationContext
 ): FlowValidationResult {
-	const errors: string[] = [];
-	const warnings: string[] = [];
+	const issues: FlowGraphIssue[] = [];
+	const pushIssue = (issue: FlowGraphIssue) => {
+		issues.push(issue);
+	};
+
+	const buildResult = (
+		reachableStateIds: string[] = [],
+		canCloseStateIds: string[] = [],
+		endStatesCount = 0,
+		externalExitsCount = 0
+	): FlowValidationResult => {
+		const errors = issues.filter((i) => i.severity === 'error').map((i) => i.message);
+		const warnings = issues.filter((i) => i.severity === 'warning').map((i) => i.message);
+		const enabledStatesCount = states.filter((s) => s.enabled).length;
+		return {
+			errors,
+			warnings,
+			issues,
+			summary: {
+				isCoherent: errors.length === 0,
+				enabledStatesCount,
+				disabledStatesCount: states.length - enabledStatesCount,
+				endStatesCount,
+				externalExitsCount,
+				reachableStateIds,
+				canCloseStateIds
+			}
+		};
+	};
 
 	if (states.length === 0) {
-		return { errors: ['El flujo no tiene estados.'], warnings };
+		pushIssue({
+			severity: 'error',
+			code: 'empty_flow',
+			message: 'El flujo no tiene estados.'
+		});
+		return buildResult();
 	}
 
 	const ids = new Set<string>();
 	for (const s of states) {
-		if (ids.has(s.id)) errors.push(`Id de estado duplicado: "${s.id}".`);
+		if (ids.has(s.id)) {
+			pushIssue({
+				severity: 'error',
+				code: 'duplicate_state_id',
+				message: `Id de estado duplicado: "${s.id}".`,
+				stateId: s.id
+			});
+		}
 		ids.add(s.id);
+	}
+
+	const enabledStates = states.filter((s) => s.enabled);
+	if (enabledStates.length === 0) {
+		pushIssue({
+			severity: 'error',
+			code: 'no_enabled_states',
+			message: 'Todos los estados del flujo están deshabilitados. Activá al menos uno.'
+		});
 	}
 
 	const byId = new Map(states.map((s) => [s.id, s]));
 	const initial = byId.get(initialStateId);
 	if (!initial) {
-		errors.push(`El estado inicial "${initialStateId}" no existe.`);
+		pushIssue({
+			severity: 'error',
+			code: 'invalid_initial_state',
+			message: `El estado inicial "${initialStateId}" no existe.`
+		});
 	} else if (!initial.enabled) {
-		errors.push(`El estado inicial "${initialStateId}" está deshabilitado.`);
+		pushIssue({
+			severity: 'error',
+			code: 'disabled_initial_state',
+			message: `El estado inicial "${initial.name || initialStateId}" está deshabilitado.`,
+			stateId: initial.id
+		});
 	}
 
+	let externalExitsCount = 0;
+
 	for (const s of states) {
-		const label = `Estado "${s.id}"`;
+		// Los estados deshabilitados nunca se envían al bot ni bloquean el grafo por sí mismos.
+		if (!s.enabled) continue;
+
+		const label = `Estado "${s.name || s.id}"`;
 		if (s.mode === 'static') {
 			if (!s.staticMessage?.trim()) {
-				errors.push(`${label}: el estado estático (sin IA) requiere staticMessage.`);
+				pushIssue({
+					severity: 'error',
+					code: 'empty_static_message',
+					message: `${label}: el estado estático (sin IA) requiere staticMessage.`,
+					stateId: s.id
+				});
 			}
 		} else if (!s.objective.trim()) {
-			errors.push(`${label}: el objetivo (instrucción) está vacío.`);
+			pushIssue({
+				severity: 'error',
+				code: 'empty_objective',
+				message: `${label}: el objetivo (instrucción) está vacío.`,
+				stateId: s.id
+			});
+		}
+
+		if (s.isEnd && s.endResetMode === 'timeout') {
+			const mins = Number(s.endResetMinutes);
+			if (!Number.isFinite(mins) || mins < 1) {
+				pushIssue({
+					severity: 'error',
+					code: 'invalid_end_reset_minutes',
+					message: `${label}: el tiempo de reinicio automático debe ser de al menos 1 minuto.`,
+					stateId: s.id
+				});
+			}
 		}
 
 		if (s.catalogMode === 'selected') {
 			if (s.allowedProductIds.length === 0) {
-				errors.push(`${label}: catalogMode "selected" sin productos en allowedProductIds.`);
+				pushIssue({
+					severity: 'error',
+					code: 'invalid_products',
+					message: `${label}: catalogMode "selected" sin productos en allowedProductIds.`,
+					stateId: s.id
+				});
 			}
 			for (const pid of s.allowedProductIds) {
 				if (!ctx.activeProductIds.has(pid)) {
-					errors.push(`${label}: el producto "${pid}" no existe o no está activo.`);
+					pushIssue({
+						severity: 'error',
+						code: 'invalid_products',
+						message: `${label}: el producto "${pid}" no existe o no está activo.`,
+						stateId: s.id
+					});
 				}
 			}
 		}
 		if (s.catalogMode === 'none' && s.allowedTools.includes('get_catalog')) {
-			warnings.push(`${label}: tiene get_catalog pero catalogMode "none" (devolverá lista vacía).`);
+			pushIssue({
+				severity: 'warning',
+				code: 'catalog_tool_mismatch',
+				message: `${label}: tiene get_catalog pero catalogMode "none" (devolverá lista vacía).`,
+				stateId: s.id
+			});
 		}
 		if (s.allowedTools.includes('finalize_order_draft') && !s.allowedTools.includes('get_business_info')) {
-			warnings.push(
-				`${label}: finaliza pedidos sin get_business_info; el bot no podrá leer los datos de pago.`
-			);
+			pushIssue({
+				severity: 'warning',
+				code: 'missing_business_info',
+				message: `${label}: finaliza pedidos sin get_business_info; el bot no podrá leer los datos de pago.`,
+				stateId: s.id
+			});
 		}
 
-		for (const t of s.transitions) {
+		const activeTransitions = s.transitions.filter((t) => isTransitionEnabled(t));
+
+		if (s.isEnd && activeTransitions.length > 0) {
+			pushIssue({
+				severity: 'warning',
+				code: 'end_state_with_outgoing',
+				message: `${label}: está marcado como Fin (cierre) pero tiene ${activeTransitions.length} ${activeTransitions.length === 1 ? 'salida activa' : 'salidas activas'}.`,
+				stateId: s.id
+			});
+		}
+
+		for (const t of activeTransitions) {
 			if (!t.when.trim()) {
-				errors.push(`${label}: transición "${t.id}" sin condición (when).`);
+				pushIssue({
+					severity: 'error',
+					code: 'empty_transition_when',
+					message: `${label}: transición "${t.id}" sin condición (when).`,
+					stateId: s.id,
+					transitionId: t.id,
+					groupId: t.groupId
+				});
 			}
 			if (t.mode === 'deterministic') {
 				if (!t.patterns || t.patterns.length === 0) {
-					errors.push(`${label}: transición determinista "${t.id}" requiere al menos un patrón en patterns.`);
+					pushIssue({
+						severity: 'error',
+						code: 'invalid_deterministic_pattern',
+						message: `${label}: transición determinista "${t.id}" requiere al menos un patrón en patterns.`,
+						stateId: s.id,
+						transitionId: t.id,
+						groupId: t.groupId
+					});
 				} else if (t.matchType === 'regex') {
 					for (const p of t.patterns) {
 						try {
 							new RegExp(p, 'i');
 						} catch {
-							errors.push(`${label}: patrón regex inválido "${p}" en transición "${t.id}".`);
+							pushIssue({
+								severity: 'error',
+								code: 'invalid_deterministic_pattern',
+								message: `${label}: patrón regex inválido "${p}" en transición "${t.id}".`,
+								stateId: s.id,
+								transitionId: t.id,
+								groupId: t.groupId
+							});
 						}
 					}
 				}
@@ -248,42 +455,148 @@ export function validateFlowGraph(
 			if (t.targetType === 'state') {
 				const target = byId.get(t.targetId);
 				if (!target) {
-					errors.push(`${label}: transición hacia el estado inexistente "${t.targetId}".`);
+					pushIssue({
+						severity: 'error',
+						code: 'missing_target_state',
+						message: `${label}: transición hacia el estado inexistente "${t.targetId}".`,
+						stateId: s.id,
+						transitionId: t.id,
+						groupId: t.groupId
+					});
 				} else if (!target.enabled) {
-					errors.push(`${label}: transición hacia el estado deshabilitado "${t.targetId}".`);
+					pushIssue({
+						severity: 'error',
+						code: 'target_state_disabled',
+						message: `${label}: transición activa apunta al estado deshabilitado "${target.name || t.targetId}". Desactivá la transición o reactivá el destino.`,
+						stateId: s.id,
+						transitionId: t.id,
+						groupId: t.groupId
+					});
 				}
 			} else if (!ctx.otherFlowIds.has(t.targetId)) {
-				errors.push(`${label}: transición hacia el flujo inexistente "${t.targetId}".`);
+				pushIssue({
+					severity: 'error',
+					code: 'missing_target_flow',
+					message: `${label}: transición hacia el flujo inexistente "${t.targetId}".`,
+					stateId: s.id,
+					transitionId: t.id,
+					groupId: t.groupId
+				});
+			} else {
+				externalExitsCount++;
 			}
 		}
 	}
 
-	// Alcanzabilidad desde el estado inicial.
-	if (initial) {
-		const visited = new Set<string>([initial.id]);
+	// 1. Alcanzabilidad (BFS directo desde el estado inicial siguiendo solo estados y transiciones activas).
+	const visited = new Set<string>();
+	if (initial && initial.enabled) {
+		visited.add(initial.id);
 		const queue = [initial.id];
 		while (queue.length > 0) {
 			const current = byId.get(queue.shift()!)!;
 			for (const t of current.transitions) {
-				if (t.targetType === 'state' && byId.has(t.targetId) && !visited.has(t.targetId)) {
-					visited.add(t.targetId);
-					queue.push(t.targetId);
+				if (!isTransitionEnabled(t)) continue;
+				if (t.targetType === 'state') {
+					const target = byId.get(t.targetId);
+					if (target && target.enabled && !visited.has(target.id)) {
+						visited.add(target.id);
+						queue.push(target.id);
+					}
 				}
 			}
 		}
-		for (const s of states) {
-			if (s.enabled && !visited.has(s.id)) {
-				errors.push(`El estado "${s.id}" es inalcanzable desde el estado inicial.`);
+		for (const s of enabledStates) {
+			if (!visited.has(s.id)) {
+				pushIssue({
+					severity: 'error',
+					code: 'unreachable_state',
+					message: `El estado "${s.name || s.id}" está activo pero es inalcanzable desde el estado inicial.`,
+					stateId: s.id
+				});
 			}
 		}
 	}
 
-	const terminals = states.filter((s) => s.enabled && s.transitions.length === 0);
-	if (terminals.length === 0) {
-		warnings.push('Ningún estado es terminal (todos tienen salidas); el flujo nunca "termina".');
+	// 2. Comprobación de cierre correcto (Fin / End o salto a otro flujo) y callejones sin salida / ciclos sin salida.
+	const closingSeedIds = new Set<string>();
+	const reverseAdj = new Map<string, string[]>();
+	let endStatesCount = 0;
+
+	for (const s of enabledStates) {
+		const activeOut = s.transitions.filter((t) => {
+			if (!isTransitionEnabled(t)) return false;
+			if (t.targetType === 'state') {
+				const target = byId.get(t.targetId);
+				return Boolean(target && target.enabled);
+			}
+			return ctx.otherFlowIds.has(t.targetId);
+		});
+
+		if (s.isEnd) {
+			endStatesCount++;
+			closingSeedIds.add(s.id);
+		}
+		if (activeOut.some((t) => t.targetType === 'flow')) {
+			closingSeedIds.add(s.id);
+		}
+		if (activeOut.length === 0 && !s.isEnd) {
+			pushIssue({
+				severity: 'warning',
+				code: 'dead_end_state',
+				message: `El estado "${s.name || s.id}" no tiene salidas activas y no está marcado como Fin (cierre).`,
+				stateId: s.id
+			});
+		}
+
+		for (const t of activeOut) {
+			if (t.targetType === 'state') {
+				const list = reverseAdj.get(t.targetId) ?? [];
+				list.push(s.id);
+				reverseAdj.set(t.targetId, list);
+			}
+		}
 	}
 
-	return { errors, warnings };
+	// BFS inverso desde todos los estados que cierran (isEnd o salto a otro flujo)
+	const canClose = new Set<string>(closingSeedIds);
+	const revQueue = Array.from(closingSeedIds);
+	while (revQueue.length > 0) {
+		const cur = revQueue.shift()!;
+		for (const prev of reverseAdj.get(cur) ?? []) {
+			if (!canClose.has(prev)) {
+				canClose.add(prev);
+				revQueue.push(prev);
+			}
+		}
+	}
+
+	if (closingSeedIds.size === 0) {
+		pushIssue({
+			severity: 'warning',
+			code: 'no_end_or_exit',
+			message:
+				'El flujo no tiene ningún estado marcado como Fin (cierre) ni salida a otro flujo; la conversación nunca cierra formalmente.'
+		});
+	} else {
+		for (const s of enabledStates) {
+			if (visited.has(s.id) && !canClose.has(s.id)) {
+				pushIssue({
+					severity: 'warning',
+					code: 'cannot_reach_end',
+					message: `Desde "${s.name || s.id}" no existe ningún camino hacia un estado de Fin (cierre) ni hacia otro flujo.`,
+					stateId: s.id
+				});
+			}
+		}
+	}
+
+	return buildResult(
+		Array.from(visited),
+		Array.from(canClose),
+		endStatesCount,
+		externalExitsCount
+	);
 }
 
 /**
@@ -339,6 +652,7 @@ export function matchDeterministicTransition(
 	if (!normalized) return null;
 
 	for (const tr of transitions) {
+		if (!isTransitionEnabled(tr)) continue;
 		if (tr.mode !== 'deterministic' || !tr.patterns || tr.patterns.length === 0) continue;
 		const matchType = tr.matchType ?? 'exact';
 		for (const pattern of tr.patterns) {

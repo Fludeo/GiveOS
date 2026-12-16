@@ -329,6 +329,11 @@ ${input.messageText}`;
 		await recordAiUsage({
 			businessId: input.businessId,
 			source: 'assistant',
+			sessionId: input.sessionId,
+			operation: 'assistant_chat',
+			promptPreview: input.messageText,
+			toolsUsed: toolsExecuted.map((t) => t.name),
+			rounds: Math.max(1, toolsExecuted.length > 0 ? Math.min(MAX_TOOL_ROUNDS, toolsExecuted.length + 1) : 1),
 			provider: aiProvider.id,
 			model: aiProvider.model,
 			inputTokens: tokenUsage.inputTokens,

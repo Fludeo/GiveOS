@@ -33,6 +33,11 @@ export function computeEffectiveBillableTokens(params: {
 export interface RecordAiUsageInput {
 	businessId: string;
 	source: AiUsageSource;
+	sessionId?: string | null;
+	operation?: string;
+	promptPreview?: string | null;
+	toolsUsed?: string[];
+	rounds?: number;
 	provider: string;
 	model: string;
 	inputTokens: number;
@@ -75,11 +80,22 @@ export async function recordAiUsage(input: RecordAiUsageInput): Promise<void> {
 		totalTokens
 	});
 	const creditsUsed = computeCreditsFromTokens(effectiveTokens);
+	const cleanPromptPreview = input.promptPreview
+		? input.promptPreview.replace(/\s+/g, ' ').trim().slice(0, 200)
+		: null;
+	const cleanToolsUsed = Array.isArray(input.toolsUsed)
+		? input.toolsUsed.filter((t): t is string => typeof t === 'string' && t.length > 0)
+		: [];
 	try {
 		const db = getDb();
 		await db.insert(aiUsageLedger).values({
 			businessId: input.businessId,
 			source: input.source,
+			sessionId: input.sessionId ?? null,
+			operation: input.operation || 'chat',
+			promptPreview: cleanPromptPreview,
+			toolsUsed: cleanToolsUsed,
+			rounds: Math.max(1, Math.round(input.rounds || 1)),
 			provider: input.provider || 'gemini',
 			model: input.model || '',
 			inputTokens: Math.max(0, Math.round(input.inputTokens || 0)),

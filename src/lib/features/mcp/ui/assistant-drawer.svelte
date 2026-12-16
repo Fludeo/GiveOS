@@ -351,6 +351,8 @@
 		const text = (customText ?? inputText).trim();
 		if (!text || isSending) return;
 
+		const wasInputFocused =
+			typeof document !== 'undefined' && document.activeElement === drawerInputEl;
 		const historyForApi = messages.map((m) => ({ role: m.role, text: m.text }));
 		messages = [
 			...messages,
@@ -358,7 +360,9 @@
 		];
 		if (!customText) inputText = '';
 		isSending = true;
-		requestAnimationFrame(() => drawerInputEl?.focus());
+		if (wasInputFocused) {
+			requestAnimationFrame(() => drawerInputEl?.focus());
+		}
 		await scrollToBottom();
 
 		try {
@@ -480,7 +484,7 @@
 		{:else}
 			<div class="flex max-w-[calc(100vw-2rem)] items-center gap-2 {dockWidthClass}">
 				<form
-					class="flex min-w-0 flex-1 items-center gap-1.5 rounded-full border border-border/70 bg-card/95 p-1.5 shadow-xl backdrop-blur-md transition-all duration-200"
+					class="flex min-w-0 flex-1 items-center rounded-full border border-border/70 bg-card/95 p-1.5 shadow-xl backdrop-blur-md transition-all duration-200"
 					onsubmit={(e) => {
 						e.preventDefault();
 						openDrawer(false);
@@ -493,15 +497,19 @@
 						placeholder="Escribí o hablá..."
 						class="h-8 flex-1 border-0 bg-transparent px-2.5 text-xs shadow-none focus-visible:ring-0"
 					/>
-					<button
-						type="submit"
-						disabled={isSending || !inputText.trim()}
-						class="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-transparent bg-primary text-primary-foreground transition hover:opacity-90 disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
-						aria-label="Enviar mensaje"
-					>
-						<Send class="size-4" />
-					</button>
 				</form>
+				<button
+					type="button"
+					onclick={() => {
+						openDrawer(false);
+						handleSend();
+					}}
+					disabled={isSending || !inputText.trim()}
+					class="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-transparent bg-primary text-primary-foreground shadow-xl transition hover:opacity-90 disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
+					aria-label="Enviar mensaje"
+				>
+					<Send class="size-4" />
+				</button>
 				<VoiceHoldButton
 					bind:value={inputText}
 					enableShortcuts={true}
@@ -1076,10 +1084,10 @@
 			{/if}
 		</div>
 
-		<!-- Píldora inferior compacta de entrada + Micrófono afuera a la derecha -->
+		<!-- Píldora inferior compacta de entrada + Botón enviar y Micrófono separados afuera a la derecha -->
 		<div class="pointer-events-auto flex w-full items-center gap-2">
 			<form
-				class="flex min-w-0 flex-1 items-center gap-1.5 rounded-full border border-border/70 bg-card/95 p-1.5 shadow-xl backdrop-blur-md"
+				class="flex min-w-0 flex-1 items-center rounded-full border border-border/70 bg-card/95 p-1.5 shadow-xl backdrop-blur-md"
 				onsubmit={(e) => {
 					e.preventDefault();
 					handleSend();
@@ -1094,15 +1102,16 @@
 					placeholder="Escribí o hablá..."
 					class="h-8 flex-1 border-0 bg-transparent px-2.5 text-xs shadow-none focus-visible:ring-0"
 				/>
-				<button
-					type="submit"
-					disabled={isSending || !inputText.trim()}
-					class="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-transparent bg-primary text-primary-foreground transition hover:opacity-90 disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
-					aria-label="Enviar mensaje"
-				>
-					<Send class="size-4" />
-				</button>
 			</form>
+			<button
+				type="button"
+				onclick={() => handleSend()}
+				disabled={isSending || !inputText.trim()}
+				class="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-transparent bg-primary text-primary-foreground shadow-xl transition hover:opacity-90 disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
+				aria-label="Enviar mensaje"
+			>
+				<Send class="size-4" />
+			</button>
 			<VoiceHoldButton
 				bind:value={inputText}
 				bind:autoStartMode={pendingVoiceStart}

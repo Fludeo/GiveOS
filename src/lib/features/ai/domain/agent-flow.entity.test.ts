@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	createDefaultSalesFlowTemplate,
+	getActiveStateTransitions,
 	getPublishedFlowView,
 	hasUnpublishedFlowChanges,
 	resolveActiveStateForTurn,
@@ -182,5 +183,97 @@ describe('agent-flow.entity', () => {
 		const publishedView = getPublishedFlowView(withDraft);
 		expect(publishedView.states[0].objective).toBe(liveFlow.states[0].objective);
 		expect(withDraft.states[0].objective).toBe('Nuevo objetivo en borrador');
+	});
+
+	it('excludes disabled transitions and disabled target states from getActiveStateTransitions and validateFlowTransition', () => {
+		const flow = buildFlow();
+		flow.states[0].transitions.push({
+			id: 'tr_disabled',
+			when: 'Transición apagada',
+			targetType: 'state',
+			targetId: 'payment_confirmation',
+			enabled: false
+		});
+
+		// Transición deshabilitada nunca aparece ni valida
+		const activeFromWelcome = getActiveStateTransitions(flow, flow.states[0], [flow]);
+		expect(activeFromWelcome.map((t) => t.id)).toEqual(['tr_welcome_to_collect']);
+
+		const disabledCheck = validateFlowTransition(
+			[flow],
+			flow,
+			flow.states[0],
+			'state',
+			'payment_confirmation'
+		);
+		expect(disabledCheck.valid).toBe(false);
+
+		// Si deshabilitamos el estado destino collect_order, tampoco aparece en activeTransitions
+		const withDisabledTarget = buildFlow({
+			states: flow.states.map((s) =>
+				s.id === 'collect_order' ? { ...s, enabled: false } : s
+			)
+		});
+		expect(getActiveStateTransitions(withDisabledTarget, withDisabledTarget.states[0], [withDisabledTarget])).toEqual([]);
+	});
+
+	it('respects End state reset policies: manual never auto-resets, timeout resets after X minutes', () => {
+		const base = buildFlow();
+		const manualEndFlow = buildFlow({
+			states: base.states.map((s) =>
+				s.id === 'payment_confirmation'
+					? { ...s, isEnd: true, endResetMode: 'manual' as const }
+					: s
+			)
+		});
+
+		const threeDaysLaterMs = new Date('2026-12-11T12:00:00.000Z').getTime();
+		const stayedManual = resolveActiveStateForTurn(
+			[manualEndFlow],
+			{
+				activeFlowId: 'flow-main',
+				currentStateId: 'payment_confirmation',
+				variables: { pedido: '123' },
+				updatedAt: '2026-12-08T10:00:00.000Z'
+			},
+			threeDaysLaterMs
+		);
+		expect(stayedManual?.state.id).toBe('payment_confirmation');
+		expect(stayedManual?.wasReset).toBe(false);
+
+		const timeoutEndFlow = buildFlow({
+			states: base.states.map((s) =>
+				s.id === 'payment_confirmation'
+					? { ...s, isEnd: true, endResetMode: 'timeout' as const, endResetMinutes: 30 }
+					: s
+			)
+		});
+
+		const baseTime = new Date('2026-12-08T10:00:00.000Z').getTime();
+		const beforeTimeout = resolveActiveStateForTurn(
+			[timeoutEndFlow],
+			{
+				activeFlowId: 'flow-main',
+				currentStateId: 'payment_confirmation',
+				variables: { pedido: '123' },
+				updatedAt: '2026-12-08T10:00:00.000Z'
+			},
+			baseTime + 20 * 60_000
+		);
+		expect(beforeTimeout?.state.id).toBe('payment_confirmation');
+		expect(beforeTimeout?.wasReset).toBe(false);
+
+		const afterTimeout = resolveActiveStateForTurn(
+			[timeoutEndFlow],
+			{
+				activeFlowId: 'flow-main',
+				currentStateId: 'payment_confirmation',
+				variables: { pedido: '123' },
+				updatedAt: '2026-12-08T10:00:00.000Z'
+			},
+			baseTime + 31 * 60_000
+		);
+		expect(afterTimeout?.state.id).toBe('welcome');
+		expect(afterTimeout?.wasReset).toBe(true);
 	});
 });

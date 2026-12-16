@@ -169,6 +169,13 @@
       "when": 1797392381310,
       "tag": "0023_swift_gideon",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797447547557,
+      "tag": "0024_brief_nicolaos",
+      "breakpoints": true
     }
   ]
 }

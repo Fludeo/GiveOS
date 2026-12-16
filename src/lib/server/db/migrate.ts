@@ -163,6 +163,12 @@ export async function runMigrations() {
 						ALTER TABLE "agent_flows" ADD COLUMN IF NOT EXISTS "published_initial_state_id" text;
 						ALTER TABLE "agent_flows" ADD COLUMN IF NOT EXISTS "published_states" jsonb;
 						ALTER TABLE "agent_flows" ADD COLUMN IF NOT EXISTS "published_at" timestamp;
+						ALTER TABLE "ai_usage_ledger" ADD COLUMN IF NOT EXISTS "session_id" text;
+						ALTER TABLE "ai_usage_ledger" ADD COLUMN IF NOT EXISTS "operation" text NOT NULL DEFAULT 'chat';
+						ALTER TABLE "ai_usage_ledger" ADD COLUMN IF NOT EXISTS "prompt_preview" text;
+						ALTER TABLE "ai_usage_ledger" ADD COLUMN IF NOT EXISTS "tools_used" jsonb NOT NULL DEFAULT '[]'::jsonb;
+						ALTER TABLE "ai_usage_ledger" ADD COLUMN IF NOT EXISTS "rounds" integer NOT NULL DEFAULT 1;
+						CREATE INDEX IF NOT EXISTS "ai_usage_ledger_business_session_idx" ON "ai_usage_ledger" ("business_id", "session_id", "created_at");
 					`)
 					.catch(() => {});
 			}
@@ -328,6 +334,24 @@ export async function runMigrations() {
 				`.catch(() => {});
 				await migrationClient`
 					CREATE INDEX IF NOT EXISTS "ai_usage_ledger_business_created_idx" ON "ai_usage_ledger" ("business_id", "created_at");
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE "ai_usage_ledger" ADD COLUMN IF NOT EXISTS "session_id" text;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE "ai_usage_ledger" ADD COLUMN IF NOT EXISTS "operation" text DEFAULT 'chat' NOT NULL;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE "ai_usage_ledger" ADD COLUMN IF NOT EXISTS "prompt_preview" text;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE "ai_usage_ledger" ADD COLUMN IF NOT EXISTS "tools_used" jsonb DEFAULT '[]'::jsonb NOT NULL;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE "ai_usage_ledger" ADD COLUMN IF NOT EXISTS "rounds" integer DEFAULT 1 NOT NULL;
+				`.catch(() => {});
+				await migrationClient`
+					CREATE INDEX IF NOT EXISTS "ai_usage_ledger_business_session_idx" ON "ai_usage_ledger" ("business_id", "session_id", "created_at");
 				`.catch(() => {});
 				const db = drizzlePostgres(migrationClient);
 

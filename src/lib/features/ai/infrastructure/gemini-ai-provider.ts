@@ -410,6 +410,8 @@ export async function transcribeAudioWithGemini(params: {
 			await recordAiUsage({
 				businessId: params.businessId,
 				source: 'bot',
+				operation: 'audio_transcription',
+				promptPreview: transcript || '[audio]',
 				provider: 'gemini',
 				model,
 				inputTokens,

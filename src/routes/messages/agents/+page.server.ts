@@ -3,7 +3,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import type { AgentFlowState } from '#lib/features/ai/domain/agent-flow.entity';
-import { normalizeStates } from '#lib/features/ai/domain/agent-flow-validation';
+import { normalizeStates, validateFlowGraph } from '#lib/features/ai/domain/agent-flow-validation';
 import { getDefaultAiProviderType } from '#lib/features/ai/application/ai-provider-factory';
 
 export const load: PageServerLoad = async ({ url, locals }) => {
@@ -201,6 +201,21 @@ export const actions: Actions = {
 		const resolvedInitial = parsedStates.some((s) => s.id === initialStateId)
 			? initialStateId
 			: parsedStates[0].id;
+
+		const { orderService } = getServices();
+		const [allFlows, salesProducts] = await Promise.all([
+			agentFlowService.listFlows(activeBusiness.id),
+			orderService.listSalesProducts(activeBusiness.id)
+		]);
+		const validation = validateFlowGraph(parsedStates, resolvedInitial, {
+			activeProductIds: new Set(salesProducts.filter((p) => p.isActive !== false).map((p) => p.id)),
+			otherFlowIds: new Set(allFlows.filter((f) => f.id !== flowId).map((f) => f.id))
+		});
+		if (validation.errors.length > 0) {
+			return fail(400, {
+				error: `El grafo tiene errores de coherencia y no se puede publicar: ${validation.errors[0]}`
+			});
+		}
 
 		const published = await agentFlowService.publishFlow(activeBusiness.id, flowId, {
 			name,

@@ -60,7 +60,21 @@ const flowStateInputSchema = z.object({
 		.string()
 		.optional()
 		.describe('Opcional (si mode es "static"): mensaje cuando el cliente no coincide con ninguna opción determinista.'),
-	enabled: z.boolean().default(true),
+	enabled: z.boolean().default(true).describe('Si es false, el estado se deshabilita y nunca se envía al prompt.'),
+	isEnd: z
+		.boolean()
+		.optional()
+		.describe('Si es true, marca este estado como cierre (Fin) del flujo.'),
+	endResetMode: z
+		.enum(['manual', 'timeout'])
+		.optional()
+		.describe('Solo si isEnd es true: "manual" (se reinicia manualmente) o "timeout" (se reinicia tras endResetMinutes desde el último mensaje).'),
+	endResetMinutes: z
+		.number()
+		.int()
+		.min(1)
+		.optional()
+		.describe('Solo si isEnd es true y endResetMode es "timeout": minutos de inactividad tras el último mensaje para reiniciar al estado inicial.'),
 	catalogMode: z
 		.enum(['all', 'selected', 'none'])
 		.default('all')
@@ -80,6 +94,7 @@ const flowStateInputSchema = z.object({
 				when: z.string().min(1).describe('Condición en lenguaje natural para pasar al destino.'),
 				targetType: z.enum(['state', 'flow']).default('state'),
 				targetId: z.string().min(1).describe('Id del estado (o del flujo si targetType es "flow").'),
+				enabled: z.boolean().default(true).describe('Si es false, la transición se desactiva y no se envía al prompt.'),
 				mode: z
 					.enum(['ai', 'deterministic'])
 					.default('ai')
