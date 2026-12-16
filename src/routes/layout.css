@@ -68,8 +68,8 @@
 		/* Estados y bordes */
 		--success: #10b981;
 		--success-foreground: #ffffff;
-		--destructive: #7f1d1d;
-		--destructive-foreground: #fef2f2;
+		--destructive: #ef4444;
+		--destructive-foreground: #ffffff;
 		--border: #27272a;
 		--input: #27272a;
 		--radius: 0.5rem;

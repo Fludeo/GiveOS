@@ -1329,13 +1329,13 @@
 									}
 								}}
 								class="w-full text-left p-3 transition-colors flex items-start gap-3 cursor-pointer {isSelected
-									? 'bg-muted/80 border-l-3 border-emerald-600'
+									? 'bg-muted/80 border-l-3 border-tertiary'
 									: 'hover:bg-muted/40'} {attention?.hasProofSubmitted ? 'bg-amber-500/5' : ''}"
 							>
 								<!-- Avatar con Iniciales y Badge Flotante de Atención -->
 								<div class="relative shrink-0">
 									<div
-										class="flex size-9 items-center justify-center rounded-full {attention?.hasProofSubmitted ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400 font-bold' : 'bg-emerald-500/15 text-emerald-700 dark:text-success/90 font-bold'} text-xs"
+										class="flex size-9 items-center justify-center rounded-full {attention?.hasProofSubmitted ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400 font-bold' : 'bg-muted text-foreground font-bold'} text-xs"
 									>
 										{conv.contactName.charAt(0).toUpperCase()}
 									</div>
@@ -1407,14 +1407,14 @@
 									<div class="flex items-center justify-between gap-2">
 										<p class="text-[11px] text-muted-foreground truncate">
 											{#if conv.lastMessage.fromMe}
-												<span class="text-success dark:text-success/90 font-semibold">Tú: </span>
+												<span class="text-amber-700 dark:text-tertiary font-semibold">Tú: </span>
 											{/if}
 											{conv.lastMessage.text}
 										</p>
 
 										{#if conv.unreadCount > 0}
 											<span
-												class="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-[10px] font-bold text-white shadow-xs"
+												class="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-tertiary text-[10px] font-bold text-tertiary-foreground shadow-xs"
 											>
 												{conv.unreadCount}
 											</span>
@@ -1596,14 +1596,14 @@
 									<div
 										class="max-w-[85%] sm:max-w-lg lg:max-w-xl rounded-2xl p-3 text-xs space-y-1.5 shadow-2xs relative group {msg.fromMe
 											? msg.isBot
-												? 'bg-primary text-primary-foreground rounded-tr-xs'
-												: 'bg-emerald-600 text-white rounded-tr-xs'
+												? 'bg-zinc-900 text-zinc-50 dark:bg-zinc-800 dark:border dark:border-zinc-700 dark:text-zinc-100 rounded-tr-xs'
+												: 'bg-tertiary text-tertiary-foreground rounded-tr-xs'
 											: 'bg-card border border-border text-foreground rounded-tl-xs'}"
 									>
 										{#if msg.fromMe}
-											<div class="flex items-center gap-1.5 text-[10px] font-semibold {msg.isBot ? 'text-primary-foreground/90' : 'text-white/90'}">
+											<div class="flex items-center gap-1.5 text-[10px] font-semibold {msg.isBot ? 'text-zinc-300' : 'text-tertiary-foreground/80'}">
 												{#if msg.isBot}
-													<Bot class="size-3" />
+													<Bot class="size-3 text-tertiary" />
 													<span>Bot IA</span>
 												{:else}
 													<span>Tú</span>
@@ -1684,13 +1684,13 @@
 										<div
 											class="flex items-center justify-end gap-1.5 text-[10px] {msg.fromMe
 												? msg.isBot
-													? 'text-primary-foreground/80'
-													: 'text-white/80'
+													? 'text-zinc-400'
+													: 'text-tertiary-foreground/75'
 												: 'text-muted-foreground'} pt-0.5"
 										>
 											<span>{formatTime(msg.timestamp)}</span>
 											{#if msg.fromMe}
-												<CheckCheck class="size-3.5 {msg.isBot ? 'text-primary-foreground/90' : 'text-white/90'}" />
+												<CheckCheck class="size-3.5 {msg.isBot ? 'text-zinc-400' : 'text-tertiary-foreground/80'}" />
 											{:else if !msg.isRead}
 												<button
 													type="button"
@@ -1797,7 +1797,7 @@
 								<Button
 									type="submit"
 									size="sm"
-									class="h-11 sm:h-9 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 shrink-0 cursor-pointer"
+									class="h-11 sm:h-9 px-4 bg-tertiary hover:bg-tertiary/90 text-tertiary-foreground font-semibold gap-1.5 shrink-0 cursor-pointer"
 									disabled={!replyText.trim() || isSending}
 									aria-label="Enviar mensaje"
 								>
