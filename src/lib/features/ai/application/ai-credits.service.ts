@@ -6,8 +6,8 @@ import { aiUsageLedger, type AiUsageSource } from '#lib/server/db/schema';
 export const TOKENS_PER_CREDIT = 1000;
 /** Peso de tokens cacheados (en Gemini cuestan ~90% menos que los tokens nuevos). */
 export const CACHED_TOKEN_WEIGHT = 0.1;
-/** Cupo mensual por defecto para el plan básico (500 créditos = 500.000 tokens/mes). */
-export const DEFAULT_MONTHLY_CREDITS_LIMIT = 500;
+/** Cupo mensual por defecto para el plan básico (1.500 créditos = 1.500.000 tokens/mes). */
+export const DEFAULT_MONTHLY_CREDITS_LIMIT = 1500;
 
 export function computeCreditsFromTokens(totalTokens: number): number {
 	if (!Number.isFinite(totalTokens) || totalTokens <= 0) return 0;
@@ -156,4 +156,24 @@ export async function getMonthlyAiCreditsSummary(
 		outputTokens,
 		bySource
 	};
+}
+
+/**
+ * Resetea el consumo de IA del mes actual para un negocio (uso en pruebas).
+ */
+export async function resetMonthlyAiCredits(
+	businessId: string,
+	monthlyLimit: number = DEFAULT_MONTHLY_CREDITS_LIMIT
+): Promise<MonthlyAiCreditsSummary> {
+	const now = new Date();
+	const periodStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+	const db = getDb();
+
+	await db
+		.delete(aiUsageLedger)
+		.where(
+			and(eq(aiUsageLedger.businessId, businessId), gte(aiUsageLedger.createdAt, periodStart))
+		);
+
+	return getMonthlyAiCreditsSummary(businessId, monthlyLimit);
 }

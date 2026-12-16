@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { MonthlyAiCreditsSummary } from '#lib/features/ai/application/ai-credits.service';
+	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 
 	let {
 		businessId,
@@ -11,6 +12,7 @@
 
 	let summary = $state<MonthlyAiCreditsSummary | null>(null);
 	let showDetails = $state(false);
+	let resetting = $state(false);
 
 	const radius = 14;
 	const circumference = 2 * Math.PI * radius;
@@ -20,12 +22,6 @@
 	const strokeClass = $derived(
 		percent >= 90 ? 'text-rose-500' : percent >= 75 ? 'text-amber-500' : 'text-primary'
 	);
-
-	function formatTokens(n: number): string {
-		if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-		if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-		return String(n);
-	}
 
 	async function loadCredits() {
 		if (!businessId) return;
@@ -37,6 +33,27 @@
 			}
 		} catch {
 			// silencioso
+		}
+	}
+
+	async function resetCredits() {
+		if (!businessId || resetting) return;
+		resetting = true;
+		try {
+			const res = await fetch('/api/ai/credits', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ businessId, action: 'reset' })
+			});
+			if (res.ok) {
+				const data = await res.json();
+				summary = data.summary ?? null;
+				window.dispatchEvent(new CustomEvent('giveos:ai-credits-updated'));
+			}
+		} catch {
+			// silencioso
+		} finally {
+			resetting = false;
 		}
 	}
 
@@ -54,7 +71,7 @@
 		type="button"
 		onclick={() => (showDetails = !showDetails)}
 		title={summary
-			? `Créditos IA del mes: ${summary.creditsUsed} / ${summary.monthlyLimit} (${summary.totalTokens.toLocaleString()} tokens)`
+			? `Créditos IA del mes: ${summary.creditsUsed} / ${summary.monthlyLimit}`
 			: 'Créditos IA del mes'}
 		class="flex w-full items-center rounded-xl border border-border/80 bg-muted/30 transition-colors hover:bg-muted/60 cursor-pointer {collapsed
 			? 'flex-col justify-center gap-0.5 py-2 px-1'
@@ -95,11 +112,11 @@
 				<div class="flex items-baseline justify-between gap-1">
 					<span class="text-xs font-semibold text-foreground">Créditos IA</span>
 					<span class="text-[11px] font-medium text-muted-foreground tabular-nums">
-						{summary?.creditsUsed ?? 0}/{summary?.monthlyLimit ?? 500}
+						{summary?.creditsUsed ?? 0}/{summary?.monthlyLimit ?? 1500}
 					</span>
 				</div>
 				<p class="truncate text-[11px] text-muted-foreground tabular-nums">
-					{formatTokens(summary?.totalTokens ?? 0)} tokens este mes
+					{summary?.percentUsed ?? 0}% usado este mes
 				</p>
 			</div>
 		{/if}
@@ -115,25 +132,25 @@
 			</div>
 			<div class="space-y-0.5 text-[11px] text-muted-foreground tabular-nums">
 				<div class="flex justify-between">
-					<span>Total tokens</span>
-					<span class="font-medium text-foreground">{summary.totalTokens.toLocaleString()}</span>
-				</div>
-				<div class="flex justify-between">
-					<span>En caché</span>
-					<span>{summary.cachedTokens.toLocaleString()}</span>
-				</div>
-				<div class="flex justify-between">
 					<span>Asistente</span>
-					<span>{summary.bySource.assistant.credits} cr ({formatTokens(summary.bySource.assistant.tokens)})</span>
+					<span class="font-medium text-foreground">{summary.bySource.assistant.credits} créditos</span>
 				</div>
 				<div class="flex justify-between">
-					<span>Bot clientes</span>
-					<span>{summary.bySource.bot.credits} cr ({formatTokens(summary.bySource.bot.tokens)})</span>
+					<span>Bot</span>
+					<span class="font-medium text-foreground">{summary.bySource.bot.credits} créditos</span>
 				</div>
 			</div>
-			<p class="border-t border-border/60 pt-1.5 text-[10px] text-muted-foreground">
-				1 crédito = {summary.tokensPerCredit.toLocaleString()} tokens
-			</p>
+			<div class="border-t border-border/60 pt-2">
+				<button
+					type="button"
+					onclick={resetCredits}
+					disabled={resetting}
+					class="flex w-full items-center justify-center gap-1.5 rounded-lg border border-border/80 bg-muted/40 px-2.5 py-1.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50 cursor-pointer"
+				>
+					<RotateCcw class="size-3 {resetting ? 'animate-spin' : ''}" />
+					<span>{resetting ? 'Reseteando...' : 'Resetear conteo (pruebas)'}</span>
+				</button>
+			</div>
 		</div>
 	{/if}
 </div>

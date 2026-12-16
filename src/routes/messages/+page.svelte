@@ -1597,11 +1597,11 @@
 										class="max-w-[85%] sm:max-w-lg lg:max-w-xl rounded-2xl p-3 text-xs space-y-1.5 shadow-2xs relative group {msg.fromMe
 											? msg.isBot
 												? 'bg-zinc-900 text-zinc-50 dark:bg-zinc-800 dark:border dark:border-zinc-700 dark:text-zinc-100 rounded-tr-xs'
-												: 'bg-tertiary text-tertiary-foreground rounded-tr-xs'
+												: 'border border-yellow-400 bg-background/80 text-foreground dark:border-yellow-400/80 rounded-tr-xs'
 											: 'bg-card border border-border text-foreground rounded-tl-xs'}"
 									>
 										{#if msg.fromMe}
-											<div class="flex items-center gap-1.5 text-[10px] font-semibold {msg.isBot ? 'text-zinc-300' : 'text-tertiary-foreground/80'}">
+											<div class="flex items-center gap-1.5 text-[10px] font-semibold {msg.isBot ? 'text-zinc-300' : 'text-muted-foreground'}">
 												{#if msg.isBot}
 													<Bot class="size-3 text-tertiary" />
 													<span>Bot IA</span>
