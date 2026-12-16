@@ -1,14 +1,19 @@
 import { eq } from 'drizzle-orm';
 import { getAiProvider, type AiProviderType } from '#lib/features/ai/application/ai-provider-factory';
-import { recordAiUsage } from '#lib/features/ai/application/ai-credits.service';
+import {
+	recordAiUsage,
+	type RecordAiUsageInput
+} from '#lib/features/ai/application/ai-credits.service';
 import type { AiMessage, AiTokenUsage } from '#lib/features/ai/domain/ai-provider.interface';
 import { formatWeeklyScheduleSummary } from '#lib/features/businesses/domain/business.entity';
+import type { IBusinessRepository } from '#lib/features/businesses/domain/business.repository';
 import { getAllDraftEntityJsonSchemas } from '#lib/features/drafts/domain/draft-schema-registry';
 import type { DraftSummaryStatus } from '#lib/features/drafts/domain/draft.entity';
+import type { DraftService } from '#lib/features/drafts/application/draft.service';
 import { getServices } from '#lib/server/container';
 import { getDb } from '#lib/server/db';
 import { businesses } from '#lib/server/db/schema';
-import { getMcpRegistry } from './mcp-registry.service';
+import { getMcpRegistry, type McpRegistryService } from './mcp-registry.service';
 import { resolveAssistantSection } from '../domain/assistant-sections';
 import { GIVEOS_MCP_CORE_INSTRUCTIONS } from '../domain/mcp-instructions';
 import { cleanJsonSchemaForAi } from '../domain/mcp-tool.entity';
@@ -136,16 +141,26 @@ export interface AssistantChatOutput {
 	tokenUsage: AiTokenUsage;
 }
 
+export interface AssistantChatServiceDeps {
+	mcpRegistry?: McpRegistryService;
+	draftService?: Pick<DraftService, 'getOrCreateActiveDraft'>;
+	businessRepo?: Pick<IBusinessRepository, 'findById'>;
+	recordAiUsage?: (input: RecordAiUsageInput) => Promise<void>;
+}
+
 export class AssistantChatService {
+	constructor(private readonly deps?: AssistantChatServiceDeps) {}
+
 	async processMessage(input: AssistantChatInput): Promise<AssistantChatOutput> {
 		const aiProvider = getAiProvider(input.providerOverride);
-		const mcpRegistry = getMcpRegistry();
-		const { draftService } = getServices();
-		const db = getDb();
+		const mcpRegistry = this.deps?.mcpRegistry ?? getMcpRegistry();
+		const draftService = this.deps?.draftService ?? getServices().draftService;
 
-		const business = await db.query.businesses.findFirst({
-			where: eq(businesses.id, input.businessId)
-		});
+		const business = this.deps?.businessRepo
+			? await this.deps.businessRepo.findById(input.businessId)
+			: await getDb().query.businesses.findFirst({
+					where: eq(businesses.id, input.businessId)
+				});
 		const businessName = business?.name || 'Negocio';
 		const currency = business?.settings?.currencySymbol || '$';
 		const openingHoursSummary = business?.openingHours
@@ -326,7 +341,8 @@ ${input.messageText}`;
 			}
 		}
 
-		await recordAiUsage({
+		const logUsage = this.deps?.recordAiUsage ?? recordAiUsage;
+		await logUsage({
 			businessId: input.businessId,
 			source: 'assistant',
 			sessionId: input.sessionId,

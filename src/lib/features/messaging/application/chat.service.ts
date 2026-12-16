@@ -1,6 +1,7 @@
 import { eq, and } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
 import { businesses, orders, orderItems, chatSessions } from '#lib/server/db/schema';
+import type { DomainEventBus } from '#lib/shared/kernel';
 import {
 	getEcommerceBotService,
 	isPaymentProofMessage
@@ -15,8 +16,14 @@ import {
 } from '../domain/chat.entity';
 import type { ChatRepository } from '../domain/chat.repository';
 import type { MessagingChannelPort } from '../domain/messaging-channel.port';
+import type { IBotProcessorPort } from '../domain/bot-processor.port';
 import { DrizzleChatRepository } from '../infrastructure/drizzle-chat.repository';
 import { getPushNotificationService } from '#lib/features/notifications/application/push-notification.service';
+
+export interface ChatServiceDeps {
+	eventBus?: DomainEventBus;
+	getBotProcessor?: () => IBotProcessorPort;
+}
 
 export class ChatService {
 	private adapters = new Map<MessagingChannelId, MessagingChannelPort>();
@@ -25,8 +32,21 @@ export class ChatService {
 	private debounceGen = new Map<string, number>();
 	private inFlightBotKeys = new Set<string>();
 	private pendingReschedule = new Map<string, Parameters<ChatService['scheduleBotResponse']>[0]>();
+	private eventBus?: DomainEventBus;
+	private getBotProcessor?: () => IBotProcessorPort;
 
-	constructor(private readonly chatRepository: ChatRepository = new DrizzleChatRepository()) {}
+	constructor(
+		private readonly chatRepository: ChatRepository = new DrizzleChatRepository(),
+		deps?: ChatServiceDeps
+	) {
+		this.eventBus = deps?.eventBus;
+		this.getBotProcessor = deps?.getBotProcessor;
+	}
+
+	configureDependencies(deps: ChatServiceDeps): void {
+		if (deps.eventBus) this.eventBus = deps.eventBus;
+		if (deps.getBotProcessor) this.getBotProcessor = deps.getBotProcessor;
+	}
 
 	registerChannelAdapter(adapter: MessagingChannelPort): void {
 		this.adapters.set(adapter.channelId, adapter);
@@ -56,12 +76,17 @@ export class ChatService {
 			!event.message.fromMe &&
 			!event.message.isBot
 		) {
-			void getPushNotificationService().notifyIncomingMessage({
+			const payload = {
 				businessId,
 				customerPhone: event.message.from,
 				senderName: event.message.senderName,
 				text: event.message.text
-			});
+			};
+			if (this.eventBus) {
+				void this.eventBus.emit('messaging.incoming_message', payload);
+			} else {
+				void getPushNotificationService().notifyIncomingMessage(payload);
+			}
 		}
 
 		const set = this.listenersByBusiness.get(businessId);
@@ -277,7 +302,7 @@ export class ChatService {
 
 			// 4. Evaluar aviso de comprobante de pago: finaliza el Draft en orden lista para confirmación humana
 			if (isPaymentProofMessage(combinedText)) {
-				const botService = getEcommerceBotService();
+				const botService = this.getBotProcessor ? this.getBotProcessor() : getEcommerceBotService();
 				const finalized = await botService.finalizeDraftOnPaymentProof({
 					businessId,
 					channel,
@@ -333,7 +358,7 @@ export class ChatService {
 			);
 
 			// 6. Ejecutar el servicio de Bot de IA agnóstico al canal
-			const botService = getEcommerceBotService();
+			const botService = this.getBotProcessor ? this.getBotProcessor() : getEcommerceBotService();
 			const botOutput = await botService.processMessage({
 				businessId,
 				channel,
@@ -488,6 +513,26 @@ export class ChatService {
 		});
 
 		return { botPaused: paused, botPausedAt: pausedAtIso };
+	}
+
+	async isSessionBotPaused(
+		businessId: string,
+		contactId: string,
+		channel: MessagingChannelId = 'whatsapp'
+	): Promise<boolean> {
+		const db = getDb();
+		const cleanContact =
+			channel === 'whatsapp' ? contactId.replace(/\D/g, '') || contactId : contactId.trim();
+
+		const row = await db.query.chatSessions.findFirst({
+			where: and(
+				eq(chatSessions.businessId, businessId),
+				eq(chatSessions.channel, channel),
+				eq(chatSessions.customerPhone, cleanContact)
+			),
+			columns: { botPaused: true }
+		});
+		return Boolean(row?.botPaused);
 	}
 
 	async getPausedSessions(

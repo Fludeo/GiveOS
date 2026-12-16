@@ -1,5 +1,6 @@
 import { v7 as uuidv7 } from 'uuid';
 import { runInTransaction } from '#lib/server/db/index';
+import type { TransactionRunner } from '#lib/shared/kernel';
 import {
 	applyStockConsumption,
 	applyStockRestoration,
@@ -38,13 +39,23 @@ import {
 import type { IRecipeRepository } from '../domain/recipe.repository';
 
 export class RecipeService {
+	private readonly txRunner: TransactionRunner;
+	private readonly invalidateExpiryCache: (businessId: string) => void;
+
 	constructor(
 		private readonly recipeRepo: IRecipeRepository,
 		private readonly itemRepo: IItemRepository,
 		private readonly stockLossRepo?: IStockLossRepository,
 		private readonly businessRepo?: IBusinessRepository,
-		private readonly reconcileExpiredStock?: ReconcileExpiredStockFn
-	) {}
+		private readonly reconcileExpiredStock?: ReconcileExpiredStockFn,
+		options?: {
+			runInTransaction?: TransactionRunner;
+			invalidateExpiryCache?: (businessId: string) => void;
+		}
+	) {
+		this.txRunner = options?.runInTransaction ?? runInTransaction;
+		this.invalidateExpiryCache = options?.invalidateExpiryCache ?? invalidateBusinessExpiryCache;
+	}
 
 	async addLine(businessId: string, input: CreateRecipeLineInput): Promise<RecipeLine> {
 		if (input.parentItemId === input.componentItemId) {
@@ -350,7 +361,7 @@ export class RecipeService {
 
 		await this.reconcileExpiredStock?.(businessId, now);
 
-		const result = await runInTransaction(async () => {
+		const result = await this.txRunner(async () => {
 		const [allItems, allLines, business] = await Promise.all([
 			this.itemRepo.findAllByBusiness(businessId),
 			this.recipeRepo.findAllLinesByBusiness(businessId),
@@ -651,7 +662,7 @@ export class RecipeService {
 		};
 		});
 
-		invalidateBusinessExpiryCache(businessId);
+		this.invalidateExpiryCache(businessId);
 		return result;
 	}
 
@@ -671,7 +682,7 @@ export class RecipeService {
 		removedBatch: ItemStockBatch;
 	}> {
 		const now = new Date();
-		const result = await runInTransaction(async () => {
+		const result = await this.txRunner(async () => {
 		const [allItems, allLines] = await Promise.all([
 			this.itemRepo.findAllByBusiness(businessId),
 			this.recipeRepo.findAllLinesByBusiness(businessId)
@@ -896,7 +907,7 @@ export class RecipeService {
 		};
 		});
 
-		invalidateBusinessExpiryCache(businessId);
+		this.invalidateExpiryCache(businessId);
 		return result;
 	}
 

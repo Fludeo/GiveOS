@@ -1,5 +1,11 @@
 import { v7 as uuidv7 } from 'uuid';
 import { runInTransaction } from '#lib/server/db/index';
+import type { TransactionRunner } from '#lib/shared/kernel';
+import {
+	defaultExpiryCache,
+	type IStockExpiryCache,
+	type ReconcileExpiredStockResult
+} from '../domain/stock-expiry-cache.port';
 import {
 	applyBatchDiscard,
 	applyStockConsumption,
@@ -38,41 +44,26 @@ import type { IStockLossRepository, StockLossQueryOptions } from '../domain/stoc
 
 export type PreparedUnitCostResolver = (businessId: string, itemId: string) => Promise<number>;
 
-export interface ReconcileExpiredStockResult {
-	expiredBatchCount: number;
-	totalLossCost: number;
-}
+export type { ReconcileExpiredStockResult };
 
 export type ReconcileExpiredStockFn = (
 	businessId: string,
 	now?: Date
 ) => Promise<ReconcileExpiredStockResult>;
 
-const globalExpiryState = globalThis as unknown as {
-	_inFlightExpiryReconciliations?: Map<string, Promise<ReconcileExpiredStockResult>>;
-	_nextEarliestExpiresAtCache?: Map<string, number | null>;
-	_expiryCacheVersion?: Map<string, number>;
-};
-
-const inFlightReconciliations = (globalExpiryState._inFlightExpiryReconciliations ??= new Map());
-const nextEarliestExpiresAtCache = (globalExpiryState._nextEarliestExpiresAtCache ??= new Map());
-const expiryCacheVersion = (globalExpiryState._expiryCacheVersion ??= new Map());
-
 /**
  * Invalida el caché en memoria del próximo vencimiento (`nextEarliestExpiresAt`) para un negocio.
  * Debe invocarse tras cualquier mutación que cree, modifique, consuma, descarte o elimine lotes.
  */
 export function invalidateBusinessExpiryCache(businessId: string): void {
-	nextEarliestExpiresAtCache.delete(businessId);
-	expiryCacheVersion.set(businessId, (expiryCacheVersion.get(businessId) ?? 0) + 1);
+	defaultExpiryCache.invalidate(businessId);
 }
 
 /**
  * Limpia todos los cachés de vencimiento en memoria (útil en suites de pruebas).
  */
 export function clearAllExpiryCaches(): void {
-	nextEarliestExpiresAtCache.clear();
-	expiryCacheVersion.clear();
+	defaultExpiryCache.clearAll();
 }
 
 export class StockDiscardValidationError extends Error {
@@ -108,15 +99,25 @@ export interface DiscardStockServiceResult {
 }
 
 export class ItemService {
+	private readonly txRunner: TransactionRunner;
+	private readonly expiryCache: IStockExpiryCache;
+
 	constructor(
 		private readonly itemRepo: IItemRepository,
 		private readonly stockLossRepo?: IStockLossRepository,
 		private readonly resolvePreparedUnitCost?: PreparedUnitCostResolver,
-		private readonly businessRepo?: IBusinessRepository
-	) {}
+		private readonly businessRepo?: IBusinessRepository,
+		options?: {
+			runInTransaction?: TransactionRunner;
+			expiryCache?: IStockExpiryCache;
+		}
+	) {
+		this.txRunner = options?.runInTransaction ?? runInTransaction;
+		this.expiryCache = options?.expiryCache ?? defaultExpiryCache;
+	}
 
 	invalidateExpiryCache(businessId: string): void {
-		invalidateBusinessExpiryCache(businessId);
+		this.expiryCache.invalidate(businessId);
 	}
 
 	async listItems(
@@ -192,7 +193,7 @@ export class ItemService {
 			timezone?: string;
 		}
 	): Promise<{ item: Item; addedBatch: ItemStockBatch }> {
-		const result = await runInTransaction(async () => {
+		const result = await this.txRunner(async () => {
 			const [existing] = await this.itemRepo.findByIdsForUpdate([id], businessId);
 			if (!existing) {
 				throw new Error('Ítem no encontrado en este negocio.');
@@ -307,7 +308,7 @@ export class ItemService {
 		businessId: string,
 		quantityToConsume: number
 	): Promise<{ item: Item; consumedCost: number }> {
-		const result = await runInTransaction(async () => {
+		const result = await this.txRunner(async () => {
 			const [existing] = await this.itemRepo.findByIdsForUpdate([id], businessId);
 			if (!existing) {
 				throw new Error('Ítem no encontrado en este negocio.');
@@ -355,7 +356,7 @@ export class ItemService {
 		businessId: string,
 		batchId: string
 	): Promise<{ item: Item; removedBatch: ItemStockBatch }> {
-		const result = await runInTransaction(async () => {
+		const result = await this.txRunner(async () => {
 			const [existing] = await this.itemRepo.findByIdsForUpdate([id], businessId);
 			if (!existing) {
 				throw new Error('Ítem no encontrado en este negocio.');
@@ -409,7 +410,7 @@ export class ItemService {
 
 		const stockLossRepo = this.stockLossRepo;
 
-		const result = await runInTransaction(async () => {
+		const result = await this.txRunner(async () => {
 			const [existing] = await this.itemRepo.findByIdsForUpdate([input.itemId], input.businessId);
 			if (!existing) {
 				throw new StockDiscardValidationError('Ítem no encontrado en este negocio.');
@@ -583,20 +584,20 @@ export class ItemService {
 		}
 
 		const nowMs = now.getTime();
-		if (nextEarliestExpiresAtCache.has(businessId)) {
-			const nextEarliest = nextEarliestExpiresAtCache.get(businessId);
+		if (this.expiryCache.hasEarliest(businessId)) {
+			const nextEarliest = this.expiryCache.getEarliest(businessId);
 			if (nextEarliest === null || (typeof nextEarliest === 'number' && nowMs < nextEarliest)) {
 				return { expiredBatchCount: 0, totalLossCost: 0 };
 			}
 		}
 
-		const existingInFlight = inFlightReconciliations.get(businessId);
+		const existingInFlight = this.expiryCache.getInFlight(businessId);
 		if (existingInFlight) {
 			return existingInFlight;
 		}
 
 		const runPromise = (async (): Promise<ReconcileExpiredStockResult> => {
-			const startVersion = expiryCacheVersion.get(businessId) ?? 0;
+			const startVersion = this.expiryCache.getVersion(businessId);
 			const items = await this.itemRepo.findAllByBusiness(businessId);
 
 			const expiredTargets: Array<{
@@ -690,20 +691,18 @@ export class ItemService {
 				}
 			}
 
-			if ((expiryCacheVersion.get(businessId) ?? 0) === startVersion) {
-				nextEarliestExpiresAtCache.set(businessId, earliestFutureExpMs);
+			if (this.expiryCache.getVersion(businessId) === startVersion) {
+				this.expiryCache.setEarliest(businessId, earliestFutureExpMs);
 			}
 
 			return { expiredBatchCount, totalLossCost };
 		})();
 
-		inFlightReconciliations.set(businessId, runPromise);
+		this.expiryCache.setInFlight(businessId, runPromise);
 		try {
 			return await runPromise;
 		} finally {
-			if (inFlightReconciliations.get(businessId) === runPromise) {
-				inFlightReconciliations.delete(businessId);
-			}
+			this.expiryCache.deleteInFlight(businessId, runPromise);
 		}
 	}
 

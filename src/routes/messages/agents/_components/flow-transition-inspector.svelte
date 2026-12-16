@@ -1,0 +1,347 @@
+<script lang="ts">
+	import type { AgentFlowState } from '#lib/features/ai/domain/agent-flow.entity';
+	import { Button } from '#lib/components/ui/button';
+	import { Label } from '#lib/components/ui/label';
+	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import GitBranch from '@lucide/svelte/icons/git-branch';
+	import Power from '@lucide/svelte/icons/power';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import X from '@lucide/svelte/icons/x';
+	import type { SelectedWire, TransitionBlock } from './flow-canvas.types';
+
+	interface Props {
+		selectedWire: SelectedWire | null;
+		selectedBlock: TransitionBlock | null;
+		wireBlock: TransitionBlock | null;
+		states: AgentFlowState[];
+		otherFlows: Array<{ id: string; name: string }>;
+		onClose: () => void;
+		onDisconnectWire: () => void;
+		onSelectBlockFromWire: (blockId: string) => void;
+		onDeleteBlock: (blockId: string) => void;
+		onToggleBlockEnabled: (blockId: string) => void;
+		onUpdateBlock: (blockId: string, updater: (b: TransitionBlock) => TransitionBlock) => void;
+		onToggleBlockSource: (blockId: string, stateId: string) => void;
+		onSetBlockTargetEncoded: (blockId: string, encoded: string) => void;
+	}
+
+	let {
+		selectedWire,
+		selectedBlock,
+		wireBlock,
+		states,
+		otherFlows,
+		onClose,
+		onDisconnectWire,
+		onSelectBlockFromWire,
+		onDeleteBlock,
+		onToggleBlockEnabled,
+		onUpdateBlock,
+		onToggleBlockSource,
+		onSetBlockTargetEncoded
+	}: Props = $props();
+
+	function encodeTarget(targetType: 'state' | 'flow' | null, targetId: string): string {
+		if (!targetType || !targetId) return '';
+		return `${targetType}:${targetId}`;
+	}
+</script>
+
+{#if selectedWire}
+	{@const wire = selectedWire}
+	<div class="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+		<div class="flex items-center gap-2">
+			<GitBranch class="size-4 text-destructive" />
+			<h4 class="text-sm font-bold text-foreground">Conexión seleccionada</h4>
+		</div>
+		<Button
+			type="button"
+			size="icon"
+			variant="ghost"
+			class="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
+			onclick={onClose}
+		>
+			<X class="size-4" />
+		</Button>
+	</div>
+
+	<div class="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+		<div class="rounded-lg border border-border bg-muted/25 p-3 space-y-2">
+			<p class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+				{wire.kind === 'in' ? 'Entrada a Transición' : 'Salida de Transición'}
+			</p>
+			<div class="flex items-center gap-2 text-xs font-semibold text-foreground">
+				{#if wire.kind === 'in'}
+					<span class="truncate">
+						{states.find((s) => s.id === wire.sourceStateId)?.name ?? 'Estado'}
+					</span>
+					<ArrowRight class="size-3.5 shrink-0 text-muted-foreground" />
+					<span class="truncate text-primary">Transición</span>
+				{:else}
+					<span class="truncate text-primary">Transición</span>
+					<ArrowRight class="size-3.5 shrink-0 text-muted-foreground" />
+					<span class="truncate">
+						{#if wireBlock?.targetType === 'flow'}
+							Flujo: {otherFlows.find((f) => f.id === wireBlock.targetId)?.name ?? 'Externo'}
+						{:else}
+							{states.find((s) => s.id === wireBlock?.targetId)?.name ?? 'Destino'}
+						{/if}
+					</span>
+				{/if}
+			</div>
+			{#if wireBlock?.when}
+				<p class="text-[11px] text-muted-foreground italic line-clamp-2">
+					"{wireBlock.when}"
+				</p>
+			{/if}
+		</div>
+
+		<p class="text-[11px] text-muted-foreground">
+			Desconectar esta línea <strong>no elimina</strong> el bloque de transición; queda suelto en el mapa para reconectarlo cuando quieras.
+		</p>
+	</div>
+
+	<div class="flex items-center justify-between gap-2 border-t border-border bg-muted/20 px-4 py-3">
+		<Button
+			type="button"
+			size="sm"
+			variant="destructive"
+			class="h-8 text-xs gap-1.5 cursor-pointer"
+			onclick={onDisconnectWire}
+		>
+			<Trash2 class="size-3.5" />
+			<span>Desconectar línea</span>
+		</Button>
+		{#if wireBlock}
+			<Button
+				type="button"
+				size="sm"
+				variant="outline"
+				class="h-8 text-xs cursor-pointer"
+				onclick={() => onSelectBlockFromWire(wireBlock.id)}
+			>
+				Editar bloque
+			</Button>
+		{/if}
+	</div>
+{:else if selectedBlock}
+	{@const block = selectedBlock}
+	<div class="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+		<div class="flex items-center gap-2">
+			<GitBranch class="size-4 text-primary" />
+			<h4 class="text-sm font-bold text-foreground">Bloque de Transición</h4>
+		</div>
+		<div class="flex items-center gap-1">
+			<Button
+				type="button"
+				size="icon"
+				variant="ghost"
+				class="size-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+				title="Eliminar transición"
+				onclick={() => onDeleteBlock(block.id)}
+			>
+				<Trash2 class="size-3.5" />
+			</Button>
+			<Button
+				type="button"
+				size="icon"
+				variant="ghost"
+				class="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
+				onclick={onClose}
+			>
+				<X class="size-4" />
+			</Button>
+		</div>
+	</div>
+
+	<div class="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+		<div class="flex items-center justify-between gap-2 rounded-xl border p-2.5 {block.enabled
+			? 'border-emerald-500/30 bg-emerald-500/5'
+			: 'border-dashed border-muted-foreground/50 bg-muted/30'}">
+			<div class="min-w-0">
+				<span class="block text-xs font-semibold text-foreground">
+					{block.enabled ? 'Transición activa' : 'Transición deshabilitada'}
+				</span>
+				<span class="block text-[10px] text-muted-foreground">
+					{block.enabled
+						? 'Se evalúa y envía al bot cuando corresponde.'
+						: 'Ignorada por completo: no se evalúa ni se envía al prompt.'}
+				</span>
+			</div>
+			<button
+				type="button"
+				onclick={() => onToggleBlockEnabled(block.id)}
+				class="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors cursor-pointer {block.enabled
+					? 'border-emerald-500/50 bg-emerald-600 text-white hover:opacity-90'
+					: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+			>
+				<Power class="size-3" />
+				<span>{block.enabled ? 'Activa' : 'Inactiva'}</span>
+			</button>
+		</div>
+
+		<div class="space-y-1.5">
+			<Label class="text-xs font-semibold">Tipo de transición</Label>
+			<div class="inline-flex w-full rounded-lg border border-border bg-background p-0.5 gap-0.5">
+				<button
+					type="button"
+					onclick={() =>
+						onUpdateBlock(block.id, (b) => ({
+							...b,
+							mode: 'ai',
+							matchType: undefined,
+							patterns: undefined
+						}))}
+					class="flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {block.mode !== 'deterministic'
+						? 'bg-primary text-primary-foreground'
+						: 'text-muted-foreground hover:text-foreground'}"
+				>
+					IA (lenguaje natural)
+				</button>
+				<button
+					type="button"
+					onclick={() =>
+						onUpdateBlock(block.id, (b) => ({
+							...b,
+							mode: 'deterministic',
+							matchType: b.matchType ?? 'exact',
+							patterns: b.patterns ?? []
+						}))}
+					class="flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {block.mode === 'deterministic'
+						? 'bg-emerald-600 text-white'
+						: 'text-muted-foreground hover:text-foreground'}"
+				>
+					Determinista (regla)
+				</button>
+			</div>
+		</div>
+
+		{#if block.mode === 'deterministic'}
+			<div class="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">
+				<div class="space-y-1">
+					<Label for="inspector-block-matchtype" class="text-xs font-semibold">Coincidencia</Label>
+					<select
+						id="inspector-block-matchtype"
+						value={block.matchType ?? 'exact'}
+						onchange={(e) => {
+							const mt = e.currentTarget.value as 'exact' | 'contains' | 'regex';
+							onUpdateBlock(block.id, (b) => ({ ...b, matchType: mt }));
+						}}
+						class="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+					>
+						<option value="exact">Exacta (ej. "1", "menu")</option>
+						<option value="contains">Contiene texto</option>
+						<option value="regex">Expresión regular (RegEx)</option>
+					</select>
+				</div>
+				<div class="space-y-1">
+					<Label for="inspector-block-patterns" class="text-xs font-semibold">
+						Patrones (separados por coma o línea)
+					</Label>
+					<textarea
+						id="inspector-block-patterns"
+						value={(block.patterns ?? []).join('\n')}
+						oninput={(e) => {
+							const list = e.currentTarget.value
+								.split(/[\n,]/)
+								.map((p) => p.trim())
+								.filter(Boolean);
+							onUpdateBlock(block.id, (b) => ({ ...b, patterns: list }));
+						}}
+						rows="3"
+						class="flex w-full rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-[11px]"
+						placeholder={'1\ncatalogo\nver productos'}
+					></textarea>
+				</div>
+			</div>
+		{/if}
+
+		<div class="space-y-1.5">
+			<Label for="inspector-block-when" class="text-xs font-semibold">
+				{block.mode === 'deterministic'
+					? 'Etiqueta / descripción de la regla'
+					: 'Condición para disparar la transición'}
+			</Label>
+			<textarea
+				id="inspector-block-when"
+				value={block.when}
+				oninput={(e) => {
+					const val = e.currentTarget.value;
+					onUpdateBlock(block.id, (b) => ({ ...b, when: val }));
+				}}
+				rows="3"
+				class="flex w-full rounded-md border border-input bg-background px-3 py-2 text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+				placeholder="Ej. Cuando el cliente confirma productos y quiere pasar al pago."
+			></textarea>
+		</div>
+
+		<div class="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
+			<span class="font-semibold text-foreground block">
+				Estados de origen ({block.sourceStateIds.length})
+			</span>
+			<p class="text-[11px] text-muted-foreground">
+				Puedes conectar 1 o varios estados a esta transición (también arrastrando en el mapa).
+			</p>
+			<div class="flex flex-wrap gap-1.5 pt-1">
+				{#each states as st (st.id)}
+					{@const connected = block.sourceStateIds.includes(st.id)}
+					<button
+						type="button"
+						onclick={() => onToggleBlockSource(block.id, st.id)}
+						class="rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer {connected
+							? 'border-primary bg-primary/10 text-primary font-semibold'
+							: 'border-border bg-card text-muted-foreground hover:text-foreground'} {!st.enabled
+							? 'opacity-60 line-through'
+							: ''}"
+					>
+						{st.name}{st.enabled ? '' : ' (off)'}
+					</button>
+				{/each}
+			</div>
+		</div>
+
+		<div class="space-y-1.5">
+			<Label for="inspector-block-target" class="text-xs font-semibold">Destino</Label>
+			<select
+				id="inspector-block-target"
+				value={encodeTarget(block.targetType, block.targetId)}
+				onchange={(e) => onSetBlockTargetEncoded(block.id, e.currentTarget.value)}
+				class="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-2xs"
+			>
+				<option value="">Sin destino (sin conectar)</option>
+				<optgroup label="Estados de este flujo">
+					{#each states as destState (destState.id)}
+						<option value={encodeTarget('state', destState.id)}>
+							Ir a: {destState.name}{destState.enabled ? '' : ' (Deshabilitado)'}
+						</option>
+					{/each}
+				</optgroup>
+				{#if otherFlows.length > 0}
+					<optgroup label="Saltar a otro flujo">
+						{#each otherFlows as otherFlow (otherFlow.id)}
+							<option value={encodeTarget('flow', otherFlow.id)}>
+								Flujo: {otherFlow.name}
+							</option>
+						{/each}
+					</optgroup>
+				{/if}
+			</select>
+		</div>
+	</div>
+
+	<div class="flex items-center justify-between gap-2 border-t border-border bg-muted/20 px-4 py-3">
+		<Button
+			type="button"
+			size="sm"
+			variant="ghost"
+			class="h-8 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive gap-1 cursor-pointer"
+			onclick={() => onDeleteBlock(block.id)}
+		>
+			<Trash2 class="size-3.5" />
+			<span>Eliminar bloque</span>
+		</Button>
+		<Button type="button" size="sm" variant="outline" class="h-8 text-xs cursor-pointer" onclick={onClose}>
+			Listo
+		</Button>
+	</div>
+{/if}

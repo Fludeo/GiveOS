@@ -1,12 +1,14 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
-import { getDb } from '#lib/server/db/index';
-import { agentFlows, chatSessions } from '#lib/server/db/schema';
 import {
 	createDefaultSalesFlowTemplate,
 	type AgentFlow,
 	type AgentFlowState,
 	type ChatAgentFlowState
 } from '../domain/agent-flow.entity';
+import type {
+	IAgentFlowRepository,
+	UpdateAgentFlowRecord
+} from '../domain/agent-flow.repository';
+import { DrizzleAgentFlowRepository } from '../infrastructure/drizzle-agent-flow.repository';
 import type { MessagingChannelId } from '#lib/features/messaging/domain/chat.entity';
 
 export interface CreateAgentFlowInput {
@@ -29,55 +31,36 @@ export interface UpdateAgentFlowInput {
 }
 
 export class AgentFlowService {
+	constructor(private readonly repo: IAgentFlowRepository = new DrizzleAgentFlowRepository()) {}
+
 	async listFlows(businessId: string): Promise<AgentFlow[]> {
-		const db = getDb();
-		const rows = await db
-			.select()
-			.from(agentFlows)
-			.where(eq(agentFlows.businessId, businessId))
-			.orderBy(desc(agentFlows.isDefault), asc(agentFlows.createdAt));
-		return rows as AgentFlow[];
+		return this.repo.listByBusiness(businessId);
 	}
 
 	async getFlowById(businessId: string, id: string): Promise<AgentFlow | null> {
-		const db = getDb();
-		const [row] = await db
-			.select()
-			.from(agentFlows)
-			.where(and(eq(agentFlows.id, id), eq(agentFlows.businessId, businessId)))
-			.limit(1);
-		return (row as AgentFlow | undefined) ?? null;
+		return this.repo.findById(businessId, id);
 	}
 
 	async createFlow(input: CreateAgentFlowInput): Promise<AgentFlow> {
-		const db = getDb();
 		const existing = await this.listFlows(input.businessId);
 		const shouldBeDefault = Boolean(input.isDefault) || existing.length === 0;
 
 		if (shouldBeDefault) {
-			await db
-				.update(agentFlows)
-				.set({ isDefault: false, updatedAt: new Date() })
-				.where(eq(agentFlows.businessId, input.businessId));
+			await this.repo.clearDefaultForBusiness(input.businessId);
 		}
 
-		const [created] = await db
-			.insert(agentFlows)
-			.values({
-				businessId: input.businessId,
-				name: input.name.trim(),
-				description: input.description?.trim() || null,
-				isDefault: shouldBeDefault,
-				isActive: input.isActive ?? true,
-				initialStateId: input.initialStateId,
-				states: input.states,
-				publishedInitialStateId: input.initialStateId,
-				publishedStates: input.states,
-				publishedAt: new Date()
-			})
-			.returning();
-
-		return created as AgentFlow;
+		return this.repo.create({
+			businessId: input.businessId,
+			name: input.name.trim(),
+			description: input.description?.trim() || null,
+			isDefault: shouldBeDefault,
+			isActive: input.isActive ?? true,
+			initialStateId: input.initialStateId,
+			states: input.states,
+			publishedInitialStateId: input.initialStateId,
+			publishedStates: input.states,
+			publishedAt: new Date()
+		});
 	}
 
 	async createFromDefaultTemplate(businessId: string): Promise<AgentFlow> {
@@ -98,18 +81,14 @@ export class AgentFlowService {
 		id: string,
 		input: UpdateAgentFlowInput
 	): Promise<AgentFlow | null> {
-		const db = getDb();
 		const existing = await this.getFlowById(businessId, id);
 		if (!existing) return null;
 
 		if (input.isDefault === true) {
-			await db
-				.update(agentFlows)
-				.set({ isDefault: false, updatedAt: new Date() })
-				.where(eq(agentFlows.businessId, businessId));
+			await this.repo.clearDefaultForBusiness(businessId);
 		}
 
-		const updateData: Partial<typeof agentFlows.$inferInsert> = {
+		const updateData: UpdateAgentFlowRecord = {
 			updatedAt: new Date()
 		};
 		// Si es un flujo existente que aún no tenía snapshot publicado, congelar la versión previa en producción antes de guardar el borrador
@@ -125,13 +104,7 @@ export class AgentFlowService {
 		if (input.initialStateId !== undefined) updateData.initialStateId = input.initialStateId;
 		if (input.states !== undefined) updateData.states = input.states;
 
-		const [updated] = await db
-			.update(agentFlows)
-			.set(updateData)
-			.where(and(eq(agentFlows.id, id), eq(agentFlows.businessId, businessId)))
-			.returning();
-
-		return (updated as AgentFlow | undefined) ?? null;
+		return this.repo.update(businessId, id, updateData);
 	}
 
 	async publishFlow(
@@ -142,19 +115,15 @@ export class AgentFlowService {
 		const existing = await this.getFlowById(businessId, id);
 		if (!existing) return null;
 
-		const db = getDb();
 		if (input?.isDefault === true) {
-			await db
-				.update(agentFlows)
-				.set({ isDefault: false, updatedAt: new Date() })
-				.where(eq(agentFlows.businessId, businessId));
+			await this.repo.clearDefaultForBusiness(businessId);
 		}
 
 		const nextStates = input?.states ?? existing.states;
 		const nextInitialStateId = input?.initialStateId ?? existing.initialStateId;
 		const now = new Date();
 
-		const updateData: Partial<typeof agentFlows.$inferInsert> = {
+		const updateData: UpdateAgentFlowRecord = {
 			initialStateId: nextInitialStateId,
 			states: nextStates,
 			publishedInitialStateId: nextInitialStateId,
@@ -167,13 +136,7 @@ export class AgentFlowService {
 		if (input?.isDefault !== undefined) updateData.isDefault = input.isDefault;
 		if (input?.isActive !== undefined) updateData.isActive = input.isActive;
 
-		const [published] = await db
-			.update(agentFlows)
-			.set(updateData)
-			.where(and(eq(agentFlows.id, id), eq(agentFlows.businessId, businessId)))
-			.returning();
-
-		return (published as AgentFlow | undefined) ?? null;
+		return this.repo.update(businessId, id, updateData);
 	}
 
 	async discardDraft(businessId: string, id: string): Promise<AgentFlow | null> {
@@ -182,27 +145,15 @@ export class AgentFlowService {
 			return existing;
 		}
 
-		const db = getDb();
-		const [restored] = await db
-			.update(agentFlows)
-			.set({
-				initialStateId: existing.publishedInitialStateId || existing.initialStateId,
-				states: existing.publishedStates,
-				updatedAt: new Date()
-			})
-			.where(and(eq(agentFlows.id, id), eq(agentFlows.businessId, businessId)))
-			.returning();
-
-		return (restored as AgentFlow | undefined) ?? null;
+		return this.repo.update(businessId, id, {
+			initialStateId: existing.publishedInitialStateId || existing.initialStateId,
+			states: existing.publishedStates,
+			updatedAt: new Date()
+		});
 	}
 
 	async deleteFlow(businessId: string, id: string): Promise<boolean> {
-		const db = getDb();
-		const deleted = await db
-			.delete(agentFlows)
-			.where(and(eq(agentFlows.id, id), eq(agentFlows.businessId, businessId)))
-			.returning();
-		return deleted.length > 0;
+		return this.repo.delete(businessId, id);
 	}
 
 	async duplicateFlow(businessId: string, id: string): Promise<AgentFlow | null> {
@@ -237,27 +188,7 @@ export class AgentFlowService {
 		channel: MessagingChannelId,
 		customerPhone: string
 	): Promise<{ chatSessionId: string; state: ChatAgentFlowState | null } | null> {
-		const db = getDb();
-		const [session] = await db
-			.select({
-				id: chatSessions.id,
-				agentFlowState: chatSessions.agentFlowState
-			})
-			.from(chatSessions)
-			.where(
-				and(
-					eq(chatSessions.businessId, businessId),
-					eq(chatSessions.customerPhone, customerPhone),
-					eq(chatSessions.channel, channel)
-				)
-			)
-			.limit(1);
-
-		if (!session) return null;
-		return {
-			chatSessionId: session.id,
-			state: session.agentFlowState ?? null
-		};
+		return this.repo.findSessionFlowState(businessId, channel, customerPhone);
 	}
 
 	async listSessionFlowStates(businessId: string): Promise<
@@ -271,16 +202,8 @@ export class AgentFlowService {
 			updatedAt?: string;
 		}>
 	> {
-		const db = getDb();
 		const [sessions, flows] = await Promise.all([
-			db
-				.select({
-					customerPhone: chatSessions.customerPhone,
-					channel: chatSessions.channel,
-					agentFlowState: chatSessions.agentFlowState
-				})
-				.from(chatSessions)
-				.where(eq(chatSessions.businessId, businessId)),
+			this.repo.listSessionFlowStatesByBusiness(businessId),
 			this.listFlows(businessId)
 		]);
 
@@ -302,7 +225,7 @@ export class AgentFlowService {
 			if (!flow) continue;
 			const state =
 				flow.states.find((x) => x.id === st.currentStateId) ??
-				flow.publishedSnapshot?.states.find((x) => x.id === st.currentStateId);
+				flow.publishedStates?.find((x) => x.id === st.currentStateId);
 			if (!state) continue;
 			results.push({
 				phone: s.customerPhone,
@@ -324,19 +247,6 @@ export class AgentFlowService {
 		customerPhone: string,
 		nextState: ChatAgentFlowState | null
 	): Promise<void> {
-		const db = getDb();
-		await db
-			.update(chatSessions)
-			.set({
-				agentFlowState: nextState,
-				updatedAt: new Date()
-			})
-			.where(
-				and(
-					eq(chatSessions.businessId, businessId),
-					eq(chatSessions.customerPhone, customerPhone),
-					eq(chatSessions.channel, channel)
-				)
-			);
+		await this.repo.saveSessionFlowState(businessId, channel, customerPhone, nextState);
 	}
 }

@@ -1,0 +1,381 @@
+import { and, desc, eq } from 'drizzle-orm';
+import type { AppDb } from '#lib/server/db/index';
+import { businesses, drafts, orders } from '#lib/server/db/schema';
+import type { DraftService } from '#lib/features/drafts/application/draft.service';
+import type { OrderService } from '#lib/features/orders/application/order.service';
+import type { ChatService } from '#lib/features/messaging/application/chat.service';
+import type {
+	ChatOrderDraftItem,
+	ChatOrderDraftSummary,
+	MessagingChannelId
+} from '#lib/features/messaging/domain/chat.entity';
+import { normalizeBotMarkdown } from '../domain/bot-message-formatter';
+
+export const DRAFT_EXPIRE_MS = 24 * 60 * 60 * 1000; // 24 horas: caduca automáticamente
+export const DRAFT_STALE_PROMPT_MS = 4 * 60 * 60 * 1000; // 4 horas: pregunta si desea retomar
+
+export interface BotDraftHelperDeps {
+	getDb: () => AppDb;
+	getDraftService: () => DraftService;
+	getOrderService: () => OrderService;
+	getChatService: () => ChatService;
+}
+
+export function getBotDraftSessionId(channel: MessagingChannelId, customerPhone: string): string {
+	return `bot:${channel}:${customerPhone.trim()}`;
+}
+
+export function parseBotDraftSessionId(sessionId?: string | null): {
+	channel: MessagingChannelId;
+	phone: string;
+} | null {
+	if (!sessionId || !sessionId.startsWith('bot:')) return null;
+	const rest = sessionId.slice(4);
+	const sepIdx = rest.indexOf(':');
+	if (sepIdx <= 0) return null;
+	return {
+		channel: rest.slice(0, sepIdx) as MessagingChannelId,
+		phone: rest.slice(sepIdx + 1)
+	};
+}
+
+export function buildBotDraftSummaryFromRecord(
+	draft: {
+		id: string;
+		sessionId?: string | null;
+		payload: { entries: Array<{ entityType: string; data: Record<string, any> }> };
+		updatedAt: Date;
+	},
+	fallbackChannel: MessagingChannelId = 'whatsapp',
+	fallbackPhone = ''
+): ChatOrderDraftSummary | null {
+	const orderEntry = draft.payload?.entries?.find((e) => e.entityType === 'order');
+	if (!orderEntry) return null;
+
+	const parsedSession = parseBotDraftSessionId(draft.sessionId);
+	const channel = parsedSession?.channel || fallbackChannel;
+	const phone = parsedSession?.phone || fallbackPhone;
+	const data = orderEntry.data || {};
+	const items: ChatOrderDraftItem[] = Array.isArray(data.lines)
+		? data.lines.map((l: any) => ({
+				salesProductId: String(l.salesProductId || ''),
+				productName: String(l.productName || 'Producto'),
+				unitPrice: Number(l.unitPrice) || 0,
+				quantity: Number(l.quantity) || 1,
+				fulfillmentType: l.fulfillmentType === 'immediate' ? 'immediate' : 'preorder',
+				notes: typeof l.notes === 'string' && l.notes.trim() ? l.notes.trim() : null
+			}))
+		: [];
+
+	const estimatedTotal = items.reduce((acc, l) => acc + l.unitPrice * l.quantity, 0);
+	const missingFields: string[] = [];
+	if (items.length === 0) missingFields.push('productos y cantidades');
+	if (!data.deliveryDate) missingFields.push('fecha y horario de entrega/retiro');
+	if (!data.customerName) missingFields.push('nombre completo del cliente');
+
+	return {
+		draftId: draft.id,
+		sessionId: draft.sessionId || getBotDraftSessionId(channel, phone),
+		phone,
+		channel,
+		customerName: String(data.customerName || ''),
+		deliveryDate: String(data.deliveryDate || ''),
+		notes: String(data.notes || ''),
+		items,
+		estimatedTotal,
+		missingFields,
+		readyForPayment: missingFields.length === 0,
+		updatedAt:
+			draft.updatedAt instanceof Date ? draft.updatedAt.toISOString() : new Date().toISOString()
+	};
+}
+
+export async function listActiveBotOrderDrafts(
+	deps: Pick<BotDraftHelperDeps, 'getDb'>,
+	businessId: string
+): Promise<ChatOrderDraftSummary[]> {
+	const db = deps.getDb();
+	const activeDrafts = await db.query.drafts.findMany({
+		where: and(eq(drafts.businessId, businessId), eq(drafts.status, 'active')),
+		orderBy: [desc(drafts.updatedAt)]
+	});
+
+	const nowMs = Date.now();
+	const results: ChatOrderDraftSummary[] = [];
+	for (const d of activeDrafts) {
+		if (!d.sessionId?.startsWith('bot:')) continue;
+		const updatedMs = d.updatedAt instanceof Date ? d.updatedAt.getTime() : 0;
+		if (updatedMs > 0 && nowMs - updatedMs > DRAFT_EXPIRE_MS) {
+			await db
+				.update(drafts)
+				.set({ status: 'discarded', updatedAt: new Date() })
+				.where(eq(drafts.id, d.id));
+			continue;
+		}
+		const summary = buildBotDraftSummaryFromRecord(d as any);
+		if (summary && summary.phone) {
+			results.push(summary);
+		}
+	}
+	return results;
+}
+
+export async function getFreshActiveBotDraft(
+	deps: Pick<BotDraftHelperDeps, 'getDb'>,
+	businessId: string,
+	sessionId: string
+): Promise<{ draft: any | null; isStale: boolean; ageHours: number }> {
+	const db = deps.getDb();
+	const active = await db.query.drafts.findFirst({
+		where: and(
+			eq(drafts.businessId, businessId),
+			eq(drafts.sessionId, sessionId),
+			eq(drafts.status, 'active')
+		),
+		orderBy: [desc(drafts.updatedAt)]
+	});
+	if (!active) return { draft: null, isStale: false, ageHours: 0 };
+
+	const ageMs = Date.now() - (active.updatedAt instanceof Date ? active.updatedAt.getTime() : 0);
+	if (ageMs > DRAFT_EXPIRE_MS) {
+		await db
+			.update(drafts)
+			.set({ status: 'discarded', updatedAt: new Date() })
+			.where(eq(drafts.id, active.id));
+		return { draft: null, isStale: false, ageHours: 0 };
+	}
+
+	return {
+		draft: active,
+		isStale: ageMs >= DRAFT_STALE_PROMPT_MS,
+		ageHours: Math.max(1, Math.round(ageMs / (60 * 60 * 1000)))
+	};
+}
+
+export async function updateBotOrderDraft(
+	deps: Pick<BotDraftHelperDeps, 'getDraftService' | 'getChatService'>,
+	params: {
+		businessId: string;
+		draftId?: string | null;
+		channel?: MessagingChannelId;
+		customerPhone: string;
+		customerName?: string;
+		deliveryDate?: string;
+		notes?: string;
+		items?: ChatOrderDraftItem[];
+	}
+): Promise<ChatOrderDraftSummary> {
+	const channel = params.channel || 'whatsapp';
+	const sessionId = getBotDraftSessionId(channel, params.customerPhone);
+	const draftService = deps.getDraftService();
+
+	const currentSummary = params.draftId
+		? (await draftService.getDraftById(params.draftId, params.businessId)) ||
+			(await draftService.getOrCreateActiveDraft(
+				params.businessId,
+				sessionId,
+				`Pedido ${channel.toUpperCase()} ${params.customerPhone}`
+			))
+		: await draftService.getOrCreateActiveDraft(
+				params.businessId,
+				sessionId,
+				`Pedido ${channel.toUpperCase()} ${params.customerPhone}`
+			);
+
+	const existingEntry = currentSummary.draft.payload.entries.find((e) => e.entityType === 'order');
+	const prevData = existingEntry?.data || {};
+
+	const mergedData = {
+		customerName:
+			typeof params.customerName === 'string' ? params.customerName : prevData.customerName || '',
+		deliveryDate:
+			typeof params.deliveryDate === 'string' ? params.deliveryDate : prevData.deliveryDate || '',
+		notes: typeof params.notes === 'string' ? params.notes : prevData.notes || '',
+		lines: Array.isArray(params.items)
+			? params.items.filter((i) => i.salesProductId && i.quantity > 0)
+			: Array.isArray(prevData.lines)
+				? prevData.lines
+				: []
+	};
+
+	const updated = await draftService.upsertEntry({
+		businessId: params.businessId,
+		draftId: currentSummary.draft.id,
+		sessionId,
+		entryId: 'order-1',
+		entityType: 'order',
+		action: 'create',
+		data: mergedData,
+		merge: false
+	});
+
+	const summary = buildBotDraftSummaryFromRecord(
+		updated.summary.draft as any,
+		channel,
+		params.customerPhone
+	)!;
+
+	deps.getChatService().broadcast(params.businessId, {
+		type: 'whatsapp:draft_updated',
+		businessId: params.businessId,
+		channel,
+		phone: params.customerPhone,
+		draft: summary
+	});
+
+	return summary;
+}
+
+export async function discardBotOrderDraft(
+	deps: Pick<BotDraftHelperDeps, 'getDb' | 'getChatService'>,
+	params: {
+		businessId: string;
+		draftId?: string | null;
+		channel?: MessagingChannelId;
+		customerPhone: string;
+	}
+): Promise<void> {
+	const db = deps.getDb();
+	const channel = params.channel || 'whatsapp';
+	const sessionId = getBotDraftSessionId(channel, params.customerPhone);
+
+	if (params.draftId) {
+		await db
+			.update(drafts)
+			.set({ status: 'discarded', updatedAt: new Date() })
+			.where(and(eq(drafts.id, params.draftId), eq(drafts.businessId, params.businessId)));
+	} else {
+		await db
+			.update(drafts)
+			.set({ status: 'discarded', updatedAt: new Date() })
+			.where(
+				and(
+					eq(drafts.businessId, params.businessId),
+					eq(drafts.sessionId, sessionId),
+					eq(drafts.status, 'active')
+				)
+			);
+	}
+
+	const chatService = deps.getChatService();
+	chatService.broadcast(params.businessId, {
+		type: 'whatsapp:draft_updated',
+		businessId: params.businessId,
+		channel,
+		phone: params.customerPhone,
+		draft: null
+	});
+
+	await chatService.setSessionBotPaused(params.businessId, params.customerPhone, true, channel);
+}
+
+export async function finalizeBotDraftOnPaymentProof(
+	deps: BotDraftHelperDeps,
+	params: {
+		businessId: string;
+		channel?: MessagingChannelId;
+		customerPhone: string;
+		customerName?: string;
+	}
+): Promise<{
+	orderCreated?: {
+		orderId: string;
+		orderNumber: string;
+		totalAmount: number;
+	};
+	replyText: string;
+	fromDraft: boolean;
+}> {
+	const channel = params.channel || 'whatsapp';
+	const channelLabel = channel.toUpperCase();
+	const sessionId = getBotDraftSessionId(channel, params.customerPhone);
+	const draftService = deps.getDraftService();
+	const orderService = deps.getOrderService();
+	const db = deps.getDb();
+
+	const summary = await draftService.getOrCreateActiveDraft(
+		params.businessId,
+		sessionId,
+		`Pedido ${channelLabel} ${params.customerPhone}`
+	);
+
+	const orderEntry = summary.draft.payload.entries.find((e) => e.entityType === 'order');
+	const draftData = orderEntry?.data || {};
+	const draftLines: Array<{
+		salesProductId: string;
+		quantity: number;
+		fulfillmentType: 'preorder' | 'immediate';
+	}> = Array.isArray(draftData.lines) ? draftData.lines : [];
+
+	if (draftLines.length === 0) {
+		const name = params.customerName || 'cliente';
+		return {
+			fromDraft: false,
+			replyText: `¡Muchas gracias ${name}! ✨ Recibimos tu aviso de pago. Un encargado del negocio está verificando la transferencia en la cuenta para confirmar tu pedido a la brevedad.`
+		};
+	}
+
+	let parsedDeliveryDate: Date | undefined = undefined;
+	if (draftData.deliveryDate) {
+		const candidate = new Date(draftData.deliveryDate);
+		if (!Number.isNaN(candidate.getTime())) {
+			parsedDeliveryDate = candidate;
+		}
+	}
+
+	const itemNotesSummary = draftLines
+		.filter((l: any) => typeof l.notes === 'string' && l.notes.trim().length > 0)
+		.map((l: any) => `${l.productName || 'Ítem'}: ${String(l.notes).trim()}`)
+		.join(' | ');
+
+	const created = await orderService.createOrder({
+		businessId: params.businessId,
+		customerName: draftData.customerName || params.customerName || `Cliente ${channelLabel}`,
+		status: 'unconfirmed',
+		transactionId: params.customerPhone,
+		deliveryDate: parsedDeliveryDate,
+		notes: `[Bot ${channelLabel} ${params.customerPhone}] [Comprobante recibido - Atención humana requerida] ${[draftData.notes, itemNotesSummary].filter(Boolean).join(' · ')}`.trim(),
+		lines: draftLines
+	});
+
+	await db
+		.update(orders)
+		.set({ transactionId: params.customerPhone })
+		.where(eq(orders.id, created.id));
+
+	await db
+		.update(drafts)
+		.set({ status: 'committed', updatedAt: new Date() })
+		.where(eq(drafts.id, summary.draft.id));
+
+	const chatService = deps.getChatService();
+	chatService.broadcast(params.businessId, {
+		type: 'whatsapp:draft_updated',
+		businessId: params.businessId,
+		channel,
+		phone: params.customerPhone,
+		draft: null
+	});
+
+	await chatService.setSessionBotPaused(params.businessId, params.customerPhone, true, channel);
+
+	const business = await db.query.businesses.findFirst({
+		where: eq(businesses.id, params.businessId)
+	});
+	const currency = business?.settings?.currencySymbol || '$';
+	const useEmojis = business?.settings?.integrations?.bot?.useEmojis === true;
+	const displayName = draftData.customerName || params.customerName || '';
+
+	return {
+		fromDraft: true,
+		orderCreated: {
+			orderId: created.id,
+			orderNumber: created.orderNumber,
+			totalAmount: created.totalAmount
+		},
+		replyText: normalizeBotMarkdown(
+			`¡Muchas gracias${displayName ? ` ${displayName}` : ''}! Recibimos tu comprobante y registramos tu pedido **#${created.orderNumber}** por **${currency}${created.totalAmount.toLocaleString('es-AR')}**. Un encargado verificará el pago para confirmarlo a la brevedad.`,
+			{ useEmojis }
+		)
+	};
+}

@@ -12,7 +12,14 @@ import { DrizzleItemRepository } from '#lib/features/items/infrastructure/drizzl
 import { DrizzleStockLossRepository } from '#lib/features/items/infrastructure/drizzle-stock-loss.repository';
 import type { IItemRepository } from '#lib/features/items/domain/item.repository';
 import type { IStockLossRepository } from '#lib/features/items/domain/stock-loss.repository';
-import { ItemService, type ReconcileExpiredStockFn } from '#lib/features/items/application/item.service';
+import {
+	defaultExpiryCache,
+	type IStockExpiryCache
+} from '#lib/features/items/domain/stock-expiry-cache.port';
+import {
+	ItemService,
+	type ReconcileExpiredStockFn
+} from '#lib/features/items/application/item.service';
 import { DrizzleRecipeRepository } from '#lib/features/recipes/infrastructure/drizzle-recipe.repository';
 import type { IRecipeRepository } from '#lib/features/recipes/domain/recipe.repository';
 import { RecipeService } from '#lib/features/recipes/application/recipe.service';
@@ -28,11 +35,24 @@ import type { IBusinessRepository } from '#lib/features/businesses/domain/busine
 import { BusinessService } from '#lib/features/businesses/application/business.service';
 import { DrizzleOrderRepository } from '#lib/features/orders/infrastructure/drizzle-order.repository';
 import type { IOrderRepository } from '#lib/features/orders/domain/order.repository';
+import { SalesCatalogService } from '#lib/features/orders/application/sales-catalog.service';
+import { OrderForecastService } from '#lib/features/orders/application/order-forecast.service';
 import { OrderService } from '#lib/features/orders/application/order.service';
 import { DrizzleDraftRepository } from '#lib/features/drafts/infrastructure/drizzle-draft.repository';
 import type { IDraftRepository } from '#lib/features/drafts/domain/draft.repository';
 import { DraftService } from '#lib/features/drafts/application/draft.service';
+import type { IAgentFlowRepository } from '#lib/features/ai/domain/agent-flow.repository';
+import { DrizzleAgentFlowRepository } from '#lib/features/ai/infrastructure/drizzle-agent-flow.repository';
 import { AgentFlowService } from '#lib/features/ai/application/agent-flow.service';
+import type { IAiUsageRepository } from '#lib/features/ai/domain/ai-usage.repository';
+import { DrizzleAiUsageRepository } from '#lib/features/ai/infrastructure/drizzle-ai-usage.repository';
+import {
+	createAiCreditsService,
+	type AiCreditsService
+} from '#lib/features/ai/application/ai-credits.service';
+import { EcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
+import { McpRegistryService } from '#lib/features/mcp/application/mcp-registry.service';
+import { AssistantChatService } from '#lib/features/mcp/application/assistant-chat.service';
 import {
 	getWhatsAppSessionManager,
 	type WhatsAppSessionManager
@@ -46,10 +66,8 @@ import {
 	getWebChatAdapter,
 	type WebChatAdapter
 } from '#lib/features/messaging/infrastructure/web-chat.adapter';
-import {
-	getPushNotificationService,
-	type PushNotificationService
-} from '#lib/features/notifications/application/push-notification.service';
+import { getPushNotificationService } from '#lib/features/notifications/application/push-notification.service';
+import type { INotificationPort } from '#lib/features/notifications/domain/push-notification.port';
 
 export type ActiveWhatsAppProvider = 'zernio' | 'baileys';
 export type AppEnvironment = 'development' | 'staging' | 'production';
@@ -76,7 +94,8 @@ export interface AppContainerOverrides {
 	db?: AppDb;
 	transactionRunner?: TransactionRunner;
 	eventBus?: DomainEventBus;
-	pushNotificationService?: Pick<PushNotificationService, 'notifyUnconfirmedOrder'>;
+	expiryCache?: IStockExpiryCache;
+	pushNotificationService?: Partial<INotificationPort>;
 	betterAuth?: BetterAuthInstance;
 	authRepository?: IAuthRepository;
 	itemRepository?: IItemRepository;
@@ -85,6 +104,8 @@ export interface AppContainerOverrides {
 	businessRepository?: IBusinessRepository;
 	orderRepository?: IOrderRepository;
 	draftRepository?: IDraftRepository;
+	agentFlowRepository?: IAgentFlowRepository;
+	aiUsageRepository?: IAiUsageRepository;
 	agentFlowService?: AgentFlowService;
 	whatsappProvider?: ActiveWhatsAppProvider;
 	webChatAdapter?: WebChatAdapter;
@@ -93,12 +114,6 @@ export interface AppContainerOverrides {
 	chatService?: ChatService;
 }
 
-/**
- * Mantiene singleton del pool de BD (PGlite) y de la instancia de BetterAuth
- * para evitar bloqueos de archivos WASM, mientras que los servicios se instancian
- * de forma perezosa (lazy) en cada acceso para reflejar cambios en caliente (HMR)
- * y evitar instanciar módulos no utilizados en la petición actual.
- */
 const globalForServices = globalThis as unknown as {
 	_betterAuth?: BetterAuthInstance;
 };
@@ -114,15 +129,29 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		'transactionRunner',
 		() => overrides.transactionRunner ?? runInTransaction
 	);
-	const pushNotificationService = lazy(
-		'pushNotificationService',
-		() => overrides.pushNotificationService ?? getPushNotificationService()
+	const expiryCache = lazy<IStockExpiryCache>(
+		'expiryCache',
+		() => overrides.expiryCache ?? defaultExpiryCache
 	);
+	const pushNotificationService = lazy<INotificationPort>('pushNotificationService', () => {
+		if (overrides.pushNotificationService) {
+			return {
+				notifyUnconfirmedOrder:
+					overrides.pushNotificationService.notifyUnconfirmedOrder ?? (async () => {}),
+				notifyIncomingMessage:
+					overrides.pushNotificationService.notifyIncomingMessage ?? (async () => {})
+			};
+		}
+		return getPushNotificationService();
+	});
 	const eventBus = lazy<DomainEventBus>('eventBus', () => {
 		if (overrides.eventBus) return overrides.eventBus;
 		const bus = createDomainEventBus();
 		bus.on('order.unconfirmed_created', (payload) =>
 			pushNotificationService().notifyUnconfirmedOrder(payload)
+		);
+		bus.on('messaging.incoming_message', (payload) =>
+			pushNotificationService().notifyIncomingMessage(payload)
 		);
 		return bus;
 	});
@@ -165,6 +194,14 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		'draftRepository',
 		() => overrides.draftRepository ?? new DrizzleDraftRepository(db())
 	);
+	const agentFlowRepository = lazy<IAgentFlowRepository>(
+		'agentFlowRepository',
+		() => overrides.agentFlowRepository ?? new DrizzleAgentFlowRepository(() => db())
+	);
+	const aiUsageRepository = lazy<IAiUsageRepository>(
+		'aiUsageRepository',
+		() => overrides.aiUsageRepository ?? new DrizzleAiUsageRepository(() => db())
+	);
 
 	let itemService!: Lazy<ItemService>;
 	const reconcileExpiredStock: ReconcileExpiredStockFn = (businessId, now) =>
@@ -178,7 +215,11 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 				itemRepository(),
 				stockLossRepository(),
 				businessRepository(),
-				reconcileExpiredStock
+				reconcileExpiredStock,
+				{
+					runInTransaction: transactionRunner(),
+					invalidateExpiryCache: (businessId) => expiryCache().invalidate(businessId)
+				}
 			)
 	);
 
@@ -192,11 +233,32 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 					const tree = await recipeService().getRecipeTree(businessId, itemId);
 					return tree?.estimatedUnitCost ?? 0;
 				},
-				businessRepository()
+				businessRepository(),
+				{
+					runInTransaction: transactionRunner(),
+					expiryCache: expiryCache()
+				}
 			)
 	);
 
 	const businessService = lazy('businessService', () => new BusinessService(businessRepository()));
+
+	const salesCatalogService = lazy(
+		'salesCatalogService',
+		() => new SalesCatalogService(orderRepository(), itemRepository(), recipeService())
+	);
+
+	const orderForecastService = lazy(
+		'orderForecastService',
+		() =>
+			new OrderForecastService(
+				orderRepository(),
+				itemRepository(),
+				recipeService(),
+				salesCatalogService(),
+				businessRepository()
+			)
+	);
 
 	const orderService = lazy(
 		'orderService',
@@ -210,14 +272,21 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 				reconcileExpiredStock,
 				{
 					runInTransaction: transactionRunner(),
-					eventBus: eventBus()
+					eventBus: eventBus(),
+					invalidateExpiryCache: (businessId) => expiryCache().invalidate(businessId),
+					salesCatalogService: salesCatalogService(),
+					orderForecastService: orderForecastService()
 				}
 			)
 	);
 
 	const agentFlowService = lazy(
 		'agentFlowService',
-		() => overrides.agentFlowService ?? new AgentFlowService()
+		() => overrides.agentFlowService ?? new AgentFlowService(agentFlowRepository())
+	);
+
+	const aiCreditsService = lazy<AiCreditsService>('aiCreditsService', () =>
+		createAiCreditsService(aiUsageRepository())
 	);
 
 	const draftService = lazy(
@@ -253,9 +322,29 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 					? getWhatsAppSessionManager()
 					: null
 	);
-	const chatService = lazy('chatService', () => {
+
+	let chatService!: Lazy<ChatService>;
+	const ecommerceBotService: Lazy<EcommerceBotService> = lazy(
+		'ecommerceBotService',
+		() =>
+			new EcommerceBotService({
+				getDb: () => db(),
+				getAgentFlowService: () => agentFlowService(),
+				getDraftService: () => draftService(),
+				getOrderService: () => orderService(),
+				getChatService: () => chatService(),
+				eventBus: eventBus(),
+				recordAiUsage: (usage) => aiCreditsService().recordAiUsage(usage)
+			})
+	);
+
+	chatService = lazy('chatService', () => {
 		if (overrides.chatService) return overrides.chatService;
 		const svc = getChatService();
+		svc.configureDependencies({
+			eventBus: eventBus(),
+			getBotProcessor: () => ecommerceBotService()
+		});
 		svc.registerChannelAdapter(webChatAdapter());
 		if (whatsappProvider() === 'zernio') {
 			svc.registerChannelAdapter(zernioWhatsAppAdapter());
@@ -267,6 +356,18 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		}
 		return svc;
 	});
+
+	const mcpRegistry = lazy('mcpRegistry', () => new McpRegistryService());
+	const assistantChatService = lazy(
+		'assistantChatService',
+		() =>
+			new AssistantChatService({
+				mcpRegistry: mcpRegistry(),
+				draftService: draftService(),
+				businessRepo: businessRepository(),
+				recordAiUsage: (usage) => aiCreditsService().recordAiUsage(usage)
+			})
+	);
 
 	return {
 		get itemService() {
@@ -284,14 +385,38 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		get businessService() {
 			return businessService();
 		},
+		get salesCatalogService() {
+			return salesCatalogService();
+		},
+		get orderForecastService() {
+			return orderForecastService();
+		},
 		get orderService() {
 			return orderService();
 		},
 		get draftService() {
 			return draftService();
 		},
+		get agentFlowRepository() {
+			return agentFlowRepository();
+		},
 		get agentFlowService() {
 			return agentFlowService();
+		},
+		get aiUsageRepository() {
+			return aiUsageRepository();
+		},
+		get aiCreditsService() {
+			return aiCreditsService();
+		},
+		get ecommerceBotService() {
+			return ecommerceBotService();
+		},
+		get mcpRegistry() {
+			return mcpRegistry();
+		},
+		get assistantChatService() {
+			return assistantChatService();
 		},
 		get whatsappProvider() {
 			return whatsappProvider();
@@ -316,6 +441,9 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		},
 		get transactionRunner() {
 			return transactionRunner();
+		},
+		get expiryCache() {
+			return expiryCache();
 		},
 		get pushNotificationService() {
 			return pushNotificationService();

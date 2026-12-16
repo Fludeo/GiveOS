@@ -37,7 +37,8 @@
 	import { renderSimpleMarkdown } from '#lib/utils/simple-markdown';
 	import { formatSmartDateTime, formatRelativeDistance } from '#lib/utils/format-date';
 	import { formatWeeklyScheduleSummary } from '#lib/features/businesses/domain/business.entity';
-	import OrderDraftEditorPanel from '#lib/features/drafts/ui/order-draft-editor-panel.svelte';
+	import ChatOrderSidePanel from './_components/chat-order-side-panel.svelte';
+	import ChatActionModals from './_components/chat-action-modals.svelte';
 	import type {
 		ChatFlowStateSummary,
 		ChatMessageAttachment,
@@ -1813,567 +1814,77 @@
 					</div>
 
 					<!-- PANEL DERECHO ADAPTATIVO: DRAWER OVERLAY EN < xl, SIDEBAR FIJA EN xl+ -->
-					{#if showOrderPanel && (activeUnconfirmedOrder || activeDraft || activeChatOrders.length > 0)}
-						<div class="fixed inset-0 z-50 flex flex-col justify-end xl:static xl:z-auto xl:block xl:h-full xl:w-96 xl:shrink-0">
-							<!-- Backdrop solo visible en < xl -->
-							<button
-								type="button"
-								class="fixed inset-0 bg-black/50 backdrop-blur-[1px] xl:hidden cursor-default"
-								onclick={() => (showOrderPanel = false)}
-								aria-label="Cerrar panel de orden"
-							></button>
-
-							<div class="relative z-10 flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-3xl border-t border-border bg-card shadow-2xl pb-[env(safe-area-inset-bottom)] xl:max-h-none xl:h-full xl:rounded-none xl:border-t-0 xl:border-l xl:pb-0 xl:shadow-xs">
-					{#if activeUnconfirmedOrder}
-						<div class="w-full flex flex-col h-full overflow-hidden">
-							<!-- Header del panel -->
-							<div class="p-3 sm:px-4 border-b border-border flex items-center justify-between bg-muted/20 shrink-0">
-								<div class="flex items-center gap-2">
-									<div class="flex size-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
-										<ReceiptText class="size-4" />
-									</div>
-									<div>
-										<h3 class="text-xs font-bold text-foreground">
-											Orden #{activeUnconfirmedOrder.orderNumber}
-										</h3>
-										<span class="text-[10px] text-amber-700 dark:text-amber-400 font-medium">
-											Esperando verificación
-										</span>
-									</div>
-								</div>
-
-								<div class="flex items-center gap-1">
-									<Badge variant="outline" class="text-[10px] border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 font-semibold">
-										No confirmado
-									</Badge>
-									<button
-										type="button"
-										class="p-1 text-muted-foreground hover:text-foreground rounded-md hover:bg-muted cursor-pointer"
-										onclick={() => (showOrderPanel = false)}
-										title="Ocultar panel lateral"
-									>
-										<X class="size-4" />
-									</button>
-								</div>
-							</div>
-
-							<!-- Contenido con scroll independiente -->
-							<div class="flex-1 min-h-0 overflow-y-auto p-4 space-y-4 text-xs">
-								<!-- Aviso del Comprobante -->
-								<div class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 space-y-1.5">
-									<div class="flex items-center gap-1.5 font-bold text-amber-900 dark:text-amber-300">
-										<CircleAlert class="size-4 text-amber-600 shrink-0" />
-										<span>Revisión de Pago Pendiente</span>
-									</div>
-									<p class="text-[11px] text-amber-800/90 dark:text-amber-300/90 leading-relaxed">
-										Revisa el comprobante enviado en el chat y corrobora la acreditación en tu cuenta bancaria. Luego ingresa el monto cobrado para confirmar o rechazar la orden.
-									</p>
-								</div>
-
-								<!-- Datos del Cliente y Entrega -->
-								<div class="rounded-xl border border-border bg-muted/10 p-3 space-y-2">
-									<span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">
-										Datos de Entrega
-									</span>
-									<div class="space-y-1.5 text-xs">
-										<div class="flex items-center justify-between">
-											<span class="text-muted-foreground">Cliente:</span>
-											<span class="font-semibold text-foreground">{activeUnconfirmedOrder.customerName}</span>
-										</div>
-										<div class="flex items-center justify-between">
-											<span class="text-muted-foreground">WhatsApp:</span>
-											<span class="font-mono text-foreground">{formatPhoneNumber(activeUnconfirmedOrder.transactionId || activeConversation.phone)}</span>
-										</div>
-										{#if activeUnconfirmedOrder.deliveryDate}
-											<div class="flex items-center justify-between">
-												<span class="text-muted-foreground">Fecha solicitada:</span>
-												<span class="font-semibold text-foreground">
-													{formatSmartDateTime(activeUnconfirmedOrder.deliveryDate)}
-												</span>
-											</div>
-										{/if}
-									</div>
-								</div>
-
-								<!-- Productos del Pedido -->
-								<div class="rounded-xl border border-border bg-background p-3 space-y-2.5">
-									<span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">
-										Productos Solicitados
-									</span>
-									{#if activeUnconfirmedOrder.items && activeUnconfirmedOrder.items.length > 0}
-										<div class="divide-y divide-border/40">
-											{#each activeUnconfirmedOrder.items as item}
-												<div class="py-2 flex items-start justify-between gap-2 text-xs">
-													<div class="min-w-0 flex-1">
-														<span class="font-semibold text-foreground block truncate">{item.productName}</span>
-														<span class="text-[10px] text-muted-foreground">Cant: {item.quantity} × ${item.unitPrice.toLocaleString('es-AR')}</span>
-													</div>
-													<span class="font-bold text-foreground shrink-0">
-														${(item.quantity * item.unitPrice).toLocaleString('es-AR')}
-													</span>
-												</div>
-											{/each}
-										</div>
-									{:else}
-										<p class="text-[11px] text-muted-foreground italic">Detalle de productos guardado en orden.</p>
-									{/if}
-
-									{#if activeUnconfirmedOrder.notes}
-										<div class="pt-2 border-t border-border/40 space-y-1">
-											<span class="text-[10px] font-semibold text-muted-foreground">Notas / Aclaraciones:</span>
-											<p class="text-[11px] text-foreground bg-muted/30 p-2 rounded-lg font-mono whitespace-pre-wrap">{activeUnconfirmedOrder.notes}</p>
-										</div>
-									{/if}
-								</div>
-
-								<!-- Total a Cobrar -->
-								<div class="p-3 rounded-xl border border-border bg-muted/20 flex items-center justify-between">
-									<div>
-										<span class="text-[10px] font-semibold text-muted-foreground block">Monto Total del Pedido</span>
-										<span class="text-lg font-black text-foreground">
-											${activeUnconfirmedOrder.totalAmount.toLocaleString('es-AR')}
-										</span>
-									</div>
-									<Badge variant="outline" class="border-amber-500/40 bg-amber-500/10 text-amber-700 text-xs font-bold">
-										Por cobrar
-									</Badge>
-								</div>
-							</div>
-
-							<!-- Acciones: Confirmar o Rechazar -->
-							<div class="p-3.5 border-t border-border bg-background space-y-2 shrink-0">
-								<div class="grid grid-cols-2 gap-2">
-									<Button
-										type="button"
-										variant="outline"
-										class="h-9 text-xs border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive font-semibold gap-1.5 cursor-pointer"
-										onclick={() => openRejectOrderModal(activeUnconfirmedOrder)}
-									>
-										<CircleX class="size-4" />
-										<span>Rechazar</span>
-									</Button>
-
-									<Button
-										type="button"
-										class="h-9 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 cursor-pointer shadow-xs"
-										onclick={() => openConfirmOrderModal(activeUnconfirmedOrder)}
-									>
-										<CircleCheck class="size-4" />
-										<span>Confirmar</span>
-									</Button>
-								</div>
-							</div>
-						</div>
-					{:else if activeDraft}
-						<OrderDraftEditorPanel
-							businessId={data.activeBusiness.id}
-							draft={activeDraft}
-							catalogProducts={data.catalogProducts}
-							currencySymbol={data.activeBusiness.settings?.currencySymbol || '$'}
-							onClose={() => (showOrderPanel = false)}
-							onUpdated={(updated) => {
-								activeOrderDrafts = [
-									updated,
-									...activeOrderDrafts.filter((d) => !phonesMatch(d.phone, updated.phone))
+					<ChatOrderSidePanel
+						open={showOrderPanel}
+						businessId={data.activeBusiness.id}
+						currencySymbol={data.activeBusiness.settings?.currencySymbol || '$'}
+						catalogProducts={data.catalogProducts}
+						activeConversationPhone={activeConversation.phone}
+						{activeUnconfirmedOrder}
+						{activeDraft}
+						{activeChatOrders}
+						{formatPhoneNumber}
+						{getOrderStatusMeta}
+						onClose={() => (showOrderPanel = false)}
+						onOpenRejectOrderModal={openRejectOrderModal}
+						onOpenConfirmOrderModal={openConfirmOrderModal}
+						onDraftUpdated={(updated) => {
+							activeOrderDrafts = [
+								updated,
+								...activeOrderDrafts.filter((d) => !phonesMatch(d.phone, updated.phone))
+							];
+						}}
+						onDraftConverted={(order) => {
+							const draftPhone = activeDraft?.phone;
+							if (draftPhone) {
+								activeOrderDrafts = activeOrderDrafts.filter(
+									(d) => !phonesMatch(d.phone, draftPhone)
+								);
+							}
+							if (order) {
+								unconfirmedOrders = [
+									order,
+									...unconfirmedOrders.filter((o: any) => o.id !== order.id)
 								];
-							}}
-							onConverted={(order) => {
+								allChatOrders = [
+									order,
+									...allChatOrders.filter((o: any) => o.id !== order.id)
+								];
+							}
+						}}
+						onDraftDiscarded={() => {
+							const draftPhone = activeDraft?.phone;
+							if (draftPhone) {
 								activeOrderDrafts = activeOrderDrafts.filter(
-									(d) => !phonesMatch(d.phone, activeDraft.phone)
+									(d) => !phonesMatch(d.phone, draftPhone)
 								);
-								if (order) {
-									unconfirmedOrders = [
-										order,
-										...unconfirmedOrders.filter((o: any) => o.id !== order.id)
-									];
-									allChatOrders = [
-										order,
-										...allChatOrders.filter((o: any) => o.id !== order.id)
-									];
-								}
-							}}
-							onDiscarded={() => {
-								activeOrderDrafts = activeOrderDrafts.filter(
-									(d) => !phonesMatch(d.phone, activeDraft.phone)
-								);
-							}}
-						/>
-					{:else if activeChatOrders.length > 0}
-						<div class="w-full flex flex-col h-full overflow-hidden">
-							<div class="p-3 sm:px-4 border-b border-border flex items-center justify-between bg-muted/20 shrink-0">
-								<div class="flex items-center gap-2">
-									<div class="flex size-7 items-center justify-center rounded-lg bg-primary/15 text-primary">
-										<ShoppingBag class="size-4" />
-									</div>
-									<div>
-										<h3 class="text-xs font-bold text-foreground">
-											Pedidos de este chat
-										</h3>
-										<span class="text-[10px] text-muted-foreground font-medium">
-											{activeChatOrders.length} {activeChatOrders.length === 1 ? 'pedido registrado' : 'pedidos registrados'}
-										</span>
-									</div>
-								</div>
-								<button
-									type="button"
-									class="p-1 text-muted-foreground hover:text-foreground rounded-md hover:bg-muted cursor-pointer"
-									onclick={() => (showOrderPanel = false)}
-									title="Ocultar panel lateral"
-								>
-									<X class="size-4" />
-								</button>
-							</div>
-
-							<div class="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3 text-xs">
-								{#each activeChatOrders as ord (ord.id)}
-									{@const meta = getOrderStatusMeta(ord.status)}
-									{@const balance = Math.max(0, (ord.totalAmount || 0) - (ord.paidAmount || 0))}
-									<div class="rounded-xl border border-border bg-background p-3 space-y-2 shadow-2xs">
-										<div class="flex items-center justify-between gap-2">
-											<span class="font-mono font-bold text-foreground">#{ord.orderNumber}</span>
-											<Badge variant="outline" class="text-[10px] font-semibold {meta.badgeClass}">
-												{meta.label}
-											</Badge>
-										</div>
-
-										{#if ord.deliveryDate}
-											<div class="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-												<Calendar class="size-3 shrink-0" />
-												<span>{formatSmartDateTime(ord.deliveryDate)}</span>
-											</div>
-										{/if}
-
-										{#if ord.items?.length}
-											<div class="text-[11px] text-foreground/90 space-y-0.5 pt-1 border-t border-border/40">
-												{#each ord.items as item}
-													<div class="flex items-center justify-between gap-2">
-														<span class="truncate">{item.quantity}× {item.productName}</span>
-														<span class="font-mono text-muted-foreground shrink-0">
-															${(item.quantity * item.unitPrice).toLocaleString('es-AR')}
-														</span>
-													</div>
-												{/each}
-											</div>
-										{/if}
-
-										<div class="flex items-center justify-between pt-1.5 border-t border-border/40">
-											<div>
-												<span class="font-mono font-bold text-foreground">
-													${(ord.totalAmount || 0).toLocaleString('es-AR')}
-												</span>
-												{#if ord.status !== 'cancelled'}
-													<span class="ml-1.5 text-[10px] {balance <= 0 ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-amber-700 dark:text-amber-400'}">
-														{balance <= 0 ? 'Pagado' : `Debe $${balance.toLocaleString('es-AR')}`}
-													</span>
-												{/if}
-											</div>
-											{#if ord.status === 'unconfirmed'}
-												<Button
-													type="button"
-													size="sm"
-													class="h-6.5 text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
-													onclick={() => openConfirmOrderModal(ord)}
-												>
-													Confirmar
-												</Button>
-											{/if}
-										</div>
-									</div>
-								{/each}
-							</div>
-						</div>
-					{/if}
-							</div>
-						</div>
-					{/if}
+							}
+						}}
+					/>
 				{/if}
 			</div>
 		</div>
 	{/if}
 </AppShell>
 
-<!-- MODAL RENOMBRAR CONTACTO -->
-{#if showRenameModal}
-	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px] p-4 animate-in fade-in duration-200">
-		<div class="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-2xl space-y-3">
-			<div class="flex items-center gap-2">
-				<Pencil class="size-4 text-success" />
-				<h3 class="font-bold text-sm">Editar nombre del contacto</h3>
-			</div>
-
-			<div class="space-y-1">
-				<label for="rename-contact-input" class="text-xs text-muted-foreground">Nombre para este cliente:</label>
-				<Input id="rename-contact-input" bind:value={renameContactInput} class="h-9 text-xs" />
-			</div>
-
-			<div class="flex items-center justify-end gap-2 pt-2">
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					class="text-xs h-8"
-					disabled={isRenamingContact}
-					onclick={() => (showRenameModal = false)}
-				>
-					Cancelar
-				</Button>
-				<Button
-					type="button"
-					size="sm"
-					class="text-xs h-8 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
-					disabled={isRenamingContact || !renameContactInput.trim()}
-					onclick={handleSaveContactName}
-				>
-					Guardar
-				</Button>
-			</div>
-		</div>
-	</div>
-{/if}
-
-<!-- MODAL VACIAR CHAT -->
-{#if showClearChatModal}
-	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px] p-4 animate-in fade-in duration-200">
-		<div class="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-2xl space-y-3">
-			<div class="flex items-center gap-3 text-destructive">
-				<Trash2 class="size-5" />
-				<h3 class="font-bold text-sm text-foreground">¿Vaciar este chat?</h3>
-			</div>
-
-			<p class="text-xs text-muted-foreground leading-relaxed">
-				Se borrarán todos los mensajes de este chat en GiveOS. El cliente en su teléfono seguirá teniendo su historial.
-			</p>
-
-			<div class="flex items-center justify-end gap-2 pt-2">
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					class="text-xs h-8"
-					disabled={isClearingChat}
-					onclick={() => (showClearChatModal = false)}
-				>
-					Cancelar
-				</Button>
-				<Button
-					type="button"
-					variant="destructive"
-					size="sm"
-					class="text-xs h-8 font-semibold"
-					disabled={isClearingChat}
-					onclick={handleClearChat}
-				>
-					{#if isClearingChat}
-						<RefreshCw class="size-3.5 animate-spin" />
-						<span>Borrando...</span>
-					{:else}
-						<span>Sí, vaciar chat</span>
-					{/if}
-				</Button>
-			</div>
-		</div>
-	</div>
-{/if}
-
-<!-- MODAL CONFIRMAR PEDIDO DE WHATSAPP -->
-{#if showConfirmOrderModal && selectedOrderToConfirm}
-	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px] p-4 animate-in fade-in duration-200">
-		<div class="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl space-y-3">
-			<div class="flex items-center justify-between border-b border-border pb-3">
-				<div class="flex items-center gap-2">
-					<CircleCheck class="size-5 text-success" />
-					<h3 class="font-bold text-sm">Confirmar Pedido #{selectedOrderToConfirm.orderNumber}</h3>
-				</div>
-				<button
-					type="button"
-					class="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-					onclick={() => (showConfirmOrderModal = false)}
-				>
-					<X class="size-4" />
-				</button>
-			</div>
-
-			<div class="space-y-3 text-xs">
-				<div class="p-3 rounded-xl border border-border bg-muted/30 space-y-1">
-					<p class="text-muted-foreground">
-						Cliente: <strong class="text-foreground">{selectedOrderToConfirm.customerName}</strong>
-					</p>
-					<p class="text-muted-foreground">
-						Total del pedido: <strong class="text-foreground">${selectedOrderToConfirm.totalAmount.toLocaleString('es-AR')}</strong>
-					</p>
-				</div>
-
-				<div class="space-y-1.5">
-					<label for="confirm-paid-input" class="text-xs font-semibold text-foreground">
-						Monto cobrado/acreditado (según comprobante):
-					</label>
-					<Input
-						id="confirm-paid-input"
-						type="number"
-						step="any"
-						bind:value={confirmPaidAmount}
-						class="h-9 text-xs"
-					/>
-					{#if confirmPaidAmount < selectedOrderToConfirm.totalAmount}
-						<p class="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
-							⚠️ Se registrará como <strong>pago parcial</strong> (Saldo pendiente: ${(selectedOrderToConfirm.totalAmount - confirmPaidAmount).toLocaleString('es-AR')}).
-						</p>
-					{:else}
-						<p class="text-[11px] text-success dark:text-success/90 font-medium">
-							✓ Se registrará como <strong>pago completo</strong>.
-						</p>
-					{/if}
-				</div>
-
-				<label class="flex items-center gap-2 pt-1 cursor-pointer">
-					<input
-						type="checkbox"
-						bind:checked={sendWhatsAppConfirm}
-						class="rounded border-input text-success focus:ring-success"
-					/>
-					<span class="text-xs text-muted-foreground">
-						Enviar mensaje de confirmación por WhatsApp al cliente automáticamente.
-					</span>
-				</label>
-			</div>
-
-			<div class="flex items-center justify-end gap-2 pt-2 border-t border-border">
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					class="text-xs h-8"
-					disabled={isConfirmingOrder}
-					onclick={() => (showConfirmOrderModal = false)}
-				>
-					Cancelar
-				</Button>
-				<Button
-					type="button"
-					size="sm"
-					class="text-xs h-8 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 cursor-pointer shadow-xs"
-					disabled={isConfirmingOrder}
-					onclick={handleConfirmOrder}
-				>
-					{#if isConfirmingOrder}
-						<RefreshCw class="size-3.5 animate-spin" />
-						<span>Confirmando...</span>
-					{:else}
-						<Check class="size-3.5" />
-						<span>Confirmar Pedido</span>
-					{/if}
-				</Button>
-			</div>
-		</div>
-	</div>
-{/if}
-
-<!-- MODAL RECHAZAR PEDIDO DE WHATSAPP -->
-{#if showRejectOrderModal && selectedOrderToReject}
-	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px] p-4 animate-in fade-in duration-200">
-		<div class="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl space-y-3">
-			<div class="flex items-center justify-between border-b border-border pb-3">
-				<div class="flex items-center gap-2 text-destructive">
-					<CircleX class="size-5" />
-					<h3 class="font-bold text-sm text-foreground">Rechazar Pedido #{selectedOrderToReject.orderNumber}</h3>
-				</div>
-				<button
-					type="button"
-					class="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-					onclick={() => (showRejectOrderModal = false)}
-				>
-					<X class="size-4" />
-				</button>
-			</div>
-
-			<div class="space-y-3 text-xs">
-				<div class="p-3 rounded-xl border border-destructive/20 bg-destructive/5 space-y-1">
-					<p class="text-muted-foreground">
-						Cliente: <strong class="text-foreground">{selectedOrderToReject.customerName}</strong>
-					</p>
-					<p class="text-muted-foreground">
-						Total a cancelar: <strong class="text-foreground">${selectedOrderToReject.totalAmount.toLocaleString('es-AR')}</strong>
-					</p>
-					<p class="text-[11px] text-muted-foreground pt-1">
-						El pedido pasará a estado <strong>cancelado</strong> y se removerá de la lista de órdenes pendientes.
-					</p>
-				</div>
-
-				<div class="space-y-1.5">
-					<label for="reject-reason-input" class="text-xs font-semibold text-foreground">
-						Motivo del rechazo (opcional):
-					</label>
-					<Input
-						id="reject-reason-input"
-						placeholder="Ej: Comprobante no válido o no acreditado en cuenta"
-						bind:value={rejectReason}
-						class="h-9 text-xs"
-					/>
-					<div class="flex flex-wrap gap-1 pt-0.5">
-						<button
-							type="button"
-							class="text-[10px] px-2 py-0.5 rounded-full border border-border bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
-							onclick={() => (rejectReason = 'Comprobante no acreditado en cuenta bancaria')}
-						>
-							Pago no acreditado
-						</button>
-						<button
-							type="button"
-							class="text-[10px] px-2 py-0.5 rounded-full border border-border bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
-							onclick={() => (rejectReason = 'Sin disponibilidad para la fecha solicitada')}
-						>
-							Sin disponibilidad
-						</button>
-						<button
-							type="button"
-							class="text-[10px] px-2 py-0.5 rounded-full border border-border bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
-							onclick={() => (rejectReason = 'Cancelado a pedido del cliente')}
-						>
-							Cancelado por cliente
-						</button>
-					</div>
-				</div>
-
-				<label class="flex items-center gap-2 pt-1 cursor-pointer">
-					<input
-						type="checkbox"
-						bind:checked={sendWhatsAppReject}
-						class="rounded border-input text-destructive focus:ring-destructive"
-					/>
-					<span class="text-xs text-muted-foreground">
-						Enviar aviso por WhatsApp informando el rechazo al cliente automáticamente.
-					</span>
-				</label>
-			</div>
-
-			<div class="flex items-center justify-end gap-2 pt-2 border-t border-border">
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					class="text-xs h-8"
-					disabled={isRejectingOrder}
-					onclick={() => (showRejectOrderModal = false)}
-				>
-					Volver
-				</Button>
-				<Button
-					type="button"
-					size="sm"
-					variant="destructive"
-					class="text-xs h-8 font-semibold gap-1.5 cursor-pointer"
-					disabled={isRejectingOrder}
-					onclick={handleRejectOrder}
-				>
-					{#if isRejectingOrder}
-						<RefreshCw class="size-3.5 animate-spin" />
-						<span>Rechazando...</span>
-					{:else}
-						<CircleX class="size-3.5" />
-						<span>Confirmar Rechazo</span>
-					{/if}
-				</Button>
-			</div>
-		</div>
-	</div>
-{/if}
+<ChatActionModals
+	bind:showRenameModal
+	bind:renameContactInput
+	{isRenamingContact}
+	onSaveContactName={handleSaveContactName}
+	bind:showClearChatModal
+	{isClearingChat}
+	onClearChat={handleClearChat}
+	bind:showConfirmOrderModal
+	{selectedOrderToConfirm}
+	bind:confirmPaidAmount
+	bind:sendWhatsAppConfirm
+	{isConfirmingOrder}
+	onConfirmOrder={handleConfirmOrder}
+	bind:showRejectOrderModal
+	{selectedOrderToReject}
+	bind:rejectReason
+	bind:sendWhatsAppReject
+	{isRejectingOrder}
+	onRejectOrder={handleRejectOrder}
+/>

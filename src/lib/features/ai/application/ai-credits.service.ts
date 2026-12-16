@@ -1,6 +1,6 @@
-import { and, eq, gte, sql } from 'drizzle-orm';
-import { getDb } from '#lib/server/db';
-import { aiUsageLedger, type AiUsageSource } from '#lib/server/db/schema';
+import type { AiUsageSource } from '#lib/server/db/schema';
+import type { IAiUsageRepository } from '../domain/ai-usage.repository';
+import { DrizzleAiUsageRepository } from '../infrastructure/drizzle-ai-usage.repository';
 
 /** 1 crédito = 1.000 tokens efectivos (redondeo hacia arriba cuando hay consumo). */
 export const TOKENS_PER_CREDIT = 1000;
@@ -62,116 +62,143 @@ export interface MonthlyAiCreditsSummary {
 	};
 }
 
+export interface AiCreditsService {
+	recordAiUsage(input: RecordAiUsageInput): Promise<void>;
+	getMonthlyAiCreditsSummary(
+		businessId: string,
+		monthlyLimit?: number
+	): Promise<MonthlyAiCreditsSummary>;
+	resetMonthlyAiCredits(
+		businessId: string,
+		monthlyLimit?: number
+	): Promise<MonthlyAiCreditsSummary>;
+}
+
+export function createAiCreditsService(repo: IAiUsageRepository): AiCreditsService {
+	const recordUsage = async (input: RecordAiUsageInput): Promise<void> => {
+		const totalTokens = Math.max(
+			0,
+			Math.round(input.totalTokens || input.inputTokens + input.outputTokens)
+		);
+		if (!input.businessId || totalTokens <= 0) return;
+
+		const effectiveTokens = computeEffectiveBillableTokens({
+			inputTokens: input.inputTokens,
+			cachedTokens: input.cachedTokens,
+			outputTokens: input.outputTokens,
+			totalTokens
+		});
+		const creditsUsed = computeCreditsFromTokens(effectiveTokens);
+		const cleanPromptPreview = input.promptPreview
+			? input.promptPreview.replace(/\s+/g, ' ').trim().slice(0, 200)
+			: null;
+		const cleanToolsUsed = Array.isArray(input.toolsUsed)
+			? input.toolsUsed.filter((t): t is string => typeof t === 'string' && t.length > 0)
+			: [];
+		try {
+			await repo.insert({
+				businessId: input.businessId,
+				source: input.source,
+				sessionId: input.sessionId ?? null,
+				operation: input.operation || 'chat',
+				promptPreview: cleanPromptPreview,
+				toolsUsed: cleanToolsUsed,
+				rounds: Math.max(1, Math.round(input.rounds || 1)),
+				provider: input.provider || 'gemini',
+				model: input.model || '',
+				inputTokens: Math.max(0, Math.round(input.inputTokens || 0)),
+				cachedTokens: Math.max(0, Math.round(input.cachedTokens || 0)),
+				outputTokens: Math.max(0, Math.round(input.outputTokens || 0)),
+				totalTokens,
+				creditsUsed
+			});
+		} catch (err) {
+			console.warn('[ai-credits] No se pudo registrar uso de IA:', err);
+		}
+	};
+
+	const getMonthlySummary = async (
+		businessId: string,
+		monthlyLimit: number = DEFAULT_MONTHLY_CREDITS_LIMIT
+	): Promise<MonthlyAiCreditsSummary> => {
+		const now = new Date();
+		const periodStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+		const rows = await repo.aggregateSince(businessId, periodStart);
+
+		let creditsUsed = 0;
+		let totalTokens = 0;
+		let inputTokens = 0;
+		let cachedTokens = 0;
+		let outputTokens = 0;
+		const bySource = {
+			assistant: { credits: 0, tokens: 0 },
+			bot: { credits: 0, tokens: 0 }
+		};
+
+		for (const r of rows) {
+			const c = Number(r.credits || 0);
+			const t = Number(r.totalTokens || 0);
+			creditsUsed += c;
+			totalTokens += t;
+			inputTokens += Number(r.inputTokens || 0);
+			cachedTokens += Number(r.cachedTokens || 0);
+			outputTokens += Number(r.outputTokens || 0);
+			if (r.source === 'assistant') {
+				bySource.assistant = { credits: c, tokens: t };
+			} else if (r.source === 'bot') {
+				bySource.bot = { credits: c, tokens: t };
+			}
+		}
+
+		const safeLimit = Math.max(1, monthlyLimit);
+		const percentUsed = Math.min(100, Math.round((creditsUsed / safeLimit) * 100));
+
+		return {
+			periodStart: periodStart.toISOString(),
+			creditsUsed,
+			monthlyLimit: safeLimit,
+			percentUsed,
+			tokensPerCredit: TOKENS_PER_CREDIT,
+			totalTokens,
+			inputTokens,
+			cachedTokens,
+			outputTokens,
+			bySource
+		};
+	};
+
+	const resetMonthly = async (
+		businessId: string,
+		monthlyLimit: number = DEFAULT_MONTHLY_CREDITS_LIMIT
+	): Promise<MonthlyAiCreditsSummary> => {
+		const now = new Date();
+		const periodStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+		await repo.deleteSince(businessId, periodStart);
+		return getMonthlySummary(businessId, monthlyLimit);
+	};
+
+	return {
+		recordAiUsage: recordUsage,
+		getMonthlyAiCreditsSummary: getMonthlySummary,
+		resetMonthlyAiCredits: resetMonthly
+	};
+}
+
+const defaultAiCreditsService = createAiCreditsService(new DrizzleAiUsageRepository());
+
 /**
  * Registra el consumo de tokens/créditos de una llamada a IA.
  * Nunca lanza error para no interrumpir la respuesta al usuario.
  */
 export async function recordAiUsage(input: RecordAiUsageInput): Promise<void> {
-	const totalTokens = Math.max(
-		0,
-		Math.round(input.totalTokens || input.inputTokens + input.outputTokens)
-	);
-	if (!input.businessId || totalTokens <= 0) return;
-
-	const effectiveTokens = computeEffectiveBillableTokens({
-		inputTokens: input.inputTokens,
-		cachedTokens: input.cachedTokens,
-		outputTokens: input.outputTokens,
-		totalTokens
-	});
-	const creditsUsed = computeCreditsFromTokens(effectiveTokens);
-	const cleanPromptPreview = input.promptPreview
-		? input.promptPreview.replace(/\s+/g, ' ').trim().slice(0, 200)
-		: null;
-	const cleanToolsUsed = Array.isArray(input.toolsUsed)
-		? input.toolsUsed.filter((t): t is string => typeof t === 'string' && t.length > 0)
-		: [];
-	try {
-		const db = getDb();
-		await db.insert(aiUsageLedger).values({
-			businessId: input.businessId,
-			source: input.source,
-			sessionId: input.sessionId ?? null,
-			operation: input.operation || 'chat',
-			promptPreview: cleanPromptPreview,
-			toolsUsed: cleanToolsUsed,
-			rounds: Math.max(1, Math.round(input.rounds || 1)),
-			provider: input.provider || 'gemini',
-			model: input.model || '',
-			inputTokens: Math.max(0, Math.round(input.inputTokens || 0)),
-			cachedTokens: Math.max(0, Math.round(input.cachedTokens || 0)),
-			outputTokens: Math.max(0, Math.round(input.outputTokens || 0)),
-			totalTokens,
-			creditsUsed
-		});
-	} catch (err) {
-		console.warn('[ai-credits] No se pudo registrar uso de IA:', err);
-	}
+	return defaultAiCreditsService.recordAiUsage(input);
 }
 
 export async function getMonthlyAiCreditsSummary(
 	businessId: string,
 	monthlyLimit: number = DEFAULT_MONTHLY_CREDITS_LIMIT
 ): Promise<MonthlyAiCreditsSummary> {
-	const now = new Date();
-	const periodStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-	const db = getDb();
-
-	const rows = await db
-		.select({
-			source: aiUsageLedger.source,
-			credits: sql<number>`coalesce(sum(${aiUsageLedger.creditsUsed}), 0)::int`,
-			totalTokens: sql<number>`coalesce(sum(${aiUsageLedger.totalTokens}), 0)::int`,
-			inputTokens: sql<number>`coalesce(sum(${aiUsageLedger.inputTokens}), 0)::int`,
-			cachedTokens: sql<number>`coalesce(sum(${aiUsageLedger.cachedTokens}), 0)::int`,
-			outputTokens: sql<number>`coalesce(sum(${aiUsageLedger.outputTokens}), 0)::int`
-		})
-		.from(aiUsageLedger)
-		.where(
-			and(eq(aiUsageLedger.businessId, businessId), gte(aiUsageLedger.createdAt, periodStart))
-		)
-		.groupBy(aiUsageLedger.source);
-
-	let creditsUsed = 0;
-	let totalTokens = 0;
-	let inputTokens = 0;
-	let cachedTokens = 0;
-	let outputTokens = 0;
-	const bySource = {
-		assistant: { credits: 0, tokens: 0 },
-		bot: { credits: 0, tokens: 0 }
-	};
-
-	for (const r of rows) {
-		const c = Number(r.credits || 0);
-		const t = Number(r.totalTokens || 0);
-		creditsUsed += c;
-		totalTokens += t;
-		inputTokens += Number(r.inputTokens || 0);
-		cachedTokens += Number(r.cachedTokens || 0);
-		outputTokens += Number(r.outputTokens || 0);
-		if (r.source === 'assistant') {
-			bySource.assistant = { credits: c, tokens: t };
-		} else if (r.source === 'bot') {
-			bySource.bot = { credits: c, tokens: t };
-		}
-	}
-
-	const safeLimit = Math.max(1, monthlyLimit);
-	const percentUsed = Math.min(100, Math.round((creditsUsed / safeLimit) * 100));
-
-	return {
-		periodStart: periodStart.toISOString(),
-		creditsUsed,
-		monthlyLimit: safeLimit,
-		percentUsed,
-		tokensPerCredit: TOKENS_PER_CREDIT,
-		totalTokens,
-		inputTokens,
-		cachedTokens,
-		outputTokens,
-		bySource
-	};
+	return defaultAiCreditsService.getMonthlyAiCreditsSummary(businessId, monthlyLimit);
 }
 
 /**
@@ -181,15 +208,5 @@ export async function resetMonthlyAiCredits(
 	businessId: string,
 	monthlyLimit: number = DEFAULT_MONTHLY_CREDITS_LIMIT
 ): Promise<MonthlyAiCreditsSummary> {
-	const now = new Date();
-	const periodStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-	const db = getDb();
-
-	await db
-		.delete(aiUsageLedger)
-		.where(
-			and(eq(aiUsageLedger.businessId, businessId), gte(aiUsageLedger.createdAt, periodStart))
-		);
-
-	return getMonthlyAiCreditsSummary(businessId, monthlyLimit);
+	return defaultAiCreditsService.resetMonthlyAiCredits(businessId, monthlyLimit);
 }

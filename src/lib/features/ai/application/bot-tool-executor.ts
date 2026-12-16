@@ -1,0 +1,633 @@
+import { and, desc, eq } from 'drizzle-orm';
+import type { AppDb } from '#lib/server/db/index';
+import { drafts, orderItems, orders } from '#lib/server/db/schema';
+import type { DomainEventBus } from '#lib/shared/kernel';
+import { formatSmartDateTime } from '#lib/utils/format-date';
+import {
+	getProductAvailableStock,
+	hasDirectStockTracking,
+	hasProductStockTracking
+} from '#lib/features/orders/domain/order.entity';
+import type { OrderService } from '#lib/features/orders/application/order.service';
+import type { DraftService } from '#lib/features/drafts/application/draft.service';
+import type { ChatService } from '#lib/features/messaging/application/chat.service';
+import type {
+	ChatOrderDraftSummary,
+	MessagingChannelId
+} from '#lib/features/messaging/domain/chat.entity';
+import { getPushNotificationService } from '#lib/features/notifications/application/push-notification.service';
+import {
+	validateFlowTransition,
+	type AgentFlow,
+	type ChatAgentFlowState,
+	type ResolvedFlowTurn
+} from '../domain/agent-flow.entity';
+import type { AgentFlowService } from './agent-flow.service';
+import { formatFlowTransitionsList } from './bot-flow-runtime';
+import { buildBotDraftSummaryFromRecord, getBotDraftSessionId } from './bot-order-drafts.helper';
+
+const ORDER_STATUS_ES: Record<string, string> = {
+	unconfirmed: 'Pendiente de confirmación de pago (en revisión por un encargado)',
+	pending: 'Confirmado / En producción',
+	completed: 'Completado / Entregado',
+	cancelled: 'Cancelado / Rechazado'
+};
+
+export interface BotToolExecutionContext {
+	toolCall: { name: string; arguments?: Record<string, any> };
+	businessId: string;
+	business: any;
+	businessName: string;
+	currency: string;
+	paymentInstructions: string;
+	channel: MessagingChannelId;
+	channelLabel: string;
+	customerPhone: string;
+	customerName?: string;
+	now: Date;
+	isSandbox: boolean;
+	sessionChatId: string | null;
+	allowedProductIds: Set<string> | null;
+	allFlows: AgentFlow[];
+	resolvedFlow: ResolvedFlowTurn | null;
+	sandboxFlowState: ChatAgentFlowState | null;
+	sandboxDraft: ChatOrderDraftSummary | null;
+	db: AppDb;
+	orderService: OrderService;
+	draftService: DraftService;
+	agentFlowService: AgentFlowService;
+	chatService: ChatService;
+	eventBus?: DomainEventBus;
+	finalizeDraftOnPaymentProof: (params: {
+		businessId: string;
+		channel?: MessagingChannelId;
+		customerPhone: string;
+		customerName?: string;
+	}) => Promise<{
+		orderCreated?: { orderId: string; orderNumber: string; totalAmount: number };
+		replyText: string;
+		fromDraft: boolean;
+	}>;
+}
+
+export interface BotToolExecutionResult {
+	toolResultContent: string;
+	resolvedFlow: ResolvedFlowTurn | null;
+	sandboxFlowState: ChatAgentFlowState | null;
+	sandboxDraft: ChatOrderDraftSummary | null;
+	flowTransitionedTo?: {
+		flowId: string;
+		flowName: string;
+		stateId: string;
+		stateName: string;
+		variables: Record<string, string>;
+	};
+	orderCreated?: {
+		orderId: string;
+		orderNumber: string;
+		totalAmount: number;
+	};
+}
+
+export async function executeBotToolCall(
+	ctx: BotToolExecutionContext
+): Promise<BotToolExecutionResult> {
+	const { toolCall } = ctx;
+	let resolvedFlow = ctx.resolvedFlow;
+	let currentSandboxFlowState = ctx.sandboxFlowState;
+	let currentSandboxDraft = ctx.sandboxDraft;
+	let flowTransitionedTo: BotToolExecutionResult['flowTransitionedTo'] = undefined;
+	let orderCreated: BotToolExecutionResult['orderCreated'] = undefined;
+	let toolResultContent = '';
+
+	if (toolCall.name === 'transition_flow' && resolvedFlow) {
+		const args = toolCall.arguments || {};
+		const targetType = args.target_type === 'flow' ? 'flow' : 'state';
+		const targetId = String(args.target_id || '').trim();
+		const incomingVars = args.variables && typeof args.variables === 'object' ? args.variables : {};
+
+		const check = validateFlowTransition(
+			ctx.allFlows,
+			resolvedFlow.flow,
+			resolvedFlow.state,
+			targetType,
+			targetId
+		);
+
+		if (!check.valid) {
+			toolResultContent = JSON.stringify({
+				exito: false,
+				error: check.reason
+			});
+		} else {
+			const mergedVars: Record<string, string> = { ...resolvedFlow.variables };
+			for (const [k, v] of Object.entries(incomingVars)) {
+				if (v !== undefined && v !== null) {
+					mergedVars[k] = String(v);
+				}
+			}
+
+			const nextFlowStatePayload: ChatAgentFlowState = {
+				activeFlowId: check.nextFlow.id,
+				currentStateId: check.nextState.id,
+				variables: mergedVars,
+				updatedAt: ctx.now.toISOString()
+			};
+
+			if (ctx.isSandbox) {
+				currentSandboxFlowState = nextFlowStatePayload;
+			} else {
+				await ctx.agentFlowService.saveSessionFlowState(
+					ctx.businessId,
+					ctx.channel,
+					ctx.customerPhone,
+					nextFlowStatePayload
+				);
+				ctx.chatService.broadcast(ctx.businessId, {
+					type: 'whatsapp:flow_state_updated',
+					businessId: ctx.businessId,
+					channel: ctx.channel,
+					phone: ctx.customerPhone,
+					flowState: {
+						phone: ctx.customerPhone,
+						channel: ctx.channel,
+						flowId: check.nextFlow.id,
+						flowName: check.nextFlow.name,
+						stateId: check.nextState.id,
+						stateName: check.nextState.name,
+						updatedAt: nextFlowStatePayload.updatedAt
+					}
+				});
+			}
+
+			resolvedFlow = {
+				flow: check.nextFlow,
+				state: check.nextState,
+				variables: mergedVars,
+				wasReset: false
+			};
+
+			flowTransitionedTo = {
+				flowId: check.nextFlow.id,
+				flowName: check.nextFlow.name,
+				stateId: check.nextState.id,
+				stateName: check.nextState.name,
+				variables: mergedVars
+			};
+
+			toolResultContent = JSON.stringify({
+				exito: true,
+				nuevoFlujo: check.nextFlow.name,
+				nuevoEstado: check.nextState.name,
+				nuevoObjetivo: check.nextState.objective,
+				transicionesPermitidas: formatFlowTransitionsList(resolvedFlow, ctx.allFlows),
+				variables: mergedVars
+			});
+		}
+	} else if (toolCall.name === 'get_catalog') {
+		if (resolvedFlow?.state.catalogMode === 'none') {
+			toolResultContent = JSON.stringify([]);
+		} else {
+			const [allSalesProducts, availabilityMap] = await Promise.all([
+				ctx.orderService.listSalesProducts(ctx.businessId),
+				ctx.orderService.getProductAvailabilityMap(ctx.businessId)
+			]);
+
+			const allProducts = allSalesProducts.filter((p) => p.isActive);
+			const stateAllowedIds =
+				resolvedFlow?.state.catalogMode === 'selected'
+					? new Set(resolvedFlow.state.allowedProductIds ?? [])
+					: null;
+
+			const products = stateAllowedIds
+				? allProducts.filter((p) => stateAllowedIds.has(p.id))
+				: ctx.allowedProductIds
+					? allProducts.filter((p) => ctx.allowedProductIds!.has(p.id))
+					: allProducts;
+
+			const catalogSummary = products.map((p) => {
+				const tracksInventory = p.components.length > 0;
+				const tracksDirect = hasDirectStockTracking(p);
+				const avail = availabilityMap[p.id];
+
+				let stockInmediato: number | null = null;
+				let disponibilidadInmediata = 'Por encargo (sin límite de stock)';
+
+				if (tracksInventory) {
+					const shelf = avail?.shelfStock ?? getProductAvailableStock(p);
+					const jit = avail?.maxProducibleNow ?? 0;
+					const immediateCap = avail?.hasImmediateComponent ? jit : shelf + jit;
+					stockInmediato = Math.max(0, Math.floor(immediateCap));
+
+					if (stockInmediato <= 0) {
+						disponibilidadInmediata = 'No hay disponibilidad inmediata (solo por encargo)';
+					} else if (avail?.hasImmediateComponent || (shelf === 0 && jit > 0)) {
+						disponibilidadInmediata = `Sí (hasta ${stockInmediato} al momento)`;
+					} else if (shelf > 0 && jit > 0) {
+						disponibilidadInmediata = `Sí (${shelf} en stock + hasta ${jit} al momento)`;
+					} else {
+						disponibilidadInmediata = `Sí (${stockInmediato} en stock)`;
+					}
+				} else if (tracksDirect || hasProductStockTracking(p)) {
+					stockInmediato = Math.max(0, getProductAvailableStock(p));
+					disponibilidadInmediata =
+						stockInmediato > 0
+							? `Sí (${stockInmediato} unidades en stock)`
+							: 'Sin stock para entrega inmediata (solo por encargo)';
+				}
+
+				return {
+					codigo: p.code,
+					nombre: p.name,
+					descripcion: p.description,
+					precio: `${ctx.currency}${p.salePrice}`,
+					stock_inmediato: stockInmediato,
+					disponibilidad_inmediata: disponibilidadInmediata
+				};
+			});
+
+			toolResultContent = JSON.stringify(catalogSummary);
+		}
+	} else if (toolCall.name === 'get_business_info') {
+		toolResultContent = JSON.stringify({
+			negocio: ctx.businessName,
+			descripcion: ctx.business?.description || 'Venta de productos y atención al cliente',
+			horarios: ctx.business?.openingHours || 'Consultar por mensaje',
+			contacto: ctx.business?.whatsapp || '',
+			moneda: ctx.currency,
+			...(ctx.paymentInstructions ? { datosPago: ctx.paymentInstructions } : {})
+		});
+	} else if (toolCall.name === 'get_customer_orders') {
+		const customerOrders = await ctx.db.query.orders.findMany({
+			where: and(
+				eq(orders.businessId, ctx.businessId),
+				eq(orders.transactionId, ctx.customerPhone)
+			),
+			orderBy: [desc(orders.createdAt)],
+			limit: 5
+		});
+
+		if (customerOrders.length === 0) {
+			toolResultContent = JSON.stringify({
+				pedidos: [],
+				mensaje: 'Este cliente no tiene pedidos registrados todavía.'
+			});
+		} else {
+			const enriched = await Promise.all(
+				customerOrders.map(async (ord) => {
+					const ordItems = await ctx.db.query.orderItems.findMany({
+						where: eq(orderItems.orderId, ord.id)
+					});
+					const balance = Math.max(0, (ord.totalAmount || 0) - (ord.paidAmount || 0));
+					return {
+						numero: ord.orderNumber,
+						estado: ORDER_STATUS_ES[ord.status] || ord.status,
+						entrega: formatSmartDateTime(ord.deliveryDate),
+						productos: ordItems.map((i) => `${i.quantity}x ${i.productName}`),
+						total: `${ctx.currency}${(ord.totalAmount || 0).toLocaleString('es-AR')}`,
+						pagado: `${ctx.currency}${(ord.paidAmount || 0).toLocaleString('es-AR')}`,
+						saldoPendiente:
+							ord.status === 'cancelled'
+								? `${ctx.currency}0`
+								: `${ctx.currency}${balance.toLocaleString('es-AR')}`
+					};
+				})
+			);
+			toolResultContent = JSON.stringify({ pedidos: enriched });
+		}
+	} else if (
+		toolCall.name === 'upsert_order_draft' ||
+		toolCall.name === 'create_unconfirmed_order'
+	) {
+		try {
+			const args = toolCall.arguments || {};
+			const fullCatalog = (await ctx.orderService.listSalesProducts(ctx.businessId)).filter(
+				(p) => p.isActive
+			);
+			const stateAllowedIds =
+				resolvedFlow?.state.catalogMode === 'selected'
+					? new Set(resolvedFlow.state.allowedProductIds ?? [])
+					: null;
+			const catalog =
+				resolvedFlow?.state.catalogMode === 'none'
+					? []
+					: stateAllowedIds
+						? fullCatalog.filter((p) => stateAllowedIds.has(p.id))
+						: ctx.allowedProductIds
+							? fullCatalog.filter((p) => ctx.allowedProductIds!.has(p.id))
+							: fullCatalog;
+
+			const sessionId = getBotDraftSessionId(ctx.channel, ctx.customerPhone);
+			let currentSummary: any = null;
+			let prevData: Record<string, any> = {};
+
+			if (ctx.isSandbox) {
+				prevData = {
+					customerName: currentSandboxDraft?.customerName || '',
+					deliveryDate: currentSandboxDraft?.deliveryDate || '',
+					notes: currentSandboxDraft?.notes || '',
+					lines: currentSandboxDraft?.items ?? []
+				};
+			} else {
+				currentSummary = await ctx.draftService.getOrCreateActiveDraft(
+					ctx.businessId,
+					sessionId,
+					`Pedido ${ctx.channelLabel} ${ctx.customerPhone}`
+				);
+				const existingEntry = currentSummary.draft.payload.entries.find(
+					(e: any) => e.entityType === 'order'
+				);
+				prevData = existingEntry?.data || {};
+			}
+
+			const resolvedLines: Array<{
+				salesProductId: string;
+				productName: string;
+				unitPrice: number;
+				quantity: number;
+				fulfillmentType: 'preorder' | 'immediate';
+				notes?: string | null;
+			}> = Array.isArray(prevData.lines) ? [...prevData.lines] : [];
+
+			const unmatchedItems: string[] = [];
+
+			if (Array.isArray(args.items) && args.items.length > 0) {
+				const prevLinesSnapshot = [...resolvedLines];
+				const shouldReplaceAll = args.replace_items === true;
+				if (shouldReplaceAll) {
+					resolvedLines.length = 0;
+				}
+				for (const item of args.items) {
+					const rawQuery = String(item.product_code_or_name || '').trim();
+					const search = rawQuery.toLowerCase();
+					if (!search) continue;
+
+					const searchNumbers = search.match(/\d+/g) ?? [];
+					const matchesNumbers = (productNameLower: string) =>
+						searchNumbers.every((num) => productNameLower.includes(num));
+
+					const found =
+						catalog.find(
+							(p) => p.code.toLowerCase() === search || p.name.toLowerCase().trim() === search
+						) ??
+						catalog.find((p) => {
+							const nameLower = p.name.toLowerCase();
+							if (!matchesNumbers(nameLower)) return false;
+							return nameLower.includes(search) || search.includes(nameLower);
+						});
+
+					if (!found) {
+						unmatchedItems.push(rawQuery);
+						continue;
+					}
+
+					const rawQty = item.quantity !== undefined ? Number(item.quantity) : 1;
+					const qty = Number.isFinite(rawQty) ? rawQty : 1;
+
+					if (qty <= 0) {
+						for (let idx = resolvedLines.length - 1; idx >= 0; idx--) {
+							if (resolvedLines[idx].salesProductId === found.id) {
+								resolvedLines.splice(idx, 1);
+							}
+						}
+						continue;
+					}
+
+					const prevMatch = prevLinesSnapshot.find((p) => p.salesProductId === found.id);
+					const itemNotes =
+						typeof item.notes === 'string' && item.notes.trim()
+							? item.notes.trim()
+							: (prevMatch?.notes ?? null);
+
+					const nextLine = {
+						salesProductId: found.id,
+						productName: found.name,
+						unitPrice: found.salePrice,
+						quantity: qty,
+						fulfillmentType: (args.delivery_date || prevData.deliveryDate
+							? 'preorder'
+							: 'immediate') as 'preorder' | 'immediate',
+						notes: itemNotes
+					};
+
+					if (shouldReplaceAll) {
+						resolvedLines.push(nextLine);
+					} else {
+						const existingIdx = resolvedLines.findIndex((l) => l.salesProductId === found.id);
+						if (existingIdx >= 0) {
+							resolvedLines[existingIdx] = nextLine;
+						} else {
+							resolvedLines.push(nextLine);
+						}
+					}
+				}
+			}
+
+			const mergedData = {
+				customerName: args.customer_name || prevData.customerName || '',
+				deliveryDate: args.delivery_date || prevData.deliveryDate || '',
+				notes: args.notes || prevData.notes || '',
+				lines: resolvedLines
+			};
+
+			const estimatedTotal = resolvedLines.reduce(
+				(acc, l) => acc + (l.unitPrice || 0) * (l.quantity || 1),
+				0
+			);
+
+			const missingFields: string[] = [];
+			if (resolvedLines.length === 0) missingFields.push('productos y cantidades');
+			if (!mergedData.deliveryDate) missingFields.push('fecha y horario de entrega/retiro');
+			if (!mergedData.customerName) missingFields.push('nombre completo del cliente');
+
+			const readyForPayment = missingFields.length === 0 && unmatchedItems.length === 0;
+			let draftIdOut = 'sandbox-draft';
+
+			if (ctx.isSandbox) {
+				currentSandboxDraft = {
+					draftId: 'sandbox-draft',
+					sessionId,
+					phone: ctx.customerPhone,
+					channel: ctx.channel,
+					customerName: mergedData.customerName,
+					deliveryDate: mergedData.deliveryDate,
+					notes: mergedData.notes,
+					items: resolvedLines,
+					estimatedTotal,
+					missingFields,
+					readyForPayment,
+					updatedAt: ctx.now.toISOString()
+				};
+			} else {
+				draftIdOut = currentSummary.draft.id;
+				const upserted = await ctx.draftService.upsertEntry({
+					businessId: ctx.businessId,
+					draftId: currentSummary.draft.id,
+					sessionId,
+					entryId: 'order-1',
+					entityType: 'order',
+					action: 'create',
+					data: mergedData,
+					merge: false
+				});
+
+				if (ctx.sessionChatId) {
+					await ctx.db
+						.update(drafts)
+						.set({ chatSessionId: ctx.sessionChatId })
+						.where(eq(drafts.id, currentSummary.draft.id))
+						.catch(() => {});
+				}
+
+				const liveDraftSummary = buildBotDraftSummaryFromRecord(
+					upserted.summary.draft as any,
+					ctx.channel,
+					ctx.customerPhone
+				);
+				if (liveDraftSummary) {
+					ctx.chatService.broadcast(ctx.businessId, {
+						type: 'whatsapp:draft_updated',
+						businessId: ctx.businessId,
+						channel: ctx.channel,
+						phone: ctx.customerPhone,
+						draft: liveDraftSummary
+					});
+				}
+			}
+
+			toolResultContent = JSON.stringify({
+				exito: unmatchedItems.length === 0,
+				draftId: draftIdOut,
+				customerName: mergedData.customerName || null,
+				deliveryDate: mergedData.deliveryDate || null,
+				notes: mergedData.notes || null,
+				items: resolvedLines.map((l) => ({
+					producto: l.productName,
+					cantidad: l.quantity,
+					subtotal: `${ctx.currency}${(l.unitPrice * l.quantity).toLocaleString('es-AR')}`,
+					...(l.notes ? { notas: l.notes } : {})
+				})),
+				...(unmatchedItems.length > 0
+					? {
+							unmatchedItems,
+							availableProducts: catalog.map((p) => p.name)
+						}
+					: {}),
+				estimatedTotal: `${ctx.currency}${estimatedTotal.toLocaleString('es-AR')}`,
+				missingFields,
+				readyForPayment,
+				paymentInstructions: ctx.paymentInstructions || null
+			});
+		} catch (err: any) {
+			toolResultContent = JSON.stringify({
+				exito: false,
+				error: err.message
+			});
+		}
+	} else if (toolCall.name === 'finalize_order_draft') {
+		try {
+			if (ctx.isSandbox) {
+				if (!currentSandboxDraft || currentSandboxDraft.items.length === 0) {
+					toolResultContent = JSON.stringify({
+						exito: false,
+						error: 'No hay un borrador activo con productos para finalizar.'
+					});
+				} else {
+					const totalFormatted = `${ctx.currency}${currentSandboxDraft.estimatedTotal.toLocaleString('es-AR')}`;
+					const simName = currentSandboxDraft.customerName || ctx.customerName || '';
+					currentSandboxDraft = null;
+					toolResultContent = JSON.stringify({
+						exito: true,
+						simulado: true,
+						mensaje: `[Simulación] Comprobante recibido${simName ? ` de ${simName}` : ''} por ${totalFormatted}. Orden registrada para confirmación humana.`
+					});
+				}
+			} else {
+				const finalized = await ctx.finalizeDraftOnPaymentProof({
+					businessId: ctx.businessId,
+					channel: ctx.channel,
+					customerPhone: ctx.customerPhone,
+					customerName: ctx.customerName
+				});
+				if (finalized.orderCreated) {
+					orderCreated = finalized.orderCreated;
+				}
+				toolResultContent = JSON.stringify({
+					exito: true,
+					fromDraft: finalized.fromDraft,
+					orderCreated: finalized.orderCreated ?? null,
+					mensaje: finalized.replyText
+				});
+			}
+		} catch (err: any) {
+			toolResultContent = JSON.stringify({
+				exito: false,
+				error: err.message
+			});
+		}
+	} else if (toolCall.name === 'request_human_attention') {
+		try {
+			const args = toolCall.arguments || {};
+			const reason = String(args.reason || 'Solicitud de atención humana').trim();
+			const pauseBot = args.pause_bot !== false;
+
+			if (ctx.isSandbox) {
+				toolResultContent = JSON.stringify({
+					exito: true,
+					simulado: true,
+					botPaused: pauseBot,
+					reason,
+					mensaje: `[Simulación] Conversación derivada a atención humana (${reason}).`
+				});
+			} else {
+				if (pauseBot) {
+					await ctx.chatService.setSessionBotPaused(
+						ctx.businessId,
+						ctx.customerPhone,
+						true,
+						ctx.channel
+					);
+				}
+				ctx.chatService.broadcast(ctx.businessId, {
+					type: 'whatsapp:human_attention_requested',
+					businessId: ctx.businessId,
+					channel: ctx.channel,
+					phone: ctx.customerPhone,
+					senderName: ctx.customerName || ctx.customerPhone,
+					reason,
+					botPaused: pauseBot
+				});
+				const notifPayload = {
+					businessId: ctx.businessId,
+					customerPhone: ctx.customerPhone,
+					senderName: ctx.customerName || ctx.customerPhone,
+					text: `[Atención humana requerida] ${reason}`
+				};
+				if (ctx.eventBus) {
+					void ctx.eventBus.emit('messaging.incoming_message', notifPayload);
+				} else {
+					void getPushNotificationService().notifyIncomingMessage(notifPayload);
+				}
+				toolResultContent = JSON.stringify({
+					exito: true,
+					botPaused: pauseBot,
+					reason
+				});
+			}
+		} catch (err: any) {
+			toolResultContent = JSON.stringify({
+				exito: false,
+				error: err.message
+			});
+		}
+	}
+
+	return {
+		toolResultContent,
+		resolvedFlow,
+		sandboxFlowState: currentSandboxFlowState,
+		sandboxDraft: currentSandboxDraft,
+		flowTransitionedTo,
+		orderCreated
+	};
+}
