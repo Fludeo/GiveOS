@@ -15,6 +15,7 @@
 		enableShortcuts?: boolean;
 		showSettingsButton?: boolean;
 		popoverPlacement?: 'top' | 'bottom';
+		autoStartMode?: 'ptt' | 'lock' | null;
 	}
 
 	let {
@@ -24,7 +25,8 @@
 		onSubmit,
 		enableShortcuts = false,
 		showSettingsButton = false,
-		popoverPlacement = 'top'
+		popoverPlacement = 'top',
+		autoStartMode = $bindable(null)
 	}: Props = $props();
 
 	const LOCK_THRESHOLD_PX = 42;
@@ -269,6 +271,24 @@
 			window.removeEventListener('keydown', onKeyDown);
 			window.removeEventListener('keyup', onKeyUp);
 		};
+	});
+
+	$effect(() => {
+		if (autoStartMode && isSupported && !disabled) {
+			const mode = autoStartMode;
+			autoStartMode = null;
+			if (mode === 'lock') {
+				isLocked = true;
+				isHolding = false;
+			} else {
+				keyboardPttActive = true;
+				isHolding = true;
+				isLocked = false;
+			}
+			if (!isRecording) {
+				startRecognition();
+			}
+		}
 	});
 
 	// Si el input se deshabilita explícitamente, detener la grabación

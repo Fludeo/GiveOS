@@ -6,8 +6,8 @@ import { aiUsageLedger, type AiUsageSource } from '#lib/server/db/schema';
 export const TOKENS_PER_CREDIT = 1000;
 /** Peso de tokens cacheados (en Gemini cuestan ~90% menos que los tokens nuevos). */
 export const CACHED_TOKEN_WEIGHT = 0.1;
-/** Cupo mensual por defecto para el plan básico (1.500 créditos = 1.500.000 tokens/mes). */
-export const DEFAULT_MONTHLY_CREDITS_LIMIT = 1500;
+/** Cupo mensual por defecto para el plan básico (5.000 créditos = 5.000.000 tokens efectivos/mes). */
+export const DEFAULT_MONTHLY_CREDITS_LIMIT = 5000;
 
 export function computeCreditsFromTokens(totalTokens: number): number {
 	if (!Number.isFinite(totalTokens) || totalTokens <= 0) return 0;

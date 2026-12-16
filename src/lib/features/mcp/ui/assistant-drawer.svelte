@@ -72,6 +72,7 @@
 	const LAYOUT_STORAGE_KEY = 'giveos_assistant_layout_v1';
 	let dockPosition = $state<AssistantDockPosition>('bottom-center');
 	let isWide = $state(false);
+	let pendingVoiceStart = $state<'ptt' | 'lock' | null>(null);
 
 	$effect(() => {
 		if (typeof window === 'undefined') return;
@@ -178,9 +179,49 @@
 		showHistory = false;
 	}
 
+	function matchesVoiceShortcut(e: KeyboardEvent, combo: string): boolean {
+		if (!combo) return false;
+		const parts = combo.split('+').map((p) => p.trim().toLowerCase());
+		const needCtrl = parts.includes('ctrl') || parts.includes('control');
+		const needAlt = parts.includes('alt');
+		const needShift = parts.includes('shift');
+		const needMeta = parts.includes('meta');
+		const mainKey = parts.find((p) => !['ctrl', 'control', 'alt', 'shift', 'meta'].includes(p));
+		if (!mainKey) return false;
+		if (e.ctrlKey !== needCtrl || e.altKey !== needAlt || e.shiftKey !== needShift || e.metaKey !== needMeta) {
+			return false;
+		}
+		const eventKey = e.code === 'Space' ? 'space' : e.key.toLowerCase();
+		return eventKey === mainKey;
+	}
+
 	function handleWindowKeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape' && isOpen) {
 			closeDrawer();
+			return;
+		}
+		if (!isOpen && !isHoveringTrigger && !e.repeat) {
+			let ptt = 'Ctrl+Space';
+			let lock = 'Ctrl+Shift+Space';
+			try {
+				const raw = localStorage.getItem('giveos_voice_settings_v2');
+				if (raw) {
+					const parsed = JSON.parse(raw);
+					if (typeof parsed.pttShortcut === 'string' && parsed.pttShortcut.trim()) ptt = parsed.pttShortcut;
+					if (typeof parsed.lockShortcut === 'string' && parsed.lockShortcut.trim()) lock = parsed.lockShortcut;
+				}
+			} catch {
+				// Ignorar
+			}
+			if (matchesVoiceShortcut(e, lock)) {
+				e.preventDefault();
+				pendingVoiceStart = 'lock';
+				openDrawer(true);
+			} else if (matchesVoiceShortcut(e, ptt)) {
+				e.preventDefault();
+				pendingVoiceStart = 'ptt';
+				openDrawer(true);
+			}
 		}
 	}
 
@@ -432,9 +473,9 @@
 				{/if}
 			</button>
 		{:else}
-			<div class="flex items-center gap-2">
+			<div class="flex max-w-[calc(100vw-2rem)] items-center gap-2 {dockWidthClass}">
 				<form
-					class="flex w-[320px] max-w-[calc(100vw-6rem)] items-center gap-1.5 rounded-full border border-border/70 bg-card/95 p-1.5 shadow-xl backdrop-blur-md transition-all duration-200"
+					class="flex min-w-0 flex-1 items-center gap-1.5 rounded-full border border-border/70 bg-card/95 p-1.5 shadow-xl backdrop-blur-md transition-all duration-200"
 					onsubmit={(e) => {
 						e.preventDefault();
 						openDrawer(false);
@@ -1051,6 +1092,7 @@
 			</form>
 			<VoiceHoldButton
 				bind:value={inputText}
+				bind:autoStartMode={pendingVoiceStart}
 				enableShortcuts={true}
 				showSettingsButton={true}
 				popoverPlacement={dockPosition === 'top-center' ? 'bottom' : 'top'}
