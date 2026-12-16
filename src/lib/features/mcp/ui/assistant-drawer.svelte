@@ -386,7 +386,7 @@
 						<div class="flex {msg.role === 'user' ? 'justify-end' : 'justify-start'}">
 							<div
 								class="max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed shadow-sm backdrop-blur-md {msg.role === 'user'
-									? 'bg-primary/90 text-primary-foreground'
+									? 'border border-yellow-400 bg-background/80 text-foreground dark:border-yellow-400/80'
 									: 'border border-border/60 bg-background/80 text-foreground'}"
 							>
 								{#if msg.role === 'assistant'}
