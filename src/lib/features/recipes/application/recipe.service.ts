@@ -26,7 +26,7 @@ import {
 	type ReconcileExpiredStockFn
 } from '#lib/features/items/application/item.service';
 import type { IBusinessRepository } from '#lib/features/businesses/domain/business.repository';
-import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/features/orders/domain/order.entity';
+import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/shared/kernel/timezone';
 import {
 	simulateMultiLevelProduction,
 	type RecipeLine,

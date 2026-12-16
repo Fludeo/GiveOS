@@ -1,5 +1,5 @@
 import { runInTransaction } from '#lib/server/db/index';
-import { getPushNotificationService } from '#lib/features/notifications/application/push-notification.service';
+import type { DomainEventBus, TransactionRunner } from '#lib/shared/kernel';
 import {
 	applyStockConsumption,
 	applyStockRestoration,
@@ -61,14 +61,24 @@ import {
 import type { IOrderRepository } from '../domain/order.repository';
 
 export class OrderService {
+	private readonly txRunner: TransactionRunner;
+	private readonly eventBus?: DomainEventBus;
+
 	constructor(
 		private readonly orderRepo: IOrderRepository,
 		private readonly itemRepo: IItemRepository,
 		private readonly recipeService: RecipeService,
 		private readonly stockLossRepo?: IStockLossRepository,
 		private readonly businessRepo?: IBusinessRepository,
-		private readonly reconcileExpiredStock?: ReconcileExpiredStockFn
-	) {}
+		private readonly reconcileExpiredStock?: ReconcileExpiredStockFn,
+		options?: {
+			runInTransaction?: TransactionRunner;
+			eventBus?: DomainEventBus;
+		}
+	) {
+		this.txRunner = options?.runInTransaction ?? runInTransaction;
+		this.eventBus = options?.eventBus;
+	}
 
 	async listSalesProducts(businessId: string): Promise<SalesProductWithItems[]> {
 		const [products, items, recipeSummaries] = await Promise.all([
@@ -525,7 +535,7 @@ export class OrderService {
 
 		await this.reconcileExpiredStock?.(input.businessId);
 
-		const created = await runInTransaction(async () => {
+		const created = await this.txRunner(async () => {
 		const [existingOrders, salesProducts, allItems, allRecipeLines] = await Promise.all([
 			this.orderRepo.findOrdersByBusiness(input.businessId),
 			this.listSalesProducts(input.businessId),
@@ -679,8 +689,8 @@ export class OrderService {
 		return createdOrder;
 		});
 
-		if (created.status === 'unconfirmed') {
-			void getPushNotificationService().notifyUnconfirmedOrder({
+		if (created.status === 'unconfirmed' && this.eventBus) {
+			void this.eventBus.emit('order.unconfirmed_created', {
 				businessId: created.businessId,
 				orderNumber: created.orderNumber,
 				customerName: created.customerName,
@@ -935,7 +945,7 @@ export class OrderService {
 	): Promise<OrderWithItems> {
 		await this.reconcileExpiredStock?.(businessId);
 
-		return runInTransaction(async () => {
+		return this.txRunner(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
 		if (!order) {
 			throw new Error('Orden no encontrada.');
@@ -989,7 +999,7 @@ export class OrderService {
 	): Promise<{ processedOrdersCount: number; processedLinesCount: number }> {
 		await this.reconcileExpiredStock?.(businessId);
 
-		return runInTransaction(async () => {
+		return this.txRunner(async () => {
 		const now = new Date();
 		const uniqueIds = Array.from(new Set(orderIds.filter(Boolean)));
 		if (uniqueIds.length === 0) {
@@ -1342,7 +1352,7 @@ export class OrderService {
 	): Promise<OrderWithItems> {
 		await this.reconcileExpiredStock?.(businessId);
 
-		return runInTransaction(async () => {
+		return this.txRunner(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
 		if (!order) {
 			throw new Error('Orden no encontrada.');
@@ -1404,7 +1414,7 @@ export class OrderService {
 	): Promise<OrderWithItems> {
 		await this.reconcileExpiredStock?.(businessId);
 
-		return runInTransaction(async () => {
+		return this.txRunner(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
 		if (!order) {
 			throw new Error('Orden no encontrada.');
@@ -1479,7 +1489,7 @@ export class OrderService {
 	): Promise<OrderWithItems> {
 		await this.reconcileExpiredStock?.(businessId);
 
-		return runInTransaction(async () => {
+		return this.txRunner(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
 		if (!order) {
 			throw new Error('Orden no encontrada.');
@@ -1533,7 +1543,7 @@ export class OrderService {
 			recordedByUserId?: string | null;
 		}
 	): Promise<OrderWithItems> {
-		return runInTransaction(async () => {
+		return this.txRunner(async () => {
 		const order = await this.orderRepo.findOrderById(orderId, businessId);
 		if (!order) {
 			throw new Error('Orden no encontrada.');

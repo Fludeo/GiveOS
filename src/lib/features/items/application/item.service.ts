@@ -25,7 +25,7 @@ import {
 } from '../domain/item.entity';
 import type { IItemRepository } from '../domain/item.repository';
 import type { IBusinessRepository } from '#lib/features/businesses/domain/business.repository';
-import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/features/orders/domain/order.entity';
+import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/shared/kernel/timezone';
 import {
 	aggregateStockLossesByPeriod,
 	type CreateStockLossInput,

@@ -20,3 +20,12 @@
   npm run check
   npm run build
   ```
+
+## 4. Arquitectura y Desacoplamiento
+- Consultar [ARCHITECTURE.md](./ARCHITECTURE.md) antes de crear nuevos servicios o mover lógica entre features.
+- Reglas prácticas obligatorias para cualquier feature o refactor nuevo:
+  1. **Sin Service Locators ni DB en `application/`**: no introducir nuevos singletons globales (`get*Service()`) ni llamadas directas a `getServices()` o `getDb()` dentro de `src/lib/features/*/application/`.
+  2. **Inyección vía Composition Root**: ensamblar dependencias en `src/lib/server/container.ts` usando `lazy()` y `createAppContainer(overrides)`.
+  3. **`domain/` 100% puro**: mantener entidades, validaciones y puertos libres de dependencias de Drizzle, DB, contenedor o `$app/env` para que sean testeables sin DB.
+  4. **Eventos y Transacciones**: usar `DomainEventBus` (`#lib/shared/kernel`) para efectos secundarios entre features (notificaciones, auditoría) y `TransactionRunner` para operaciones atómicas.
+  5. **Cohesión sobre God Services**: evitar que los servicios crezcan sin límite; extraer casos de uso cohesivos cuando superen ~400–500 líneas.

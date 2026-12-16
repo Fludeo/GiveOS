@@ -69,7 +69,8 @@ export type ForecastHorizon =
 	| 'week'
 	| 'all';
 
-export const DEFAULT_BUSINESS_TIMEZONE = 'America/Argentina/Buenos_Aires';
+import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/shared/kernel/timezone';
+export { DEFAULT_BUSINESS_TIMEZONE };
 
 /**
  * Convierte una fecha a un índice entero de día calendario en la zona horaria IANA indicada

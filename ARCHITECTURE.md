@@ -1,0 +1,65 @@
+# Arquitectura de GiveOS (`ARCHITECTURE.md`)
+
+Este documento define la arquitectura objetivo y las reglas de diseño de **GiveOS**, pensadas para mantener el código desacoplado, testeable sin base de datos y preparado para escalar sin sobre-ingeniería.
+
+---
+
+## 1. Estilo Arquitectónico
+
+**Monolito Modular Pragmático por Vertical Slices + Composition Root Funcional con `lazy()`** (TypeScript puro, sin librerías de DI externas como `tsyringe`, sin decorators ni `reflect-metadata`).
+
+### Principios rectores
+- **Vertical Slices por dominio** en `src/lib/features/<feature>/`: cada módulo agrupa su propio `domain/`, `application/`, `infrastructure/` y `ui/`.
+- **Inyección de Dependencias explícita y lazy**: todas las dependencias se ensamblan en un único Composition Root (`src/lib/server/container.ts`) mediante `lazy()` (`#lib/shared/kernel`), evitando instanciar módulos que no se usan en la petición actual (por ejemplo, `hooks.server.ts` solo resuelve `authService` y `betterAuth`).
+- **Tests instantáneos**: la lógica de negocio y los servicios de aplicación deben poder instanciarse con `createAppContainer(overrides)` o pasando mocks por constructor, sin requerir DB ni red.
+
+---
+
+## 2. Capas por Feature
+
+Dentro de `src/lib/features/<feature>/`:
+
+1. **`domain/`**
+   - Entidades, tipos de dominio, reglas de negocio puras, validaciones y puertos (`I*Repository`, ports).
+   - **Prohibido**: importar `drizzle-orm`, `#lib/server/db`, `#lib/server/container`, `$app/env` o módulos `infrastructure/`/`application/` de otros features.
+2. **`application/`**
+   - Casos de uso y servicios coordinadores. Reciben sus dependencias (repositorios, `TransactionRunner`, `DomainEventBus`, otros puertos) por constructor o parámetros.
+   - **Prohibido en código nuevo**: llamar a `getServices()`, `getDb()`, o singletons globales `get*Service()` dentro de `application/`.
+3. **`infrastructure/`**
+   - Implementaciones concretas con Drizzle ORM y adaptadores externos (Gemini, Ollama, WhatsApp/Zernio/Baileys, WebPush).
+4. **`ui/`**
+   - Componentes Svelte específicos del dominio.
+
+### Pragmatismo en puertos
+- **Sí usar interfaces/puertos** en bordes externos o volátiles (proveedores de IA, canales de mensajería, notificaciones push, transacciones, cachés/schedulers) y en repositorios de agregados complejos (`items`, `recipes`, `orders`, `agent_flows`).
+- **No crear boilerplate innecesario** para consultas simples de solo lectura (ej. reportes agregados o métricas): funciones de lectura que reciban `db` son aceptables en `infrastructure/`.
+
+---
+
+## 3. Reglas de Fronteras entre Features
+
+- **Shared Kernel (`src/lib/shared/kernel/`)**: aloja contratos y utilidades transversales (`lazy`, `TransactionRunner`, `DomainEventBus`, `DEFAULT_BUSINESS_TIMEZONE`) para evitar que un feature importe constantes o tipos internos de otro dominio sin relación (ej. `items` no debe depender de `orders`).
+- **Efectos secundarios desacoplados**: las acciones secundarias no transaccionales (ej. enviar notificaciones WebPush al crear una orden sin confirmar) se emiten mediante `DomainEventBus` tipado y se suscriben en el Composition Root.
+- **Atomicidad**: las operaciones que requieren transacción SQL reciben `TransactionRunner` inyectado en lugar de acoplarse directamente a `#lib/server/db`.
+- **Evitar God Services y God Components**: cuando un servicio supere ~400–500 líneas o mezcle múltiples responsabilidades (ej. catálogo + disponibilidad + ciclo de vida de órdenes), extraer casos de uso cohesivos (`create-order`, `availability`, `bot-flow-runtime`, `bot-tool-executor`).
+
+---
+
+## 4. Composition Root (`src/lib/server/container.ts`)
+
+El contenedor se construye con `createAppContainer(overrides?: AppContainerOverrides)`:
+
+- **`lazy(name, factory)`**: memoiza la instancia tras el primer acceso y mantiene un stack de resolución para detectar dependencias circulares en runtime con un error explícito.
+- **Getters enumerables**: `createAppContainer` retorna getters lazy (`get authService() { return authService(); }`, etc.), de modo que desestructurar `const { authService, betterAuth } = getServices()` solo instancia lo necesario y sus dependencias transitivas.
+- **Singleton en staging/producción**: en entornos compilados (`!dev`), `getServices()` reutiliza un único contenedor singleton lazy durante toda la vida del proceso; en desarrollo local (`dev`) crea un contenedor fresco por llamada para no romper el HMR.
+- **Overrides para tests**: permite reemplazar cualquier repositorio, puerto, `transactionRunner` o `eventBus` sin tocar la DB real.
+
+---
+
+## 5. Hoja de Ruta de Migración Incremental
+
+- [x] **Fase 0 — Shared Kernel y Composition Root Lazy**: crear `src/lib/shared/kernel/` (`lazy`, `TransactionRunner`, `DomainEventBus`, `DEFAULT_BUSINESS_TIMEZONE`), refactorizar `src/lib/server/container.ts` con `createAppContainer(overrides)` y getters lazy, desacoplar `OrderService` de `notifications` vía `DomainEventBus` y limpiar dependencias de `DEFAULT_BUSINESS_TIMEZONE` en `items`/`recipes`.
+- [ ] **Fase 1 — Desacoplar el núcleo transaccional**: inyectar `TransactionRunner` en `ItemService` y `RecipeService`, romper el ciclo `ItemService ↔ RecipeService` mediante puertos (`IRecipeCostReader` / `IStockExpiryReconciler`) y sacar el caché de vencimientos de `globalThis`.
+- [ ] **Fase 2 — Desacoplar IA, Mensajería, MCP e Integraciones**: introducir puertos (`IAgentFlowRepository`, `IAiUsageRepository`, `IPushSubscriptionRepository`), eliminar los singletons globales `get*Service()` / `get*Adapter()` y romper el ciclo `ChatService ↔ EcommerceBotService`.
+- [ ] **Fase 3 — Partir God Services y God Components**: dividir `order.service.ts` (`SalesCatalogService`, `OrderAvailabilityService`, `OrderService`) y `ecommerce-bot.service.ts` (`BotFlowRuntime`, `BotToolExecutor`, `EcommerceBotService`), y extraer subcomponentes de `agent-flow-canvas.svelte` y `messages/+page.svelte`.
+- [ ] **Fase 4 — Puertos de escalabilidad horizontal**: abstraer detrás de puertos el estado en memoria de `ChatService` (`IRealtimeChannelBus`, `IBotDebounceScheduler`) y el caché de `ItemService` (`IExpiryCache`) para habilitar múltiples réplicas Node con Redis o cola de trabajos.
