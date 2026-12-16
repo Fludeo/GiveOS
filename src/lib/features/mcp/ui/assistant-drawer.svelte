@@ -370,7 +370,14 @@
 					disabled={isSending}
 					class="h-9 flex-1 bg-background/70 text-xs backdrop-blur-sm"
 				/>
-				<VoiceHoldButton bind:value={inputText} disabled={isSending} />
+				<VoiceHoldButton
+					bind:value={inputText}
+					disabled={isSending}
+					onSubmit={() => {
+						openDrawer(false);
+						handleSend();
+					}}
+				/>
 				<Button
 					type="submit"
 					size="icon"
@@ -795,7 +802,11 @@
 						disabled={isSending}
 						class="h-10 flex-1 bg-background/70 text-xs backdrop-blur-sm"
 					/>
-					<VoiceHoldButton bind:value={inputText} disabled={isSending} />
+					<VoiceHoldButton
+						bind:value={inputText}
+						disabled={isSending}
+						onSubmit={handleSend}
+					/>
 					<Button
 						type="submit"
 						size="icon"

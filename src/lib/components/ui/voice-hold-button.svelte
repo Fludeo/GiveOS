@@ -9,9 +9,15 @@
 		value: string;
 		disabled?: boolean;
 		lang?: string;
+		onSubmit?: () => void;
 	}
 
-	let { value = $bindable(''), disabled = false, lang = 'es-AR' }: Props = $props();
+	let {
+		value = $bindable(''),
+		disabled = false,
+		lang = 'es-AR',
+		onSubmit
+	}: Props = $props();
 
 	const LOCK_THRESHOLD_PX = 42;
 	const RELEASE_TAIL_MS = 280;
@@ -104,15 +110,47 @@
 			if (mySession !== sessionId) return;
 
 			const parts: string[] = [];
+			let lastIsFinal = false;
 			for (let i = 0; i < event.results.length; i++) {
-				const text = (event.results[i]?.[0]?.transcript ?? '').trim();
-				if (text) parts.push(text);
+				const res = event.results[i];
+				const text = (res?.[0]?.transcript ?? '').trim();
+				if (text) {
+					parts.push(text);
+					lastIsFinal = Boolean(res?.isFinal);
+				}
 			}
 
 			const spoken = parts.join(' ').trim();
-			if (spoken) {
-				value = baseTextBeforeRecord ? `${baseTextBeforeRecord} ${spoken}` : spoken;
+			if (!spoken) return;
+
+			const fullText = baseTextBeforeRecord ? `${baseTextBeforeRecord} ${spoken}` : spoken;
+
+			// Comando de voz: "borrar" limpia todo el input y reinicia el buffer de reconocimiento
+			if (lastIsFinal && /\bborrar\s*[.,!?]*$/i.test(fullText)) {
+				value = '';
+				baseTextBeforeRecord = '';
+				if (shouldKeepRunning && !disabled) {
+					try {
+						rec.stop();
+					} catch {
+						// Ignorar
+					}
+				}
+				return;
 			}
+
+			// Comando de voz: "enviar" recorta la palabra clave y dispara el envío
+			if (onSubmit && lastIsFinal && /\benviar\s*[.,!?]*$/i.test(fullText)) {
+				const cleaned = fullText.replace(/\s*\benviar\s*[.,!?]*$/i, '').trim();
+				value = cleaned;
+				baseTextBeforeRecord = '';
+				if (cleaned) {
+					onSubmit();
+				}
+				return;
+			}
+
+			value = fullText;
 		};
 
 		rec.onerror = (event: any) => {
