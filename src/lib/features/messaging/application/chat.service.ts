@@ -1,7 +1,11 @@
 import { eq, and } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
 import { businesses, orders, orderItems, chatSessions } from '#lib/server/db/schema';
-import type { DomainEventBus } from '#lib/shared/kernel';
+import {
+	JOB_QUEUES,
+	type DomainEventBus,
+	type IJobQueue
+} from '#lib/shared/kernel';
 import {
 	getEcommerceBotService,
 	isPaymentProofMessage
@@ -20,9 +24,18 @@ import type { IBotProcessorPort } from '../domain/bot-processor.port';
 import { DrizzleChatRepository } from '../infrastructure/drizzle-chat.repository';
 import { getPushNotificationService } from '#lib/features/notifications/application/push-notification.service';
 
+export interface BotDebouncedReplyJob {
+	businessId: string;
+	channel: MessagingChannelId;
+	customerPhone: string;
+	customerName: string;
+	remoteHandle?: string;
+}
+
 export interface ChatServiceDeps {
 	eventBus?: DomainEventBus;
 	getBotProcessor?: () => IBotProcessorPort;
+	jobQueue?: IJobQueue;
 }
 
 export class ChatService {
@@ -34,6 +47,7 @@ export class ChatService {
 	private pendingReschedule = new Map<string, Parameters<ChatService['scheduleBotResponse']>[0]>();
 	private eventBus?: DomainEventBus;
 	private getBotProcessor?: () => IBotProcessorPort;
+	private jobQueue?: IJobQueue;
 
 	constructor(
 		private readonly chatRepository: ChatRepository = new DrizzleChatRepository(),
@@ -41,11 +55,13 @@ export class ChatService {
 	) {
 		this.eventBus = deps?.eventBus;
 		this.getBotProcessor = deps?.getBotProcessor;
+		this.jobQueue = deps?.jobQueue;
 	}
 
 	configureDependencies(deps: ChatServiceDeps): void {
 		if (deps.eventBus) this.eventBus = deps.eventBus;
 		if (deps.getBotProcessor) this.getBotProcessor = deps.getBotProcessor;
+		if (deps.jobQueue) this.jobQueue = deps.jobQueue;
 	}
 
 	registerChannelAdapter(adapter: MessagingChannelPort): void {
@@ -129,6 +145,11 @@ export class ChatService {
 				`[ChatService] Intervención humana en ${channel} (${contactId}). Cancelando respuesta programada del bot.`
 			);
 		}
+		if (this.jobQueue?.isStarted()) {
+			void this.jobQueue.cancelByKey(JOB_QUEUES.BOT_DEBOUNCED_REPLY, timerKey).catch((err) => {
+				console.warn('[ChatService] No se pudo cancelar job de debounce pendiente:', err);
+			});
+		}
 	}
 
 	/**
@@ -203,6 +224,44 @@ export class ChatService {
 				const delaySeconds = normalizeBotResponseDelaySeconds(botConfig.responseDelaySeconds);
 				const delayMs = delaySeconds * 1000;
 
+				// Si hay cola durable activa (pg-boss / InMemoryJobQueue) y no hay callbacks en memoria de Baileys,
+				// delegamos el debounce a la cola para que sobreviva a reinicios y respete fairness por negocio.
+				const canUseDurableQueue =
+					this.jobQueue?.isStarted() &&
+					!params.getRecentMessages &&
+					!params.onOrderCreated &&
+					!params.onProofSubmitted;
+
+				if (canUseDurableQueue && this.jobQueue) {
+					await this.jobQueue.cancelByKey(JOB_QUEUES.BOT_DEBOUNCED_REPLY, timerKey);
+					if (this.debounceGen.get(timerKey) !== gen) {
+						return;
+					}
+					await this.jobQueue.enqueue<BotDebouncedReplyJob>(
+						JOB_QUEUES.BOT_DEBOUNCED_REPLY,
+						{
+							businessId,
+							channel,
+							customerPhone: cleanContact,
+							customerName,
+							remoteHandle: params.remoteHandle
+						},
+						{
+							startAfterSeconds: delaySeconds,
+							singletonKey: timerKey,
+							groupId: businessId,
+							priority: 5,
+							retryLimit: 2,
+							retryDelaySeconds: 10,
+							retryBackoff: true
+						}
+					);
+					console.log(
+						`[ChatService] Debounce encolado en ${this.jobQueue.backend} (${delaySeconds}s) en ${channel} para "${customerName}" (${cleanContact}).`
+					);
+					return;
+				}
+
 				console.log(
 					`[ChatService] Ventana de agrupación (${delaySeconds}s) reiniciada en ${channel} para "${customerName}" (${cleanContact}).`
 				);
@@ -232,6 +291,57 @@ export class ChatService {
 				console.error('[ChatService] Error programando bot con debounce:', err);
 			}
 		})();
+	}
+
+	/**
+	 * Ejecutado por el worker de `bot.debounced_reply` al vencerse la ventana de debounce.
+	 * Re-valida en BD que el bot siga habilitado y no pausado por un humano antes de llamar al LLM.
+	 */
+	async executeQueuedBotReply(job: BotDebouncedReplyJob): Promise<void> {
+		const { businessId, channel, customerPhone, customerName, remoteHandle } = job;
+		const cleanContact =
+			channel === 'whatsapp' ? customerPhone.replace(/\D/g, '') || customerPhone : customerPhone.trim();
+		const timerKey = this.getTimerKey(businessId, cleanContact, channel);
+
+		const db = getDb();
+		const biz = await db.query.businesses.findFirst({
+			where: eq(businesses.id, businessId)
+		});
+		const botConfig = biz?.settings?.integrations?.bot;
+		if (!botConfig?.enabled) return;
+
+		const chatSession = await db.query.chatSessions.findFirst({
+			where: and(
+				eq(chatSessions.businessId, businessId),
+				eq(chatSessions.customerPhone, cleanContact),
+				eq(chatSessions.channel, channel)
+			)
+		});
+		if (chatSession?.botPaused) {
+			console.log(
+				`[ChatService] Bot pausado por control humano en ${channel} (${cleanContact}). Abortando job de debounce.`
+			);
+			return;
+		}
+
+		this.inFlightBotKeys.add(timerKey);
+		try {
+			await this.processDebouncedBotResponse({
+				businessId,
+				channel,
+				customerPhone: cleanContact,
+				customerName,
+				remoteHandle,
+				botConfig
+			});
+		} finally {
+			this.inFlightBotKeys.delete(timerKey);
+			const queued = this.pendingReschedule.get(timerKey);
+			if (queued) {
+				this.pendingReschedule.delete(timerKey);
+				this.scheduleBotResponse(queued);
+			}
+		}
 	}
 
 	private async processDebouncedBotResponse(params: {

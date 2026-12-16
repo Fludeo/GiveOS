@@ -3,11 +3,17 @@ import { building } from '$app/env';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
 import { getServices } from '#lib/server/container';
 import { runMigrations } from '#lib/server/db/migrate';
+import { startBackgroundWorkers } from '#lib/server/workers';
 import { extractStorefrontSubdomain } from '#lib/utils/tenant-host';
 
 export const init = async () => {
 	if (!building) {
 		await runMigrations();
+		try {
+			await startBackgroundWorkers();
+		} catch (err) {
+			console.error('[Hooks] Error iniciando background workers (pg-boss/queue):', err);
+		}
 	}
 };
 

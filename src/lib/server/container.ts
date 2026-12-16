@@ -3,11 +3,14 @@ import { WHATSAPP_PROVIDER } from '$app/env/private';
 import { getDb, runInTransaction, type AppDb } from './db';
 import {
 	createDomainEventBus,
+	JOB_QUEUES,
 	lazy,
 	type DomainEventBus,
+	type IJobQueue,
 	type Lazy,
 	type TransactionRunner
 } from '#lib/shared/kernel';
+import { getServerJobQueue } from './pg-boss-job-queue';
 import { DrizzleItemRepository } from '#lib/features/items/infrastructure/drizzle-item.repository';
 import { DrizzleStockLossRepository } from '#lib/features/items/infrastructure/drizzle-stock-loss.repository';
 import type { IItemRepository } from '#lib/features/items/domain/item.repository';
@@ -94,6 +97,7 @@ export interface AppContainerOverrides {
 	db?: AppDb;
 	transactionRunner?: TransactionRunner;
 	eventBus?: DomainEventBus;
+	jobQueue?: IJobQueue;
 	expiryCache?: IStockExpiryCache;
 	pushNotificationService?: Partial<INotificationPort>;
 	betterAuth?: BetterAuthInstance;
@@ -133,6 +137,7 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		'expiryCache',
 		() => overrides.expiryCache ?? defaultExpiryCache
 	);
+	const jobQueue = lazy<IJobQueue>('jobQueue', () => overrides.jobQueue ?? getServerJobQueue());
 	const pushNotificationService = lazy<INotificationPort>('pushNotificationService', () => {
 		if (overrides.pushNotificationService) {
 			return {
@@ -147,12 +152,28 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 	const eventBus = lazy<DomainEventBus>('eventBus', () => {
 		if (overrides.eventBus) return overrides.eventBus;
 		const bus = createDomainEventBus();
-		bus.on('order.unconfirmed_created', (payload) =>
-			pushNotificationService().notifyUnconfirmedOrder(payload)
-		);
-		bus.on('messaging.incoming_message', (payload) =>
-			pushNotificationService().notifyIncomingMessage(payload)
-		);
+		bus.on('order.unconfirmed_created', async (payload) => {
+			if (!overrides.pushNotificationService && jobQueue().isStarted()) {
+				await jobQueue().enqueue(
+					JOB_QUEUES.NOTIFICATIONS_WEB_PUSH,
+					{ kind: 'unconfirmed_order', payload },
+					{ groupId: payload.businessId, priority: 8, retryLimit: 3, retryDelaySeconds: 5, retryBackoff: true }
+				);
+				return;
+			}
+			await pushNotificationService().notifyUnconfirmedOrder(payload);
+		});
+		bus.on('messaging.incoming_message', async (payload) => {
+			if (!overrides.pushNotificationService && jobQueue().isStarted()) {
+				await jobQueue().enqueue(
+					JOB_QUEUES.NOTIFICATIONS_WEB_PUSH,
+					{ kind: 'incoming_message', payload },
+					{ groupId: payload.businessId, priority: 5, retryLimit: 3, retryDelaySeconds: 5, retryBackoff: true }
+				);
+				return;
+			}
+			await pushNotificationService().notifyIncomingMessage(payload);
+		});
 		return bus;
 	});
 
@@ -309,10 +330,13 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		'webChatAdapter',
 		() => overrides.webChatAdapter ?? getWebChatAdapter()
 	);
-	const zernioWhatsAppAdapter = lazy(
-		'zernioWhatsAppAdapter',
-		() => overrides.zernioWhatsAppAdapter ?? getZernioWhatsAppAdapter()
-	);
+	const zernioWhatsAppAdapter = lazy('zernioWhatsAppAdapter', () => {
+		const adapter = overrides.zernioWhatsAppAdapter ?? getZernioWhatsAppAdapter();
+		if (!overrides.zernioWhatsAppAdapter) {
+			adapter.configureJobQueue(jobQueue());
+		}
+		return adapter;
+	});
 	const whatsAppSessionManager = lazy(
 		'whatsAppSessionManager',
 		() =>
@@ -343,7 +367,8 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		const svc = getChatService();
 		svc.configureDependencies({
 			eventBus: eventBus(),
-			getBotProcessor: () => ecommerceBotService()
+			getBotProcessor: () => ecommerceBotService(),
+			jobQueue: jobQueue()
 		});
 		svc.registerChannelAdapter(webChatAdapter());
 		if (whatsappProvider() === 'zernio') {
@@ -438,6 +463,9 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		},
 		get eventBus() {
 			return eventBus();
+		},
+		get jobQueue() {
+			return jobQueue();
 		},
 		get transactionRunner() {
 			return transactionRunner();

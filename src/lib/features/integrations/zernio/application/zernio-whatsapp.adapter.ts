@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
-import { businesses } from '#lib/server/db/schema';
+import { businesses, chatMessages } from '#lib/server/db/schema';
+import {
+	JOB_QUEUES,
+	JobRateLimitError,
+	type IJobQueue
+} from '#lib/shared/kernel';
 import type { BusinessSettings } from '#lib/features/businesses/domain/business.entity';
 import { getChatService } from '#lib/features/messaging/application/chat.service';
 import {
@@ -36,10 +41,74 @@ export interface ZernioSandboxStatusResult {
 	sandboxNumber?: string | null;
 }
 
+export interface ZernioOutboundMessageJob {
+	businessId: string;
+	toContact: string;
+	text: string;
+	isBot: boolean;
+	idempotencyKey: string;
+	localMessageId: string;
+}
+
+function parseRetryAfterHeader(raw: unknown): number | null {
+	if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+		return Math.ceil(raw);
+	}
+	if (typeof raw === 'string' && raw.trim()) {
+		const asNum = Number(raw.trim());
+		if (Number.isFinite(asNum) && asNum > 0) return Math.ceil(asNum);
+		const parsedDate = Date.parse(raw.trim());
+		if (Number.isFinite(parsedDate)) {
+			const diffSec = Math.ceil((parsedDate - Date.now()) / 1000);
+			if (diffSec > 0) return diffSec;
+		}
+	}
+	return null;
+}
+
+export function extractZernioRateLimitError(resOrErr: any): JobRateLimitError | null {
+	if (!resOrErr) return null;
+	const status =
+		resOrErr?.response?.status ??
+		resOrErr?.status ??
+		resOrErr?.statusCode ??
+		resOrErr?.error?.status ??
+		resOrErr?.error?.statusCode;
+	const code = resOrErr?.error?.code ?? resOrErr?.code;
+	const message =
+		resOrErr?.error?.error ??
+		resOrErr?.error?.message ??
+		resOrErr?.message ??
+		'Zernio rate limit reached (429)';
+
+	const isRateLimited =
+		status === 429 ||
+		code === 'rate_limited' ||
+		(typeof message === 'string' && /\b429\b|rate[_\s-]?limit/i.test(message));
+
+	if (!isRateLimited) return null;
+
+	const headerVal =
+		resOrErr?.response?.headers?.get?.('retry-after') ??
+		resOrErr?.response?.headers?.['retry-after'] ??
+		resOrErr?.headers?.get?.('retry-after') ??
+		resOrErr?.headers?.['retry-after'] ??
+		resOrErr?.error?.retryAfter ??
+		resOrErr?.retryAfter;
+
+	const retryAfterSeconds = parseRetryAfterHeader(headerVal) ?? 15;
+	return new JobRateLimitError(String(message), retryAfterSeconds);
+}
+
 export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 	readonly channelId = 'whatsapp' as const;
 	private readonly chatRepository = new DrizzleChatRepository();
 	private sessionCache = new Map<string, ChannelSessionInfo>();
+	private jobQueue?: IJobQueue;
+
+	configureJobQueue(queue: IJobQueue): void {
+		this.jobQueue = queue;
+	}
 
 	private buildSessionInfo(
 		businessId: string,
@@ -434,60 +503,63 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 			);
 		}
 
-		const zernio = getZernioClient();
-		const accountId = wa.zernioAccountId;
 		const cleanPhone = toContact.replace(/\D/g, '');
-		const whatsappFormattedText = formatMarkdownForWhatsApp(text);
-		let conversationId = await this.resolveZernioConversationId(businessId, accountId, toContact);
-		let zernioMessageId: string | undefined;
+		const idempotencyKey = randomUUID();
 
-		if (conversationId) {
-			// Intentar envío de texto libre dentro de la ventana de 24h
-			const sentRes: any = await zernio.messages.sendInboxMessage({
-				path: { conversationId },
-				headers: { 'Idempotency-Key': randomUUID() } as any,
-				body: {
-					accountId,
-					message: whatsappFormattedText
-				} as any
+		// Si la cola de trabajos está activa, persistimos el mensaje y encolamos el envío regulado al rate de Zernio
+		if (this.jobQueue?.isStarted()) {
+			const msgObj = await this.chatRepository.saveOutgoingMessage({
+				businessId,
+				channel: 'whatsapp',
+				toPhone: cleanPhone || toContact,
+				text,
+				isBot,
+				rawKey: {
+					zernioAccountId: wa.zernioAccountId,
+					idempotencyKey,
+					queued: true,
+					fromMe: true
+				}
 			});
 
-			if (!sentRes?.error) {
-				zernioMessageId = sentRes?.data?.data?.messageId || sentRes?.data?.messageId;
-			} else {
-				const errMsg = sentRes.error?.error || sentRes.error?.message || 'Error enviando mensaje en Zernio';
-				console.warn('[ZernioWhatsAppAdapter] sendInboxMessage falló:', errMsg);
+			getChatService().broadcast(businessId, {
+				type: 'whatsapp:message',
+				businessId,
+				channel: 'whatsapp',
+				message: msgObj
+			});
 
-				// Si falló por ventana cerrada / conversación inexistente y hay template, intentar abrir con template
-				if (wa.zernioTemplateName) {
-					const opened = await this.openConversationWithTemplate(
-						accountId,
-						toContact,
-						wa.zernioTemplateName,
-						wa.zernioTemplateLanguage || 'en'
-					);
-					conversationId = opened.conversationId;
-					zernioMessageId = opened.messageId;
-				} else {
-					throw new Error(errMsg);
+			await this.jobQueue.enqueue<ZernioOutboundMessageJob>(
+				JOB_QUEUES.ZERNIO_SEND_MESSAGE,
+				{
+					businessId,
+					toContact: cleanPhone || toContact,
+					text,
+					isBot,
+					idempotencyKey,
+					localMessageId: msgObj.id
+				},
+				{
+					priority: isBot ? 5 : 10,
+					groupId: businessId,
+					retryLimit: 5,
+					retryDelaySeconds: 5,
+					retryBackoff: true
 				}
-			}
-		} else {
-			// No hay conversación activa previa: abrir conversación con template (requerido por WhatsApp Cloud API)
-			if (!wa.zernioTemplateName) {
-				throw new Error(
-					'No existe una conversación activa con este contacto (ventana de 24h cerrada) y no hay un template configurado en Zernio.'
-				);
-			}
-			const opened = await this.openConversationWithTemplate(
-				accountId,
-				toContact,
-				wa.zernioTemplateName,
-				wa.zernioTemplateLanguage || 'en'
 			);
-			conversationId = opened.conversationId;
-			zernioMessageId = opened.messageId;
+
+			return msgObj;
 		}
+
+		// Fallback directo cuando no hay worker de cola iniciado (ej. invocación directa en tests)
+		const delivered = await this.deliverQueuedMessage({
+			businessId,
+			toContact: cleanPhone || toContact,
+			text,
+			isBot,
+			idempotencyKey,
+			localMessageId: ''
+		});
 
 		const msgObj = await this.chatRepository.saveOutgoingMessage({
 			businessId,
@@ -495,11 +567,12 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 			toPhone: cleanPhone || toContact,
 			text,
 			isBot,
-			messageId: zernioMessageId,
+			messageId: delivered.messageId,
 			rawKey: {
-				zernioConversationId: conversationId,
-				zernioAccountId: accountId,
-				zernioMessageId: zernioMessageId || null,
+				zernioConversationId: delivered.conversationId,
+				zernioAccountId: wa.zernioAccountId,
+				zernioMessageId: delivered.messageId || null,
+				idempotencyKey,
 				fromMe: true
 			}
 		});
@@ -514,6 +587,119 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 		return msgObj;
 	}
 
+	/**
+	 * Ejecuta el envío efectivo a la API de Zernio usando la `idempotencyKey` fija del job.
+	 * Invocado por el worker regulado (`zernio.send_message`) o como fallback directo.
+	 */
+	async deliverQueuedMessage(
+		job: ZernioOutboundMessageJob
+	): Promise<{ conversationId: string | null; messageId?: string }> {
+		if (!isZernioConfigured()) {
+			throw new Error('ZERNIO_API_KEY no está configurada en el servidor.');
+		}
+
+		const db = getDb();
+		const biz = await db.query.businesses.findFirst({
+			where: eq(businesses.id, job.businessId)
+		});
+		const wa = biz?.settings?.integrations?.whatsapp;
+
+		if (!wa?.zernioAccountId || wa.status !== 'connected') {
+			throw new Error(
+				'WhatsApp (Zernio) no está conectado para este negocio. Envío cancelado.'
+			);
+		}
+
+		const zernio = getZernioClient();
+		const accountId = wa.zernioAccountId;
+		const whatsappFormattedText = formatMarkdownForWhatsApp(job.text);
+		let conversationId = await this.resolveZernioConversationId(
+			job.businessId,
+			accountId,
+			job.toContact
+		);
+		let zernioMessageId: string | undefined;
+
+		if (conversationId) {
+			let sentRes: any;
+			try {
+				sentRes = await zernio.messages.sendInboxMessage({
+					path: { conversationId },
+					headers: { 'Idempotency-Key': job.idempotencyKey } as any,
+					body: {
+						accountId,
+						message: whatsappFormattedText
+					} as any
+				});
+			} catch (err) {
+				const rlErr = extractZernioRateLimitError(err);
+				if (rlErr) throw rlErr;
+				throw err;
+			}
+
+			if (!sentRes?.error) {
+				zernioMessageId = sentRes?.data?.data?.messageId || sentRes?.data?.messageId;
+			} else {
+				const rlErr = extractZernioRateLimitError(sentRes);
+				if (rlErr) throw rlErr;
+
+				const errMsg =
+					sentRes.error?.error || sentRes.error?.message || 'Error enviando mensaje en Zernio';
+				console.warn('[ZernioWhatsAppAdapter] sendInboxMessage falló:', errMsg);
+
+				// Si falló por ventana cerrada / conversación inexistente y hay template, intentar abrir con template
+				if (wa.zernioTemplateName) {
+					const opened = await this.openConversationWithTemplate(
+						accountId,
+						job.toContact,
+						wa.zernioTemplateName,
+						wa.zernioTemplateLanguage || 'en'
+					);
+					conversationId = opened.conversationId;
+					zernioMessageId = opened.messageId;
+				} else {
+					throw new Error(errMsg);
+				}
+			}
+		} else {
+			if (!wa.zernioTemplateName) {
+				throw new Error(
+					'No existe una conversación activa con este contacto (ventana de 24h cerrada) y no hay un template configurado en Zernio.'
+				);
+			}
+			const opened = await this.openConversationWithTemplate(
+				accountId,
+				job.toContact,
+				wa.zernioTemplateName,
+				wa.zernioTemplateLanguage || 'en'
+			);
+			conversationId = opened.conversationId;
+			zernioMessageId = opened.messageId;
+		}
+
+		// Enriquecer el mensaje ya persistido con los IDs reales devueltos por Zernio
+		if (job.localMessageId) {
+			await db
+				.update(chatMessages)
+				.set({
+					rawKey: {
+						zernioConversationId: conversationId,
+						zernioAccountId: accountId,
+						zernioMessageId: zernioMessageId || null,
+						idempotencyKey: job.idempotencyKey,
+						queued: false,
+						fromMe: true
+					}
+				})
+				.where(eq(chatMessages.id, job.localMessageId))
+				.catch((err) => {
+					console.warn('[ZernioWhatsAppAdapter] No se pudo actualizar rawKey del mensaje:', err);
+				});
+		}
+
+		return { conversationId, messageId: zernioMessageId };
+	}
+
 	private async openConversationWithTemplate(
 		accountId: string,
 		toContact: string,
@@ -523,17 +709,26 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 		const zernio = getZernioClient();
 		const participantId = toContact.startsWith('+') ? toContact : toContact.replace(/\D/g, '');
 
-		const openedRes: any = await zernio.messages.createInboxConversation({
-			body: {
-				accountId,
-				participantId,
-				templateName,
-				templateLanguage,
-				templateParams: []
-			} as any
-		});
+		let openedRes: any;
+		try {
+			openedRes = await zernio.messages.createInboxConversation({
+				body: {
+					accountId,
+					participantId,
+					templateName,
+					templateLanguage,
+					templateParams: []
+				} as any
+			});
+		} catch (err) {
+			const rlErr = extractZernioRateLimitError(err);
+			if (rlErr) throw rlErr;
+			throw err;
+		}
 
 		if (openedRes?.error) {
+			const rlErr = extractZernioRateLimitError(openedRes);
+			if (rlErr) throw rlErr;
 			throw new Error(
 				openedRes.error?.error ||
 					openedRes.error?.message ||
