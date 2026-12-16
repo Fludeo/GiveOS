@@ -228,6 +228,7 @@
 		];
 		if (!customText) inputText = '';
 		isSending = true;
+		requestAnimationFrame(() => drawerInputEl?.focus());
 		await scrollToBottom();
 
 		try {
@@ -340,38 +341,40 @@
 				{/if}
 			</button>
 		{:else}
-			<form
-				class="flex w-[340px] max-w-[calc(100vw-2rem)] items-center gap-1.5 rounded-full border border-border/70 bg-card/95 p-1.5 shadow-xl backdrop-blur-md transition-all duration-200"
-				onsubmit={(e) => {
-					e.preventDefault();
-					openDrawer(false);
-					handleSend();
-				}}
-			>
-				<Input
-					bind:value={inputText}
-					onfocus={() => openDrawer(true)}
-					placeholder="Escribí o hablá..."
-					disabled={isSending}
-					class="h-8 flex-1 border-0 bg-transparent px-2.5 text-xs shadow-none focus-visible:ring-0"
-				/>
+			<div class="flex items-center gap-2">
+				<form
+					class="flex w-[320px] max-w-[calc(100vw-6rem)] items-center gap-1.5 rounded-full border border-border/70 bg-card/95 p-1.5 shadow-xl backdrop-blur-md transition-all duration-200"
+					onsubmit={(e) => {
+						e.preventDefault();
+						openDrawer(false);
+						handleSend();
+					}}
+				>
+					<Input
+						bind:value={inputText}
+						onfocus={() => openDrawer(true)}
+						placeholder="Escribí o hablá..."
+						class="h-8 flex-1 border-0 bg-transparent px-2.5 text-xs shadow-none focus-visible:ring-0"
+					/>
+					<button
+						type="submit"
+						disabled={isSending || !inputText.trim()}
+						class="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-transparent bg-primary text-primary-foreground transition hover:opacity-90 disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
+						aria-label="Enviar mensaje"
+					>
+						<Send class="size-4" />
+					</button>
+				</form>
 				<VoiceHoldButton
 					bind:value={inputText}
-					disabled={isSending}
+					enableShortcuts={true}
+					showSettingsButton={true}
 					onSubmit={() => {
 						openDrawer(false);
 						handleSend();
 					}}
 				/>
-				<button
-					type="submit"
-					disabled={isSending || !inputText.trim()}
-					class="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-transparent bg-primary text-primary-foreground transition hover:opacity-90 disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
-					aria-label="Enviar mensaje"
-				>
-					<Send class="size-4" />
-				</button>
-			</form>
+			</div>
 		{/if}
 	</div>
 {:else}
@@ -458,7 +461,83 @@
 									</div>
 								</div>
 
-								{#if entry.entityType === 'agent_flow' && Array.isArray(entry.data?.states)}
+								{#if entry.entityType === 'order' && entry.data}
+									{@const orderData = entry.data}
+									{@const orderLines = Array.isArray(orderData.lines) ? orderData.lines : []}
+									{@const computedTotal =
+										typeof orderData.totalAmount === 'number'
+											? orderData.totalAmount
+											: orderLines.reduce(
+													(acc: number, l: any) =>
+														acc + (Number(l.quantity) || 1) * (Number(l.unitPrice) || 0),
+													0
+												)}
+									<div class="mt-1.5 space-y-1.5 border-t border-border/60 pt-1.5 text-[11px]">
+										<div class="flex flex-wrap items-center gap-1">
+											{#if orderData.fulfillmentType}
+												<Badge variant="secondary" class="h-4 px-1.5 text-[9px]">
+													{orderData.fulfillmentType === 'immediate' ? 'Mostrador' : 'Encargo'}
+												</Badge>
+											{/if}
+											{#if orderData.paymentStatus}
+												<Badge variant="outline" class="h-4 px-1.5 text-[9px]">
+													{orderData.paymentStatus === 'paid'
+														? 'Pagado'
+														: orderData.paymentStatus === 'partial'
+															? 'Señado'
+															: 'Pendiente de pago'}
+												</Badge>
+											{/if}
+										</div>
+
+										{#if orderData.deliveryDate}
+											<div class="flex items-center justify-between gap-2 text-muted-foreground">
+												<span>Entrega:</span>
+												<span class="font-medium text-foreground">{orderData.deliveryDate}</span>
+											</div>
+										{/if}
+										{#if orderData.customerPhone}
+											<div class="flex items-center justify-between gap-2 text-muted-foreground">
+												<span>Teléfono:</span>
+												<span class="font-medium text-foreground">{orderData.customerPhone}</span>
+											</div>
+										{/if}
+
+										{#if orderLines.length > 0}
+											<div class="space-y-1 rounded-md bg-muted/40 p-1.5">
+												{#each orderLines as line, idx (`${entry.entryId}-line-${idx}`)}
+													<div class="flex items-start justify-between gap-2">
+														<div class="min-w-0">
+															<span class="font-medium text-foreground">
+																{line.quantity ?? 1}× {line.productName || line.name || line.salesProductId || 'Producto'}
+															</span>
+															{#if line.notes}
+																<p class="text-[10px] text-muted-foreground italic">{line.notes}</p>
+															{/if}
+														</div>
+														{#if typeof line.unitPrice === 'number' && line.unitPrice > 0}
+															<span class="shrink-0 font-mono text-[10px] text-foreground">
+																${((Number(line.quantity) || 1) * line.unitPrice).toLocaleString('es-AR')}
+															</span>
+														{/if}
+													</div>
+												{/each}
+												{#if computedTotal > 0}
+													<div class="flex items-center justify-between border-t border-border/50 pt-1 text-[11px] font-semibold text-foreground">
+														<span>Total</span>
+														<span class="font-mono">${computedTotal.toLocaleString('es-AR')}</span>
+													</div>
+												{/if}
+											</div>
+										{/if}
+
+										{#if orderData.notes}
+											<p class="rounded-md bg-muted/30 px-2 py-1 text-[10px] text-muted-foreground leading-snug">
+												<span class="font-medium text-foreground">Notas:</span> {orderData.notes}
+											</p>
+										{/if}
+									</div>
+								{:else if entry.entityType === 'agent_flow' && Array.isArray(entry.data?.states)}
 									{@const flowStates = entry.data.states}
 									{@const totalTransitions = flowStates.reduce(
 										(acc: number, s: any) => acc + (Array.isArray(s?.transitions) ? s.transitions.length : 0),
@@ -738,38 +817,40 @@
 			{/if}
 		</div>
 
-		<!-- Píldora inferior compacta de entrada -->
-		<form
-			class="pointer-events-auto flex w-full items-center gap-1.5 rounded-full border border-border/70 bg-card/95 p-1.5 shadow-xl backdrop-blur-md"
-			onsubmit={(e) => {
-				e.preventDefault();
-				handleSend();
-			}}
-		>
-			<Input
-				bind:ref={drawerInputEl}
-				bind:value={inputText}
-				onkeydown={(e) => {
-					if (e.key === 'Escape') closeDrawer();
+		<!-- Píldora inferior compacta de entrada + Micrófono afuera a la derecha -->
+		<div class="pointer-events-auto flex w-full items-center gap-2">
+			<form
+				class="flex min-w-0 flex-1 items-center gap-1.5 rounded-full border border-border/70 bg-card/95 p-1.5 shadow-xl backdrop-blur-md"
+				onsubmit={(e) => {
+					e.preventDefault();
+					handleSend();
 				}}
-				placeholder="Escribí o hablá..."
-				disabled={isSending}
-				class="h-8 flex-1 border-0 bg-transparent px-2.5 text-xs shadow-none focus-visible:ring-0"
-			/>
+			>
+				<Input
+					bind:ref={drawerInputEl}
+					bind:value={inputText}
+					onkeydown={(e) => {
+						if (e.key === 'Escape') closeDrawer();
+					}}
+					placeholder="Escribí o hablá..."
+					class="h-8 flex-1 border-0 bg-transparent px-2.5 text-xs shadow-none focus-visible:ring-0"
+				/>
+				<button
+					type="submit"
+					disabled={isSending || !inputText.trim()}
+					class="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-transparent bg-primary text-primary-foreground transition hover:opacity-90 disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
+					aria-label="Enviar mensaje"
+				>
+					<Send class="size-4" />
+				</button>
+			</form>
 			<VoiceHoldButton
 				bind:value={inputText}
-				disabled={isSending}
+				enableShortcuts={true}
+				showSettingsButton={true}
 				onSubmit={handleSend}
 			/>
-			<button
-				type="submit"
-				disabled={isSending || !inputText.trim()}
-				class="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-transparent bg-primary text-primary-foreground transition hover:opacity-90 disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
-				aria-label="Enviar mensaje"
-			>
-				<Send class="size-4" />
-			</button>
-		</form>
+		</div>
 	</aside>
 {/if}
 

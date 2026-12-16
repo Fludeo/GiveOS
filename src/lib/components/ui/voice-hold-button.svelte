@@ -3,6 +3,8 @@
 	import Square from '@lucide/svelte/icons/square';
 	import Lock from '@lucide/svelte/icons/lock';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
+	import Settings2 from '@lucide/svelte/icons/settings-2';
+	import X from '@lucide/svelte/icons/x';
 	import { toast } from '#lib/components/ui/toast';
 
 	interface Props {
@@ -10,17 +12,67 @@
 		disabled?: boolean;
 		lang?: string;
 		onSubmit?: () => void;
+		enableShortcuts?: boolean;
+		showSettingsButton?: boolean;
 	}
 
 	let {
 		value = $bindable(''),
 		disabled = false,
 		lang = 'es-AR',
-		onSubmit
+		onSubmit,
+		enableShortcuts = false,
+		showSettingsButton = false
 	}: Props = $props();
 
 	const LOCK_THRESHOLD_PX = 42;
 	const RELEASE_TAIL_MS = 280;
+	const SILENCE_TIMEOUT_MS = 15_000;
+	const SETTINGS_STORAGE_KEY = 'giveos_voice_settings_v1';
+
+	interface VoiceSettings {
+		sendPhrase: string;
+		clearPhrase: string;
+		pttShortcut: string;
+		lockShortcut: string;
+	}
+
+	const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
+		sendPhrase: 'enviar',
+		clearPhrase: 'borrar',
+		pttShortcut: 'Alt+Space',
+		lockShortcut: 'Alt+Shift+Space'
+	};
+
+	const SPANISH_NUMBERS: Record<string, number> = {
+		uno: 1,
+		una: 1,
+		un: 1,
+		dos: 2,
+		tres: 3,
+		cuatro: 4,
+		cinco: 5,
+		seis: 6,
+		siete: 7,
+		ocho: 8,
+		nueve: 9,
+		diez: 10,
+		once: 11,
+		doce: 12,
+		trece: 13,
+		catorce: 14,
+		quince: 15,
+		dieciseis: 16,
+		dieciséis: 16,
+		diecisiete: 17,
+		dieciocho: 18,
+		diecinueve: 19,
+		veinte: 20
+	};
+
+	let settings = $state<VoiceSettings>({ ...DEFAULT_VOICE_SETTINGS });
+	let showSettings = $state(false);
+	let capturingShortcut = $state<'ptt' | 'lock' | null>(null);
 
 	let isSupported = $state(false);
 	let isHolding = $state(false);
@@ -36,12 +88,114 @@
 	let shouldKeepRunning = false;
 	let stopTailTimer: ReturnType<typeof setTimeout> | null = null;
 	let restartTimer: ReturnType<typeof setTimeout> | null = null;
+	let silenceTimer: ReturnType<typeof setTimeout> | null = null;
 	let consecutiveAutoRestarts = 0;
+	let keyboardPttActive = false;
+
+	function loadSettings() {
+		if (typeof window === 'undefined') return;
+		try {
+			const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+			if (!raw) return;
+			const parsed = JSON.parse(raw);
+			settings = {
+				sendPhrase:
+					typeof parsed.sendPhrase === 'string' && parsed.sendPhrase.trim()
+						? parsed.sendPhrase.trim()
+						: DEFAULT_VOICE_SETTINGS.sendPhrase,
+				clearPhrase:
+					typeof parsed.clearPhrase === 'string' && parsed.clearPhrase.trim()
+						? parsed.clearPhrase.trim()
+						: DEFAULT_VOICE_SETTINGS.clearPhrase,
+				pttShortcut:
+					typeof parsed.pttShortcut === 'string' && parsed.pttShortcut.trim()
+						? parsed.pttShortcut.trim()
+						: DEFAULT_VOICE_SETTINGS.pttShortcut,
+				lockShortcut:
+					typeof parsed.lockShortcut === 'string' && parsed.lockShortcut.trim()
+						? parsed.lockShortcut.trim()
+						: DEFAULT_VOICE_SETTINGS.lockShortcut
+			};
+		} catch {
+			// Ignorar
+		}
+	}
+
+	function saveSettings() {
+		if (typeof window === 'undefined') return;
+		try {
+			localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+		} catch {
+			// Ignorar
+		}
+	}
+
+	function escapeRegExp(str: string): string {
+		return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	}
+
+	function parseSpanishCount(raw: string): number | null {
+		const clean = raw.trim().toLowerCase();
+		if (/^\d+$/.test(clean)) {
+			const n = Number(clean);
+			return n > 0 && n <= 100 ? n : null;
+		}
+		return SPANISH_NUMBERS[clean] ?? null;
+	}
+
+	function formatKeyCombo(e: KeyboardEvent): string | null {
+		const key = e.code === 'Space' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+		if (['Control', 'Shift', 'Alt', 'Meta'].includes(key)) return null;
+		const parts: string[] = [];
+		if (e.ctrlKey) parts.push('Ctrl');
+		if (e.altKey) parts.push('Alt');
+		if (e.shiftKey) parts.push('Shift');
+		if (e.metaKey) parts.push('Meta');
+		parts.push(key);
+		return parts.join('+');
+	}
+
+	function matchesShortcut(e: KeyboardEvent, combo: string): boolean {
+		if (!combo) return false;
+		const parts = combo.split('+').map((p) => p.trim().toLowerCase());
+		const needCtrl = parts.includes('ctrl') || parts.includes('control');
+		const needAlt = parts.includes('alt');
+		const needShift = parts.includes('shift');
+		const needMeta = parts.includes('meta');
+		const mainKey = parts.find((p) => !['ctrl', 'control', 'alt', 'shift', 'meta'].includes(p));
+		if (!mainKey) return false;
+
+		if (e.ctrlKey !== needCtrl || e.altKey !== needAlt || e.shiftKey !== needShift || e.metaKey !== needMeta) {
+			return false;
+		}
+		const eventKey = e.code === 'Space' ? 'space' : e.key.toLowerCase();
+		return eventKey === mainKey;
+	}
+
+	function clearSilenceTimer() {
+		if (silenceTimer) {
+			clearTimeout(silenceTimer);
+			silenceTimer = null;
+		}
+	}
+
+	function resetSilenceTimer(mySession: number) {
+		clearSilenceTimer();
+		silenceTimer = setTimeout(() => {
+			if (mySession !== sessionId || !isRecording) return;
+			// Apagar automáticamente tras 15s de silencio sin enviar y conservando el texto en el input
+			detachWindowPointerListeners();
+			keyboardPttActive = false;
+			stopRecognition(true);
+			toast.info('Micrófono apagado por inactividad (15s). Tu texto se mantuvo en el input.');
+		}, SILENCE_TIMEOUT_MS);
+	}
 
 	$effect(() => {
 		if (typeof window !== 'undefined') {
 			const w = window as any;
 			isSupported = Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
+			loadSettings();
 		}
 		return () => {
 			detachWindowPointerListeners();
@@ -49,7 +203,73 @@
 		};
 	});
 
-	// Si el input se deshabilita (ej. al enviar el mensaje), detener la grabación automáticamente
+	// Atajos de teclado globales (PTT y Lock)
+	$effect(() => {
+		if (typeof window === 'undefined' || !enableShortcuts || !isSupported) return;
+
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (capturingShortcut) {
+				e.preventDefault();
+				e.stopPropagation();
+				const combo = formatKeyCombo(e);
+				if (combo) {
+					if (capturingShortcut === 'ptt') settings.pttShortcut = combo;
+					else settings.lockShortcut = combo;
+					saveSettings();
+					capturingShortcut = null;
+				}
+				return;
+			}
+			if (disabled || e.repeat) return;
+
+			if (matchesShortcut(e, settings.lockShortcut)) {
+				e.preventDefault();
+				if (isLocked && isRecording) {
+					stopRecognition(false);
+				} else {
+					isLocked = true;
+					isHolding = false;
+					if (!isRecording) {
+						startRecognition();
+					}
+				}
+				return;
+			}
+
+			if (matchesShortcut(e, settings.pttShortcut)) {
+				e.preventDefault();
+				if (!isRecording) {
+					keyboardPttActive = true;
+					isHolding = true;
+					isLocked = false;
+					startRecognition();
+				}
+			}
+		};
+
+		const onKeyUp = (e: KeyboardEvent) => {
+			if (!keyboardPttActive) return;
+			const parts = settings.pttShortcut.split('+').map((p) => p.trim().toLowerCase());
+			const mainKey = parts.find((p) => !['ctrl', 'control', 'alt', 'shift', 'meta'].includes(p));
+			const eventKey = e.code === 'Space' ? 'space' : e.key.toLowerCase();
+			if (eventKey === mainKey || e.key === 'Alt' || e.key === 'Control') {
+				keyboardPttActive = false;
+				isHolding = false;
+				if (!isLocked && isRecording) {
+					stopRecognition(false);
+				}
+			}
+		};
+
+		window.addEventListener('keydown', onKeyDown);
+		window.addEventListener('keyup', onKeyUp);
+		return () => {
+			window.removeEventListener('keydown', onKeyDown);
+			window.removeEventListener('keyup', onKeyUp);
+		};
+	});
+
+	// Si el input se deshabilita explícitamente, detener la grabación
 	$effect(() => {
 		if (disabled && (isRecording || isHolding || isLocked)) {
 			detachWindowPointerListeners();
@@ -58,6 +278,7 @@
 	});
 
 	function clearTimers() {
+		clearSilenceTimer();
 		if (stopTailTimer) {
 			clearTimeout(stopTailTimer);
 			stopTailTimer = null;
@@ -72,6 +293,7 @@
 		clearTimers();
 		sessionId += 1;
 		shouldKeepRunning = false;
+		keyboardPttActive = false;
 		isHolding = false;
 		isRecording = false;
 		isLocked = false;
@@ -83,6 +305,16 @@
 		if (rec) {
 			try {
 				rec.abort();
+			} catch {
+				// Ignorar
+			}
+		}
+	}
+
+	function restartBufferCleanly(rec: any) {
+		if (shouldKeepRunning && !disabled) {
+			try {
+				rec.stop();
 			} catch {
 				// Ignorar
 			}
@@ -103,11 +335,12 @@
 		rec.onstart = () => {
 			if (mySession !== sessionId) return;
 			consecutiveAutoRestarts = 0;
+			resetSilenceTimer(mySession);
 		};
 
 		rec.onresult = (event: any) => {
-			// Aceptamos resultados mientras coincida el sessionId (incluso el flush final tras rec.stop())
 			if (mySession !== sessionId) return;
+			resetSilenceTimer(mySession);
 
 			const parts: string[] = [];
 			let lastIsFinal = false;
@@ -124,30 +357,47 @@
 			if (!spoken) return;
 
 			const fullText = baseTextBeforeRecord ? `${baseTextBeforeRecord} ${spoken}` : spoken;
+			const clearKey = escapeRegExp(settings.clearPhrase.trim() || 'borrar');
+			const sendKey = escapeRegExp(settings.sendPhrase.trim() || 'enviar');
 
-			// Comando de voz: "borrar" limpia todo el input y reinicia el buffer de reconocimiento
-			if (lastIsFinal && /\bborrar\s*[.,!?]*$/i.test(fullText)) {
-				value = '';
-				baseTextBeforeRecord = '';
-				if (shouldKeepRunning && !disabled) {
-					try {
-						rec.stop();
-					} catch {
-						// Ignorar
+			if (lastIsFinal) {
+				// 1. Comando "<clearPhrase> <N>" → borra las últimas N palabras
+				const deleteNRegex = new RegExp(`\\b${clearKey}\\s+([\\p{L}\\d]+)\\s*[.,!?]*$`, 'iu');
+				const deleteNMatch = fullText.match(deleteNRegex);
+				if (deleteNMatch) {
+					const count = parseSpanishCount(deleteNMatch[1]);
+					if (count !== null) {
+						const withoutCmd = fullText.slice(0, deleteNMatch.index).trim();
+						const words = withoutCmd ? withoutCmd.split(/\s+/) : [];
+						const remaining = words.slice(0, Math.max(0, words.length - count)).join(' ');
+						value = remaining;
+						baseTextBeforeRecord = remaining;
+						restartBufferCleanly(rec);
+						return;
 					}
 				}
-				return;
-			}
 
-			// Comando de voz: "enviar" recorta la palabra clave y dispara el envío
-			if (onSubmit && lastIsFinal && /\benviar\s*[.,!?]*$/i.test(fullText)) {
-				const cleaned = fullText.replace(/\s*\benviar\s*[.,!?]*$/i, '').trim();
-				value = cleaned;
-				baseTextBeforeRecord = '';
-				if (cleaned) {
-					onSubmit();
+				// 2. Comando "<clearPhrase>" → borra todo el input
+				const clearAllRegex = new RegExp(`\\b${clearKey}\\s*[.,!?]*$`, 'iu');
+				if (clearAllRegex.test(fullText)) {
+					value = '';
+					baseTextBeforeRecord = '';
+					restartBufferCleanly(rec);
+					return;
 				}
-				return;
+
+				// 3. Comando "<sendPhrase>" → envía el mensaje manteniendo el micrófono encendido
+				const sendRegex = new RegExp(`\\s*\\b${sendKey}\\s*[.,!?]*$`, 'iu');
+				if (onSubmit && sendRegex.test(fullText)) {
+					const cleaned = fullText.replace(sendRegex, '').trim();
+					value = cleaned;
+					baseTextBeforeRecord = '';
+					if (cleaned) {
+						onSubmit();
+					}
+					restartBufferCleanly(rec);
+					return;
+				}
 			}
 
 			value = fullText;
@@ -184,8 +434,7 @@
 		rec.onend = () => {
 			if (mySession !== sessionId) return;
 
-			// Si sigue manteniendo apretado o está trabado y el navegador cortó por silencio, reanudamos limpio
-			if (shouldKeepRunning && !disabled && consecutiveAutoRestarts < 12) {
+			if (shouldKeepRunning && !disabled && consecutiveAutoRestarts < 20) {
 				consecutiveAutoRestarts += 1;
 				baseTextBeforeRecord = value.trim();
 				restartTimer = setTimeout(() => {
@@ -198,10 +447,11 @@
 					} catch {
 						abortRecognitionImmediate();
 					}
-				}, 120);
+				}, 100);
 				return;
 			}
 
+			clearSilenceTimer();
 			currentRecognition = null;
 			isHolding = false;
 			isRecording = false;
@@ -216,71 +466,73 @@
 		if (!isSupported || disabled) return;
 
 		clearTimers();
-		// Si había una instancia previa cerrándose, la abortamos antes de abrir una nueva
+		sessionId += 1;
+		const mySession = sessionId;
+
 		if (currentRecognition) {
-			const prev = currentRecognition;
-			currentRecognition = null;
 			try {
-				prev.abort();
+				currentRecognition.abort();
 			} catch {
 				// Ignorar
 			}
+			currentRecognition = null;
 		}
-
-		sessionId += 1;
-		const mySession = sessionId;
-		consecutiveAutoRestarts = 0;
 
 		baseTextBeforeRecord = value.trim();
 		shouldKeepRunning = true;
+		consecutiveAutoRestarts = 0;
+
+		const rec = createRecognitionInstance(mySession);
+		if (!rec) return;
+
+		currentRecognition = rec;
 		isRecording = true;
-		isLocked = false;
-		dragUpPx = 0;
+		resetSilenceTimer(mySession);
 
 		try {
-			const rec = createRecognitionInstance(mySession);
-			currentRecognition = rec;
-			rec?.start();
-		} catch {
+			rec.start();
+		} catch (err) {
+			console.warn('[VoiceHoldButton] No se pudo iniciar SpeechRecognition:', err);
 			abortRecognitionImmediate();
-			toast.error('No se pudo iniciar el reconocimiento de voz.');
 		}
 	}
 
 	function stopRecognition(immediate = false) {
 		clearTimers();
 		shouldKeepRunning = false;
+		keyboardPttActive = false;
 		isHolding = false;
-		isRecording = false;
 		isLocked = false;
 		dragUpPx = 0;
-		activePointerId = null;
 
 		const rec = currentRecognition;
-		if (!rec) return;
+		if (!rec) {
+			isRecording = false;
+			return;
+		}
 
-		const mySession = sessionId;
-		const finishStop = () => {
-			stopTailTimer = null;
-			if (mySession !== sessionId) return;
+		const finalize = () => {
 			try {
 				rec.stop();
 			} catch {
-				// Ignorar si ya estaba detenido
+				// Ignorar
 			}
+			isRecording = false;
 		};
 
 		if (immediate) {
-			finishStop();
+			finalize();
 		} else {
-			// Pequeño margen para capturar la última sílaba antes de cerrar el micrófono
-			stopTailTimer = setTimeout(finishStop, RELEASE_TAIL_MS);
+			stopTailTimer = setTimeout(() => {
+				stopTailTimer = null;
+				finalize();
+			}, RELEASE_TAIL_MS);
 		}
 	}
 
 	function attachWindowPointerListeners() {
 		if (typeof window === 'undefined') return;
-		window.addEventListener('pointermove', handleWindowPointerMove, { passive: true });
+		window.addEventListener('pointermove', handleWindowPointerMove, { passive: false });
 		window.addEventListener('pointerup', handleWindowPointerUp);
 		window.addEventListener('pointercancel', handleWindowPointerCancel);
 	}
@@ -297,37 +549,27 @@
 		if (e.pointerType === 'mouse' && e.button !== 0) return;
 		e.preventDefault();
 
-		// Si ya está trabado, un toque detiene la grabación
 		if (isLocked && isRecording) {
-			detachWindowPointerListeners();
 			stopRecognition(false);
 			return;
-		}
-
-		// Ignorar segundo dedo si ya hay un hold activo
-		if (activePointerId !== null) return;
-
-		const target = e.currentTarget as HTMLElement;
-		try {
-			target.setPointerCapture(e.pointerId);
-		} catch {
-			// Fallback cubierto por los listeners globales en window
 		}
 
 		activePointerId = e.pointerId;
 		pointerStartY = e.clientY;
 		dragUpPx = 0;
 		isHolding = true;
+		isLocked = false;
 
 		attachWindowPointerListeners();
 		startRecognition();
 	}
 
 	function handleWindowPointerMove(e: PointerEvent) {
-		if (!isHolding || isLocked || activePointerId !== e.pointerId) return;
+		if (activePointerId !== e.pointerId || !isHolding || isLocked) return;
+		if (e.cancelable) e.preventDefault();
 
 		const deltaUp = Math.max(0, pointerStartY - e.clientY);
-		dragUpPx = Math.min(deltaUp, LOCK_THRESHOLD_PX + 16);
+		dragUpPx = deltaUp;
 
 		if (deltaUp >= LOCK_THRESHOLD_PX) {
 			isLocked = true;
@@ -353,7 +595,6 @@
 		isHolding = false;
 		detachWindowPointerListeners();
 
-		// Si ya quedó trabado, sigue grabando hasta el próximo toque
 		if (isLocked) return;
 
 		if (isRecording) {
@@ -377,9 +618,88 @@
 </script>
 
 {#if isSupported}
-	<div class="relative flex shrink-0 items-center">
-		<!-- Indicador flotante superior para deslizar y trabar (estilo WhatsApp) -->
-		{#if isHolding && isRecording && !isLocked}
+	<div class="relative flex shrink-0 items-center gap-1">
+		<!-- Popover de configuración de comandos y atajos -->
+		{#if showSettings}
+			<div
+				class="pointer-events-auto absolute bottom-full right-0 z-50 mb-2.5 w-64 rounded-2xl border border-border bg-card/95 p-3 text-xs shadow-2xl backdrop-blur-md space-y-2.5"
+			>
+				<div class="flex items-center justify-between border-b border-border/60 pb-1.5">
+					<span class="font-semibold text-foreground">Comandos y atajos de voz</span>
+					<button
+						type="button"
+						onclick={() => {
+							showSettings = false;
+							capturingShortcut = null;
+						}}
+						class="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+						aria-label="Cerrar configuración"
+					>
+						<X class="size-3.5" />
+					</button>
+				</div>
+
+				<div class="space-y-2">
+					<label class="block space-y-1">
+						<span class="text-[11px] text-muted-foreground">Palabra para enviar</span>
+						<input
+							type="text"
+							bind:value={settings.sendPhrase}
+							oninput={saveSettings}
+							class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+							placeholder="enviar"
+						/>
+					</label>
+
+					<label class="block space-y-1">
+						<span class="text-[11px] text-muted-foreground">
+							Palabra para borrar (también "{settings.clearPhrase} 3")
+						</span>
+						<input
+							type="text"
+							bind:value={settings.clearPhrase}
+							oninput={saveSettings}
+							class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+							placeholder="borrar"
+						/>
+					</label>
+
+					{#if enableShortcuts}
+						<div class="grid grid-cols-2 gap-1.5 pt-1">
+							<div class="space-y-1">
+								<span class="block text-[10px] text-muted-foreground">Mantener (PTT)</span>
+								<button
+									type="button"
+									onclick={() => (capturingShortcut = capturingShortcut === 'ptt' ? null : 'ptt')}
+									class="w-full truncate rounded-lg border px-2 py-1 text-[11px] font-mono cursor-pointer {capturingShortcut === 'ptt'
+										? 'border-primary bg-primary/15 text-primary'
+										: 'border-border bg-background text-foreground hover:bg-muted'}"
+								>
+									{capturingShortcut === 'ptt' ? 'Presioná...' : settings.pttShortcut}
+								</button>
+							</div>
+							<div class="space-y-1">
+								<span class="block text-[10px] text-muted-foreground">Trabar (Lock)</span>
+								<button
+									type="button"
+									onclick={() => (capturingShortcut = capturingShortcut === 'lock' ? null : 'lock')}
+									class="w-full truncate rounded-lg border px-2 py-1 text-[11px] font-mono cursor-pointer {capturingShortcut === 'lock'
+										? 'border-primary bg-primary/15 text-primary'
+										: 'border-border bg-background text-foreground hover:bg-muted'}"
+								>
+									{capturingShortcut === 'lock' ? 'Presioná...' : settings.lockShortcut}
+								</button>
+							</div>
+						</div>
+					{/if}
+				</div>
+
+				<p class="text-[10px] leading-snug text-muted-foreground">
+					Se apaga solo tras 15s de silencio sin enviar y conserva tu texto.
+				</p>
+			</div>
+		{:else if isHolding && isRecording && !isLocked}
+			<!-- Indicador flotante superior para deslizar y trabar -->
 			<div
 				class="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2.5 flex flex-col items-center gap-1 rounded-full border border-border bg-card px-2 py-2 shadow-lg transition-transform"
 				style="transform: translateX(-50%) translateY({-Math.min(12, dragUpPx * 0.25)}px);"
@@ -394,11 +714,16 @@
 				<ArrowUp class="size-3 animate-bounce text-muted-foreground" />
 			</div>
 		{:else if isLocked && isRecording}
+			<!-- Cintillo compacto con los comandos activos -->
 			<div
-				class="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full border border-red-500/40 bg-red-500 px-2.5 py-1 text-[10px] font-bold text-white shadow-md"
+				class="pointer-events-auto absolute bottom-full right-0 z-50 mb-2 flex items-center gap-1.5 whitespace-nowrap rounded-full border border-red-500/40 bg-card/95 px-2.5 py-1 text-[10px] text-foreground shadow-lg backdrop-blur-md"
 			>
-				<Lock class="size-3" />
-				<span>Trabado</span>
+				<span class="size-1.5 rounded-full bg-red-500 animate-pulse"></span>
+				<span class="text-muted-foreground">
+					<strong class="text-foreground">"{settings.sendPhrase}"</strong> ·
+					<strong class="text-foreground">"{settings.clearPhrase}"</strong> ·
+					<strong class="text-foreground">"{settings.clearPhrase} N"</strong>
+				</span>
 			</div>
 		{/if}
 
@@ -414,8 +739,8 @@
 					? 'scale-105 border-red-500/70 bg-red-500/15 text-red-600 shadow-sm ring-4 ring-red-500/15 dark:text-red-400'
 					: 'border-transparent bg-muted text-foreground/85 hover:bg-muted/80 hover:text-foreground'}"
 			title={isLocked
-				? 'Grabación trabada: tocá para detener'
-				: 'Mantené apretado para hablar · Deslizá hacia arriba para trabar'}
+				? `Grabación trabada (${settings.lockShortcut}): tocá para detener`
+				: `Mantené (${settings.pttShortcut}) · Deslizá arriba para trabar (${settings.lockShortcut})`}
 			aria-label={isLocked ? 'Detener dictado por voz' : 'Mantener presionado para hablar'}
 		>
 			{#if isLocked}
@@ -424,5 +749,22 @@
 				<Mic class="pointer-events-none size-4 {isRecording ? 'animate-pulse' : ''}" />
 			{/if}
 		</button>
+
+		{#if showSettingsButton}
+			<button
+				type="button"
+				onclick={() => {
+					showSettings = !showSettings;
+					capturingShortcut = null;
+				}}
+				class="inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-border/70 bg-card/90 text-muted-foreground shadow-sm transition hover:bg-muted hover:text-foreground cursor-pointer {showSettings
+					? 'border-primary/50 text-primary'
+					: ''}"
+				title="Configurar comandos y atajos de voz"
+				aria-label="Configurar comandos y atajos de voz"
+			>
+				<Settings2 class="size-3.5" />
+			</button>
+		{/if}
 	</div>
 {/if}
