@@ -1593,16 +1593,19 @@
 						>
 							{#each activeConversation.messages as msg, i (`${msg.id}_${i}`)}
 								{@const attachments = getMessageAttachments(msg)}
+								{@const hasImageAttachment = attachments.some((a) => a.type === 'image' || a.type === 'sticker')}
 								<div class="flex flex-col {msg.fromMe ? 'items-end' : 'items-start'}">
 									<div
-										class="max-w-[85%] sm:max-w-lg lg:max-w-xl rounded-2xl p-3 text-xs space-y-1.5 shadow-2xs relative group {msg.fromMe
+										class="max-w-[85%] sm:max-w-lg lg:max-w-xl rounded-2xl text-xs shadow-2xs relative group overflow-hidden {hasImageAttachment
+											? 'p-0'
+											: 'p-3 space-y-1.5'} {msg.fromMe
 											? msg.isBot
 												? 'bg-zinc-900 text-zinc-50 dark:bg-zinc-800 dark:border dark:border-zinc-700 dark:text-zinc-100 rounded-tr-xs'
 												: 'border border-yellow-400 bg-background/80 text-foreground dark:border-yellow-400/80 rounded-tr-xs'
 											: 'bg-card border border-border text-foreground rounded-tl-xs'}"
 									>
 										{#if msg.fromMe}
-											<div class="flex items-center gap-1.5 text-[10px] font-semibold {msg.isBot ? 'text-zinc-300' : 'text-muted-foreground'}">
+											<div class="flex items-center gap-1.5 text-[10px] font-semibold {hasImageAttachment ? 'px-3 pt-2 pb-1' : ''} {msg.isBot ? 'text-zinc-300' : 'text-muted-foreground'}">
 												{#if msg.isBot}
 													<Bot class="size-3 text-tertiary" />
 													<span>Bot IA</span>
@@ -1613,13 +1616,13 @@
 										{/if}
 
 										{#if attachments.length > 0}
-											<div class="flex flex-col gap-1.5 mb-1.5">
+											<div class="flex flex-col {hasImageAttachment ? 'gap-0.5' : 'gap-1.5 mb-1.5'}">
 												{#each attachments as att, attIdx (`${msg.id}-att-${attIdx}`)}
 													{@const proxyUrl = resolveMediaUrl(att.url)}
 													{#if att.type === 'image' || att.type === 'sticker'}
 														{#if failedMediaUrls[att.url]}
 															<div
-																class="px-2.5 py-2 rounded-lg border border-border/50 bg-muted/40 text-[11px] text-muted-foreground"
+																class="px-3 py-2 bg-muted/40 text-[11px] text-muted-foreground"
 															>
 																Imagen expirada o no disponible
 															</div>
@@ -1628,13 +1631,13 @@
 																href={proxyUrl}
 																target="_blank"
 																rel="noopener noreferrer"
-																class="block overflow-hidden rounded-lg border border-border/40"
+																class="block overflow-hidden"
 																title="Abrir imagen en tamaño completo"
 															>
 																<img
 																	src={proxyUrl}
 																	alt={att.filename || 'Imagen'}
-																	class="max-w-[240px] max-h-[260px] rounded-lg object-cover"
+																	class="block max-w-[260px] max-h-[280px] w-full object-cover"
 																	loading="lazy"
 																	onerror={() => {
 																		failedMediaUrls = { ...failedMediaUrls, [att.url]: true };
@@ -1672,22 +1675,22 @@
 
 										{#if !isAttachmentPlaceholderOnly(msg.text, attachments)}
 											{#if msg.key?.isAudioTranscript}
-												<div class="text-xs text-muted-foreground italic leading-relaxed select-text break-words pt-0.5">
+												<div class="text-xs text-muted-foreground italic leading-relaxed select-text break-words pt-0.5 {hasImageAttachment ? 'px-3 pt-1.5' : ''}">
 													<span class="not-italic font-medium text-[10px] uppercase tracking-wide opacity-75 mr-1">Transcripción:</span>{msg.text}
 												</div>
 											{:else}
-												<div class="leading-relaxed select-text break-words [&_strong]:font-bold [&_ul]:my-1 [&_ol]:my-1 [&_p]:mb-1.5 [&_p:last-child]:mb-0">
+												<div class="leading-relaxed select-text break-words [&_strong]:font-bold [&_ul]:my-1 [&_ol]:my-1 [&_p]:mb-1.5 [&_p:last-child]:mb-0 {hasImageAttachment ? 'px-3 pt-1.5' : ''}">
 													{@html renderSimpleMarkdown(msg.text)}
 												</div>
 											{/if}
 										{/if}
 
 										<div
-											class="flex items-center justify-end gap-1.5 text-[10px] {msg.fromMe
+											class="flex items-center justify-end gap-1.5 text-[10px] {hasImageAttachment ? 'px-3 py-1.5' : 'pt-0.5'} {msg.fromMe
 												? msg.isBot
 													? 'text-zinc-400'
 													: 'text-tertiary-foreground/75'
-												: 'text-muted-foreground'} pt-0.5"
+												: 'text-muted-foreground'}"
 										>
 											<span>{formatTime(msg.timestamp)}</span>
 											{#if msg.fromMe}
