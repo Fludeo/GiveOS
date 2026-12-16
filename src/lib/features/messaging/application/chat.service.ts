@@ -260,25 +260,19 @@ export class ChatService {
 
 			if (!combinedText) return;
 
-			// 3. Historial conversacional previo (agrupando mensajes consecutivos del mismo rol para mantener
-			// exactamente el mismo formato que el turno agrupado previo y preservar el prefix/KV-cache)
+			// 3. Historial conversacional previo (últimos 10 mensajes individuales con su timestamp)
 			const historySource = (
 				lastAssistantIndex === -1
 					? []
-					: contactMsgs.slice(lastAssistantIndex, lastAssistantIndex + 20)
+					: contactMsgs.slice(lastAssistantIndex, lastAssistantIndex + 10)
 			).reverse();
 
-			const chatHistory: Array<{ role: 'user' | 'assistant'; text: string }> = [];
+			const chatHistory: Array<{ role: 'user' | 'assistant'; text: string; timestamp?: number }> = [];
 			for (const msg of historySource) {
 				const role = msg.fromMe ? ('assistant' as const) : ('user' as const);
 				const text = msg.text.trim();
 				if (!text) continue;
-				const prev = chatHistory[chatHistory.length - 1];
-				if (prev && prev.role === role) {
-					prev.text = `${prev.text}\n${text}`;
-				} else {
-					chatHistory.push({ role, text });
-				}
+				chatHistory.push({ role, text, timestamp: msg.timestamp });
 			}
 
 			// 4. Evaluar aviso de comprobante de pago: finaliza el Draft en orden lista para confirmación humana

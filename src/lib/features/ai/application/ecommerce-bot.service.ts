@@ -56,7 +56,7 @@ export interface BotProcessInput {
 	customerPhone: string;
 	customerName?: string;
 	messageText: string;
-	chatHistory: Array<{ role: 'user' | 'assistant'; text: string }>;
+	chatHistory: Array<{ role: 'user' | 'assistant'; text: string; timestamp?: number | string | Date }>;
 	customSystemPrompt?: string;
 	aiProvider?: AiProviderType;
 	sandbox?: {
@@ -902,6 +902,26 @@ export class EcommerceBotService {
 			flowStateBlock = `\n\n[ESTADO ACTUAL DEL FLUJO: "${flow.name}" -> "${state.name}"]\nObjetivo obligatorio de este paso (PRIORIDAD MÁXIMA): ${state.objective}\nVariables capturadas: ${varsJson}\nTransiciones permitidas:\n${formatTransitionsList(resolvedFlow)}\nRegla del paso: Cumple TODOS los requisitos del objetivo de este paso (incluyendo notas, personalizaciones o datos obligatorios) antes de cerrar el pedido o llamar a transition_flow.`;
 		}
 
+		const formatHistoryTimestamp = (ts?: number | string | Date): string => {
+			if (ts === undefined || ts === null) return '';
+			const date =
+				ts instanceof Date
+					? ts
+					: typeof ts === 'number'
+						? new Date(ts < 1e12 ? ts * 1000 : ts)
+						: new Date(ts);
+			if (Number.isNaN(date.getTime())) return '';
+			const formatted = new Intl.DateTimeFormat('es-AR', {
+				timeZone: tz,
+				day: '2-digit',
+				month: '2-digit',
+				hour: '2-digit',
+				minute: '2-digit',
+				hour12: false
+			}).format(date);
+			return `[${formatted}] `;
+		};
+
 		const userMessageWithTime = `[Fecha/hora actual: ${humanNow} (${isoToday})]${staleDraftHint}${flowStateBlock}\n${input.messageText}`;
 		const messages: AiMessage[] = [
 			{ role: 'system', content: systemPrompt },
@@ -912,7 +932,7 @@ export class EcommerceBotService {
 			},
 			...input.chatHistory.map((h) => ({
 				role: (h.role === 'assistant' ? 'assistant' : 'user') as any,
-				content: h.text
+				content: `${formatHistoryTimestamp(h.timestamp)}${h.text}`
 			})),
 			{ role: 'user', content: userMessageWithTime }
 		];
