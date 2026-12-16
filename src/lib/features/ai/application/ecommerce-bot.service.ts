@@ -127,8 +127,8 @@ export function isPaymentProofMessage(text: string): boolean {
 
 const DRAFT_EXPIRE_MS = 24 * 60 * 60 * 1000; // 24 horas: caduca automáticamente
 const DRAFT_STALE_PROMPT_MS = 4 * 60 * 60 * 1000; // 4 horas: pregunta si desea retomar
-/** TTL largo (24h por defecto) para el caché del system prompt global del Bot en Gemini. */
-const BOT_CACHE_TTL_SECONDS = Number(process.env.BOT_CACHE_TTL_SECONDS) || 86400;
+/** TTL (1h por defecto, configurable vía env para subir en prod) para el caché del system prompt global del Bot en Gemini. */
+const BOT_CACHE_TTL_SECONDS = Number(process.env.BOT_CACHE_TTL_SECONDS) || 3600;
 
 const ORDER_STATUS_ES: Record<string, string> = {
 	unconfirmed: 'Pendiente de confirmación de pago (en revisión por un encargado)',

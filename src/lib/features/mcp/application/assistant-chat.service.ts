@@ -19,8 +19,8 @@ const MAX_TOOL_ROUNDS = 5;
 const MAX_HISTORY_MESSAGES = 10;
 const MAX_HISTORY_CHARS = 1200;
 const MAX_OUTPUT_TOKENS = 4096;
-/** TTL largo (24h por defecto) para el caché global único del Asistente. */
-const ASSISTANT_CACHE_TTL_SECONDS = Number(process.env.ASSISTANT_CACHE_TTL_SECONDS) || 86400;
+/** TTL (1h por defecto, configurable vía env para subir en prod) para el caché global único del Asistente. */
+const ASSISTANT_CACHE_TTL_SECONDS = Number(process.env.ASSISTANT_CACHE_TTL_SECONDS) || 3600;
 
 /**
  * Convierte automáticamente un JSON Schema generado desde Zod a una representación compacta
