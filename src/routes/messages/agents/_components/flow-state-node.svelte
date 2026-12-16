@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Handle, Position, type NodeProps } from '@xyflow/svelte';
 	import Bot from '@lucide/svelte/icons/bot';
+	import ImageIcon from '@lucide/svelte/icons/image';
 	import MessageSquareText from '@lucide/svelte/icons/message-square-text';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import AlertCircle from '@lucide/svelte/icons/alert-circle';
@@ -30,6 +31,8 @@
 		catalogMode: AgentFlowCatalogMode;
 		allowedProductCount: number;
 		allowedTools: AgentFlowToolId[];
+		allowImages?: boolean;
+		allowAudio?: boolean;
 		outgoingHandleIds: string[];
 		direction?: 'TB' | 'LR' | 'BT' | 'RL';
 	}
@@ -188,15 +191,23 @@
 	</div>
 
 	<div class="flex items-center justify-between border-t border-border/60 bg-muted/20 px-3 py-1.5 text-[10px] text-muted-foreground rounded-b-xl">
-		<span
-			class="inline-flex items-center gap-1 font-medium"
-			title={data.endResetMode === 'manual'
-				? 'Se reinicia manualmente'
-				: `Se reinicia al principio tras ${resetDurationLabel} de inactividad`}
-		>
-			<RefreshCw class="size-3 shrink-0 opacity-80" />
-			<span>{resetDurationLabel}</span>
-		</span>
+		<div class="flex items-center gap-2">
+			<span
+				class="inline-flex items-center gap-1 font-medium"
+				title={data.endResetMode === 'manual'
+					? 'Se reinicia manualmente'
+					: `Se reinicia al principio tras ${resetDurationLabel} de inactividad`}
+			>
+				<RefreshCw class="size-3 shrink-0 opacity-80" />
+				<span>{resetDurationLabel}</span>
+			</span>
+			<span
+				title={data.allowImages !== false ? 'Acepta imágenes (solo metadato)' : 'Imágenes bloqueadas'}
+				class={data.allowImages !== false ? 'text-foreground/75' : 'opacity-25'}
+			>
+				<ImageIcon class="size-3" />
+			</span>
+		</div>
 
 		{#if data.onToggleEnabled && !data.isInitial}
 			<button

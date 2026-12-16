@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import {
 	GLOBAL_BOT_SYSTEM_PROMPT,
 	normalizeBotResponseDelaySeconds,
+	normalizeMaxAudioDurationSeconds,
 	type BotToneLevel
 } from '#lib/features/ai/domain/bot-config.entity';
 
@@ -26,7 +27,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		useEmojis,
 		responseDelaySeconds,
 		customRules,
-		aiProvider
+		aiProvider,
+		allowAudio,
+		allowImages,
+		allowVideos,
+		maxAudioDurationSeconds
 	} = body;
 
 	if (!businessId) {
@@ -75,6 +80,22 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			? aiProvider
 			: existingBot.aiProvider;
 
+	const nextAllowAudio =
+		typeof allowAudio === 'boolean'
+			? allowAudio
+			: (existingBot.allowAudio ?? existingBot.transcribeAudio ?? true);
+
+	const nextAllowImages =
+		typeof allowImages === 'boolean' ? allowImages : (existingBot.allowImages ?? true);
+
+	const nextAllowVideos =
+		typeof allowVideos === 'boolean' ? allowVideos : (existingBot.allowVideos ?? false);
+
+	const nextMaxAudioDurationSeconds =
+		maxAudioDurationSeconds !== undefined && maxAudioDurationSeconds !== null
+			? normalizeMaxAudioDurationSeconds(maxAudioDurationSeconds)
+			: normalizeMaxAudioDurationSeconds(existingBot.maxAudioDurationSeconds);
+
 	const updatedBot = {
 		enabled: typeof enabled === 'boolean' ? enabled : (existingBot.enabled ?? false),
 		systemPrompt:
@@ -93,6 +114,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		useEmojis: nextUseEmojis,
 		responseDelaySeconds: nextResponseDelaySeconds,
 		customRules: nextCustomRules,
+		allowAudio: nextAllowAudio,
+		transcribeAudio: nextAllowAudio,
+		maxAudioDurationSeconds: nextMaxAudioDurationSeconds,
+		allowImages: nextAllowImages,
+		allowVideos: nextAllowVideos,
 		...(nextAiProvider ? { aiProvider: nextAiProvider } : {}),
 		updatedAt: new Date().toISOString()
 	};

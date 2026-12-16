@@ -50,6 +50,11 @@ export interface BusinessSettings {
 			responseDelaySeconds?: number;
 			customRules?: string;
 			aiProvider?: 'ollama' | 'gemini';
+			allowAudio?: boolean;
+			transcribeAudio?: boolean;
+			maxAudioDurationSeconds?: number;
+			allowImages?: boolean;
+			allowVideos?: boolean;
 			updatedAt?: string;
 		};
 		mcp?: {

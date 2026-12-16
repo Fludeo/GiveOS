@@ -64,6 +64,10 @@ export interface BotProcessInput {
 	chatHistory: Array<{ role: 'user' | 'assistant'; text: string; timestamp?: number | string | Date }>;
 	customSystemPrompt?: string;
 	aiProvider?: AiProviderType;
+	incomingMedia?: {
+		imageCount: number;
+		audioCount: number;
+	};
 	sandbox?: {
 		flowState?: ChatAgentFlowState | null;
 		draft?: ChatOrderDraftSummary | null;
@@ -384,6 +388,52 @@ export class EcommerceBotService {
 		currentSandboxFlowState = flowSetup.sandboxFlowState;
 
 		if (resolvedFlow) {
+			// Guard de adjuntos permitidos por estado (0 tokens si el estado bloquea imágenes o audios)
+			const imgCount = input.incomingMedia?.imageCount ?? 0;
+			const audCount = input.incomingMedia?.audioCount ?? 0;
+			if (imgCount > 0 && resolvedFlow.state.allowImages === false) {
+				return {
+					replyText:
+						'En este paso no puedo recibir imágenes. Por favor escribinos tu consulta por texto.',
+					usage: {
+						inputTokens: 0,
+						uncachedInputTokens: 0,
+						cachedTokens: 0,
+						outputTokens: 0,
+						totalTokens: 0
+					},
+					flowTrace: {
+						flowId: resolvedFlow.flow.id,
+						flowName: resolvedFlow.flow.name,
+						stateId: resolvedFlow.state.id,
+						stateName: resolvedFlow.state.name,
+						variables: resolvedFlow.variables
+					},
+					...(isSandbox ? { sandboxFlowState: currentSandboxFlowState } : {})
+				};
+			}
+			if (audCount > 0 && resolvedFlow.state.allowAudio === false) {
+				return {
+					replyText:
+						'En este paso no puedo recibir audios. Por favor escribinos tu consulta por texto.',
+					usage: {
+						inputTokens: 0,
+						uncachedInputTokens: 0,
+						cachedTokens: 0,
+						outputTokens: 0,
+						totalTokens: 0
+					},
+					flowTrace: {
+						flowId: resolvedFlow.flow.id,
+						flowName: resolvedFlow.flow.name,
+						stateId: resolvedFlow.state.id,
+						stateName: resolvedFlow.state.name,
+						variables: resolvedFlow.variables
+					},
+					...(isSandbox ? { sandboxFlowState: currentSandboxFlowState } : {})
+				};
+			}
+
 			const detOutcome = await evaluateDeterministicFlowTurn({
 				businessId: input.businessId,
 				activeChannel,

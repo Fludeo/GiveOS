@@ -388,10 +388,35 @@ export class ChatService {
 
 			if (unrepliedUserMsgs.length === 0) return;
 
-			const combinedText = unrepliedUserMsgs
-				.map((m) => m.text.trim())
-				.filter(Boolean)
-				.join('\n');
+			let imageCount = 0;
+			let audioCount = 0;
+			const textParts: string[] = [];
+
+			for (const m of unrepliedUserMsgs) {
+				const atts = m.key?.attachments ?? [];
+				const msgImages = atts.filter((a) => a.type === 'image').length;
+				const msgAudios =
+					atts.filter((a) => a.type === 'audio').length || (m.key?.isAudioTranscript ? 1 : 0);
+				imageCount += msgImages;
+				audioCount += msgAudios;
+
+				const raw = m.text.trim();
+				// Si el mensaje era únicamente el fallback "[Imagen]", evitamos duplicarlo al agregar el metadato semántico
+				if (msgImages > 0 && /^(\[Imagen\]\s*)+$/i.test(raw)) {
+					continue;
+				}
+				if (raw) textParts.push(raw);
+			}
+
+			if (imageCount > 0) {
+				textParts.push(
+					imageCount === 1
+						? '[El cliente adjuntó 1 imagen (solo metadato, la IA no procesa la imagen)]'
+						: `[El cliente adjuntó ${imageCount} imágenes (solo metadato, la IA no procesa las imágenes)]`
+				);
+			}
+
+			const combinedText = textParts.join('\n').trim();
 
 			if (!combinedText) return;
 
@@ -476,7 +501,8 @@ export class ChatService {
 				customerName,
 				messageText: combinedText,
 				chatHistory,
-				customSystemPrompt: botConfig?.systemPrompt
+				customSystemPrompt: botConfig?.systemPrompt,
+				incomingMedia: { imageCount, audioCount }
 			});
 
 			// 7. Pausar presencia y enviar respuesta por el adaptador del canal

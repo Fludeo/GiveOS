@@ -13,6 +13,7 @@
 	import {
 		BOT_RESPONSE_DELAY_MIN_SECONDS,
 		normalizeBotResponseDelaySeconds,
+		normalizeMaxAudioDurationSeconds,
 		type BotToneLevel
 	} from '#lib/features/ai/domain/bot-config.entity';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
@@ -109,6 +110,18 @@
 	);
 	// svelte-ignore state_referenced_locally
 	let customRules = $state(data.botSettings?.customRules || '');
+	// svelte-ignore state_referenced_locally
+	let allowAudio = $state(
+		data.botSettings?.allowAudio !== false && data.botSettings?.transcribeAudio !== false
+	);
+	// svelte-ignore state_referenced_locally
+	let allowImages = $state(data.botSettings?.allowImages !== false);
+	// svelte-ignore state_referenced_locally
+	let allowVideos = $state(data.botSettings?.allowVideos === true);
+	// svelte-ignore state_referenced_locally
+	let maxAudioDurationSeconds = $state(
+		normalizeMaxAudioDurationSeconds(data.botSettings?.maxAudioDurationSeconds)
+	);
 	let isSavingPersonality = $state(false);
 
 	const TONE_LABELS: Record<BotToneLevel, string> = {
@@ -132,7 +145,11 @@
 					useEmojis,
 					paymentInstructions,
 					responseDelaySeconds,
-					customRules
+					customRules,
+					allowAudio,
+					allowImages,
+					allowVideos,
+					maxAudioDurationSeconds
 				})
 			});
 			const result = await res.json();
@@ -514,6 +531,76 @@
 							class="w-full accent-primary cursor-pointer"
 						/>
 					</div>
+				</div>
+
+				<!-- Adjuntos permitidos y duración máxima de audio -->
+				<div class="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3.5">
+					<span class="block text-xs font-semibold text-foreground">Adjuntos permitidos</span>
+					<div class="grid grid-cols-3 gap-2">
+						<label class="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-2.5 py-2 cursor-pointer">
+							<span class="text-xs font-medium text-foreground">Audios</span>
+							<input type="checkbox" bind:checked={allowAudio} class="size-3.5 rounded accent-primary" />
+						</label>
+						<label class="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-2.5 py-2 cursor-pointer">
+							<span class="text-xs font-medium text-foreground">Imágenes</span>
+							<input type="checkbox" bind:checked={allowImages} class="size-3.5 rounded accent-primary" />
+						</label>
+						<label class="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-2.5 py-2 cursor-pointer">
+							<span class="text-xs font-medium text-foreground">Videos</span>
+							<input type="checkbox" bind:checked={allowVideos} class="size-3.5 rounded accent-primary" />
+						</label>
+					</div>
+
+					{#if allowAudio}
+						<div class="space-y-1.5 pt-1 border-t border-border/60">
+							<div class="flex items-center justify-between">
+								<Label for="agent-max-audio" class="text-[11px] font-semibold text-muted-foreground">
+									Duración máxima de audio
+								</Label>
+								<span class="font-mono text-xs font-bold text-foreground">
+									{maxAudioDurationSeconds >= 60 && maxAudioDurationSeconds % 60 === 0
+										? `${maxAudioDurationSeconds / 60} min`
+										: `${maxAudioDurationSeconds} seg`}
+								</span>
+							</div>
+							<div class="flex flex-wrap items-center gap-2">
+								<Input
+									id="agent-max-audio"
+									type="number"
+									min="5"
+									max="300"
+									step="5"
+									value={String(maxAudioDurationSeconds)}
+									oninput={(e) => {
+										const v = Number(e.currentTarget.value);
+										if (Number.isFinite(v) && v >= 5) {
+											maxAudioDurationSeconds = normalizeMaxAudioDurationSeconds(v);
+										}
+									}}
+									class="h-8 w-20 text-xs font-mono"
+								/>
+								<div class="flex flex-wrap gap-1">
+									{#each [
+										{ label: '15s', sec: 15 },
+										{ label: '30s', sec: 30 },
+										{ label: '1m', sec: 60 },
+										{ label: '2m', sec: 120 },
+										{ label: '5m', sec: 300 }
+									] as preset (preset.sec)}
+										<button
+											type="button"
+											onclick={() => (maxAudioDurationSeconds = preset.sec)}
+											class="rounded border px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer {maxAudioDurationSeconds === preset.sec
+												? 'border-primary bg-primary/15 text-primary font-semibold'
+												: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+										>
+											{preset.label}
+										</button>
+									{/each}
+								</div>
+							</div>
+						</div>
+					{/if}
 				</div>
 
 				<div class="space-y-1.5">

@@ -13,6 +13,10 @@ export interface BotProcessorMessageInput {
 	}>;
 	customSystemPrompt?: string;
 	providerOverride?: 'gemini' | 'ollama';
+	incomingMedia?: {
+		imageCount: number;
+		audioCount: number;
+	};
 }
 
 export interface BotCreatedOrderSummary {

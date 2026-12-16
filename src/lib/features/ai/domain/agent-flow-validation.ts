@@ -60,6 +60,8 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 					: Array.isArray(s.allowedTools)
 						? (s.allowedTools.filter((t: any) => validToolSet.has(String(t))) as AgentFlowToolId[])
 						: [];
+			const allowImages = s.allowImages === false ? false : true;
+			const allowAudio = s.allowAudio === false ? false : true;
 			const transitions = Array.isArray(s.transitions)
 				? s.transitions
 						.filter((t: any) => t && typeof t === 'object' && t.targetId)
@@ -122,6 +124,8 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 				catalogMode,
 				allowedProductIds,
 				allowedTools,
+				...(allowImages ? {} : { allowImages: false }),
+				...(allowAudio ? {} : { allowAudio: false }),
 				transitions,
 				...(position ? { position } : {})
 			};

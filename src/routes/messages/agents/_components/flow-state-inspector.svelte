@@ -12,6 +12,7 @@
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import Clock from '@lucide/svelte/icons/clock';
 	import Hand from '@lucide/svelte/icons/hand';
+	import ImageIcon from '@lucide/svelte/icons/image';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Power from '@lucide/svelte/icons/power';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
@@ -259,6 +260,34 @@
 				Permanece en este estado hasta que reinicies la conversación manualmente desde el chat.
 			</p>
 		{/if}
+	</div>
+
+	<!-- Permitir imágenes en este estado -->
+	<div class="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/15 p-3">
+		<div class="flex items-center gap-2 min-w-0">
+			<ImageIcon class="size-3.5 shrink-0 {flowState.allowImages !== false ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'}" />
+			<div class="min-w-0">
+				<span class="block text-xs font-semibold text-foreground">Permitir imágenes</span>
+				<span class="block text-[10px] text-muted-foreground">
+					Detecta si llegan 1 o varias imágenes sin procesarlas con IA.
+				</span>
+			</div>
+		</div>
+		<button
+			type="button"
+			onclick={() => (flowState.allowImages = flowState.allowImages === false ? true : false)}
+			aria-label="Permitir imágenes en este estado"
+			aria-pressed={flowState.allowImages !== false}
+			class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer {flowState.allowImages !== false
+				? 'border-emerald-600/40 bg-emerald-500'
+				: 'border-muted-foreground/30 bg-muted-foreground/25'}"
+		>
+			<span
+				class="pointer-events-none inline-block size-3.5 rounded-full bg-white shadow-xs transition-transform {flowState.allowImages !== false
+					? 'translate-x-4.5'
+					: 'translate-x-0.5'}"
+			></span>
+		</button>
 	</div>
 
 	<div class="space-y-1.5">

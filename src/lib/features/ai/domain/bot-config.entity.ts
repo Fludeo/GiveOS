@@ -59,11 +59,34 @@ export const BOT_RESPONSE_DELAY_MIN_SECONDS = 5;
 export const BOT_RESPONSE_DELAY_MAX_SECONDS = 60;
 export const BOT_RESPONSE_DELAY_DEFAULT_SECONDS = 10;
 
+export const BOT_MAX_AUDIO_DURATION_MIN_SECONDS = 5;
+export const BOT_MAX_AUDIO_DURATION_MAX_SECONDS = 300;
+export const BOT_MAX_AUDIO_DURATION_DEFAULT_SECONDS = 30;
+
 export function normalizeBotResponseDelaySeconds(value: unknown): number {
 	const parsed = typeof value === 'number' ? value : Number(value);
 	if (!Number.isFinite(parsed)) return BOT_RESPONSE_DELAY_DEFAULT_SECONDS;
 	const rounded = Math.round(parsed);
 	return Math.min(BOT_RESPONSE_DELAY_MAX_SECONDS, Math.max(BOT_RESPONSE_DELAY_MIN_SECONDS, rounded));
+}
+
+export function normalizeMaxAudioDurationSeconds(value: unknown): number {
+	const parsed = typeof value === 'number' ? value : Number(value);
+	if (!Number.isFinite(parsed)) return BOT_MAX_AUDIO_DURATION_DEFAULT_SECONDS;
+	const rounded = Math.round(parsed);
+	return Math.min(
+		BOT_MAX_AUDIO_DURATION_MAX_SECONDS,
+		Math.max(BOT_MAX_AUDIO_DURATION_MIN_SECONDS, rounded)
+	);
+}
+
+export function formatAudioDurationLimitLabel(seconds: number): string {
+	const safe = normalizeMaxAudioDurationSeconds(seconds);
+	if (safe >= 60 && safe % 60 === 0) {
+		const mins = safe / 60;
+		return mins === 1 ? '1 minuto' : `${mins} minutos`;
+	}
+	return `${safe} segundos`;
 }
 
 export interface BotSettingsConfig {
@@ -84,12 +107,22 @@ export interface BotSettingsConfig {
 	customRules?: string;
 	/** Override de proveedor de IA (solo usado en entorno local) */
 	aiProvider?: BotAiProviderOverride;
+	/** Permitir audios entrantes y transcribirlos con IA */
+	allowAudio?: boolean;
 	/** Transcribir audios entrantes con IA para que el bot los entienda */
 	transcribeAudio?: boolean;
-	/** Tamaño máximo de audio en KB antes de responder con fallback automático (0 tokens) */
+	/** Duración máxima permitida de audio en segundos (default: 30s) */
+	maxAudioDurationSeconds?: number;
+	/** Tamaño máximo de audio en KB antes de responder con fallback automático (legacy) */
 	maxAudioSizeKb?: number;
+	/** Mensaje automático cuando el cliente envía un audio y allowAudio es false */
+	rejectAudioMessage?: string;
 	/** Mensaje automático cuando el cliente envía un audio demasiado largo */
 	rejectLongAudioMessage?: string;
+	/** Permitir recibir imágenes (solo metadato semántico, sin visión IA) */
+	allowImages?: boolean;
+	/** Mensaje automático cuando el cliente envía una imagen y allowImages es false */
+	rejectImageMessage?: string;
 	/** Permitir que el bot procese mensajes de video (si es false, responde con fallback automático) */
 	allowVideos?: boolean;
 	/** Mensaje automático cuando el cliente envía un video y allowVideos es false */
@@ -214,11 +247,18 @@ export const DEFAULT_BOT_CONFIG: BotSettingsConfig = {
 	useEmojis: false,
 	responseDelaySeconds: BOT_RESPONSE_DELAY_DEFAULT_SECONDS,
 	customRules: '',
+	allowAudio: true,
 	transcribeAudio: true,
+	maxAudioDurationSeconds: BOT_MAX_AUDIO_DURATION_DEFAULT_SECONDS,
 	maxAudioSizeKb: 1500,
+	rejectAudioMessage:
+		'Por el momento no podemos recibir audios por este medio. Por favor escribinos tu consulta por texto.',
 	rejectLongAudioMessage:
-		'Ese audio es un poco largo para procesarlo automáticamente. ¿Me lo podrías resumir en un audio más corto o por texto?',
+		'Solo podemos recibir audios de menos de 30 segundos. Por favor enviá un audio más corto o escribinos por texto.',
+	allowImages: true,
+	rejectImageMessage:
+		'Por el momento no podemos recibir imágenes por este medio. Por favor escribinos tu consulta por texto.',
 	allowVideos: false,
 	rejectVideoMessage:
-		'Por el momento no puedo procesar videos por este medio. ¿Me lo podrías explicar por texto?'
+		'Por el momento no podemos recibir videos por este medio. Por favor escribinos tu consulta por texto.'
 };

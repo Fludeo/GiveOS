@@ -559,6 +559,8 @@
 					catalogMode: st.catalogMode,
 					allowedProductCount: st.allowedProductIds.length,
 					allowedTools: st.allowedTools,
+					allowImages: st.allowImages,
+					allowAudio: st.allowAudio,
 					outgoingHandleIds: outHandleIds,
 					direction: layoutDirection
 				}

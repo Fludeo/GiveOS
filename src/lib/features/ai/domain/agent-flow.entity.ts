@@ -37,6 +37,10 @@ export interface AgentFlowState {
 	catalogMode: AgentFlowCatalogMode;
 	allowedProductIds: string[];
 	allowedTools: AgentFlowToolId[];
+	/** Permite recibir imágenes en este estado (solo metadato semántico, sin visión IA). Default: true. */
+	allowImages?: boolean;
+	/** Permite recibir y transcribir audios en este estado. Default: true. */
+	allowAudio?: boolean;
 	transitions: AgentFlowTransition[];
 	position?: { x: number; y: number };
 }

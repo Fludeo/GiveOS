@@ -21,7 +21,11 @@ import type { MessagingChannelPort } from '#lib/features/messaging/domain/messag
 import { DrizzleChatRepository } from '#lib/features/messaging/infrastructure/drizzle-chat.repository';
 import { formatMarkdownForWhatsApp } from '#lib/features/ai/domain/bot-message-formatter';
 import { getZernioApiKey, getZernioClient, isZernioConfigured } from '../infrastructure/zernio-client';
-import { DEFAULT_BOT_CONFIG } from '#lib/features/ai/domain/bot-config.entity';
+import {
+	DEFAULT_BOT_CONFIG,
+	formatAudioDurationLimitLabel,
+	normalizeMaxAudioDurationSeconds
+} from '#lib/features/ai/domain/bot-config.entity';
 import { transcribeAudioWithGemini } from '#lib/features/ai/infrastructure/gemini-ai-provider';
 
 export interface ZernioSandboxStartResult {
@@ -903,50 +907,70 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 		let skipBotFallbackMessage: string | null = null;
 
 		const hasVideo = attachments.some((a) => a.type === 'video');
+		const hasImage = attachments.some((a) => a.type === 'image');
 		const firstAudio = attachments.find((a) => a.type === 'audio');
+		const rawAudioMeta = rawAttachments.find((att: any) => {
+			const rawType = String(att?.type || '').toLowerCase();
+			const mime = typeof att?.mimeType === 'string' ? att.mimeType.toLowerCase() : '';
+			return rawType === 'audio' || rawType === 'voice' || mime.startsWith('audio/');
+		});
+		const audioDurationSec = Number(
+			rawAudioMeta?.duration ?? rawAudioMeta?.seconds ?? message?.duration ?? NaN
+		);
+		const audioAllowed = botConfig.allowAudio !== false && botConfig.transcribeAudio !== false;
 
 		if (hasVideo && !text.trim() && botConfig.allowVideos === false) {
 			skipBotFallbackMessage =
 				botConfig.rejectVideoMessage?.trim() || DEFAULT_BOT_CONFIG.rejectVideoMessage!;
-		} else if (firstAudio && !text.trim() && botConfig.transcribeAudio !== false) {
-			const maxBytes = Math.max(100, botConfig.maxAudioSizeKb ?? 1500) * 1024;
-			const zernioApiKey = getZernioApiKey();
-			if (zernioApiKey) {
-				try {
-					const mediaRes = await fetch(firstAudio.url, {
-						headers: { Authorization: `Bearer ${zernioApiKey}` }
-					});
-					if (mediaRes.ok) {
-						const contentLen = Number(mediaRes.headers.get('content-length') || '0');
-						if (contentLen > maxBytes) {
-							skipBotFallbackMessage =
-								botConfig.rejectLongAudioMessage?.trim() ||
-								DEFAULT_BOT_CONFIG.rejectLongAudioMessage!;
-						} else {
-							const audioBuffer = Buffer.from(await mediaRes.arrayBuffer());
-							if (audioBuffer.byteLength > maxBytes) {
-								skipBotFallbackMessage =
-									botConfig.rejectLongAudioMessage?.trim() ||
-									DEFAULT_BOT_CONFIG.rejectLongAudioMessage!;
+		} else if (hasImage && !text.trim() && botConfig.allowImages === false) {
+			skipBotFallbackMessage =
+				botConfig.rejectImageMessage?.trim() || DEFAULT_BOT_CONFIG.rejectImageMessage!;
+		} else if (firstAudio && !text.trim() && !audioAllowed) {
+			skipBotFallbackMessage =
+				botConfig.rejectAudioMessage?.trim() || DEFAULT_BOT_CONFIG.rejectAudioMessage!;
+		} else if (firstAudio && !text.trim() && audioAllowed) {
+			const maxAudioSec = normalizeMaxAudioDurationSeconds(botConfig.maxAudioDurationSeconds);
+			const tooLongMessage = `Solo podemos recibir audios de menos de ${formatAudioDurationLimitLabel(maxAudioSec)}. Por favor enviá un audio más corto o escribinos por texto.`;
+			// WhatsApp OGG/Opus promedia ~4 KB/s; usamos 6 KB/s de margen si el webhook no trae duración explícita
+			const maxBytes = Math.max(64 * 1024, maxAudioSec * 6 * 1024);
+
+			if (Number.isFinite(audioDurationSec) && audioDurationSec > maxAudioSec) {
+				skipBotFallbackMessage = tooLongMessage;
+			} else {
+				const zernioApiKey = getZernioApiKey();
+				if (zernioApiKey) {
+					try {
+						const mediaRes = await fetch(firstAudio.url, {
+							headers: { Authorization: `Bearer ${zernioApiKey}` }
+						});
+						if (mediaRes.ok) {
+							const contentLen = Number(mediaRes.headers.get('content-length') || '0');
+							if (contentLen > maxBytes) {
+								skipBotFallbackMessage = tooLongMessage;
 							} else {
-								const mime =
-									firstAudio.mimeType ||
-									mediaRes.headers.get('content-type') ||
-									'audio/ogg';
-								const transcribed = await transcribeAudioWithGemini({
-									audioBuffer,
-									mimeType: mime,
-									businessId
-								});
-								if (transcribed?.text) {
-									normalizedText = transcribed.text;
-									isAudioTranscript = true;
+								const audioBuffer = Buffer.from(await mediaRes.arrayBuffer());
+								if (audioBuffer.byteLength > maxBytes) {
+									skipBotFallbackMessage = tooLongMessage;
+								} else {
+									const mime =
+										firstAudio.mimeType ||
+										mediaRes.headers.get('content-type') ||
+										'audio/ogg';
+									const transcribed = await transcribeAudioWithGemini({
+										audioBuffer,
+										mimeType: mime,
+										businessId
+									});
+									if (transcribed?.text) {
+										normalizedText = transcribed.text;
+										isAudioTranscript = true;
+									}
 								}
 							}
 						}
+					} catch (err) {
+						console.warn('[ZernioWhatsAppAdapter] Error descargando/transcribiendo audio:', err);
 					}
-				} catch (err) {
-					console.warn('[ZernioWhatsAppAdapter] Error descargando/transcribiendo audio:', err);
 				}
 			}
 		}
