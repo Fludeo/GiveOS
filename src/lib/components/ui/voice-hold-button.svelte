@@ -377,7 +377,7 @@
 </script>
 
 {#if isSupported}
-	<div class="relative shrink-0">
+	<div class="relative flex shrink-0 items-center">
 		<!-- Indicador flotante superior para deslizar y trabar (estilo WhatsApp) -->
 		{#if isHolding && isRecording && !isLocked}
 			<div
@@ -408,11 +408,11 @@
 			onpointerdown={handlePointerDown}
 			oncontextmenu={(e) => e.preventDefault()}
 			style="touch-action: none; -webkit-user-select: none; -webkit-touch-callout: none;"
-			class="relative inline-flex h-10 w-10 select-none items-center justify-center rounded-md border transition-all cursor-pointer disabled:pointer-events-none disabled:opacity-50 {isLocked
+			class="relative inline-flex size-9 shrink-0 select-none items-center justify-center rounded-full border transition-all cursor-pointer disabled:pointer-events-none disabled:opacity-50 {isLocked
 				? 'border-red-500 bg-red-500 text-white shadow-md ring-4 ring-red-500/20'
 				: isRecording
 					? 'scale-105 border-red-500/70 bg-red-500/15 text-red-600 shadow-sm ring-4 ring-red-500/15 dark:text-red-400'
-					: 'border-input bg-background text-muted-foreground hover:bg-muted hover:text-foreground'}"
+					: 'border-transparent bg-muted text-foreground/85 hover:bg-muted/80 hover:text-foreground'}"
 			title={isLocked
 				? 'Grabación trabada: tocá para detener'
 				: 'Mantené apretado para hablar · Deslizá hacia arriba para trabar'}

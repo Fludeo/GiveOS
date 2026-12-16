@@ -313,9 +313,9 @@
 <svelte:window onkeydown={handleWindowKeydown} />
 
 {#if !isOpen}
-	<!-- Acceso discreto abajo a la derecha: botón compacto en reposo, barra de input al hacer hover -->
+	<!-- Acceso discreto abajo al centro: botón compacto en reposo, barra de input al hacer hover -->
 	<div
-		class="fixed bottom-3 right-3 z-40 flex items-end justify-end"
+		class="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 flex items-end justify-center"
 		role="region"
 		aria-label="Acceso rápido al asistente"
 		onmouseenter={handleTriggerEnter}
@@ -327,12 +327,13 @@
 				onclick={() => openDrawer(true)}
 				aria-label="Abrir asistente"
 				title="Abrir asistente"
-				class="group relative flex size-9 items-center justify-center rounded-full border border-border/70 bg-primary/90 text-primary-foreground opacity-75 shadow-md backdrop-blur-md transition-all duration-200 hover:scale-110 hover:bg-primary hover:opacity-100 hover:shadow-xl active:scale-95 cursor-pointer"
+				class="group relative flex items-center gap-2 rounded-full border border-border/70 bg-card/95 px-3.5 py-2 text-xs font-semibold text-foreground shadow-xl backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-primary/50 active:scale-95 cursor-pointer"
 			>
-				<Sparkles class="size-4 transition-transform duration-200 group-hover:scale-110" />
+				<Sparkles class="size-4 text-primary transition-transform duration-200 group-hover:scale-110" />
+				<span>Asistente</span>
 				{#if draftCount > 0}
 					<span
-						class="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-background text-[10px] font-bold text-foreground shadow-sm ring-1 ring-border"
+						class="flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground"
 					>
 						{draftCount}
 					</span>
@@ -340,35 +341,19 @@
 			</button>
 		{:else}
 			<form
-				class="flex w-[calc(100vw-1.5rem)] max-w-sm items-center gap-1.5 rounded-2xl border border-border/70 bg-background/85 p-2 shadow-2xl backdrop-blur-md transition-all duration-200"
+				class="flex w-[340px] max-w-[calc(100vw-2rem)] items-center gap-1.5 rounded-full border border-border/70 bg-card/95 p-1.5 shadow-xl backdrop-blur-md transition-all duration-200"
 				onsubmit={(e) => {
 					e.preventDefault();
 					openDrawer(false);
 					handleSend();
 				}}
 			>
-				<button
-					type="button"
-					onclick={() => openDrawer(true)}
-					aria-label="Abrir drawer del asistente"
-					title="Abrir asistente"
-					class="relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary transition hover:bg-primary/25 cursor-pointer"
-				>
-					<Sparkles class="size-4" />
-					{#if draftCount > 0}
-						<span
-							class="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground"
-						>
-							{draftCount}
-						</span>
-					{/if}
-				</button>
 				<Input
 					bind:value={inputText}
 					onfocus={() => openDrawer(true)}
-					placeholder="Escribí al asistente..."
+					placeholder="Escribí o hablá..."
 					disabled={isSending}
-					class="h-9 flex-1 bg-background/70 text-xs backdrop-blur-sm"
+					class="h-8 flex-1 border-0 bg-transparent px-2.5 text-xs shadow-none focus-visible:ring-0"
 				/>
 				<VoiceHoldButton
 					bind:value={inputText}
@@ -378,40 +363,26 @@
 						handleSend();
 					}}
 				/>
-				<Button
+				<button
 					type="submit"
-					size="icon"
 					disabled={isSending || !inputText.trim()}
-					class="h-9 w-9 shrink-0 cursor-pointer"
+					class="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-transparent bg-primary text-primary-foreground transition hover:opacity-90 disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
 					aria-label="Enviar mensaje"
 				>
-					<Send class="size-3.5" />
-				</Button>
+					<Send class="size-4" />
+				</button>
 			</form>
 		{/if}
 	</div>
 {:else}
-	<!-- Capa transparente para cerrar al tocar fuera del drawer -->
-	<div
-		class="fixed inset-0 z-40 bg-transparent"
-		onclick={closeDrawer}
-		aria-hidden="true"
-	></div>
-
-	<!-- Drawer lateral en una sola columna con fondo blurreado ajustado al alto del contenido -->
-	<aside
-		class="fixed bottom-0 right-0 z-50 flex max-h-screen w-[calc(100vw-1rem)] max-w-md flex-col gap-2 rounded-tl-2xl border-t border-l border-border/40 bg-background/25 p-3 backdrop-blur-md"
-		role="region"
-		aria-label="Asistente global"
-	>
-		<!-- Parte superior: Borrador (solo visible si tiene elementos) -->
-		{#if hasDraft && draftSummary}
-			<section
-				class="shrink-0 flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-background/75 shadow-lg backdrop-blur-md transition-all {draftMinimized
-					? ''
-					: 'max-h-[42vh]'}"
-				aria-label="Borrador activo"
-			>
+	<!-- Panel derecho independiente: Borrador activo (solo visible si tiene elementos) -->
+	{#if hasDraft && draftSummary}
+		<section
+			class="fixed bottom-4 right-4 z-40 flex w-[340px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-border/70 bg-card/95 shadow-2xl backdrop-blur-md transition-all {draftMinimized
+				? ''
+				: 'max-h-[75vh]'}"
+			aria-label="Borrador activo"
+		>
 				<div class="flex items-center justify-between px-3 py-2 {draftMinimized ? '' : 'border-b border-border/60'}">
 					<button
 						type="button"
@@ -606,74 +577,133 @@
 						</Button>
 					</div>
 				{/if}
-			</section>
-		{/if}
+		</section>
+	{/if}
 
-		<!-- Parte inferior / principal: Chat ocupando todo el alto disponible -->
-		<div class="flex min-h-0 flex-1 flex-col justify-end gap-2">
-			<!-- Historial flotante (si está abierto) -->
-			{#if showHistory}
-				<div
-					class="flex max-h-64 w-full flex-col overflow-hidden rounded-2xl border border-border/70 bg-card/90 shadow-xl backdrop-blur-md"
-				>
-					<div class="flex items-center justify-between border-b border-border/60 px-3 py-2 text-xs font-semibold">
-						<span>Conversaciones</span>
-						<button
-							type="button"
-							class="text-muted-foreground hover:text-foreground cursor-pointer"
-							onclick={() => (showHistory = false)}
-						>
-							<X class="size-3.5" />
-						</button>
-					</div>
-					<div class="flex-1 overflow-y-auto p-2 space-y-1">
-						{#if loadingSessions}
-							<p class="px-2 py-3 text-xs text-muted-foreground">Cargando...</p>
-						{:else if sessions.length === 0}
-							<p class="px-2 py-3 text-xs text-muted-foreground">Sin conversaciones guardadas.</p>
-						{:else}
-							{#each sessions as sess (sess.id)}
-								<div
-									class="group flex items-center justify-between gap-1 rounded-md px-2 py-1.5 text-xs transition {activeSessionId ===
-									sess.id
-										? 'bg-primary/15 text-primary font-semibold'
-										: 'hover:bg-muted/70'}"
-								>
-									<button
-										type="button"
-										onclick={() => openSession(sess.id)}
-										class="flex-1 truncate text-left cursor-pointer"
-										title={sess.title}
-									>
-										{sess.title}
-									</button>
-									<button
-										type="button"
-										onclick={() => deleteSession(sess.id)}
-										class="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive cursor-pointer"
-										title="Eliminar"
-									>
-										<Trash2 class="size-3.5" />
-									</button>
-								</div>
-							{/each}
-						{/if}
-					</div>
+	<!-- Asistente minimalista flotante abajo al centro -->
+	<aside
+		class="pointer-events-none fixed bottom-4 left-1/2 z-40 -translate-x-1/2 flex w-[340px] max-w-[calc(100vw-2rem)] flex-col items-center gap-2"
+		role="region"
+		aria-label="Asistente global"
+	>
+		<!-- Tarjeta compacta de chat / historial -->
+		<div
+			class="pointer-events-auto w-full rounded-2xl border border-border/70 bg-card/95 shadow-2xl backdrop-blur-md overflow-hidden"
+		>
+			<!-- Header mínimo en una línea -->
+			<div class="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5 text-[11px]">
+				<Sparkles class="size-3.5 text-primary shrink-0" />
+
+				<div class="flex items-center gap-0.5">
+					{#if dev}
+						<div class="inline-flex rounded-md border border-border/70 bg-muted/40 p-0.5 text-[10px] mr-0.5">
+							<button
+								type="button"
+								onclick={() => (selectedAiProvider = 'gemini')}
+								class="rounded px-1.5 py-0.5 font-medium cursor-pointer {selectedAiProvider === 'gemini'
+									? 'bg-primary text-primary-foreground'
+									: 'text-muted-foreground hover:text-foreground'}"
+							>
+								Gemini
+							</button>
+							<button
+								type="button"
+								onclick={() => (selectedAiProvider = 'ollama')}
+								class="rounded px-1.5 py-0.5 font-medium cursor-pointer {selectedAiProvider === 'ollama'
+									? 'bg-primary text-primary-foreground'
+									: 'text-muted-foreground hover:text-foreground'}"
+							>
+								Ollama
+							</button>
+						</div>
+					{/if}
+
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon"
+						class="size-6 cursor-pointer {showHistory
+							? 'bg-primary/15 text-primary hover:bg-primary/20 hover:text-primary'
+							: ''}"
+						onclick={() => (showHistory = !showHistory)}
+						title="Historial"
+						aria-label="Historial"
+						aria-pressed={showHistory}
+					>
+						<History class="size-3.5" />
+					</Button>
+
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon"
+						class="size-6 cursor-pointer"
+						onclick={startNewChat}
+						title="Nueva conversación"
+						aria-label="Nueva conversación"
+					>
+						<Plus class="size-3.5" />
+					</Button>
+
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon"
+						class="size-6 cursor-pointer"
+						onclick={closeDrawer}
+						title="Cerrar asistente"
+						aria-label="Cerrar asistente"
+					>
+						<X class="size-3.5" />
+					</Button>
 				</div>
-			{/if}
+			</div>
 
-			<!-- Mensajes con degradado superior hacia transparente -->
-			{#if messages.length > 0 || isSending}
+			{#if showHistory}
+				<div class="max-h-52 overflow-y-auto p-2 space-y-1">
+					{#if loadingSessions}
+						<p class="px-2 py-2 text-xs text-muted-foreground">Cargando...</p>
+					{:else if sessions.length === 0}
+						<p class="px-2 py-2 text-xs text-muted-foreground">Sin conversaciones guardadas.</p>
+					{:else}
+						{#each sessions as sess (sess.id)}
+							<div
+								class="group flex items-center justify-between gap-1 rounded-md px-2 py-1 text-xs transition {activeSessionId ===
+								sess.id
+									? 'bg-primary/15 text-primary font-semibold'
+									: 'hover:bg-muted/70'}"
+							>
+								<button
+									type="button"
+									onclick={() => openSession(sess.id)}
+									class="flex-1 truncate text-left cursor-pointer"
+									title={sess.title}
+								>
+									{sess.title}
+								</button>
+								<button
+									type="button"
+									onclick={() => deleteSession(sess.id)}
+									class="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive cursor-pointer"
+									title="Eliminar"
+								>
+									<Trash2 class="size-3.5" />
+								</button>
+							</div>
+						{/each}
+					{/if}
+				</div>
+			{:else if messages.length > 0 || isSending}
 				<div
 					bind:this={chatContainer}
-					class="assistant-fade-top min-h-0 flex-1 overflow-y-auto px-1 pt-10 pb-1 space-y-2"
+					class="max-h-52 overflow-y-auto p-2.5 space-y-1.5 text-xs"
 				>
 					{#each messages as msg (msg.id)}
 						<div class="flex {msg.role === 'user' ? 'justify-end' : 'justify-start'}">
 							<div
-								class="max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed shadow-sm backdrop-blur-md {msg.role === 'user'
-									? 'border border-yellow-400 bg-background/80 text-foreground dark:border-yellow-400/80'
-									: 'border border-border/60 bg-background/80 text-foreground'}"
+								class="max-w-[88%] rounded-xl px-2.5 py-1.5 text-xs leading-relaxed {msg.role === 'user'
+									? 'bg-primary/10 text-foreground'
+									: 'bg-secondary/60 text-foreground'}"
 							>
 								{#if msg.role === 'assistant'}
 									<div class="prose prose-xs dark:prose-invert max-w-none">
@@ -687,138 +717,59 @@
 					{/each}
 					{#if isSending}
 						<div class="flex justify-start">
-							<div
-								class="rounded-2xl border border-border/60 bg-background/80 px-3.5 py-2 text-xs text-muted-foreground backdrop-blur-md"
-							>
+							<div class="rounded-xl bg-secondary/60 px-2.5 py-1.5 text-xs text-muted-foreground">
 								Pensando...
 							</div>
 						</div>
 					{/if}
 				</div>
 			{:else if currentSection.suggestions.length > 0}
-				<!-- Sugerencias rápidas sutiles -->
-				<div class="flex flex-wrap justify-end gap-1.5 px-1">
+				<div class="flex flex-wrap justify-center gap-1.5 p-2.5">
 					{#each currentSection.suggestions.slice(0, 3) as sug (sug)}
 						<button
 							type="button"
 							onclick={() => handleSend(sug)}
-							class="rounded-full border border-border/70 bg-background/75 px-3 py-1 text-[11px] text-foreground shadow-sm backdrop-blur-md transition hover:border-primary hover:text-primary cursor-pointer"
+							class="rounded-full border border-border/70 bg-background/70 px-2.5 py-1 text-[11px] text-foreground transition hover:border-primary hover:text-primary cursor-pointer"
 						>
 							{sug}
 						</button>
 					{/each}
 				</div>
 			{/if}
-
-			<!-- Caja de entrada inferior -->
-			<div
-				class="shrink-0 w-full rounded-2xl border border-border/70 bg-background/85 px-3 pt-2 pb-3 shadow-2xl backdrop-blur-md transition-all"
-			>
-				<!-- Mini barra de utilidades -->
-				<div class="mb-2 flex items-center justify-between gap-2 text-[11px]">
-					<div class="flex items-center gap-1.5 min-w-0">
-						<Sparkles class="size-3.5 text-primary shrink-0" />
-						<span class="font-semibold text-foreground/90 truncate">Asistente</span>
-						<Badge variant="secondary" class="h-4 px-1.5 text-[10px]">{currentSection.label}</Badge>
-					</div>
-
-					<div class="flex items-center gap-1">
-						{#if dev}
-							<div class="inline-flex rounded-md border border-border/70 bg-muted/40 p-0.5 text-[10px]">
-								<button
-									type="button"
-									onclick={() => (selectedAiProvider = 'gemini')}
-									class="rounded px-1.5 py-0.5 font-medium cursor-pointer {selectedAiProvider === 'gemini'
-										? 'bg-primary text-primary-foreground'
-										: 'text-muted-foreground hover:text-foreground'}"
-								>
-									Gemini
-								</button>
-								<button
-									type="button"
-									onclick={() => (selectedAiProvider = 'ollama')}
-									class="rounded px-1.5 py-0.5 font-medium cursor-pointer {selectedAiProvider === 'ollama'
-										? 'bg-primary text-primary-foreground'
-										: 'text-muted-foreground hover:text-foreground'}"
-								>
-									Ollama
-								</button>
-							</div>
-						{/if}
-
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon"
-							class="size-6 cursor-pointer"
-							onclick={() => (showHistory = !showHistory)}
-							title="Historial"
-							aria-label="Historial"
-						>
-							<History class="size-3.5" />
-						</Button>
-
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon"
-							class="size-6 cursor-pointer"
-							onclick={startNewChat}
-							title="Nueva conversación"
-							aria-label="Nueva conversación"
-						>
-							<Plus class="size-3.5" />
-						</Button>
-
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon"
-							class="size-6 cursor-pointer"
-							onclick={closeDrawer}
-							title="Cerrar asistente"
-							aria-label="Cerrar asistente"
-						>
-							<X class="size-3.5" />
-						</Button>
-					</div>
-				</div>
-
-				<!-- Input + Botón de audio + Enviar -->
-				<form
-					class="flex items-center gap-2"
-					onsubmit={(e) => {
-						e.preventDefault();
-						handleSend();
-					}}
-				>
-					<Input
-						bind:ref={drawerInputEl}
-						bind:value={inputText}
-						onkeydown={(e) => {
-							if (e.key === 'Escape') closeDrawer();
-						}}
-						placeholder="Escribí o mantené el micrófono para hablar..."
-						disabled={isSending}
-						class="h-10 flex-1 bg-background/70 text-xs backdrop-blur-sm"
-					/>
-					<VoiceHoldButton
-						bind:value={inputText}
-						disabled={isSending}
-						onSubmit={handleSend}
-					/>
-					<Button
-						type="submit"
-						size="icon"
-						disabled={isSending || !inputText.trim()}
-						class="h-10 w-10 shrink-0 cursor-pointer"
-						aria-label="Enviar mensaje"
-					>
-						<Send class="size-4" />
-					</Button>
-				</form>
-			</div>
 		</div>
+
+		<!-- Píldora inferior compacta de entrada -->
+		<form
+			class="pointer-events-auto flex w-full items-center gap-1.5 rounded-full border border-border/70 bg-card/95 p-1.5 shadow-xl backdrop-blur-md"
+			onsubmit={(e) => {
+				e.preventDefault();
+				handleSend();
+			}}
+		>
+			<Input
+				bind:ref={drawerInputEl}
+				bind:value={inputText}
+				onkeydown={(e) => {
+					if (e.key === 'Escape') closeDrawer();
+				}}
+				placeholder="Escribí o hablá..."
+				disabled={isSending}
+				class="h-8 flex-1 border-0 bg-transparent px-2.5 text-xs shadow-none focus-visible:ring-0"
+			/>
+			<VoiceHoldButton
+				bind:value={inputText}
+				disabled={isSending}
+				onSubmit={handleSend}
+			/>
+			<button
+				type="submit"
+				disabled={isSending || !inputText.trim()}
+				class="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-transparent bg-primary text-primary-foreground transition hover:opacity-90 disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
+				aria-label="Enviar mensaje"
+			>
+				<Send class="size-4" />
+			</button>
+		</form>
 	</aside>
 {/if}
 
