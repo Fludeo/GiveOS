@@ -11,6 +11,7 @@
 	} from '#lib/features/ai/domain/agent-flow.entity';
 	import { validateFlowGraph } from '#lib/features/ai/domain/agent-flow-validation';
 	import {
+		BOT_RESPONSE_DELAY_MIN_SECONDS,
 		normalizeBotResponseDelaySeconds,
 		type BotToneLevel
 	} from '#lib/features/ai/domain/bot-config.entity';
@@ -506,7 +507,7 @@
 						<input
 							id="agent-delay"
 							type="range"
-							min="0"
+							min={BOT_RESPONSE_DELAY_MIN_SECONDS}
 							max="15"
 							step="1"
 							bind:value={responseDelaySeconds}

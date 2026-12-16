@@ -55,7 +55,7 @@ export const BOT_TONE_PRESETS: Record<BotToneLevel, BotTonePreset> = {
 	}
 };
 
-export const BOT_RESPONSE_DELAY_MIN_SECONDS = 0;
+export const BOT_RESPONSE_DELAY_MIN_SECONDS = 5;
 export const BOT_RESPONSE_DELAY_MAX_SECONDS = 60;
 export const BOT_RESPONSE_DELAY_DEFAULT_SECONDS = 10;
 
@@ -78,7 +78,7 @@ export interface BotSettingsConfig {
 	toneLevel?: BotToneLevel;
 	/** Permitir o prohibir emojis/íconos en las respuestas */
 	useEmojis?: boolean;
-	/** Segundos de espera antes de responder para agrupar mensajes seguidos (0–60 s) */
+	/** Segundos de espera antes de responder para agrupar mensajes seguidos (5–60 s) */
 	responseDelaySeconds?: number;
 	/** Reglas o aclaraciones adicionales cortas del negocio */
 	customRules?: string;
