@@ -12,10 +12,11 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 	}
 
 	const businessId = url.searchParams.get('businessId') || url.searchParams.get('business');
+	const sessionId = url.searchParams.get('sessionId') || null;
 	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessId);
 
 	const { draftService } = getServices();
-	const summary = await draftService.getOrCreateActiveDraft(activeBusiness.id);
+	const summary = await draftService.getOrCreateActiveDraft(activeBusiness.id, sessionId);
 
 	return json({
 		success: true,
@@ -29,7 +30,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	const body = await request.json().catch(() => ({}));
-	const { businessId, action, entryId, entries, entry, durationDays } = body;
+	const { businessId, sessionId = null, action, entryId, entries, entry, durationDays } = body;
 
 	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessId);
 	const { draftService } = getServices();
@@ -57,8 +58,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		}
 
 		if (action === 'commit') {
-			const commitResult = await draftService.commitDraft(activeBusiness.id);
-			const nextSummary = await draftService.getOrCreateActiveDraft(activeBusiness.id);
+			const commitResult = await draftService.commitDraft(activeBusiness.id, undefined, sessionId);
+			const nextSummary = await draftService.getOrCreateActiveDraft(activeBusiness.id, sessionId);
 			return json({
 				success: true,
 				commitResult,
@@ -70,7 +71,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			if (!entryId) {
 				return json({ error: 'entryId es requerido' }, { status: 400 });
 			}
-			const summary = await draftService.removeEntry(activeBusiness.id, entryId);
+			const summary = await draftService.removeEntry(activeBusiness.id, entryId, undefined, sessionId);
 			return json({
 				success: true,
 				summary
@@ -78,7 +79,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		}
 
 		if (action === 'clear') {
-			const summary = await draftService.clearDraft(activeBusiness.id);
+			const summary = await draftService.clearDraft(activeBusiness.id, undefined, sessionId);
 			return json({
 				success: true,
 				summary
@@ -88,6 +89,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		if (action === 'upsert_entry' && entry) {
 			const res = await draftService.upsertEntry({
 				businessId: activeBusiness.id,
+				sessionId,
 				entryId: entry.entryId,
 				entityType: entry.entityType,
 				action: entry.action ?? 'create',

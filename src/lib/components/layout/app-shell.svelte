@@ -1314,5 +1314,5 @@
 {/if}
 
 {#if activeBusiness?.id && currentSection !== 'assistant'}
-	<AssistantDrawer businessId={activeBusiness.id} />
+	<AssistantDrawer businessId={activeBusiness.id} sidebarCollapsed={isCollapsed} />
 {/if}

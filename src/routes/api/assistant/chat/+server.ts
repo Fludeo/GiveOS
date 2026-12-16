@@ -37,9 +37,60 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const startTime = Date.now();
 
 	try {
+		const db = getDb();
+		let resolvedSessionId: string | null = assistantSessionId;
+		let savedSessionTitle: string | null = null;
+		let existingMessages: AssistantSessionMessage[] = [];
+
+		if (persistSession || assistantSessionId) {
+			if (assistantSessionId) {
+				const [existing] = await db
+					.select()
+					.from(assistantSessions)
+					.where(
+						and(
+							eq(assistantSessions.id, assistantSessionId),
+							eq(assistantSessions.businessId, businessId),
+							eq(assistantSessions.userId, locals.user.id)
+						)
+					)
+					.limit(1);
+
+				if (existing) {
+					resolvedSessionId = existing.id;
+					existingMessages = Array.isArray(existing.messages) ? existing.messages : [];
+					savedSessionTitle =
+						existing.title === 'Nueva conversación' && existingMessages.length === 0
+							? messageText.trim().slice(0, 60)
+							: existing.title;
+				} else {
+					resolvedSessionId = null;
+				}
+			}
+
+			if (!resolvedSessionId) {
+				const nextTitle = messageText.trim().slice(0, 60) || 'Nueva conversación';
+				const [created] = await db
+					.insert(assistantSessions)
+					.values({
+						businessId,
+						userId: locals.user.id,
+						title: nextTitle,
+						messages: []
+					})
+					.returning();
+				resolvedSessionId = created.id;
+				savedSessionTitle = created.title;
+				existingMessages = [];
+			}
+		}
+
+		const draftSessionId =
+			sessionId ?? (resolvedSessionId ? `assistant:${resolvedSessionId}` : null);
+
 		const output = await chatService.processMessage({
 			businessId,
-			sessionId,
+			sessionId: draftSessionId,
 			messageText: messageText.trim(),
 			currentRoute: typeof currentRoute === 'string' ? currentRoute.slice(0, 200) : null,
 			chatHistory,
@@ -47,12 +98,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		});
 
 		const durationMs = Date.now() - startTime;
+		const savedSessionId: string | null = resolvedSessionId;
 
-		let savedSessionId: string | null = assistantSessionId;
-		let savedSessionTitle: string | null = null;
-
-		if (persistSession || assistantSessionId) {
-			const db = getDb();
+		if (resolvedSessionId) {
 			const nowIso = new Date().toISOString();
 			const userMsg: AssistantSessionMessage = {
 				id: `u_${Date.now()}`,
@@ -69,52 +117,14 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				durationMs
 			};
 
-			if (assistantSessionId) {
-				const [existing] = await db
-					.select()
-					.from(assistantSessions)
-					.where(
-						and(
-							eq(assistantSessions.id, assistantSessionId),
-							eq(assistantSessions.businessId, businessId),
-							eq(assistantSessions.userId, locals.user.id)
-						)
-					)
-					.limit(1);
-
-				if (existing) {
-					const prev = Array.isArray(existing.messages) ? existing.messages : [];
-					const nextTitle =
-						existing.title === 'Nueva conversación' && prev.length === 0
-							? messageText.trim().slice(0, 60)
-							: existing.title;
-					await db
-						.update(assistantSessions)
-						.set({
-							title: nextTitle,
-							messages: [...prev, userMsg, assistantMsg],
-							updatedAt: new Date()
-						})
-						.where(eq(assistantSessions.id, existing.id));
-					savedSessionId = existing.id;
-					savedSessionTitle = nextTitle;
-				}
-			}
-
-			if (!savedSessionId) {
-				const nextTitle = messageText.trim().slice(0, 60) || 'Nueva conversación';
-				const [created] = await db
-					.insert(assistantSessions)
-					.values({
-						businessId,
-						userId: locals.user.id,
-						title: nextTitle,
-						messages: [userMsg, assistantMsg]
-					})
-					.returning();
-				savedSessionId = created.id;
-				savedSessionTitle = created.title;
-			}
+			await db
+				.update(assistantSessions)
+				.set({
+					title: savedSessionTitle ?? 'Nueva conversación',
+					messages: [...existingMessages, userMsg, assistantMsg],
+					updatedAt: new Date()
+				})
+				.where(eq(assistantSessions.id, resolvedSessionId));
 		}
 
 		return json({

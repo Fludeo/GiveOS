@@ -14,6 +14,7 @@
 		onSubmit?: () => void;
 		enableShortcuts?: boolean;
 		showSettingsButton?: boolean;
+		popoverPlacement?: 'top' | 'bottom';
 	}
 
 	let {
@@ -22,13 +23,14 @@
 		lang = 'es-AR',
 		onSubmit,
 		enableShortcuts = false,
-		showSettingsButton = false
+		showSettingsButton = false,
+		popoverPlacement = 'top'
 	}: Props = $props();
 
 	const LOCK_THRESHOLD_PX = 42;
 	const RELEASE_TAIL_MS = 280;
 	const SILENCE_TIMEOUT_MS = 15_000;
-	const SETTINGS_STORAGE_KEY = 'giveos_voice_settings_v1';
+	const SETTINGS_STORAGE_KEY = 'giveos_voice_settings_v2';
 
 	interface VoiceSettings {
 		sendPhrase: string;
@@ -40,8 +42,8 @@
 	const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
 		sendPhrase: 'enviar',
 		clearPhrase: 'borrar',
-		pttShortcut: 'Alt+Space',
-		lockShortcut: 'Alt+Shift+Space'
+		pttShortcut: 'Ctrl+Space',
+		lockShortcut: 'Ctrl+Shift+Space'
 	};
 
 	const SPANISH_NUMBERS: Record<string, number> = {
@@ -338,6 +340,26 @@
 			resetSilenceTimer(mySession);
 		};
 
+		rec.onsoundstart = () => {
+			if (mySession !== sessionId) return;
+			clearSilenceTimer();
+		};
+
+		rec.onspeechstart = () => {
+			if (mySession !== sessionId) return;
+			clearSilenceTimer();
+		};
+
+		rec.onspeechend = () => {
+			if (mySession !== sessionId) return;
+			resetSilenceTimer(mySession);
+		};
+
+		rec.onsoundend = () => {
+			if (mySession !== sessionId) return;
+			resetSilenceTimer(mySession);
+		};
+
 		rec.onresult = (event: any) => {
 			if (mySession !== sessionId) return;
 			resetSilenceTimer(mySession);
@@ -622,7 +644,9 @@
 		<!-- Popover de configuración de comandos y atajos -->
 		{#if showSettings}
 			<div
-				class="pointer-events-auto absolute bottom-full right-0 z-50 mb-2.5 w-64 rounded-2xl border border-border bg-card/95 p-3 text-xs shadow-2xl backdrop-blur-md space-y-2.5"
+				class="pointer-events-auto absolute right-0 z-50 w-64 rounded-2xl border border-border bg-card/95 p-3 text-xs shadow-2xl backdrop-blur-md space-y-2.5 {popoverPlacement === 'bottom'
+					? 'top-full mt-2.5'
+					: 'bottom-full mb-2.5'}"
 			>
 				<div class="flex items-center justify-between border-b border-border/60 pb-1.5">
 					<span class="font-semibold text-foreground">Comandos y atajos de voz</span>
@@ -699,9 +723,9 @@
 				</p>
 			</div>
 		{:else if isHolding && isRecording && !isLocked}
-			<!-- Indicador flotante superior para deslizar y trabar -->
+			<!-- Indicador flotante superior centrado exactamente sobre el botón del micrófono -->
 			<div
-				class="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2.5 flex flex-col items-center gap-1 rounded-full border border-border bg-card px-2 py-2 shadow-lg transition-transform"
+				class="pointer-events-none absolute bottom-full left-4.5 z-50 mb-2.5 flex flex-col items-center gap-1 rounded-full border border-border bg-card px-2 py-2 shadow-lg transition-transform"
 				style="transform: translateX(-50%) translateY({-Math.min(12, dragUpPx * 0.25)}px);"
 			>
 				<div
@@ -712,18 +736,6 @@
 					<Lock class="size-3.5" />
 				</div>
 				<ArrowUp class="size-3 animate-bounce text-muted-foreground" />
-			</div>
-		{:else if isLocked && isRecording}
-			<!-- Cintillo compacto con los comandos activos -->
-			<div
-				class="pointer-events-auto absolute bottom-full right-0 z-50 mb-2 flex items-center gap-1.5 whitespace-nowrap rounded-full border border-red-500/40 bg-card/95 px-2.5 py-1 text-[10px] text-foreground shadow-lg backdrop-blur-md"
-			>
-				<span class="size-1.5 rounded-full bg-red-500 animate-pulse"></span>
-				<span class="text-muted-foreground">
-					<strong class="text-foreground">"{settings.sendPhrase}"</strong> ·
-					<strong class="text-foreground">"{settings.clearPhrase}"</strong> ·
-					<strong class="text-foreground">"{settings.clearPhrase} N"</strong>
-				</span>
 			</div>
 		{/if}
 

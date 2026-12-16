@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { dev } from '$app/env';
 	import { page } from '$app/state';
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Badge } from '#lib/components/ui/badge';
@@ -13,6 +13,8 @@
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import X from '@lucide/svelte/icons/x';
 	import Send from '@lucide/svelte/icons/send';
+	import Maximize2 from '@lucide/svelte/icons/maximize-2';
+	import Minimize2 from '@lucide/svelte/icons/minimize-2';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
@@ -43,7 +45,13 @@
 		updatedAt: string;
 	}
 
-	let { businessId }: { businessId: string } = $props();
+	let {
+		businessId,
+		sidebarCollapsed = false
+	}: {
+		businessId: string;
+		sidebarCollapsed?: boolean;
+	} = $props();
 
 	let isOpen = $state(false);
 	let isHoveringTrigger = $state(false);
@@ -59,6 +67,68 @@
 
 	let sessions = $state<SessionSummary[]>([]);
 	let activeSessionId = $state<string | null>(null);
+
+	type AssistantDockPosition = 'bottom-center' | 'top-center' | 'bottom-left';
+	const LAYOUT_STORAGE_KEY = 'giveos_assistant_layout_v1';
+	let dockPosition = $state<AssistantDockPosition>('bottom-center');
+	let isWide = $state(false);
+
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		try {
+			const raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
+			if (!raw) return;
+			const parsed = JSON.parse(raw);
+			if (
+				parsed.dockPosition === 'bottom-center' ||
+				parsed.dockPosition === 'top-center' ||
+				parsed.dockPosition === 'bottom-left'
+			) {
+				dockPosition = parsed.dockPosition;
+			}
+			if (typeof parsed.isWide === 'boolean') {
+				isWide = parsed.isWide;
+			}
+		} catch {
+			// Ignorar
+		}
+	});
+
+	function saveLayoutPrefs() {
+		if (typeof window === 'undefined') return;
+		try {
+			localStorage.setItem(
+				LAYOUT_STORAGE_KEY,
+				JSON.stringify({ dockPosition, isWide })
+			);
+		} catch {
+			// Ignorar
+		}
+	}
+
+	function cycleDockPosition() {
+		const order: AssistantDockPosition[] = ['bottom-center', 'top-center', 'bottom-left'];
+		const next = order[(order.indexOf(dockPosition) + 1) % order.length];
+		dockPosition = next;
+		saveLayoutPrefs();
+	}
+
+	function toggleWide() {
+		isWide = !isWide;
+		saveLayoutPrefs();
+	}
+
+	const dockPositionClass = $derived(
+		dockPosition === 'top-center'
+			? 'top-4 left-1/2 -translate-x-1/2'
+			: dockPosition === 'bottom-left'
+				? sidebarCollapsed
+					? 'bottom-4 left-4 lg:left-[6rem]'
+					: 'bottom-4 left-4 lg:left-[17rem] xl:left-[19rem]'
+				: 'bottom-4 left-1/2 -translate-x-1/2'
+	);
+
+	const dockWidthClass = $derived(isWide ? 'w-[500px]' : 'w-[340px]');
 	let loadingSessions = $state(false);
 
 	let draftSummary = $state<DraftSummaryStatus | null>(null);
@@ -121,19 +191,24 @@
 	});
 
 	$effect(() => {
-		if (!businessId) return;
-		messages = [];
-		activeSessionId = null;
-		sessions = [];
-		refreshDraft();
+		const _biz = businessId;
+		if (!_biz) return;
+		untrack(() => {
+			messages = [];
+			activeSessionId = null;
+			sessions = [];
+			draftSummary = null;
+		});
 	});
 
 	$effect(() => {
 		if (isOpen) {
-			refreshDraft();
-			loadSessions();
-			window.dispatchEvent(new CustomEvent('giveos:ai-credits-updated'));
-			scrollToBottom();
+			untrack(() => {
+				refreshDraft();
+				loadSessions();
+				window.dispatchEvent(new CustomEvent('giveos:ai-credits-updated'));
+				scrollToBottom();
+			});
 		}
 	});
 
@@ -144,11 +219,19 @@
 		}
 	}
 
+	const draftSessionId = $derived(activeSessionId ? `assistant:${activeSessionId}` : null);
+
 	async function refreshDraft() {
 		if (!businessId) return;
+		if (!draftSessionId) {
+			draftSummary = null;
+			return;
+		}
 		loadingDraft = true;
 		try {
-			const res = await fetch(`/api/assistant/draft?businessId=${encodeURIComponent(businessId)}`);
+			const res = await fetch(
+				`/api/assistant/draft?businessId=${encodeURIComponent(businessId)}&sessionId=${encodeURIComponent(draftSessionId)}`
+			);
 			if (res.ok) {
 				const data = await res.json();
 				draftSummary = data.summary ?? null;
@@ -186,6 +269,7 @@
 			activeSessionId = data.session.id;
 			messages = Array.isArray(data.session.messages) ? data.session.messages : [];
 			showHistory = false;
+			await refreshDraft();
 			await scrollToBottom();
 		} catch {
 			toast.error('No se pudo cargar la conversación');
@@ -204,6 +288,7 @@
 				if (activeSessionId === id) {
 					activeSessionId = null;
 					messages = [];
+					draftSummary = null;
 				}
 			}
 		} catch {
@@ -214,6 +299,7 @@
 	function startNewChat() {
 		activeSessionId = null;
 		messages = [];
+		draftSummary = null;
 		showHistory = false;
 	}
 
@@ -283,7 +369,12 @@
 			const res = await fetch('/api/assistant/draft', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ businessId, action, ...(entryId ? { entryId } : {}) })
+				body: JSON.stringify({
+					businessId,
+					sessionId: draftSessionId,
+					action,
+					...(entryId ? { entryId } : {})
+				})
 			});
 			const data = await res.json();
 			if (!res.ok) throw new Error(data.error || 'Error en el borrador');
@@ -314,9 +405,9 @@
 <svelte:window onkeydown={handleWindowKeydown} />
 
 {#if !isOpen}
-	<!-- Acceso discreto abajo al centro: botón compacto en reposo, barra de input al hacer hover -->
+	<!-- Acceso discreto según posición guardada -->
 	<div
-		class="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 flex items-end justify-center"
+		class="fixed z-40 flex items-end justify-center {dockPositionClass}"
 		role="region"
 		aria-label="Acceso rápido al asistente"
 		onmouseenter={handleTriggerEnter}
@@ -369,6 +460,7 @@
 					bind:value={inputText}
 					enableShortcuts={true}
 					showSettingsButton={true}
+					popoverPlacement={dockPosition === 'top-center' ? 'bottom' : 'top'}
 					onSubmit={() => {
 						openDrawer(false);
 						handleSend();
@@ -621,6 +713,69 @@
 											</div>
 										{/each}
 									</div>
+								{:else if entry.data && typeof entry.data === 'object'}
+									{@const labels: Record<string, string> = {
+										code: 'Código',
+										description: 'Descripción',
+										price: 'Precio',
+										salePrice: 'Precio',
+										unitPrice: 'Precio unit.',
+										cost: 'Costo',
+										unitCost: 'Costo unit.',
+										unit: 'Unidad',
+										baseUnit: 'Unidad',
+										stock: 'Stock',
+										currentStock: 'Stock',
+										minStock: 'Stock mín.',
+										category: 'Categoría',
+										yieldQuantity: 'Rendimiento',
+										yieldUnit: 'Unidad rend.',
+										isActive: 'Activo',
+										trackStock: 'Controla stock',
+										recipeId: 'Receta'
+									}}
+									{@const detailEntries = Object.entries(entry.data).filter(
+										([k, v]) =>
+											k !== 'name' &&
+											k !== 'title' &&
+											k !== 'ingredients' &&
+											v !== null &&
+											v !== undefined &&
+											v !== '' &&
+											typeof v !== 'object'
+									)}
+									{@const ingredientsList = Array.isArray(entry.data.ingredients)
+										? entry.data.ingredients
+										: []}
+									{#if detailEntries.length > 0 || ingredientsList.length > 0}
+										<div class="mt-1.5 space-y-1 border-t border-border/60 pt-1.5 text-[11px]">
+											{#each detailEntries as [key, val] (`${entry.entryId}-${key}`)}
+												<div class="flex items-start justify-between gap-2 text-muted-foreground">
+													<span class="shrink-0">{labels[key] ?? key}:</span>
+													<span class="text-right font-medium text-foreground break-words">
+														{#if typeof val === 'boolean'}
+															{val ? 'Sí' : 'No'}
+														{:else if typeof val === 'number' && /price|cost|amount/i.test(key)}
+															${val.toLocaleString('es-AR')}
+														{:else}
+															{String(val)}
+														{/if}
+													</span>
+												</div>
+											{/each}
+											{#if ingredientsList.length > 0}
+												<div class="mt-1 space-y-0.5 rounded-md bg-muted/40 p-1.5">
+													<p class="text-[10px] font-semibold text-foreground">Ingredientes ({ingredientsList.length})</p>
+													{#each ingredientsList as ing, idx (`${entry.entryId}-ing-${idx}`)}
+														<div class="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+															<span class="truncate text-foreground">{ing.itemName || ing.name || ing.itemId || 'Insumo'}</span>
+															<span class="shrink-0 font-mono">{ing.quantity ?? ''} {ing.unit ?? ''}</span>
+														</div>
+													{/each}
+												</div>
+											{/if}
+										</div>
+									{/if}
 								{/if}
 
 								{#if issue}
@@ -659,9 +814,11 @@
 		</section>
 	{/if}
 
-	<!-- Asistente minimalista flotante abajo al centro -->
+	<!-- Asistente minimalista flotante -->
 	<aside
-		class="pointer-events-none fixed bottom-4 left-1/2 z-40 -translate-x-1/2 flex w-[340px] max-w-[calc(100vw-2rem)] flex-col items-center gap-2"
+		class="pointer-events-none fixed z-40 flex max-w-[calc(100vw-2rem)] items-center gap-2 {dockPositionClass} {dockWidthClass} {dockPosition === 'top-center'
+			? 'flex-col-reverse'
+			: 'flex-col'}"
 		role="region"
 		aria-label="Asistente global"
 	>
@@ -671,7 +828,55 @@
 		>
 			<!-- Header mínimo en una línea -->
 			<div class="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5 text-[11px]">
-				<Sparkles class="size-3.5 text-primary shrink-0" />
+				<div class="flex items-center gap-1">
+					<Sparkles class="size-3.5 text-primary shrink-0 mr-1" />
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon"
+						class="size-6 cursor-pointer {isWide ? 'bg-primary/15 text-primary' : ''}"
+						onclick={toggleWide}
+						title={isWide ? 'Hacer más compacto' : 'Hacer más ancho'}
+						aria-label={isWide ? 'Hacer más compacto' : 'Hacer más ancho'}
+					>
+						{#if isWide}
+							<Minimize2 class="size-3" />
+						{:else}
+							<Maximize2 class="size-3" />
+						{/if}
+					</Button>
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon"
+						class="size-6 cursor-pointer"
+						onclick={cycleDockPosition}
+						title={dockPosition === 'bottom-center'
+							? 'Posición: abajo centro (clic para mover arriba)'
+							: dockPosition === 'top-center'
+								? 'Posición: arriba centro (clic para mover abajo izquierda)'
+								: 'Posición: abajo izquierda (clic para mover abajo centro)'}
+						aria-label="Cambiar posición del asistente"
+					>
+						{#if dockPosition === 'top-center'}
+							<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+								<rect width="18" height="18" x="3" y="3" rx="2" />
+								<path d="M8 8h8" />
+							</svg>
+						{:else if dockPosition === 'bottom-left'}
+							<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+								<rect width="18" height="18" x="3" y="3" rx="2" />
+								<path d="M7 14h6" />
+								<path d="M7 17h4" />
+							</svg>
+						{:else}
+							<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+								<rect width="18" height="18" x="3" y="3" rx="2" />
+								<path d="M8 16h8" />
+							</svg>
+						{/if}
+					</Button>
+				</div>
 
 				<div class="flex items-center gap-0.5">
 					{#if dev}
@@ -848,6 +1053,7 @@
 				bind:value={inputText}
 				enableShortcuts={true}
 				showSettingsButton={true}
+				popoverPlacement={dockPosition === 'top-center' ? 'bottom' : 'top'}
 				onSubmit={handleSend}
 			/>
 		</div>
