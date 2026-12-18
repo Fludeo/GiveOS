@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { replaceState } from '$app/navigation';
 	import type { PageProps } from './$types';
 	import {
 		AGENT_FLOW_TOOLS,
@@ -40,6 +41,7 @@
 	import X from '@lucide/svelte/icons/x';
 	import Rocket from '@lucide/svelte/icons/rocket';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+	import Loader2 from '@lucide/svelte/icons/loader-2';
 	import { page } from '$app/state';
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 
@@ -165,7 +167,41 @@
 		}
 	}
 
-	let selectedFlowId = $state<string | null>(null);
+	const FLOW_STORAGE_KEY = 'giveos-agent-selected-flow-id';
+
+	function getInitialSelectedFlowId(): string | null {
+		const urlFlow = page.url.searchParams.get('flow');
+		if (urlFlow && data.flows.some((f) => f.id === urlFlow)) {
+			return urlFlow;
+		}
+		if (typeof window !== 'undefined') {
+			try {
+				const saved = localStorage.getItem(FLOW_STORAGE_KEY);
+				if (saved && data.flows.some((f) => f.id === saved)) {
+					return saved;
+				}
+			} catch {}
+		}
+		return null;
+	}
+
+	// svelte-ignore state_referenced_locally
+	let selectedFlowId = $state<string | null>(getInitialSelectedFlowId());
+
+	function selectFlow(flowId: string) {
+		selectedFlowId = flowId;
+		showFlowSettings = false;
+		if (typeof window !== 'undefined') {
+			try {
+				localStorage.setItem(FLOW_STORAGE_KEY, flowId);
+			} catch {}
+			const url = new URL(window.location.href);
+			if (url.searchParams.get('flow') !== flowId) {
+				url.searchParams.set('flow', flowId);
+				replaceState(url, {});
+			}
+		}
+	}
 	let draftName = $state('');
 	let draftDescription = $state('');
 	let draftIsDefault = $state(false);
@@ -173,6 +209,24 @@
 	let draftInitialStateId = $state('');
 	let draftStates = $state<AgentFlowState[]>([]);
 	let isSaving = $state(false);
+	let autoSaveStatus = $state<'idle' | 'saving' | 'saved' | 'error'>('idle');
+	let lastSavedSnapshot = $state('');
+	let lastLoadedFlowId = $state<string | null>(null);
+	let lastLoadedUpdatedAt = $state<string | null>(null);
+	let showRevertModal = $state(false);
+	let isReverting = $state(false);
+	let autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function buildDraftSnapshot(
+		name: string,
+		description: string,
+		isDefault: boolean,
+		isActive: boolean,
+		initialStateId: string,
+		states: AgentFlowState[]
+	): string {
+		return JSON.stringify({ name, description, isDefault, isActive, initialStateId, states });
+	}
 
 	let lastFormRef: unknown = null;
 	$effect(() => {
@@ -180,7 +234,7 @@
 			lastFormRef = form;
 			const f = form as Record<string, any>;
 			if (f.createdId) {
-				selectedFlowId = f.createdId;
+				selectFlow(f.createdId);
 			}
 			if (typeof f.error === 'string' && f.error) {
 				toast.error('No se pudo completar', f.error);
@@ -196,19 +250,43 @@
 			null
 	);
 
-	const hasUnsavedFlowChanges = $derived.by(() => {
-		if (!selectedFlow) return false;
-		if (draftName !== selectedFlow.name) return true;
-		if (draftDescription !== (selectedFlow.description ?? '')) return true;
-		if (draftIsDefault !== selectedFlow.isDefault) return true;
-		if (draftInitialStateId !== selectedFlow.initialStateId) return true;
-		return JSON.stringify(draftStates) !== JSON.stringify(selectedFlow.states);
+	const currentDraftSnapshot = $derived(
+		selectedFlow
+			? buildDraftSnapshot(
+					draftName,
+					draftDescription,
+					draftIsDefault,
+					draftIsActive,
+					draftInitialStateId,
+					draftStates
+				)
+			: ''
+	);
+
+	const hasUnsavedFlowChanges = $derived(
+		Boolean(selectedFlow && lastSavedSnapshot && currentDraftSnapshot !== lastSavedSnapshot)
+	);
+
+	const hasPublishedVersion = $derived(
+		Boolean(selectedFlow?.publishedStates && selectedFlow.publishedStates.length > 0)
+	);
+
+	const hasDraftDiffFromPublished = $derived.by(() => {
+		if (!selectedFlow || !selectedFlow.publishedStates || selectedFlow.publishedStates.length === 0) {
+			return false;
+		}
+		if ((selectedFlow.publishedInitialStateId || selectedFlow.initialStateId) !== draftInitialStateId) {
+			return true;
+		}
+		return JSON.stringify(draftStates) !== JSON.stringify(selectedFlow.publishedStates);
 	});
 
 	const hasSavedDraftPendingPublish = $derived(
 		selectedFlow ? hasUnpublishedFlowChanges(selectedFlow) : false
 	);
-	const hasAnyUnpublishedChanges = $derived(hasUnsavedFlowChanges || hasSavedDraftPendingPublish);
+	const hasAnyUnpublishedChanges = $derived(
+		hasUnsavedFlowChanges || hasDraftDiffFromPublished || hasSavedDraftPendingPublish
+	);
 
 	const draftGraphValidation = $derived.by(() => {
 		if (!selectedFlow) return null;
@@ -238,14 +316,94 @@
 
 	$effect.pre(() => {
 		if (selectedFlow) {
-			selectedFlowId = selectedFlow.id;
-			draftName = selectedFlow.name;
-			draftDescription = selectedFlow.description ?? '';
-			draftIsDefault = selectedFlow.isDefault;
-			draftIsActive = selectedFlow.isActive;
-			draftInitialStateId = selectedFlow.initialStateId;
-			draftStates = structuredClone($state.snapshot(selectedFlow.states));
+			const updatedKey = String(selectedFlow.updatedAt ?? '');
+			if (selectedFlow.id !== lastLoadedFlowId || updatedKey !== lastLoadedUpdatedAt) {
+				if (autoSaveTimer) {
+					clearTimeout(autoSaveTimer);
+					autoSaveTimer = null;
+				}
+				lastLoadedFlowId = selectedFlow.id;
+				lastLoadedUpdatedAt = updatedKey;
+				selectedFlowId = selectedFlow.id;
+				draftName = selectedFlow.name;
+				draftDescription = selectedFlow.description ?? '';
+				draftIsDefault = selectedFlow.isDefault;
+				draftIsActive = selectedFlow.isActive;
+				draftInitialStateId = selectedFlow.initialStateId;
+				draftStates = structuredClone($state.snapshot(selectedFlow.states));
+				lastSavedSnapshot = buildDraftSnapshot(
+					selectedFlow.name,
+					selectedFlow.description ?? '',
+					selectedFlow.isDefault,
+					selectedFlow.isActive,
+					selectedFlow.initialStateId,
+					$state.snapshot(selectedFlow.states)
+				);
+				autoSaveStatus = 'idle';
+			}
 		}
+	});
+
+	async function performAutoSave(snapshotToSave: string) {
+		if (!selectedFlow) return;
+		const flowIdToSave = selectedFlow.id;
+		const trimmedName = draftName.trim();
+		if (!trimmedName || draftStates.length === 0) return;
+
+		autoSaveStatus = 'saving';
+		try {
+			const formData = new FormData();
+			formData.set('businessId', data.activeBusiness.id);
+			formData.set('flowId', flowIdToSave);
+			formData.set('name', trimmedName);
+			formData.set('description', draftDescription);
+			formData.set('isDefault', draftIsDefault ? 'true' : 'false');
+			formData.set('isActive', draftIsActive ? 'true' : 'false');
+			formData.set('initialStateId', draftInitialStateId);
+			formData.set('statesJson', JSON.stringify($state.snapshot(draftStates)));
+
+			const res = await fetch('?/saveFlow', {
+				method: 'POST',
+				headers: { accept: 'application/json' },
+				body: formData
+			});
+			if (!res.ok) {
+				autoSaveStatus = 'error';
+				return;
+			}
+			const payload = await res.json().catch(() => null);
+			if (payload?.type === 'failure' || payload?.type === 'error') {
+				autoSaveStatus = 'error';
+				return;
+			}
+			if (selectedFlow?.id === flowIdToSave) {
+				lastSavedSnapshot = snapshotToSave;
+				autoSaveStatus = 'saved';
+			}
+		} catch {
+			if (selectedFlow?.id === flowIdToSave) {
+				autoSaveStatus = 'error';
+			}
+		}
+	}
+
+	$effect(() => {
+		const snap = currentDraftSnapshot;
+		const saved = lastSavedSnapshot;
+		if (!selectedFlow || !saved || snap === saved || isSaving || isReverting) return;
+
+		if (autoSaveTimer) clearTimeout(autoSaveTimer);
+		autoSaveTimer = setTimeout(() => {
+			autoSaveTimer = null;
+			void performAutoSave(snap);
+		}, 800);
+
+		return () => {
+			if (autoSaveTimer) {
+				clearTimeout(autoSaveTimer);
+				autoSaveTimer = null;
+			}
+		};
 	});
 
 	function addState() {
@@ -388,21 +546,38 @@
 	<!-- Barra superior compacta de flujo -->
 	<div class="shrink-0 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-2.5 py-1.5 shadow-2xs">
 		<div class="flex flex-wrap items-center gap-1.5 min-w-0">
-				<select
-					aria-label="Seleccionar flujo"
-					value={selectedFlow.id}
-					onchange={(e) => {
-						selectedFlowId = e.currentTarget.value;
-						showFlowSettings = false;
-					}}
-					class="h-8 min-w-[170px] max-w-[240px] rounded-lg border border-input bg-background px-2.5 text-xs font-bold text-foreground shadow-2xs"
+				<div
+					role="tablist"
+					aria-label="Flujos del agente"
+					class="flex items-center gap-1 overflow-x-auto max-w-full rounded-lg border border-border bg-muted/30 p-0.5"
 				>
 					{#each data.flows as flow (flow.id)}
-						<option value={flow.id}>
-							{flow.name}{flow.isDefault ? ' (Inicial)' : ''}
-						</option>
+						{@const isSelected = flow.id === selectedFlow.id}
+						{@const hasDraft = isSelected
+							? hasAnyUnpublishedChanges
+							: hasUnpublishedFlowChanges(flow)}
+						<button
+							type="button"
+							role="tab"
+							aria-selected={isSelected}
+							onclick={() => selectFlow(flow.id)}
+							class="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors cursor-pointer {isSelected
+								? 'bg-background font-bold text-foreground shadow-2xs'
+								: 'font-medium text-muted-foreground hover:text-foreground hover:bg-background/50'}"
+						>
+							{#if flow.isDefault}
+								<Star class="size-3 shrink-0 fill-amber-500 text-amber-500" />
+							{/if}
+							<span class="max-w-[160px] truncate">{flow.name}</span>
+							{#if hasDraft}
+								<span
+									class="size-1.5 shrink-0 rounded-full bg-amber-500"
+									title="Cambios sin publicar"
+								></span>
+							{/if}
+						</button>
 					{/each}
-				</select>
+				</div>
 
 				<Button
 					type="button"
@@ -432,6 +607,28 @@
 		</div>
 
 			<div class="flex flex-wrap items-center gap-1.5">
+				{#if autoSaveStatus === 'saving'}
+					<span class="inline-flex items-center gap-1 px-2 text-[11px] font-medium text-muted-foreground">
+						<Loader2 class="size-3 animate-spin" />
+						<span>Guardando...</span>
+					</span>
+				{:else if autoSaveStatus === 'saved'}
+					<span class="inline-flex items-center gap-1 px-2 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+						<Check class="size-3" />
+						<span>Guardado</span>
+					</span>
+				{:else if autoSaveStatus === 'error'}
+					<button
+						type="button"
+						onclick={() => void performAutoSave(currentDraftSnapshot)}
+						class="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-destructive hover:bg-destructive/10 cursor-pointer"
+						title="Error al guardar borrador. Clic para reintentar."
+					>
+						<AlertTriangle class="size-3" />
+						<span>Error al guardar</span>
+					</button>
+				{/if}
+
 				{#if hasAnyUnpublishedChanges}
 					<Badge variant="outline" class="text-[10px] border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300">
 						Sin publicar
@@ -442,22 +639,25 @@
 					</Badge>
 				{/if}
 
-				<Button
-					type="button"
-					size="sm"
-					variant="outline"
-					disabled={isSaving}
-					class="h-8 gap-1.5 px-2.5 text-xs font-medium cursor-pointer"
-					onclick={() => submitFlowForm('save')}
-				>
-					<Check class="size-3.5" />
-					<span>{isSaving && submitMode === 'save' ? 'Guardando...' : 'Guardar'}</span>
-				</Button>
+				{#if hasPublishedVersion && hasAnyUnpublishedChanges}
+					<Button
+						type="button"
+						size="sm"
+						variant="outline"
+						disabled={isSaving || isReverting}
+						class="h-8 gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+						onclick={() => (showRevertModal = true)}
+						title="Descartar cambios del borrador y volver a la versión publicada"
+					>
+						<RotateCcw class="size-3.5" />
+						<span class="hidden sm:inline">Volver al publicado</span>
+					</Button>
+				{/if}
 
 				<Button
 					type="button"
 					size="sm"
-					disabled={isSaving}
+					disabled={isSaving || isReverting}
 					class="h-8 gap-1.5 px-3 text-xs font-semibold cursor-pointer"
 					onclick={() => submitFlowForm('publish')}
 				>
@@ -1039,6 +1239,85 @@
 									: 'Crear flujo'}
 						</Button>
 					</div>
+				</form>
+			</div>
+		</div>
+	{/if}
+
+	{#if showRevertModal && selectedFlow}
+		<div
+			class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+			role="dialog"
+			aria-modal="true"
+			aria-label="Confirmar volver a la versión publicada"
+		>
+			<div class="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-xl space-y-4">
+				<div class="flex items-start justify-between gap-2">
+					<div class="flex items-center gap-2">
+						<div class="flex size-8 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+							<RotateCcw class="size-4" />
+						</div>
+						<div>
+							<h3 class="text-sm font-bold text-foreground">¿Volver a la versión publicada?</h3>
+							<p class="text-[11px] text-muted-foreground">
+								Flujo "{selectedFlow.name}"
+							</p>
+						</div>
+					</div>
+					<Button
+						type="button"
+						size="icon"
+						variant="ghost"
+						class="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
+						onclick={() => (showRevertModal = false)}
+					>
+						<X class="size-4" />
+					</Button>
+				</div>
+
+				<p class="text-xs text-muted-foreground leading-relaxed">
+					Se descartarán todos los cambios del borrador actual y el editor volverá exactamente a la última versión publicada en producción. Esta acción no se puede deshacer.
+				</p>
+
+				<form
+					method="POST"
+					action="?/discardDraft"
+					use:enhance={() => {
+						if (autoSaveTimer) {
+							clearTimeout(autoSaveTimer);
+							autoSaveTimer = null;
+						}
+						isReverting = true;
+						return async ({ update }) => {
+							await update();
+							isReverting = false;
+							showRevertModal = false;
+						};
+					}}
+					class="flex items-center justify-end gap-2 pt-1"
+				>
+					<input type="hidden" name="businessId" value={data.activeBusiness.id} />
+					<input type="hidden" name="flowId" value={selectedFlow.id} />
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						class="h-8 text-xs cursor-pointer"
+						disabled={isReverting}
+						onclick={() => (showRevertModal = false)}
+					>
+						Cancelar
+					</Button>
+					<Button
+						type="submit"
+						size="sm"
+						variant="destructive"
+						disabled={isReverting}
+						class="h-8 gap-1.5 text-xs font-semibold cursor-pointer"
+					>
+						<RotateCcw class="size-3.5" />
+						<span>{isReverting ? 'Restaurando...' : 'Sí, volver al publicado'}</span>
+					</Button>
 				</form>
 			</div>
 		</div>
