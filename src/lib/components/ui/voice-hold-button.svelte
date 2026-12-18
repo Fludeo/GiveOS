@@ -14,6 +14,7 @@
 		onSubmit?: () => void;
 		enableShortcuts?: boolean;
 		showSettingsButton?: boolean;
+		showSettings?: boolean;
 		popoverPlacement?: 'top' | 'bottom';
 		autoStartMode?: 'ptt' | 'lock' | null;
 	}
@@ -25,6 +26,7 @@
 		onSubmit,
 		enableShortcuts = false,
 		showSettingsButton = false,
+		showSettings = $bindable(false),
 		popoverPlacement = 'top',
 		autoStartMode = $bindable(null)
 	}: Props = $props();
@@ -75,7 +77,6 @@
 	};
 
 	let settings = $state<VoiceSettings>({ ...DEFAULT_VOICE_SETTINGS });
-	let showSettings = $state(false);
 	let capturingShortcut = $state<'ptt' | 'lock' | null>(null);
 
 	let isSupported = $state(false);

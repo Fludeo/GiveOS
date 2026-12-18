@@ -20,6 +20,7 @@
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
 	import AlertCircle from '@lucide/svelte/icons/alert-circle';
 	import History from '@lucide/svelte/icons/history';
+	import Settings2 from '@lucide/svelte/icons/settings-2';
 	import Layers from '@lucide/svelte/icons/layers';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
@@ -59,6 +60,7 @@
 
 	let isHoveringTrigger = $state(false);
 	let showHistory = $state(false);
+	let showVoiceSettings = $state(false);
 	let draftMinimized = $state(false);
 
 	let messages = $state<ChatMsg[]>([]);
@@ -968,6 +970,21 @@
 						type="button"
 						variant="ghost"
 						size="icon"
+						class="size-6 cursor-pointer {showVoiceSettings
+							? 'bg-primary/15 text-primary hover:bg-primary/20 hover:text-primary'
+							: ''}"
+						onclick={() => (showVoiceSettings = !showVoiceSettings)}
+						title="Configurar comandos y atajos de voz"
+						aria-label="Configurar comandos y atajos de voz"
+						aria-pressed={showVoiceSettings}
+					>
+						<Settings2 class="size-3.5" />
+					</Button>
+
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon"
 						class="size-6 cursor-pointer {showHistory
 							? 'bg-primary/15 text-primary hover:bg-primary/20 hover:text-primary'
 							: ''}"
@@ -1115,8 +1132,9 @@
 			<VoiceHoldButton
 				bind:value={inputText}
 				bind:autoStartMode={pendingVoiceStart}
+				bind:showSettings={showVoiceSettings}
 				enableShortcuts={true}
-				showSettingsButton={true}
+				showSettingsButton={false}
 				popoverPlacement={dockPosition === 'top-center' ? 'bottom' : 'top'}
 				onSubmit={handleSend}
 			/>
