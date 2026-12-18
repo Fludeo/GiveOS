@@ -16,6 +16,7 @@ export interface BotProcessorMessageInput {
 	incomingMedia?: {
 		imageCount: number;
 		audioCount: number;
+		videoCount?: number;
 	};
 }
 

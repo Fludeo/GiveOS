@@ -275,5 +275,45 @@ describe('agent-flow.entity', () => {
 		);
 		expect(afterTimeout?.state.id).toBe('welcome');
 		expect(afterTimeout?.wasReset).toBe(true);
+
+		const nextDayFlow = buildFlow({
+			states: base.states.map((s) =>
+				s.id === 'payment_confirmation'
+					? { ...s, endResetMode: 'next_day' as const }
+					: s
+			)
+		});
+
+		// Mismo día en America/Argentina/Buenos_Aires (2026-12-08 23:55 vs 2026-12-08 22:00)
+		const sameDay = resolveActiveStateForTurn(
+			[nextDayFlow],
+			{
+				activeFlowId: 'flow-main',
+				currentStateId: 'payment_confirmation',
+				variables: { pedido: '123' },
+				updatedAt: '2026-12-09T01:00:00.000Z' // 22:00 ART del 08/12
+			},
+			new Date('2026-12-09T02:55:00.000Z').getTime(), // 23:55 ART del 08/12
+			undefined,
+			'America/Argentina/Buenos_Aires'
+		);
+		expect(sameDay?.state.id).toBe('payment_confirmation');
+		expect(sameDay?.wasReset).toBe(false);
+
+		// Día siguiente tras las 00:00 ART (2026-12-09 00:05 ART)
+		const afterMidnight = resolveActiveStateForTurn(
+			[nextDayFlow],
+			{
+				activeFlowId: 'flow-main',
+				currentStateId: 'payment_confirmation',
+				variables: { pedido: '123' },
+				updatedAt: '2026-12-09T02:55:00.000Z' // 23:55 ART del 08/12
+			},
+			new Date('2026-12-09T03:05:00.000Z').getTime(), // 00:05 ART del 09/12
+			undefined,
+			'America/Argentina/Buenos_Aires'
+		);
+		expect(afterMidnight?.state.id).toBe('welcome');
+		expect(afterMidnight?.wasReset).toBe(true);
 	});
 });

@@ -391,6 +391,7 @@ export class ChatService {
 
 			let imageCount = 0;
 			let audioCount = 0;
+			let videoCount = 0;
 			const textParts: string[] = [];
 
 			for (const m of unrepliedUserMsgs) {
@@ -398,8 +399,10 @@ export class ChatService {
 				const msgImages = atts.filter((a) => a.type === 'image').length;
 				const msgAudios =
 					atts.filter((a) => a.type === 'audio').length || (m.key?.isAudioTranscript ? 1 : 0);
+				const msgVideos = atts.filter((a) => a.type === 'video').length;
 				imageCount += msgImages;
 				audioCount += msgAudios;
+				videoCount += msgVideos;
 
 				const raw = m.text.trim();
 				// Si el mensaje era únicamente el fallback "[Imagen]", evitamos duplicarlo al agregar el metadato semántico
@@ -502,7 +505,7 @@ export class ChatService {
 				messageText: combinedText,
 				chatHistory,
 				customSystemPrompt: botConfig?.systemPrompt,
-				incomingMedia: { imageCount, audioCount }
+				incomingMedia: { imageCount, audioCount, videoCount }
 			});
 
 			// 7. Pausar presencia y enviar respuesta por el adaptador del canal

@@ -1,11 +1,12 @@
 import { AGENT_FLOW_TOOLS, AGENT_FLOW_TOOL_LABELS, type AgentFlowToolId } from './bot-tool-registry';
+import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/shared/kernel';
 
 // Fuente única: ver bot-tool-registry.ts. Se re-exporta para no romper los imports existentes.
 export { AGENT_FLOW_TOOLS, AGENT_FLOW_TOOL_LABELS, type AgentFlowToolId };
 
 export type AgentFlowTransitionMode = 'ai' | 'deterministic';
 export type AgentFlowTransitionMatchType = 'exact' | 'contains' | 'regex';
-export type AgentFlowEndResetMode = 'manual' | 'timeout';
+export type AgentFlowEndResetMode = 'manual' | 'timeout' | 'next_day';
 
 export interface AgentFlowTransition {
 	id: string;
@@ -41,6 +42,8 @@ export interface AgentFlowState {
 	allowImages?: boolean;
 	/** Permite recibir y transcribir audios en este estado. Default: true. */
 	allowAudio?: boolean;
+	/** Permite recibir videos en este estado. Default: true. */
+	allowVideo?: boolean;
 	transitions: AgentFlowTransition[];
 	position?: { x: number; y: number };
 }
@@ -212,11 +215,21 @@ export interface ResolvedFlowTurn {
 	wasReset: boolean;
 }
 
+function getCalendarDateKey(ms: number, timeZone: string): string {
+	return new Intl.DateTimeFormat('en-CA', {
+		timeZone,
+		year: 'numeric',
+		month: '2-digit',
+		day: '2-digit'
+	}).format(new Date(ms));
+}
+
 export function resolveActiveStateForTurn(
 	flows: AgentFlow[],
 	currentSessionState: ChatAgentFlowState | null | undefined,
 	nowMs: number = Date.now(),
-	ttlMs: number = DEFAULT_FLOW_STATE_TTL_MS
+	ttlMs: number = DEFAULT_FLOW_STATE_TTL_MS,
+	timeZone: string = DEFAULT_BUSINESS_TIMEZONE
 ): ResolvedFlowTurn | null {
 	const activeFlows = flows.filter((f) => f.isActive && f.states.some((s) => s.enabled));
 	if (activeFlows.length === 0) return null;
@@ -242,6 +255,10 @@ export function resolveActiveStateForTurn(
 				const resetMinutes = Math.max(1, Number(matchedState.endResetMinutes) || 60);
 				const resetMs = resetMinutes * 60_000;
 				isExpired = !Number.isFinite(updatedMs) || nowMs - updatedMs >= resetMs;
+			} else if (matchedState.endResetMode === 'next_day') {
+				isExpired =
+					!Number.isFinite(updatedMs) ||
+					getCalendarDateKey(updatedMs, timeZone) !== getCalendarDateKey(nowMs, timeZone);
 			} else if (matchedState.endResetMode === 'manual') {
 				// Reinicio manual: permanece en este estado hasta que se reinicie manualmente.
 				isExpired = false;

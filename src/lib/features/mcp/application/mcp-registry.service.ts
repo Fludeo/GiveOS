@@ -66,9 +66,9 @@ const flowStateInputSchema = z.object({
 		.optional()
 		.describe('Si es true, marca este estado como cierre (Fin) del flujo.'),
 	endResetMode: z
-		.enum(['manual', 'timeout'])
+		.enum(['manual', 'timeout', 'next_day'])
 		.optional()
-		.describe('Solo si isEnd es true: "manual" (se reinicia manualmente) o "timeout" (se reinicia tras endResetMinutes desde el último mensaje).'),
+		.describe('Modo de reinicio: "manual" (se reinicia manualmente), "timeout" (tras endResetMinutes de inactividad) o "next_day" (al cambiar de día, después de las 00:00).'),
 	endResetMinutes: z
 		.number()
 		.int()

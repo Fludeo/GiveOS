@@ -165,6 +165,12 @@
 		applyActivationResult(res.states, res.blocks);
 	}
 
+	function toggleStateMedia(stateId: string, field: 'allowImages' | 'allowAudio' | 'allowVideo') {
+		const target = states.find((s) => s.id === stateId);
+		if (!target) return;
+		target[field] = target[field] === false ? true : false;
+	}
+
 	function toggleBlockEnabled(blockId: string) {
 		const res = toggleBlockWithCascade(blockId, states, transitionBlocks, initialStateId);
 		if (!res.changed) return;
@@ -537,6 +543,14 @@
 				transitionBlocks,
 				initialStateId
 			);
+			const availableProductNames =
+				st.catalogMode === 'all'
+					? activeProducts.map((p) => p.name)
+					: st.catalogMode === 'selected'
+						? salesProducts
+								.filter((p) => st.allowedProductIds.includes(p.id))
+								.map((p) => p.name)
+						: [];
 			nextNodes.push({
 				id: st.id,
 				type: 'stateNode',
@@ -556,11 +570,16 @@
 					issueSeverity: st.enabled ? (stIssue?.severity ?? null) : null,
 					issueCount: st.enabled ? (stIssue?.count ?? 0) : 0,
 					onToggleEnabled: () => toggleStateEnabled(stateIdRef),
+					onToggleAllowImages: () => toggleStateMedia(stateIdRef, 'allowImages'),
+					onToggleAllowAudio: () => toggleStateMedia(stateIdRef, 'allowAudio'),
+					onToggleAllowVideo: () => toggleStateMedia(stateIdRef, 'allowVideo'),
 					catalogMode: st.catalogMode,
-					allowedProductCount: st.allowedProductIds.length,
+					allowedProductCount: availableProductNames.length,
+					availableProductNames,
 					allowedTools: st.allowedTools,
 					allowImages: st.allowImages,
 					allowAudio: st.allowAudio,
+					allowVideo: st.allowVideo,
 					outgoingHandleIds: outHandleIds,
 					direction: layoutDirection
 				}

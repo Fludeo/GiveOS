@@ -68,6 +68,7 @@ export interface BotProcessInput {
 	incomingMedia?: {
 		imageCount: number;
 		audioCount: number;
+		videoCount?: number;
 	};
 	sandbox?: {
 		flowState?: ChatAgentFlowState | null;
@@ -389,9 +390,10 @@ export class EcommerceBotService {
 		currentSandboxFlowState = flowSetup.sandboxFlowState;
 
 		if (resolvedFlow) {
-			// Guard de adjuntos permitidos por estado (0 tokens si el estado bloquea imágenes o audios)
+			// Guard de adjuntos permitidos por estado (0 tokens si el estado bloquea imágenes, audios o videos)
 			const imgCount = input.incomingMedia?.imageCount ?? 0;
 			const audCount = input.incomingMedia?.audioCount ?? 0;
+			const vidCount = input.incomingMedia?.videoCount ?? 0;
 			if (imgCount > 0 && resolvedFlow.state.allowImages === false) {
 				return {
 					replyText:
@@ -417,6 +419,27 @@ export class EcommerceBotService {
 				return {
 					replyText:
 						'En este paso no puedo recibir audios. Por favor escribinos tu consulta por texto.',
+					usage: {
+						inputTokens: 0,
+						uncachedInputTokens: 0,
+						cachedTokens: 0,
+						outputTokens: 0,
+						totalTokens: 0
+					},
+					flowTrace: {
+						flowId: resolvedFlow.flow.id,
+						flowName: resolvedFlow.flow.name,
+						stateId: resolvedFlow.state.id,
+						stateName: resolvedFlow.state.name,
+						variables: resolvedFlow.variables
+					},
+					...(isSandbox ? { sandboxFlowState: currentSandboxFlowState } : {})
+				};
+			}
+			if (vidCount > 0 && resolvedFlow.state.allowVideo === false) {
+				return {
+					replyText:
+						'En este paso no puedo recibir videos. Por favor escribinos tu consulta por texto.',
 					usage: {
 						inputTokens: 0,
 						uncachedInputTokens: 0,

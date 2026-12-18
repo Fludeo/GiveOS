@@ -2,6 +2,10 @@
 	import { Handle, Position, type NodeProps } from '@xyflow/svelte';
 	import Bot from '@lucide/svelte/icons/bot';
 	import ImageIcon from '@lucide/svelte/icons/image';
+	import Mic from '@lucide/svelte/icons/mic';
+	import Video from '@lucide/svelte/icons/video';
+	import Package from '@lucide/svelte/icons/package';
+	import Wrench from '@lucide/svelte/icons/wrench';
 	import MessageSquareText from '@lucide/svelte/icons/message-square-text';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import AlertCircle from '@lucide/svelte/icons/alert-circle';
@@ -28,11 +32,16 @@
 		issueSeverity?: 'error' | 'warning' | null;
 		issueCount?: number;
 		onToggleEnabled?: () => void;
+		onToggleAllowImages?: () => void;
+		onToggleAllowAudio?: () => void;
+		onToggleAllowVideo?: () => void;
 		catalogMode: AgentFlowCatalogMode;
 		allowedProductCount: number;
+		availableProductNames?: string[];
 		allowedTools: AgentFlowToolId[];
 		allowImages?: boolean;
 		allowAudio?: boolean;
+		allowVideo?: boolean;
 		outgoingHandleIds: string[];
 		direction?: 'TB' | 'LR' | 'BT' | 'RL';
 	}
@@ -59,21 +68,19 @@
 					: Position.Bottom
 	);
 
-	const SHORT_TOOL_LABELS: Record<AgentFlowToolId, string> = {
-		get_catalog: 'Catálogo',
-		get_business_info: 'Info Negocio',
-		get_customer_orders: 'Pedidos',
-		upsert_order_draft: 'Borrador',
-		finalize_order_draft: 'Confirmar pago',
-		request_human_attention: 'Atención humana'
-	};
-
 	const isStatic = $derived(data.mode === 'static');
 	const isDisabled = $derived(data.enabled === false);
 	const canToggle = $derived(data.canToggleEnabled !== false);
 
+	const productNames = $derived(data.availableProductNames ?? []);
+	const productCount = $derived(
+		data.catalogMode === 'none' ? 0 : (data.availableProductNames?.length ?? data.allowedProductCount)
+	);
+	const toolCount = $derived(data.allowedTools.length);
+
 	const resetDurationLabel = $derived.by(() => {
 		if (data.endResetMode === 'manual') return 'Manual';
+		if (data.endResetMode === 'next_day') return '00:00';
 		if (data.endResetMode === 'timeout') {
 			const mins = Math.max(1, Number(data.endResetMinutes) || 60);
 			if (mins >= 60 && mins % 60 === 0) {
@@ -84,17 +91,20 @@
 		return '24h';
 	});
 
-	const catalogLabel = $derived(
-		data.catalogMode === 'all'
-			? 'Catálogo: Todos'
-			: data.catalogMode === 'selected'
-				? `Catálogo: ${data.allowedProductCount} prod.`
-				: 'Sin catálogo'
-	);
+	const resetTitle = $derived.by(() => {
+		if (data.endResetMode === 'manual') return 'Se reinicia manualmente';
+		if (data.endResetMode === 'next_day')
+			return 'Se reinicia automáticamente al cambiar de día (después de las 00:00)';
+		return `Se reinicia al principio tras ${resetDurationLabel} de inactividad`;
+	});
+
+	const imagesAllowed = $derived(data.allowImages !== false);
+	const audioAllowed = $derived(data.allowAudio !== false);
+	const videoAllowed = $derived(data.allowVideo !== false);
 </script>
 
 <div
-	class="w-[265px] rounded-xl border bg-card text-card-foreground shadow-sm transition-all {isDisabled
+	class="w-[235px] rounded-xl border bg-card text-card-foreground shadow-sm transition-all {isDisabled
 		? selected
 			? 'border-dashed border-muted-foreground ring-2 ring-muted-foreground/25 opacity-75'
 			: 'border-dashed border-muted-foreground/50 bg-muted/40 opacity-55'
@@ -118,7 +128,7 @@
 		class="!size-3 !border-2 !border-background !bg-muted-foreground"
 	/>
 
-	<div class="space-y-2 p-3">
+	<div class="space-y-1.5 p-2.5">
 		<div class="flex items-start justify-between gap-1.5">
 			<div class="flex items-center gap-1.5 min-w-0">
 				{#if isStatic}
@@ -153,7 +163,7 @@
 					</span>
 				{/if}
 				{#if data.isInitial}
-					<span class="rounded-md border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+					<span class="rounded-md border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold text-primary">
 						Inicio
 					</span>
 				{/if}
@@ -161,52 +171,151 @@
 		</div>
 
 		{#if isStatic}
-			<p class="text-[11px] leading-relaxed text-muted-foreground italic line-clamp-2 min-h-[2rem]">
+			<p class="text-[11px] leading-snug text-muted-foreground italic line-clamp-2">
 				{data.staticMessage || 'Sin mensaje fijo definido.'}
 			</p>
-			<div class="flex flex-wrap gap-1 pt-0.5">
+			<div class="flex items-center gap-1">
 				<span class="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0 text-[9px] leading-4 font-medium text-emerald-700 dark:text-emerald-300">
 					Estático
 				</span>
 			</div>
 		{:else}
-			<p class="text-[11px] leading-relaxed text-muted-foreground line-clamp-2 min-h-[2rem]">
+			<p class="text-[11px] leading-snug text-muted-foreground line-clamp-2">
 				{data.objective || 'Sin objetivo definido.'}
 			</p>
 
-			<div class="flex flex-wrap gap-1 pt-0.5">
-				<span class="rounded border border-border/80 bg-muted/40 px-1 py-0 text-[9px] leading-4 font-medium text-muted-foreground">
-					{catalogLabel}
-				</span>
-				{#each data.allowedTools as toolId (toolId)}
+			<div class="flex items-center gap-1.5 pt-0.5">
+				<!-- Productos disponibles con listado al hacer hover -->
+				<div class="relative group/products">
 					<span
-						class="rounded border border-secondary/30 bg-secondary/10 px-1 py-0 text-[9px] leading-4 font-medium text-secondary"
-						title={AGENT_FLOW_TOOL_LABELS[toolId]}
+						class="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition-colors {productCount > 0
+							? 'border-border/80 bg-muted/50 text-foreground/85'
+							: 'border-border/50 bg-muted/20 text-muted-foreground/60'}"
 					>
-						{SHORT_TOOL_LABELS[toolId] ?? toolId}
+						<Package class="size-3 shrink-0" />
+						<span>{productCount}</span>
 					</span>
-				{/each}
+					<div
+						class="pointer-events-none invisible opacity-0 group-hover/products:visible group-hover/products:opacity-100 transition-opacity duration-150 absolute bottom-full left-0 z-50 mb-1.5 w-48 rounded-lg border border-border bg-popover p-2 text-[10px] text-popover-foreground shadow-lg"
+					>
+						<div class="font-semibold text-foreground mb-1 flex items-center justify-between gap-1">
+							<span>
+								{data.catalogMode === 'all'
+									? 'Todos los productos'
+									: data.catalogMode === 'selected'
+										? 'Productos seleccionados'
+										: 'Sin catálogo'}
+							</span>
+							<span class="text-muted-foreground font-mono">({productCount})</span>
+						</div>
+						{#if productNames.length === 0}
+							<p class="text-muted-foreground italic">Sin productos disponibles</p>
+						{:else}
+							<ul class="space-y-0.5 max-h-36 overflow-hidden">
+								{#each productNames.slice(0, 10) as name (name)}
+									<li class="truncate text-muted-foreground">• {name}</li>
+								{/each}
+								{#if productNames.length > 10}
+									<li class="text-muted-foreground/80 font-medium pt-0.5">
+										+{productNames.length - 10} más...
+									</li>
+								{/if}
+							</ul>
+						{/if}
+					</div>
+				</div>
+
+				<!-- Herramientas (Tools) con listado al hacer hover -->
+				<div class="relative group/tools">
+					<span
+						class="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition-colors {toolCount > 0
+							? 'border-secondary/35 bg-secondary/10 text-secondary'
+							: 'border-border/50 bg-muted/20 text-muted-foreground/60'}"
+					>
+						<Wrench class="size-3 shrink-0" />
+						<span>{toolCount}</span>
+					</span>
+					<div
+						class="pointer-events-none invisible opacity-0 group-hover/tools:visible group-hover/tools:opacity-100 transition-opacity duration-150 absolute bottom-full left-0 z-50 mb-1.5 w-48 rounded-lg border border-border bg-popover p-2 text-[10px] text-popover-foreground shadow-lg"
+					>
+						<div class="font-semibold text-foreground mb-1 flex items-center justify-between gap-1">
+							<span>Herramientas</span>
+							<span class="text-muted-foreground font-mono">({toolCount})</span>
+						</div>
+						{#if data.allowedTools.length === 0}
+							<p class="text-muted-foreground italic">Sin herramientas habilitadas</p>
+						{:else}
+							<ul class="space-y-0.5">
+								{#each data.allowedTools as toolId (toolId)}
+									<li class="truncate text-muted-foreground">
+										• {AGENT_FLOW_TOOL_LABELS[toolId] ?? toolId}
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</div>
+				</div>
 			</div>
 		{/if}
 	</div>
 
-	<div class="flex items-center justify-between border-t border-border/60 bg-muted/20 px-3 py-1.5 text-[10px] text-muted-foreground rounded-b-xl">
-		<div class="flex items-center gap-2">
+	<div class="flex items-center justify-between border-t border-border/60 bg-muted/20 px-2.5 py-1 text-[10px] text-muted-foreground rounded-b-xl">
+		<div class="flex items-center gap-1.5">
 			<span
-				class="inline-flex items-center gap-1 font-medium"
-				title={data.endResetMode === 'manual'
-					? 'Se reinicia manualmente'
-					: `Se reinicia al principio tras ${resetDurationLabel} de inactividad`}
+				class="inline-flex items-center gap-1 font-medium pr-1 border-r border-border/60"
+				title={resetTitle}
 			>
-				<RefreshCw class="size-3 shrink-0 opacity-80" />
+				<RefreshCw class="size-2.5 shrink-0 opacity-80" />
 				<span>{resetDurationLabel}</span>
 			</span>
-			<span
-				title={data.allowImages !== false ? 'Acepta imágenes (solo metadato)' : 'Imágenes bloqueadas'}
-				class={data.allowImages !== false ? 'text-foreground/75' : 'opacity-25'}
+
+			<button
+				type="button"
+				onclick={(e) => {
+					e.stopPropagation();
+					data.onToggleAllowImages?.();
+				}}
+				title={imagesAllowed ? 'Imágenes permitidas (clic para desactivar)' : 'Imágenes bloqueadas (clic para activar)'}
+				aria-label={imagesAllowed ? 'Desactivar imágenes' : 'Activar imágenes'}
+				aria-pressed={imagesAllowed}
+				class="nodrag nopan rounded p-0.5 transition-colors cursor-pointer {imagesAllowed
+					? 'text-foreground/85 hover:bg-muted hover:text-primary'
+					: 'text-muted-foreground/35 hover:text-muted-foreground/70 hover:bg-muted/60'}"
 			>
 				<ImageIcon class="size-3" />
-			</span>
+			</button>
+
+			<button
+				type="button"
+				onclick={(e) => {
+					e.stopPropagation();
+					data.onToggleAllowAudio?.();
+				}}
+				title={audioAllowed ? 'Audios permitidos (clic para desactivar)' : 'Audios bloqueados (clic para activar)'}
+				aria-label={audioAllowed ? 'Desactivar audios' : 'Activar audios'}
+				aria-pressed={audioAllowed}
+				class="nodrag nopan rounded p-0.5 transition-colors cursor-pointer {audioAllowed
+					? 'text-foreground/85 hover:bg-muted hover:text-primary'
+					: 'text-muted-foreground/35 hover:text-muted-foreground/70 hover:bg-muted/60'}"
+			>
+				<Mic class="size-3" />
+			</button>
+
+			<button
+				type="button"
+				onclick={(e) => {
+					e.stopPropagation();
+					data.onToggleAllowVideo?.();
+				}}
+				title={videoAllowed ? 'Videos permitidos (clic para desactivar)' : 'Videos bloqueados (clic para activar)'}
+				aria-label={videoAllowed ? 'Desactivar videos' : 'Activar videos'}
+				aria-pressed={videoAllowed}
+				class="nodrag nopan rounded p-0.5 transition-colors cursor-pointer {videoAllowed
+					? 'text-foreground/85 hover:bg-muted hover:text-primary'
+					: 'text-muted-foreground/35 hover:text-muted-foreground/70 hover:bg-muted/60'}"
+			>
+				<Video class="size-3" />
+			</button>
 		</div>
 
 		{#if data.onToggleEnabled && !data.isInitial}

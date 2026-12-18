@@ -10,14 +10,17 @@
 	import { Label } from '#lib/components/ui/label';
 	import { Badge } from '#lib/components/ui/badge';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 	import Clock from '@lucide/svelte/icons/clock';
 	import Hand from '@lucide/svelte/icons/hand';
 	import ImageIcon from '@lucide/svelte/icons/image';
+	import Mic from '@lucide/svelte/icons/mic';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Power from '@lucide/svelte/icons/power';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Star from '@lucide/svelte/icons/star';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import Video from '@lucide/svelte/icons/video';
 	import X from '@lucide/svelte/icons/x';
 	import type { TransitionBlock } from './flow-canvas.types';
 
@@ -189,12 +192,25 @@
 						flowState.endResetMinutes = 60;
 					}
 				}}
-				class="flex-1 inline-flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {flowState.endResetMode !== 'manual'
+				class="flex-1 inline-flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {flowState.endResetMode !== 'manual' && flowState.endResetMode !== 'next_day'
 					? 'bg-primary text-primary-foreground'
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
 				<Clock class="size-3" />
-				<span>Por inactividad</span>
+				<span>Inactividad</span>
+			</button>
+			<button
+				type="button"
+				onclick={() => {
+					flowState.endResetMode = 'next_day';
+					flowState.endResetMinutes = undefined;
+				}}
+				class="flex-1 inline-flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {flowState.endResetMode === 'next_day'
+					? 'bg-primary text-primary-foreground'
+					: 'text-muted-foreground hover:text-foreground'}"
+			>
+				<CalendarClock class="size-3" />
+				<span>Otro día</span>
 			</button>
 			<button
 				type="button"
@@ -211,7 +227,11 @@
 			</button>
 		</div>
 
-		{#if flowState.endResetMode !== 'manual'}
+		{#if flowState.endResetMode === 'next_day'}
+			<p class="text-[10px] text-muted-foreground leading-snug">
+				Se reinicia automáticamente al estado inicial cuando cambia el día (después de las 00:00).
+			</p>
+		{:else if flowState.endResetMode !== 'manual'}
 			<div class="space-y-1.5">
 				<Label for="inspector-end-reset-mins" class="text-[11px] text-muted-foreground">
 					Minutos de inactividad para reiniciar al inicio:
@@ -262,32 +282,47 @@
 		{/if}
 	</div>
 
-	<!-- Permitir imágenes en este estado -->
-	<div class="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/15 p-3">
-		<div class="flex items-center gap-2 min-w-0">
-			<ImageIcon class="size-3.5 shrink-0 {flowState.allowImages !== false ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'}" />
-			<div class="min-w-0">
-				<span class="block text-xs font-semibold text-foreground">Permitir imágenes</span>
-				<span class="block text-[10px] text-muted-foreground">
-					Detecta si llegan 1 o varias imágenes sin procesarlas con IA.
-				</span>
-			</div>
+	<!-- Adjuntos permitidos en este estado -->
+	<div class="space-y-2 rounded-xl border border-border bg-muted/15 p-3">
+		<span class="block text-xs font-semibold text-foreground">Adjuntos permitidos</span>
+		<div class="grid grid-cols-3 gap-1.5">
+			<button
+				type="button"
+				onclick={() => (flowState.allowImages = flowState.allowImages === false ? true : false)}
+				aria-label="Permitir imágenes en este estado"
+				aria-pressed={flowState.allowImages !== false}
+				class="flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer {flowState.allowImages !== false
+					? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+					: 'border-border bg-background text-muted-foreground opacity-60 hover:opacity-100'}"
+			>
+				<ImageIcon class="size-3.5 shrink-0" />
+				<span>Imágenes</span>
+			</button>
+			<button
+				type="button"
+				onclick={() => (flowState.allowAudio = flowState.allowAudio === false ? true : false)}
+				aria-label="Permitir audios en este estado"
+				aria-pressed={flowState.allowAudio !== false}
+				class="flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer {flowState.allowAudio !== false
+					? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+					: 'border-border bg-background text-muted-foreground opacity-60 hover:opacity-100'}"
+			>
+				<Mic class="size-3.5 shrink-0" />
+				<span>Audio</span>
+			</button>
+			<button
+				type="button"
+				onclick={() => (flowState.allowVideo = flowState.allowVideo === false ? true : false)}
+				aria-label="Permitir videos en este estado"
+				aria-pressed={flowState.allowVideo !== false}
+				class="flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer {flowState.allowVideo !== false
+					? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+					: 'border-border bg-background text-muted-foreground opacity-60 hover:opacity-100'}"
+			>
+				<Video class="size-3.5 shrink-0" />
+				<span>Video</span>
+			</button>
 		</div>
-		<button
-			type="button"
-			onclick={() => (flowState.allowImages = flowState.allowImages === false ? true : false)}
-			aria-label="Permitir imágenes en este estado"
-			aria-pressed={flowState.allowImages !== false}
-			class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer {flowState.allowImages !== false
-				? 'border-emerald-600/40 bg-emerald-500'
-				: 'border-muted-foreground/30 bg-muted-foreground/25'}"
-		>
-			<span
-				class="pointer-events-none inline-block size-3.5 rounded-full bg-white shadow-xs transition-transform {flowState.allowImages !== false
-					? 'translate-x-4.5'
-					: 'translate-x-0.5'}"
-			></span>
-		</button>
 	</div>
 
 	<div class="space-y-1.5">

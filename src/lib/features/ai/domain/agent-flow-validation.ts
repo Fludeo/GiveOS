@@ -32,9 +32,11 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 			const endResetMode: AgentFlowEndResetMode | undefined =
 				s.endResetMode === 'timeout'
 					? 'timeout'
-					: s.endResetMode === 'manual'
-						? 'manual'
-						: undefined;
+					: s.endResetMode === 'next_day'
+						? 'next_day'
+						: s.endResetMode === 'manual'
+							? 'manual'
+							: undefined;
 			const rawResetMinutes = Number(s.endResetMinutes);
 			const endResetMinutes =
 				endResetMode === 'timeout'
@@ -62,6 +64,7 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 						: [];
 			const allowImages = s.allowImages === false ? false : true;
 			const allowAudio = s.allowAudio === false ? false : true;
+			const allowVideo = s.allowVideo === false ? false : true;
 			const transitions = Array.isArray(s.transitions)
 				? s.transitions
 						.filter((t: any) => t && typeof t === 'object' && t.targetId)
@@ -126,6 +129,7 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 				allowedTools,
 				...(allowImages ? {} : { allowImages: false }),
 				...(allowAudio ? {} : { allowAudio: false }),
+				...(allowVideo ? {} : { allowVideo: false }),
 				transitions,
 				...(position ? { position } : {})
 			};
