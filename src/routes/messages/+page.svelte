@@ -539,6 +539,18 @@
 			: null
 	);
 
+	const displayedFlowState = $derived(
+		activeFlowState ??
+			(activeConversation && data.defaultFlowInitialState
+				? {
+						...data.defaultFlowInitialState,
+						phone: activeConversation.phone,
+						channel: 'whatsapp' as const,
+						updatedAt: ''
+					}
+				: null)
+	);
+
 	async function handleToggleBotControl() {
 		if (!activeConversation || isTogglingBotControl) return;
 		const nextPaused = !isActiveChatBotPaused;
@@ -1492,25 +1504,27 @@
 							</div>
 
 							<div class="flex items-center gap-1.5 shrink-0">
-								{#if activeFlowState}
+								{#if displayedFlowState}
 									<div
 										class="hidden sm:flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-md border border-border/70 bg-background/70 max-w-[210px]"
-										title={`Flujo: ${activeFlowState.flowName} · Estado: ${activeFlowState.stateName}`}
+										title={`Flujo: ${displayedFlowState.flowName} · Estado: ${displayedFlowState.stateName}${!activeFlowState ? ' (Inicio por defecto)' : ''}`}
 									>
 										<div class="flex flex-col items-end justify-center min-w-0">
 											<span class="text-[11px] font-semibold text-foreground leading-tight truncate max-w-full">
-												{activeFlowState.stateName}
+												{displayedFlowState.stateName}
 											</span>
 											<span class="text-[9px] text-muted-foreground/60 leading-none truncate max-w-full">
-												{activeFlowState.flowName}
+												{displayedFlowState.flowName}
 											</span>
 										</div>
 										<button
 											type="button"
-											disabled={isResettingFlowState}
+											disabled={isResettingFlowState || !activeFlowState}
 											onclick={handleResetFlowState}
-											class="p-1 rounded text-muted-foreground/70 hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-											title="Reiniciar estado del flujo al inicio"
+											class="p-1 rounded text-muted-foreground/70 hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-default"
+											title={activeFlowState
+												? 'Reiniciar estado del flujo al inicio'
+												: 'Ya está en el estado inicial del flujo principal'}
 											aria-label="Reiniciar estado del flujo al inicio"
 										>
 											<RefreshCw class="size-3 {isResettingFlowState ? 'animate-spin' : ''}" />

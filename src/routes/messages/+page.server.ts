@@ -2,6 +2,7 @@ import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import { getServices } from '#lib/server/container';
+import { getPublishedFlowView } from '#lib/features/ai/domain/agent-flow.entity';
 import { getDb } from '#lib/server/db/index';
 import { orders, orderItems } from '#lib/server/db/schema';
 import { eq, and, desc, isNotNull } from 'drizzle-orm';
@@ -86,13 +87,37 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 
 	// Cargar drafts de pedidos activos, sesiones con bot pausado y catálogo activo para edición de drafts
 	const botService = getEcommerceBotService();
-	const [activeOrderDrafts, pausedSessions, allCatalogProducts, sessionFlowStates] =
+	const [activeOrderDrafts, pausedSessions, allCatalogProducts, sessionFlowStates, allAgentFlows] =
 		await Promise.all([
 			botService.listActiveOrderDrafts(activeBusiness.id),
 			chatService.getPausedSessions(activeBusiness.id),
 			orderService.listSalesProducts(activeBusiness.id),
-			agentFlowService.listSessionFlowStates(activeBusiness.id)
+			agentFlowService.listSessionFlowStates(activeBusiness.id),
+			agentFlowService.listFlows(activeBusiness.id)
 		]);
+
+	const publishedActiveFlows = allAgentFlows
+		.map((f) => getPublishedFlowView(f))
+		.filter((f) => f.isActive && f.states.some((s) => s.enabled));
+	const defaultPublishedFlow =
+		publishedActiveFlows.find((f) => f.isDefault) ?? publishedActiveFlows[0] ?? null;
+	const defaultEnabledStates = defaultPublishedFlow
+		? defaultPublishedFlow.states.filter((s) => s.enabled)
+		: [];
+	const defaultInitialState = defaultPublishedFlow
+		? (defaultEnabledStates.find((s) => s.id === defaultPublishedFlow.initialStateId) ??
+			defaultEnabledStates[0] ??
+			null)
+		: null;
+	const defaultFlowInitialState =
+		defaultPublishedFlow && defaultInitialState
+			? {
+					flowId: defaultPublishedFlow.id,
+					flowName: defaultPublishedFlow.name,
+					stateId: defaultInitialState.id,
+					stateName: defaultInitialState.name
+				}
+			: null;
 
 	const catalogProducts = allCatalogProducts
 		.filter((p) => p.isActive)
@@ -114,6 +139,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		activeOrderDrafts,
 		pausedSessions,
 		sessionFlowStates,
+		defaultFlowInitialState,
 		catalogProducts,
 		initialChatParam: url.searchParams.get('chat') || '',
 		botSettings
