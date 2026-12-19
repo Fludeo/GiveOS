@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { replaceState } from '$app/navigation';
+	import { invalidateAll, replaceState } from '$app/navigation';
 	import type { PageProps } from './$types';
 	import {
 		AGENT_FLOW_TOOLS,
 		AGENT_FLOW_TOOL_LABELS,
 		hasUnpublishedFlowChanges,
+		resolveDefaultFlow,
 		type AgentFlow,
 		type AgentFlowState,
 		type AgentFlowToolId
@@ -267,6 +268,8 @@
 		Boolean(selectedFlow && lastSavedSnapshot && currentDraftSnapshot !== lastSavedSnapshot)
 	);
 
+	const resolvedMainFlowId = $derived(resolveDefaultFlow(data.flows)?.id ?? null);
+
 	const hasPublishedVersion = $derived(
 		Boolean(selectedFlow?.publishedStates && selectedFlow.publishedStates.length > 0)
 	);
@@ -377,8 +380,12 @@
 				return;
 			}
 			if (selectedFlow?.id === flowIdToSave) {
+				const defaultChanged = draftIsDefault !== selectedFlow.isDefault;
 				lastSavedSnapshot = snapshotToSave;
 				autoSaveStatus = 'saved';
+				if (defaultChanged) {
+					void invalidateAll();
+				}
 			}
 		} catch {
 			if (selectedFlow?.id === flowIdToSave) {
@@ -565,7 +572,7 @@
 								? 'bg-background font-bold text-foreground shadow-2xs'
 								: 'font-medium text-muted-foreground hover:text-foreground hover:bg-background/50'}"
 						>
-							{#if flow.isDefault}
+							{#if flow.id === resolvedMainFlowId}
 								<Star class="size-3 shrink-0 fill-amber-500 text-amber-500" />
 							{/if}
 							<span class="max-w-[160px] truncate">{flow.name}</span>
@@ -583,8 +590,12 @@
 					type="button"
 					size="sm"
 					variant="outline"
-					onclick={() => (draftIsDefault = !draftIsDefault)}
-					title={draftIsDefault ? 'Este flujo es el inicial (clic para quitar)' : 'Marcar este flujo como inicial'}
+					onclick={() => {
+						if (!draftIsDefault) draftIsDefault = true;
+					}}
+					title={draftIsDefault
+						? 'Este es el flujo principal (punto de entrada y reinicio). Para cambiarlo, marcá otro flujo como Inicial.'
+						: 'Marcar este flujo como principal (inicio de conversaciones y reinicios)'}
 					class="h-8 gap-1 px-2 text-xs cursor-pointer {draftIsDefault
 						? 'border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold'
 						: 'text-muted-foreground'}"

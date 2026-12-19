@@ -2,7 +2,7 @@ import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import { getServices } from '#lib/server/container';
-import { getPublishedFlowView } from '#lib/features/ai/domain/agent-flow.entity';
+import { getPublishedFlowView, resolveDefaultFlow } from '#lib/features/ai/domain/agent-flow.entity';
 import { getDb } from '#lib/server/db/index';
 import { orders, orderItems } from '#lib/server/db/schema';
 import { eq, and, desc, isNotNull } from 'drizzle-orm';
@@ -99,8 +99,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const publishedActiveFlows = allAgentFlows
 		.map((f) => getPublishedFlowView(f))
 		.filter((f) => f.isActive && f.states.some((s) => s.enabled));
-	const defaultPublishedFlow =
-		publishedActiveFlows.find((f) => f.isDefault) ?? publishedActiveFlows[0] ?? null;
+	const defaultPublishedFlow = resolveDefaultFlow(publishedActiveFlows);
 	const defaultEnabledStates = defaultPublishedFlow
 		? defaultPublishedFlow.states.filter((s) => s.enabled)
 		: [];

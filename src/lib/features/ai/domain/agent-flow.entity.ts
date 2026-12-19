@@ -224,6 +224,53 @@ function getCalendarDateKey(ms: number, timeZone: string): string {
 	}).format(new Date(ms));
 }
 
+/**
+ * Determina cuál es el flujo principal (punto de entrada y destino de reinicios)
+ * entre los flujos activos:
+ * 1. Si hay un flujo marcado explícitamente como `isDefault` y NO es usado como subflujo
+ *    por otro flujo activo, se usa ese.
+ * 2. Si el marcado como `isDefault` es en realidad un subflujo (otro flujo activo salta hacia él)
+ *    o no hay ninguno marcado como `isDefault`, prioriza un flujo raíz (que ningún otro flujo
+ *    activo apunta como subflujo).
+ * 3. Como último recurso (ej. ciclo mutuo entre todos los flujos), usa `isDefault` o el primero activo.
+ */
+export function resolveDefaultFlow(flows: AgentFlow[]): AgentFlow | null {
+	const activeFlows = flows.filter((f) => f.isActive && f.states.some((s) => s.enabled));
+	if (activeFlows.length === 0) return null;
+
+	const activeFlowIds = new Set(activeFlows.map((f) => f.id));
+	const subflowTargetIds = new Set<string>();
+
+	for (const flow of activeFlows) {
+		for (const state of flow.states) {
+			if (!state.enabled) continue;
+			for (const tr of state.transitions) {
+				if (
+					isTransitionEnabled(tr) &&
+					tr.targetType === 'flow' &&
+					tr.targetId &&
+					tr.targetId !== flow.id &&
+					activeFlowIds.has(tr.targetId)
+				) {
+					subflowTargetIds.add(tr.targetId);
+				}
+			}
+		}
+	}
+
+	const explicitDefault = activeFlows.find((f) => f.isDefault) ?? null;
+	if (explicitDefault && !subflowTargetIds.has(explicitDefault.id)) {
+		return explicitDefault;
+	}
+
+	const rootFlows = activeFlows.filter((f) => !subflowTargetIds.has(f.id));
+	if (rootFlows.length > 0) {
+		return rootFlows[0];
+	}
+
+	return explicitDefault ?? activeFlows[0];
+}
+
 export function resolveActiveStateForTurn(
 	flows: AgentFlow[],
 	currentSessionState: ChatAgentFlowState | null | undefined,
@@ -234,7 +281,7 @@ export function resolveActiveStateForTurn(
 	const activeFlows = flows.filter((f) => f.isActive && f.states.some((s) => s.enabled));
 	if (activeFlows.length === 0) return null;
 
-	const defaultFlow = activeFlows.find((f) => f.isDefault) ?? activeFlows[0];
+	const defaultFlow = resolveDefaultFlow(activeFlows) ?? activeFlows[0];
 
 	const pickInitialState = (flow: AgentFlow): AgentFlowState | null => {
 		const enabled = flow.states.filter((s) => s.enabled);

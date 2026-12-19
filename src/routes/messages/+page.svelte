@@ -902,7 +902,7 @@
 
 	async function handleResetFlowState() {
 		if (!activeConversation || isResettingFlowState) return;
-		const targetPhone = activeConversation.phone;
+		const targetPhone = activeFlowState?.phone || activeConversation.phone;
 		isResettingFlowState = true;
 		try {
 			const res = await fetch('/api/integrations/whatsapp/chat/flow-reset', {

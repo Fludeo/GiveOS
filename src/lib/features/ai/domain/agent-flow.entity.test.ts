@@ -5,6 +5,7 @@ import {
 	getPublishedFlowView,
 	hasUnpublishedFlowChanges,
 	resolveActiveStateForTurn,
+	resolveDefaultFlow,
 	validateFlowTransition,
 	type AgentFlow
 } from './agent-flow.entity';
@@ -315,5 +316,46 @@ describe('agent-flow.entity', () => {
 		);
 		expect(afterMidnight?.state.id).toBe('welcome');
 		expect(afterMidnight?.wasReset).toBe(true);
+	});
+
+	it('detecta automáticamente el flujo principal (raíz) si el marcado como default es usado como subflujo', () => {
+		const subFlow = buildFlow({
+			id: 'flow-sub',
+			name: 'Subflujo Ventas',
+			isDefault: true
+		});
+
+		const rootFlow = buildFlow({
+			id: 'flow-root',
+			name: 'Menú Principal',
+			isDefault: false,
+			initialStateId: 'menu',
+			states: [
+				{
+					id: 'menu',
+					name: 'Menú',
+					objective: 'Derivar',
+					enabled: true,
+					catalogMode: 'none',
+					allowedProductIds: [],
+					allowedTools: [],
+					transitions: [
+						{
+							id: 'tr_to_sub',
+							when: 'Quiere comprar',
+							targetType: 'flow',
+							targetId: 'flow-sub'
+						}
+					]
+				}
+			]
+		});
+
+		expect(resolveDefaultFlow([subFlow, rootFlow])?.id).toBe('flow-root');
+
+		const resetTurn = resolveActiveStateForTurn([subFlow, rootFlow], null);
+		expect(resetTurn?.flow.id).toBe('flow-root');
+		expect(resetTurn?.state.id).toBe('menu');
+		expect(resetTurn?.wasReset).toBe(true);
 	});
 });
