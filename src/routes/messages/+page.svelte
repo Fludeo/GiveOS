@@ -42,6 +42,7 @@
 	import ChatOrderSidePanel from './_components/chat-order-side-panel.svelte';
 	import ChatActionModals from './_components/chat-action-modals.svelte';
 	import type {
+		ChatFlowManualTransition,
 		ChatFlowStateSummary,
 		ChatMessageAttachment,
 		ChatOrderDraftSummary
@@ -98,6 +99,8 @@
 	let isTogglingBotControl = $state(false);
 	let isResettingFlowState = $state(false);
 	let isAdvancingFlow = $state<string | null>(null);
+	let pendingManualTransition = $state<ChatFlowManualTransition | null>(null);
+	let manualTransitionValues = $state<Record<string, string>>({});
 	let isAcknowledgingAlert = $state(false);
 	let failedMediaUrls = $state<Record<string, boolean>>({});
 	let mobileView = $state<'list' | 'chat'>('list');
@@ -1071,8 +1074,24 @@
 		}
 	}
 
-	async function handleAdvanceManualFlow(transitionId: string) {
-		if (!activeConversation || isAdvancingFlow) return;
+	function openOrAdvanceManualTransition(tr: ChatFlowManualTransition) {
+		if (!tr.inputFields || tr.inputFields.length === 0) {
+			void handleAdvanceManualFlow(tr.id);
+			return;
+		}
+		const initialValues: Record<string, string> = {};
+		for (const f of tr.inputFields) {
+			initialValues[f.key] = '';
+		}
+		manualTransitionValues = initialValues;
+		pendingManualTransition = tr;
+	}
+
+	async function handleAdvanceManualFlow(
+		transitionId: string,
+		variables?: Record<string, string>
+	): Promise<boolean> {
+		if (!activeConversation || isAdvancingFlow) return false;
 		const targetPhone = activeFlowState?.phone || activeConversation.phone;
 		isAdvancingFlow = transitionId;
 		try {
@@ -1083,7 +1102,8 @@
 					businessId: data.activeBusiness.id,
 					contactId: targetPhone,
 					transitionId,
-					channel: 'whatsapp'
+					channel: 'whatsapp',
+					...(variables ? { variables } : {})
 				})
 			});
 			const result = await res.json();
@@ -1110,11 +1130,14 @@
 						? `Se avanzó a "${result.flowState?.stateName ?? 'nuevo estado'}" y el bot respondió al cliente.`
 						: `Se avanzó a "${result.flowState?.stateName ?? 'nuevo estado'}".`
 				);
+				return true;
 			} else {
 				toast.error('No se pudo avanzar', result.error || 'Error al avanzar el estado del flujo.');
+				return false;
 			}
 		} catch (e: any) {
 			toast.error('Error de red', e.message || 'No se pudo avanzar el estado del flujo.');
+			return false;
 		} finally {
 			isAdvancingFlow = null;
 		}
@@ -2096,7 +2119,7 @@
 										<button
 											type="button"
 											disabled={isAdvancingFlow !== null}
-											onclick={() => handleAdvanceManualFlow(tr.id)}
+											onclick={() => openOrAdvanceManualTransition(tr)}
 											title={`Avanzar a "${tr.targetName}"`}
 											class="inline-flex items-center gap-1 rounded-full border border-violet-500/40 bg-violet-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-violet-700 transition-colors cursor-pointer disabled:opacity-50"
 										>
@@ -2246,3 +2269,101 @@
 	{isRejectingOrder}
 	onRejectOrder={handleRejectOrder}
 />
+
+{#if pendingManualTransition}
+	<div
+		class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
+		role="dialog"
+		aria-modal="true"
+	>
+		<form
+			onsubmit={async (e) => {
+				e.preventDefault();
+				if (!pendingManualTransition) return;
+				const ok = await handleAdvanceManualFlow(
+					pendingManualTransition.id,
+					manualTransitionValues
+				);
+				if (ok) {
+					pendingManualTransition = null;
+					manualTransitionValues = {};
+				}
+			}}
+			class="w-full max-w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl overflow-hidden"
+		>
+			<div class="flex items-center justify-between gap-2 border-b border-border px-5 py-4">
+				<div>
+					<h3 class="text-sm font-bold text-foreground">{pendingManualTransition.label}</h3>
+					<p class="text-[11px] text-muted-foreground">
+						Avanzar a: <strong>{pendingManualTransition.targetName}</strong>
+					</p>
+				</div>
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon"
+					class="size-8"
+					onclick={() => (pendingManualTransition = null)}
+				>
+					<X class="size-4" />
+				</Button>
+			</div>
+
+			<div class="p-5 space-y-3">
+				{#each pendingManualTransition.inputFields ?? [] as field (field.key)}
+					<div class="space-y-1">
+						<label
+							for={`manual-field-${field.key}`}
+							class="block text-xs font-semibold text-foreground"
+						>
+							{field.label}{field.required ? ' *' : ''}
+						</label>
+						<Input
+							id={`manual-field-${field.key}`}
+							type={field.applyToDraftUnitPrice ? 'number' : 'text'}
+							step={field.applyToDraftUnitPrice ? 'any' : undefined}
+							min={field.applyToDraftUnitPrice ? '0' : undefined}
+							required={field.required === true}
+							placeholder={field.placeholder ?? ''}
+							value={manualTransitionValues[field.key] ?? ''}
+							oninput={(e) => {
+								manualTransitionValues = {
+									...manualTransitionValues,
+									[field.key]: e.currentTarget.value
+								};
+							}}
+						/>
+						{#if field.applyToDraftUnitPrice}
+							<p class="text-[10px] text-muted-foreground">
+								Este valor actualizará y bloqueará el precio unitario en el borrador del pedido.
+							</p>
+						{/if}
+					</div>
+				{/each}
+			</div>
+
+			<div class="flex items-center justify-end gap-2 border-t border-border bg-muted/20 px-5 py-3.5">
+				<Button
+					type="button"
+					variant="outline"
+					size="sm"
+					disabled={isAdvancingFlow !== null}
+					onclick={() => (pendingManualTransition = null)}
+				>
+					Cancelar
+				</Button>
+				<Button
+					type="submit"
+					size="sm"
+					disabled={isAdvancingFlow !== null}
+					class="bg-violet-600 hover:bg-violet-700 text-white"
+				>
+					{#if isAdvancingFlow === pendingManualTransition.id}
+						<Loader2 class="size-3.5 mr-1.5 animate-spin" />
+					{/if}
+					Confirmar y avanzar
+				</Button>
+			</div>
+		</form>
+	</div>
+{/if}

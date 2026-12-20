@@ -139,6 +139,23 @@ describe('autoLayoutStates', () => {
 						mode: 'manual',
 						buttonLabel: 'Aprobar pedido',
 						autoRespond: false,
+						inputFields: [
+							{
+								key: ' precio_cotizado ',
+								label: 'Precio ($)',
+								required: true,
+								applyToDraftUnitPrice: true
+							},
+							{
+								key: 'precio_cotizado',
+								label: 'Duplicado',
+								required: false
+							},
+							{
+								key: '   ',
+								label: 'Vacio'
+							}
+						],
 						when: '',
 						targetType: 'state',
 						targetId: 'done'
@@ -157,7 +174,15 @@ describe('autoLayoutStates', () => {
 			id: 'tr_man',
 			mode: 'manual',
 			buttonLabel: 'Aprobar pedido',
-			autoRespond: false
+			autoRespond: false,
+			inputFields: [
+				{
+					key: 'precio_cotizado',
+					label: 'Precio ($)',
+					required: true,
+					applyToDraftUnitPrice: true
+				}
+			]
 		});
 
 		const validation = validateFlowGraph(normalized, 'review', ctx);

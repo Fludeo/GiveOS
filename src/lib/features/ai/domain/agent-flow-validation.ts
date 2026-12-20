@@ -1,6 +1,7 @@
 import {
 	isTransitionEnabled,
 	type AgentFlowEndResetMode,
+	type AgentFlowManualInputField,
 	type AgentFlowState,
 	type AgentFlowToolId,
 	type StateLifecycleAction
@@ -182,6 +183,32 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 									? t.buttonLabel.trim()
 									: undefined;
 							const autoRespond = t.autoRespond === false ? false : undefined;
+							let inputFields: AgentFlowManualInputField[] | undefined = undefined;
+							if (trMode === 'manual' && Array.isArray(t.inputFields)) {
+								const seenKeys = new Set<string>();
+								const cleaned: AgentFlowManualInputField[] = [];
+								for (const rawField of t.inputFields) {
+									if (!rawField || typeof rawField !== 'object') continue;
+									const key = String(rawField.key || '').trim();
+									if (!key || seenKeys.has(key)) continue;
+									seenKeys.add(key);
+									const fieldLabel = String(rawField.label || '').trim() || key;
+									const placeholder =
+										typeof rawField.placeholder === 'string' && rawField.placeholder.trim()
+											? rawField.placeholder.trim()
+											: undefined;
+									cleaned.push({
+										key,
+										label: fieldLabel,
+										...(placeholder ? { placeholder } : {}),
+										...(rawField.required === true ? { required: true } : {}),
+										...(rawField.applyToDraftUnitPrice === true
+											? { applyToDraftUnitPrice: true }
+											: {})
+									});
+								}
+								if (cleaned.length > 0) inputFields = cleaned;
+							}
 							return {
 								id: String(t.id || `tr_${idx}_${tIdx}`),
 								when: String(t.when || '').trim(),
@@ -194,7 +221,8 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 										? {
 												mode: trMode,
 												...(buttonLabel ? { buttonLabel } : {}),
-												...(autoRespond === false ? { autoRespond: false } : {})
+												...(autoRespond === false ? { autoRespond: false } : {}),
+												...(inputFields ? { inputFields } : {})
 											}
 										: {}),
 								...(groupId ? { groupId } : {}),

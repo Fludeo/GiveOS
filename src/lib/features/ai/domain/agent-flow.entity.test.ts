@@ -367,6 +367,14 @@ describe('agent-flow.entity', () => {
 			when: '',
 			buttonLabel: 'Aprobar manualmente',
 			autoRespond: false,
+			inputFields: [
+				{
+					key: 'precio_cotizado',
+					label: 'Precio cotizado ($)',
+					required: true,
+					applyToDraftUnitPrice: true
+				}
+			],
 			mode: 'manual',
 			targetType: 'state',
 			targetId: 'payment_confirmation'
@@ -399,7 +407,15 @@ describe('agent-flow.entity', () => {
 				targetType: 'state',
 				targetId: 'payment_confirmation',
 				targetName: '3. Seña y Confirmación',
-				autoRespond: false
+				autoRespond: false,
+				inputFields: [
+					{
+						key: 'precio_cotizado',
+						label: 'Precio cotizado ($)',
+						required: true,
+						applyToDraftUnitPrice: true
+					}
+				]
 			}
 		]);
 	});

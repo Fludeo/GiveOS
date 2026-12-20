@@ -4,6 +4,7 @@
 	import { Label } from '#lib/components/ui/label';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import GitBranch from '@lucide/svelte/icons/git-branch';
+	import Plus from '@lucide/svelte/icons/plus';
 	import Power from '@lucide/svelte/icons/power';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import X from '@lucide/svelte/icons/x';
@@ -288,6 +289,144 @@
 						Responder automáticamente al avanzar (si el bot no está pausado)
 					</span>
 				</label>
+
+				<div class="border-t border-violet-500/20 pt-2.5 space-y-2">
+					<div class="flex items-center justify-between gap-2">
+						<span class="text-[11px] font-semibold text-foreground">
+							Campos a completar al avanzar ({(block.inputFields ?? []).length})
+						</span>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							class="h-6 px-2 text-[10px] gap-1 cursor-pointer"
+							onclick={() => {
+								onUpdateBlock(block.id, (b) => ({
+									...b,
+									inputFields: [
+										...(b.inputFields ?? []),
+										{
+											key: `campo_${(b.inputFields ?? []).length + 1}`,
+											label: '',
+											placeholder: '',
+											required: true
+										}
+									]
+								}));
+							}}
+						>
+							<Plus class="size-3" />
+							<span>Agregar campo</span>
+						</Button>
+					</div>
+
+					{#if (block.inputFields ?? []).length > 0}
+						<div class="space-y-2">
+							{#each block.inputFields ?? [] as field, fi (fi)}
+								<div class="rounded-lg border border-border bg-background p-2 space-y-1.5">
+									<div class="flex items-center gap-1.5">
+										<input
+											type="text"
+											value={field.key}
+											oninput={(e) => {
+												const val = e.currentTarget.value;
+												onUpdateBlock(block.id, (b) => ({
+													...b,
+													inputFields: (b.inputFields ?? []).map((f, idx) =>
+														idx === fi ? { ...f, key: val } : f
+													)
+												}));
+											}}
+											placeholder="Variable (ej. precio_cotizado)"
+											class="h-7 flex-1 min-w-0 rounded border border-input bg-background px-2 font-mono text-[11px]"
+										/>
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon"
+											class="size-7 shrink-0 text-destructive hover:bg-destructive/10 cursor-pointer"
+											title="Eliminar campo"
+											onclick={() => {
+												onUpdateBlock(block.id, (b) => ({
+													...b,
+													inputFields: (b.inputFields ?? []).filter((_, idx) => idx !== fi)
+												}));
+											}}
+										>
+											<Trash2 class="size-3" />
+										</Button>
+									</div>
+									<input
+										type="text"
+										value={field.label}
+										oninput={(e) => {
+											const val = e.currentTarget.value;
+											onUpdateBlock(block.id, (b) => ({
+												...b,
+												inputFields: (b.inputFields ?? []).map((f, idx) =>
+													idx === fi ? { ...f, label: val } : f
+												)
+											}));
+										}}
+										placeholder="Etiqueta visible (ej. Precio cotizado $)"
+										class="h-7 w-full rounded border border-input bg-background px-2 text-[11px]"
+									/>
+									<input
+										type="text"
+										value={field.placeholder ?? ''}
+										oninput={(e) => {
+											const val = e.currentTarget.value;
+											onUpdateBlock(block.id, (b) => ({
+												...b,
+												inputFields: (b.inputFields ?? []).map((f, idx) =>
+													idx === fi ? { ...f, placeholder: val } : f
+												)
+											}));
+										}}
+										placeholder="Placeholder (opcional, ej. 25000)"
+										class="h-7 w-full rounded border border-input bg-background px-2 text-[11px]"
+									/>
+									<div class="flex flex-wrap items-center gap-3 pt-0.5 text-[10px]">
+										<label class="flex items-center gap-1 cursor-pointer">
+											<input
+												type="checkbox"
+												checked={field.required === true}
+												onchange={(e) => {
+													const checked = e.currentTarget.checked;
+													onUpdateBlock(block.id, (b) => ({
+														...b,
+														inputFields: (b.inputFields ?? []).map((f, idx) =>
+															idx === fi ? { ...f, required: checked } : f
+														)
+													}));
+												}}
+												class="size-3 rounded border-input accent-primary"
+											/>
+											<span>Obligatorio</span>
+										</label>
+										<label class="flex items-center gap-1 cursor-pointer">
+											<input
+												type="checkbox"
+												checked={field.applyToDraftUnitPrice === true}
+												onchange={(e) => {
+													const checked = e.currentTarget.checked;
+													onUpdateBlock(block.id, (b) => ({
+														...b,
+														inputFields: (b.inputFields ?? []).map((f, idx) =>
+															idx === fi ? { ...f, applyToDraftUnitPrice: checked } : f
+														)
+													}));
+												}}
+												class="size-3 rounded border-input accent-primary"
+											/>
+											<span>Aplicar como precio del borrador</span>
+										</label>
+									</div>
+								</div>
+							{/each}
+						</div>
+					{/if}
+				</div>
 			</div>
 		{:else if block.mode === 'deterministic'}
 			<div class="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">

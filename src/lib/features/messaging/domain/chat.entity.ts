@@ -61,6 +61,7 @@ export interface ChatOrderDraftItem {
 	notes?: string | null;
 	configuration?: OrderItemConfiguration | null;
 	missingOptions?: string[];
+	customPriceLocked?: boolean;
 }
 
 export interface ChatOrderDraftSummary {
@@ -78,6 +79,14 @@ export interface ChatOrderDraftSummary {
 	updatedAt: string;
 }
 
+export interface ChatFlowManualInputField {
+	key: string;
+	label: string;
+	placeholder?: string;
+	required?: boolean;
+	applyToDraftUnitPrice?: boolean;
+}
+
 export interface ChatFlowManualTransition {
 	id: string;
 	label: string;
@@ -85,6 +94,7 @@ export interface ChatFlowManualTransition {
 	targetId: string;
 	targetName: string;
 	autoRespond: boolean;
+	inputFields?: ChatFlowManualInputField[];
 }
 
 export interface ChatFlowStateSummary {

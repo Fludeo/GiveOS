@@ -6,6 +6,10 @@ import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import { getEcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
 import {
+	buildBotDraftSummaryFromRecord,
+	getBotDraftSessionId
+} from '#lib/features/ai/application/bot-order-drafts.helper';
+import {
 	interpolateLifecycleTemplate,
 	runStateTransitionHooks
 } from '#lib/features/ai/application/state-lifecycle-runner';
@@ -56,7 +60,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			: String(contactId).trim();
 
 	const db = getDb();
-	const { agentFlowService, chatService, eventBus } = getServices();
+	const { agentFlowService, chatService, draftService, eventBus } = getServices();
 	const now = new Date();
 
 	const [business, rawFlows, directSession] = await Promise.all([
@@ -128,15 +132,105 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: check.reason }, { status: 400 });
 	}
 
+	// Validar inputFields declarados en la transición manual antes de modificar el estado
+	const validatedInputVars: Record<string, string> = {};
+	let draftUnitPriceOverride: number | null = null;
+	const rawVarsObj =
+		extraVariables && typeof extraVariables === 'object' ? (extraVariables as Record<string, unknown>) : {};
+
+	for (const field of transition.inputFields ?? []) {
+		const rawVal = rawVarsObj[field.key];
+		const strVal = rawVal !== undefined && rawVal !== null ? String(rawVal).trim() : '';
+		if (field.required && !strVal) {
+			return json(
+				{ error: `El campo "${field.label || field.key}" es obligatorio.` },
+				{ status: 400 }
+			);
+		}
+		if (field.applyToDraftUnitPrice && strVal) {
+			const normalizedNum = Number(strVal.replace(/[$\s]/g, '').replace(',', '.'));
+			if (!Number.isFinite(normalizedNum) || normalizedNum < 0) {
+				return json(
+					{
+						error: `El campo "${field.label || field.key}" debe ser un número válido mayor o igual a 0.`
+					},
+					{ status: 400 }
+				);
+			}
+			draftUnitPriceOverride = Number(normalizedNum.toFixed(2));
+			validatedInputVars[field.key] = String(draftUnitPriceOverride);
+		} else if (strVal) {
+			validatedInputVars[field.key] = strVal;
+		}
+	}
+
 	// Marcar la alerta actual como atendida antes de ejecutar onEnter del nuevo estado
 	await chatService.acknowledgeSessionAlert(businessId, targetPhone, activeChannel).catch(() => {});
 
 	const mergedVars: Record<string, string> = { ...resolved.variables };
-	if (extraVariables && typeof extraVariables === 'object') {
-		for (const [k, v] of Object.entries(extraVariables)) {
-			const cleanKey = String(k).trim();
-			if (cleanKey && v !== undefined && v !== null) {
-				mergedVars[cleanKey] = String(v);
+	for (const [k, v] of Object.entries(rawVarsObj)) {
+		const cleanKey = String(k).trim();
+		if (cleanKey && v !== undefined && v !== null) {
+			mergedVars[cleanKey] = String(v).trim();
+		}
+	}
+	Object.assign(mergedVars, validatedInputVars);
+
+	// Si un campo aplica como precio unitario custom del borrador activo, actualizar y bloquear el unitPrice
+	if (draftUnitPriceOverride !== null) {
+		const draftSessionId = getBotDraftSessionId(activeChannel, targetPhone);
+		const summary = await draftService.getOrCreateActiveDraft(
+			businessId,
+			draftSessionId,
+			`Pedido ${activeChannel.toUpperCase()} ${targetPhone}`
+		);
+		const orderEntry = summary.draft.payload.entries.find((e) => e.entityType === 'order');
+		const existingLines = Array.isArray(orderEntry?.data?.lines) ? orderEntry!.data.lines : [];
+		if (orderEntry && existingLines.length > 0) {
+			let targetIdx = -1;
+			for (let i = existingLines.length - 1; i >= 0; i--) {
+				if ((Number(existingLines[i]?.unitPrice) || 0) === 0) {
+					targetIdx = i;
+					break;
+				}
+			}
+			if (targetIdx === -1) {
+				targetIdx = existingLines.length - 1;
+			}
+			const nextLines = existingLines.map((line: any, idx: number) =>
+				idx === targetIdx
+					? {
+							...line,
+							unitPrice: draftUnitPriceOverride,
+							customPriceLocked: true
+						}
+					: line
+			);
+			const upserted = await draftService.upsertEntry({
+				businessId,
+				sessionId: draftSessionId,
+				entryId: orderEntry.entryId || 'order-1',
+				entityType: 'order',
+				action: 'create',
+				data: {
+					...orderEntry.data,
+					lines: nextLines
+				},
+				merge: false
+			});
+			const liveDraft = buildBotDraftSummaryFromRecord(
+				upserted.summary.draft as any,
+				activeChannel,
+				targetPhone
+			);
+			if (liveDraft) {
+				chatService.broadcast(businessId, {
+					type: 'whatsapp:draft_updated',
+					businessId,
+					channel: activeChannel,
+					phone: targetPhone,
+					draft: liveDraft
+				});
 			}
 		}
 	}

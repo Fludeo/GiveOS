@@ -8,6 +8,14 @@ export type AgentFlowTransitionMode = 'ai' | 'deterministic' | 'manual';
 export type AgentFlowTransitionMatchType = 'exact' | 'contains' | 'regex';
 export type AgentFlowEndResetMode = 'manual' | 'timeout' | 'next_day';
 
+export interface AgentFlowManualInputField {
+	key: string;
+	label: string;
+	placeholder?: string;
+	required?: boolean;
+	applyToDraftUnitPrice?: boolean;
+}
+
 export interface AgentFlowTransition {
 	id: string;
 	when: string;
@@ -19,6 +27,7 @@ export interface AgentFlowTransition {
 	patterns?: string[];
 	buttonLabel?: string;
 	autoRespond?: boolean;
+	inputFields?: AgentFlowManualInputField[];
 	groupId?: string;
 	position?: { x: number; y: number };
 }
@@ -443,6 +452,7 @@ export interface ResolvedManualTransition {
 	targetId: string;
 	targetName: string;
 	autoRespond: boolean;
+	inputFields?: AgentFlowManualInputField[];
 }
 
 export function resolveManualTransitionsForState(
@@ -469,7 +479,8 @@ export function resolveManualTransitionsForState(
 			targetType: tr.targetType,
 			targetId: tr.targetId,
 			targetName,
-			autoRespond: tr.autoRespond !== false
+			autoRespond: tr.autoRespond !== false,
+			...(tr.inputFields && tr.inputFields.length > 0 ? { inputFields: tr.inputFields } : {})
 		});
 	}
 

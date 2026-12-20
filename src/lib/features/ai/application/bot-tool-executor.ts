@@ -517,6 +517,7 @@ export async function executeBotToolCall(
 				notes?: string | null;
 				configuration?: OrderItemConfiguration | null;
 				missingOptions?: string[];
+				customPriceLocked?: boolean;
 			}> = Array.isArray(prevData.lines) ? [...prevData.lines] : [];
 
 			const unmatchedItems: string[] = [];
@@ -617,16 +618,24 @@ export async function executeBotToolCall(
 					}
 
 					const configRes = resolveProductConfiguration(found, mergedRawSelections);
+					const hasLockedCustomPrice =
+						prevMatch?.customPriceLocked === true &&
+						typeof prevMatch.unitPrice === 'number' &&
+						Number.isFinite(prevMatch.unitPrice) &&
+						prevMatch.unitPrice >= 0;
 
 					const nextLine = {
 						salesProductId: found.id,
 						productName: found.name,
-						unitPrice: configRes.effectiveUnitPrice,
+						unitPrice: hasLockedCustomPrice
+							? prevMatch!.unitPrice
+							: configRes.effectiveUnitPrice,
 						quantity: qty,
 						fulfillmentType: (args.delivery_date || prevData.deliveryDate
 							? 'preorder'
 							: 'immediate') as 'preorder' | 'immediate',
 						notes: itemNotes,
+						...(hasLockedCustomPrice ? { customPriceLocked: true } : {}),
 						...(configRes.configuration.selections.length > 0 ||
 						configRes.configuration.resolvedComponents.length > 0
 							? { configuration: configRes.configuration }

@@ -1,3 +1,5 @@
+import type { AgentFlowManualInputField } from '#lib/features/ai/domain/agent-flow.entity';
+
 export interface TransitionBlock {
 	id: string;
 	when: string;
@@ -7,6 +9,7 @@ export interface TransitionBlock {
 	patterns?: string[];
 	buttonLabel?: string;
 	autoRespond?: boolean;
+	inputFields?: AgentFlowManualInputField[];
 	sourceStateIds: string[];
 	targetType: 'state' | 'flow' | null;
 	targetId: string;

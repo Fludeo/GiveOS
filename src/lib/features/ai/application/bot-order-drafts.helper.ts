@@ -67,7 +67,8 @@ export function buildBotDraftSummaryFromRecord(
 				configuration: l.configuration ?? null,
 				...(Array.isArray(l.missingOptions) && l.missingOptions.length > 0
 					? { missingOptions: l.missingOptions.map(String) }
-					: {})
+					: {}),
+				...(l.customPriceLocked === true ? { customPriceLocked: true } : {})
 			}))
 		: [];
 

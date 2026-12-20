@@ -418,7 +418,10 @@
 								? {
 										mode: tr.mode,
 										buttonLabel: tr.buttonLabel ?? '',
-										autoRespond: tr.autoRespond !== false
+										autoRespond: tr.autoRespond !== false,
+										...(tr.inputFields && tr.inputFields.length > 0
+											? { inputFields: structuredClone(tr.inputFields) }
+											: {})
 									}
 								: {}),
 						position: { x: pos.x, y: pos.y }
@@ -465,7 +468,10 @@
 							? {
 									mode: block.mode,
 									...(block.buttonLabel?.trim() ? { buttonLabel: block.buttonLabel.trim() } : {}),
-									...(block.autoRespond === false ? { autoRespond: false } : {})
+									...(block.autoRespond === false ? { autoRespond: false } : {}),
+									...(block.inputFields && block.inputFields.length > 0
+										? { inputFields: block.inputFields }
+										: {})
 								}
 							: {}),
 					groupId: block.id,
