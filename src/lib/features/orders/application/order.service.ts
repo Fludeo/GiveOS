@@ -197,7 +197,22 @@ export class OrderService {
 					? line.unitPrice
 					: salesProduct.salePrice;
 
-			const unitCost = Number((salesProduct.estimatedRecipeCost ?? 0).toFixed(2));
+			const baseUnitCost = Number(
+				(salesProduct.estimatedRecipeCost ?? salesProduct.directCost ?? 0).toFixed(2)
+			);
+			const lineConfig = line.configuration ?? null;
+			const unitCost =
+				lineConfig && (lineConfig.costOverride != null || (lineConfig.optionsCostDelta ?? 0) !== 0)
+					? Math.max(
+							0,
+							Number(
+								(
+									(lineConfig.costOverride ?? baseUnitCost) +
+									(lineConfig.optionsCostDelta ?? 0)
+								).toFixed(2)
+							)
+						)
+					: baseUnitCost;
 
 			const fulfillmentType =
 				line.fulfillmentType === 'preorder' ? 'preorder' : 'immediate';

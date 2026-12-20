@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { updateSalesProductSchema } from '#lib/schemas/sales-product.schema';
 import {
 	normalizeProductOptionGroups,
 	resolveProductConfiguration,
@@ -156,5 +157,99 @@ describe('product-options.entity', () => {
 
 		expect(res.missingRequiredGroups).toEqual(['Tamaño', 'Sabores', 'Nombre en tarjeta']);
 		expect(res.validationErrors).toHaveLength(3);
+	});
+
+	it('updateSalesProductSchema accepts optionGroups with stringified numbers and nullable fields', () => {
+		const parsed = updateSalesProductSchema.safeParse({
+			id: 'sp-1',
+			businessId: 'biz-1',
+			name: 'Torta de Merengue',
+			description: null,
+			salePrice: 14000,
+			isActive: true,
+			isShortcut: false,
+			defaultFulfillmentMode: 'stock',
+			directStock: null,
+			directCost: null,
+			components: [],
+			pricingTiers: [],
+			optionGroups: [
+				{
+					id: 'grp_1',
+					name: 'Porciones',
+					type: 'single_select',
+					required: true,
+					enabled: true,
+					priceMode: 'override',
+					stockMode: 'replace',
+					options: [
+						{
+							id: 'opt_1',
+							label: '10',
+							price: '14000',
+							isDefault: true,
+							isActive: true,
+							stockComponents: [{ itemId: 'item_1', quantity: '1.5' }],
+							directStock: null
+						}
+					]
+				},
+				{
+					id: 'grp_2',
+					name: 'Dedicatoria',
+					type: 'text_input',
+					required: false,
+					enabled: true,
+					inputType: 'text',
+					placeholder: null,
+					maxLength: null,
+					priceDelta: null
+				}
+			]
+		});
+
+		expect(parsed.success).toBe(true);
+		if (parsed.success) {
+			const g1 = parsed.data.optionGroups[0];
+			expect(g1.type === 'single_select' && g1.options[0].price).toBe(14000);
+			expect(g1.type === 'single_select' && g1.options[0].stockComponents?.[0].quantity).toBe(1.5);
+		}
+	});
+
+	it('resolves directCost override and additive option costs when stockComponents are absent', () => {
+		const optionGroups: ProductOptionGroup[] = [
+			{
+				id: 'size',
+				name: 'Porciones',
+				type: 'single_select',
+				required: true,
+				priceMode: 'override',
+				stockMode: 'add',
+				options: [
+					{ id: 'p10', label: '10', price: 14000, directCost: 4500 },
+					{ id: 'p20', label: '20', price: 26000, directCost: 8200 }
+				]
+			},
+			{
+				id: 'extras',
+				name: 'Extras',
+				type: 'multi_select',
+				required: false,
+				options: [{ id: 'berries', label: 'Frutillas', price: 3000, directCost: 900 }]
+			}
+		];
+
+		const res = resolveProductConfiguration(
+			{ salePrice: 14000, directCost: 4500, components: [], optionGroups },
+			[
+				{ groupId: 'size', optionIds: ['p20'] },
+				{ groupId: 'extras', optionIds: ['berries'] }
+			]
+		);
+
+		expect(res.effectiveUnitPrice).toBe(29000);
+		expect(res.effectiveUnitCost).toBe(9100);
+		expect(res.configuration.costOverride).toBe(8200);
+		expect(res.configuration.optionsCostDelta).toBe(900);
 	});
 });

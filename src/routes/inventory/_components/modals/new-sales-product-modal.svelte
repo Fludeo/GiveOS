@@ -6,6 +6,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
+	import { toast } from '#lib/components/ui/toast';
 	import X from '@lucide/svelte/icons/x';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -47,6 +48,11 @@
 		onResult({ result }) {
 			if (result.type === 'success') {
 				handleClose();
+			} else if (result.type === 'failure') {
+				const errMsg =
+					(result.data as any)?.error ||
+					'Revisa los campos del producto y sus opciones (ningún nombre de grupo u opción puede estar vacío).';
+				toast.error('No se pudo crear el producto', errMsg);
 			}
 		}
 	});
@@ -148,13 +154,13 @@
 		aria-modal="true"
 		aria-labelledby="new-sales-product-title"
 	>
-		<div class="w-full max-w-full sm:max-w-lg max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl">
+		<div class="w-full max-w-full {newSalesStep === 4 ? 'sm:max-w-3xl' : 'sm:max-w-lg'} max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl transition-all">
 			<!-- Header con Barra de Progreso y Paso -->
 			<div class="border-b border-border p-5">
 				<div class="flex items-center justify-between">
 					<div class="flex items-center gap-2">
 						<span class="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-bold text-primary">
-							Paso {newSalesStep} de 3
+							Paso {newSalesStep} de 4
 						</span>
 						<span class="text-xs font-mono text-muted-foreground">{nextCode}</span>
 					</div>

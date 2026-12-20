@@ -17,7 +17,9 @@
 		Package,
 		ListChecks,
 		CircleDot,
-		Type
+		Type,
+		ChevronDown,
+		ChevronRight
 	} from '@lucide/svelte';
 
 	let {
@@ -27,6 +29,12 @@
 		optionGroups: ProductOptionGroup[];
 		linkableItems?: Item[];
 	} = $props();
+
+	let collapsedGroups = $state<Record<string, boolean>>({});
+
+	function toggleCollapsed(groupId: string) {
+		collapsedGroups = { ...collapsedGroups, [groupId]: !collapsedGroups[groupId] };
+	}
 
 	function makeId(prefix: string): string {
 		if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -211,7 +219,7 @@
 </script>
 
 <div class="space-y-4">
-	<div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 p-3">
+	<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 p-3">
 		<div class="text-xs text-muted-foreground">
 			Configura variantes, extras o campos de texto. Cualquier grupo puede marcarse como
 			<strong>obligatorio</strong> para que el POS y el bot lo soliciten al tomar pedidos.
@@ -233,15 +241,28 @@
 	</div>
 
 	{#if optionGroups.length === 0}
-		<div class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+		<div class="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
 			Este producto no tiene opciones configuradas todavía. Agrega una variante, selección múltiple o campo de texto arriba.
 		</div>
 	{:else}
 		<div class="space-y-3">
 			{#each optionGroups as group, gi (group.id)}
-				<div class="rounded-lg border bg-card p-3.5 space-y-3 {group.enabled === false ? 'opacity-65' : ''}">
+				{@const isCollapsed = collapsedGroups[group.id] === true}
+				<div class="rounded-xl border border-border bg-card p-3.5 space-y-3 {group.enabled === false ? 'opacity-65' : ''}">
 					<div class="flex flex-wrap items-center justify-between gap-2">
-						<div class="flex items-center gap-2">
+						<button
+							type="button"
+							onclick={() => toggleCollapsed(group.id)}
+							class="flex flex-wrap items-center gap-2 text-left cursor-pointer hover:opacity-80 min-w-0"
+						>
+							{#if isCollapsed}
+								<ChevronRight class="size-4 text-muted-foreground shrink-0" />
+							{:else}
+								<ChevronDown class="size-4 text-muted-foreground shrink-0" />
+							{/if}
+							<span class="text-sm font-semibold text-foreground truncate">
+								{group.name.trim() || 'Grupo sin nombre'}
+							</span>
 							<Badge variant="secondary" class="text-[11px]">
 								{#if group.type === 'single_select'}
 									Selección única
@@ -256,7 +277,12 @@
 							{:else}
 								<Badge variant="outline" class="text-[11px]">Opcional</Badge>
 							{/if}
-						</div>
+							{#if group.type !== 'text_input'}
+								<span class="text-[11px] text-muted-foreground">
+									({group.options.length} {group.options.length === 1 ? 'opción' : 'opciones'})
+								</span>
+							{/if}
+						</button>
 
 						<div class="flex items-center gap-1">
 							<Button
@@ -294,6 +320,7 @@
 						</div>
 					</div>
 
+					{#if !isCollapsed}
 					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 						<div class="space-y-1">
 							<Label class="text-xs">Nombre del grupo *</Label>
@@ -389,7 +416,7 @@
 							</div>
 						</div>
 					{:else}
-						<div class="grid grid-cols-1 gap-3 rounded-md bg-muted/30 p-2.5 sm:grid-cols-4">
+						<div class="grid grid-cols-1 gap-3 rounded-lg border border-border/60 bg-muted/30 p-2.5 sm:grid-cols-3">
 							<div class="space-y-1">
 								<Label class="text-xs">Tipo de entrada</Label>
 								<select
@@ -416,17 +443,6 @@
 									placeholder="Ej: Feliz cumpleaños María"
 								/>
 							</div>
-							<div class="space-y-1">
-								<Label class="text-xs">Costo extra ($)</Label>
-								<Input
-									type="number"
-									step="0.01"
-									value={group.priceDelta ?? 0}
-									oninput={(e) => {
-										group.priceDelta = parseFloat(e.currentTarget.value) || 0;
-									}}
-								/>
-							</div>
 						</div>
 					{/if}
 
@@ -444,16 +460,16 @@
 
 							<div class="space-y-2">
 								{#each group.options as choice, ci (choice.id)}
-									<div class="rounded-md border bg-background p-2.5 space-y-2">
-										<div class="grid grid-cols-1 gap-2 sm:grid-cols-12 sm:items-end">
-											<div class="sm:col-span-5 space-y-1">
+									<div class="rounded-lg border border-border/80 bg-muted/15 p-3 space-y-2.5">
+										<div class="flex items-end gap-2">
+											<div class="flex-1 min-w-0 space-y-1">
 												<Label class="text-[11px] text-muted-foreground">Nombre *</Label>
 												<Input
 													bind:value={choice.label}
 													placeholder="Ej: Grande (20 porciones)"
 												/>
 											</div>
-											<div class="sm:col-span-3 space-y-1">
+											<div class="w-28 sm:w-32 shrink-0 space-y-1">
 												<Label class="text-[11px] text-muted-foreground">
 													{group.type === 'single_select' && group.priceMode === 'override'
 														? 'Precio final ($)'
@@ -462,48 +478,77 @@
 												<Input
 													type="number"
 													step="0.01"
-													bind:value={choice.price}
+													value={choice.price}
+													oninput={(e) => {
+														const n = Number(e.currentTarget.value);
+														choice.price = Number.isFinite(n) ? n : 0;
+													}}
 												/>
 											</div>
-											<div class="sm:col-span-3 flex items-center gap-3 pb-2">
-												<label class="flex items-center gap-1.5 text-xs cursor-pointer">
-													<input
-														type="checkbox"
-														checked={choice.isDefault === true}
-														onchange={(e) => setSingleDefault(gi, ci, e.currentTarget.checked)}
-														class="size-3.5 rounded border-input accent-primary"
-													/>
-													<span>Default</span>
-												</label>
-												<label class="flex items-center gap-1.5 text-xs cursor-pointer">
-													<input
-														type="checkbox"
-														checked={choice.isActive !== false}
-														onchange={(e) => {
-															choice.isActive = e.currentTarget.checked;
+											{#if (choice.stockComponents ?? []).length === 0}
+												<div class="w-24 sm:w-28 shrink-0 space-y-1">
+													<Label class="text-[11px] text-muted-foreground">
+														{group.type === 'single_select' &&
+														(group.priceMode === 'override' || group.stockMode === 'replace')
+															? 'Costo ($)'
+															: '+ Costo ($)'}
+													</Label>
+													<Input
+														type="number"
+														min="0"
+														step="0.01"
+														value={choice.directCost ?? ''}
+														placeholder="Opcional"
+														oninput={(e) => {
+															const raw = e.currentTarget.value.trim();
+															if (!raw) {
+																choice.directCost = null;
+																return;
+															}
+															const n = Number(raw);
+															choice.directCost = Number.isFinite(n) && n >= 0 ? n : null;
 														}}
-														class="size-3.5 rounded border-input accent-primary"
 													/>
-													<span>Activa</span>
-												</label>
-											</div>
-											<div class="sm:col-span-1 flex justify-end pb-1">
-												<Button
-													type="button"
-													variant="ghost"
-													size="icon"
-													class="size-7 text-destructive hover:text-destructive"
-													disabled={group.options.length <= 1}
-													onclick={() => removeChoice(gi, ci)}
-													title="Eliminar opción"
-												>
-													<Trash2 class="size-3.5" />
-												</Button>
-											</div>
+												</div>
+											{/if}
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon"
+												class="size-9 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+												disabled={group.options.length <= 1}
+												onclick={() => removeChoice(gi, ci)}
+												title="Eliminar opción"
+											>
+												<Trash2 class="size-4" />
+											</Button>
+										</div>
+
+										<div class="flex flex-wrap items-center gap-4">
+											<label class="flex items-center gap-1.5 text-xs cursor-pointer">
+												<input
+													type="checkbox"
+													checked={choice.isDefault === true}
+													onchange={(e) => setSingleDefault(gi, ci, e.currentTarget.checked)}
+													class="size-3.5 rounded border-input accent-primary"
+												/>
+												<span>Default</span>
+											</label>
+											<label class="flex items-center gap-1.5 text-xs cursor-pointer">
+												<input
+													type="checkbox"
+													checked={choice.isActive !== false}
+													onchange={(e) => {
+														choice.isActive = e.currentTarget.checked;
+													}}
+													class="size-3.5 rounded border-input accent-primary"
+												/>
+												<span>Activa</span>
+											</label>
 										</div>
 
 										<!-- Stock components per choice -->
-										<div class="border-t pt-2 space-y-1.5">
+										<div class="border-t border-border/60 pt-2 space-y-1.5">
 											<div class="flex items-center justify-between">
 												<span class="flex items-center gap-1 text-[11px] text-muted-foreground">
 													<Package class="size-3" />
@@ -541,7 +586,11 @@
 																type="number"
 																min="0.001"
 																step="any"
-																bind:value={comp.quantity}
+																value={comp.quantity}
+																oninput={(e) => {
+																	const n = Number(e.currentTarget.value);
+																	comp.quantity = Number.isFinite(n) && n > 0 ? n : 0.001;
+																}}
 																class="h-8 w-24 text-xs"
 																placeholder="Cant."
 															/>
@@ -563,6 +612,7 @@
 								{/each}
 							</div>
 						</div>
+					{/if}
 					{/if}
 				</div>
 			{/each}

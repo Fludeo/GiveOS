@@ -8,6 +8,7 @@
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
 	import { Badge } from '#lib/components/ui/badge';
+	import { toast } from '#lib/components/ui/toast';
 	import X from '@lucide/svelte/icons/x';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -43,6 +44,11 @@
 		onResult({ result }) {
 			if (result.type === 'success') {
 				handleClose();
+			} else if (result.type === 'failure') {
+				const errMsg =
+					(result.data as any)?.error ||
+					'Revisa los campos del producto y sus opciones (ningún nombre de grupo u opción puede estar vacío).';
+				toast.error('No se pudo guardar el producto', errMsg);
 			}
 		}
 	});
@@ -70,7 +76,9 @@
 				$form.components = [];
 			}
 			$form.pricingTiers = product.pricingTiers ?? [];
-			$form.optionGroups = product.optionGroups ?? [];
+			$form.optionGroups = Array.isArray(product.optionGroups)
+				? JSON.parse(JSON.stringify(product.optionGroups))
+				: [];
 		}
 	});
 
@@ -166,7 +174,7 @@
 		role="dialog"
 		aria-modal="true"
 	>
-		<div class="w-full max-w-full sm:max-w-lg max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl">
+		<div class="w-full max-w-full {editTab === 'options' ? 'sm:max-w-3xl' : 'sm:max-w-lg'} max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl transition-all">
 			<div class="border-b border-border px-6 pt-5 pb-3">
 				<div class="flex items-start justify-between gap-4">
 					<div class="space-y-1">

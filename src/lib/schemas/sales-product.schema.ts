@@ -30,24 +30,28 @@ export const priceTierSchema = z
 	.describe('Escala de precios por cantidad');
 
 export const productOptionStockComponentSchema = z.object({
-	itemId: z.string().min(1),
-	quantity: z.number().min(0.001)
+	itemId: z.string().min(1, 'El insumo es requerido'),
+	quantity: z.coerce.number().min(0.001, 'La cantidad debe ser mayor a 0')
 });
 
 export const productOptionChoiceSchema = z.object({
 	id: z.string().min(1),
-	label: z.string().min(1),
-	price: z.number().min(0).default(0),
+	label: z.string().min(1, 'El nombre de la opción es requerido'),
+	price: z.coerce.number().default(0),
 	isDefault: z.boolean().optional(),
 	isActive: z.boolean().optional(),
-	stockComponents: z.array(productOptionStockComponentSchema).optional(),
-	directStock: z.number().min(0).nullable().optional()
+	stockComponents: z
+		.array(productOptionStockComponentSchema)
+		.nullable()
+		.optional()
+		.transform((v) => v ?? undefined),
+	directStock: z.coerce.number().min(0).nullable().optional()
 });
 
 export const productOptionGroupSchema = z.discriminatedUnion('type', [
 	z.object({
 		id: z.string().min(1),
-		name: z.string().min(1),
+		name: z.string().min(1, 'El nombre del grupo es requerido'),
 		type: z.literal('single_select'),
 		required: z.boolean().default(false),
 		enabled: z.boolean().optional(),
@@ -57,24 +61,55 @@ export const productOptionGroupSchema = z.discriminatedUnion('type', [
 	}),
 	z.object({
 		id: z.string().min(1),
-		name: z.string().min(1),
+		name: z.string().min(1, 'El nombre del grupo es requerido'),
 		type: z.literal('multi_select'),
 		required: z.boolean().default(false),
 		enabled: z.boolean().optional(),
-		minSelections: z.number().int().min(0).optional(),
-		maxSelections: z.number().int().min(1).optional(),
+		minSelections: z.coerce
+			.number()
+			.int()
+			.min(0)
+			.nullable()
+			.optional()
+			.transform((v) => v ?? undefined),
+		maxSelections: z.coerce
+			.number()
+			.int()
+			.min(1)
+			.nullable()
+			.optional()
+			.transform((v) => v ?? undefined),
 		options: z.array(productOptionChoiceSchema).default([])
 	}),
 	z.object({
 		id: z.string().min(1),
-		name: z.string().min(1),
+		name: z.string().min(1, 'El nombre del grupo es requerido'),
 		type: z.literal('text_input'),
 		required: z.boolean().default(false),
 		enabled: z.boolean().optional(),
-		inputType: z.enum(['text', 'textarea', 'number']).optional(),
-		placeholder: z.string().optional(),
-		maxLength: z.number().int().min(1).optional(),
-		priceDelta: z.number().min(0).optional()
+		inputType: z
+			.enum(['text', 'textarea', 'number'])
+			.nullable()
+			.optional()
+			.transform((v) => v ?? undefined),
+		placeholder: z
+			.string()
+			.nullable()
+			.optional()
+			.transform((v) => v ?? undefined),
+		maxLength: z.coerce
+			.number()
+			.int()
+			.min(1)
+			.nullable()
+			.optional()
+			.transform((v) => v ?? undefined),
+		priceDelta: z.coerce
+			.number()
+			.min(0)
+			.nullable()
+			.optional()
+			.transform((v) => v ?? undefined)
 	})
 ]);
 

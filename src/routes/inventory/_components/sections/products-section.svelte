@@ -209,12 +209,20 @@
 										{sp.code}
 									</span>
 									<div class="flex items-center gap-1.5">
-										{#if sp.isShortcut}
-											<Badge variant="outline" class="gap-1 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px]">
-												<Star class="size-2.5 fill-amber-500 text-amber-500" />
-												Atajo
-											</Badge>
-										{/if}
+										<form method="POST" action="?/toggleSalesProductShortcut" use:enhance class="inline">
+											<input type="hidden" name="businessId" value={businessId} />
+											<input type="hidden" name="id" value={sp.id} />
+											<button
+												type="submit"
+												class="inline-flex size-6 items-center justify-center rounded-full border transition-colors cursor-pointer {sp.isShortcut
+													? 'border-amber-500/40 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:text-amber-400'
+													: 'border-border bg-muted/30 text-muted-foreground hover:bg-muted hover:text-foreground'}"
+												title={sp.isShortcut ? 'Quitar de mostrador / atajo rápido' : 'Destacar en mostrador / atajo rápido'}
+												aria-label={sp.isShortcut ? 'Quitar de mostrador / atajo rápido' : 'Destacar en mostrador / atajo rápido'}
+											>
+												<Star class="size-3.5 {sp.isShortcut ? 'fill-amber-500 text-amber-500' : ''}" />
+											</button>
+										</form>
 										{#if sp.isCombo}
 											<Badge variant="secondary" class="text-[10px]">
 												Combo ({sp.components.length})
@@ -299,19 +307,7 @@
 							</div>
 
 							<!-- Footer con Acciones -->
-							<div class="mt-3.5 flex items-center justify-between gap-2 border-t border-border/50 pt-3">
-								<form method="POST" action="?/toggleSalesProductShortcut" use:enhance class="inline">
-									<input type="hidden" name="businessId" value={businessId} />
-									<input type="hidden" name="id" value={sp.id} />
-									<button
-										type="submit"
-										class="inline-flex h-9 sm:h-8 items-center gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-										title={sp.isShortcut ? 'Quitar de atajos rápidos' : 'Marcar como atajo rápido en ventas'}
-									>
-										<Star class="size-3.5 {sp.isShortcut ? 'fill-amber-500 text-amber-500' : ''}" />
-										<span>{sp.isShortcut ? 'En mostrador' : 'Atajo'}</span>
-									</button>
-								</form>
+							<div class="mt-3.5 flex items-center justify-end gap-2 border-t border-border/50 pt-3">
 								<div class="flex items-center gap-1.5">
 									<Button
 										variant="ghost"

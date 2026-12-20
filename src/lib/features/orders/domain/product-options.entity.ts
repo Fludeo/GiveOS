@@ -11,6 +11,7 @@ export interface ProductOptionChoice {
 	isActive?: boolean;
 	stockComponents?: ProductOptionStockComponent[];
 	directStock?: number | null;
+	directCost?: number | null;
 }
 
 export interface ProductSingleSelectGroup {
@@ -70,6 +71,8 @@ export interface OrderItemConfiguration {
 	resolvedComponents: ProductOptionStockComponent[];
 	priceOverride?: number | null;
 	optionsPriceDelta: number;
+	costOverride?: number | null;
+	optionsCostDelta?: number;
 	summaryText: string;
 }
 
@@ -84,6 +87,7 @@ export interface RawOptionSelectionInput {
 export interface ResolvedProductConfigurationResult {
 	configuration: OrderItemConfiguration;
 	effectiveUnitPrice: number;
+	effectiveUnitCost: number;
 	missingRequiredGroups: string[];
 	validationErrors: string[];
 }
@@ -125,6 +129,11 @@ function sanitizeChoices(raw: unknown, groupIdx: number): ProductOptionChoice[] 
 			typeof rawDirectStock === 'number' && Number.isFinite(rawDirectStock)
 				? Math.max(0, rawDirectStock)
 				: null;
+		const rawDirectCost = opt.directCost !== null && opt.directCost !== undefined && opt.directCost !== ''
+			? Number(opt.directCost)
+			: NaN;
+		const directCost =
+			Number.isFinite(rawDirectCost) && rawDirectCost >= 0 ? rawDirectCost : null;
 
 		choices.push({
 			id,
@@ -133,7 +142,8 @@ function sanitizeChoices(raw: unknown, groupIdx: number): ProductOptionChoice[] 
 			...(opt.isDefault === true ? { isDefault: true } : {}),
 			...(opt.isActive === false ? { isActive: false } : { isActive: true }),
 			...(stockComponents.length > 0 ? { stockComponents } : {}),
-			...(directStock !== null ? { directStock } : {})
+			...(directStock !== null ? { directStock } : {}),
+			...(directCost !== null ? { directCost } : {})
 		});
 	});
 	return choices;
@@ -289,6 +299,8 @@ function matchChoicesForGroup(
 export function resolveProductConfiguration(
 	product: {
 		salePrice: number;
+		directCost?: number | null;
+		estimatedRecipeCost?: number;
 		components: Array<{ itemId: string; quantity: number }>;
 		optionGroups?: ProductOptionGroup[];
 	},
@@ -301,6 +313,8 @@ export function resolveProductConfiguration(
 
 	let priceOverride: number | null = null;
 	let optionsPriceDelta = 0;
+	let costOverride: number | null = null;
+	let optionsCostDelta = 0;
 	let replacedBaseComponents: ProductOptionStockComponent[] | null = null;
 	const additiveComponents: ProductOptionStockComponent[] = [];
 	const summaryParts: string[] = [];
@@ -334,6 +348,12 @@ export function resolveProductConfiguration(
 				replacedBaseComponents = opt.stockComponents;
 			} else if (opt.stockComponents && opt.stockComponents.length > 0) {
 				additiveComponents.push(...opt.stockComponents);
+			} else if (typeof opt.directCost === 'number' && opt.directCost >= 0) {
+				if (group.priceMode === 'override' || group.stockMode === 'replace') {
+					costOverride = opt.directCost;
+				} else {
+					optionsCostDelta += opt.directCost;
+				}
 			}
 
 			selections.push({
@@ -376,6 +396,8 @@ export function resolveProductConfiguration(
 				optionsPriceDelta += opt.price;
 				if (opt.stockComponents && opt.stockComponents.length > 0) {
 					additiveComponents.push(...opt.stockComponents);
+				} else if (typeof opt.directCost === 'number' && opt.directCost >= 0) {
+					optionsCostDelta += opt.directCost;
 				}
 			}
 
@@ -439,6 +461,11 @@ export function resolveProductConfiguration(
 		0,
 		Number(((priceOverride ?? product.salePrice) + optionsPriceDelta).toFixed(2))
 	);
+	const baseCost = product.estimatedRecipeCost ?? product.directCost ?? 0;
+	const effectiveUnitCost = Math.max(
+		0,
+		Number(((costOverride ?? baseCost) + optionsCostDelta).toFixed(2))
+	);
 
 	return {
 		configuration: {
@@ -446,9 +473,12 @@ export function resolveProductConfiguration(
 			resolvedComponents,
 			priceOverride,
 			optionsPriceDelta,
+			costOverride,
+			optionsCostDelta,
 			summaryText: summaryParts.join(' · ')
 		},
 		effectiveUnitPrice,
+		effectiveUnitCost,
 		missingRequiredGroups,
 		validationErrors
 	};
