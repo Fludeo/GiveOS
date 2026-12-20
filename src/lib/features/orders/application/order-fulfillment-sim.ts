@@ -15,6 +15,10 @@ import {
 	hasProductStockTracking,
 	type SalesProductWithItems
 } from '../domain/order.entity';
+import {
+	getSelectedOptionDirectStockTargets,
+	type OrderItemConfiguration
+} from '../domain/product-options.entity';
 
 export function buildLinesByParentMap(allRecipeLines: RecipeLine[]): Map<string, RecipeLine[]> {
 	const linesByParent = new Map<string, RecipeLine[]>();
@@ -32,7 +36,11 @@ export function buildLinesByParentMap(allRecipeLines: RecipeLine[]): Map<string,
  * los elaborados faltantes contra un pool compartido de stock en memoria.
  */
 export function simulateImmediateLinesFulfillment(
-	lines: Array<{ product: SalesProductWithItems; quantity: number }>,
+	lines: Array<{
+		product: SalesProductWithItems;
+		quantity: number;
+		configuration?: OrderItemConfiguration | null;
+	}>,
 	itemsById: Map<string, Item>,
 	linesByParent: Map<string, RecipeLine[]>,
 	now: Date
@@ -48,6 +56,7 @@ export function simulateImmediateLinesFulfillment(
 
 	const rawConsumedMap = new Map<string, number>();
 	const workingDirectStock = new Map<string, number>();
+	const workingOptionDirectStock = new Map<string, number>();
 
 	const buildVirtualItemsById = (): Map<string, Item> => {
 		const map = new Map<string, Item>();
@@ -61,8 +70,32 @@ export function simulateImmediateLinesFulfillment(
 		return map;
 	};
 
-	for (const { product, quantity } of lines) {
+	for (const { product, quantity, configuration } of lines) {
 		if (!hasProductStockTracking(product) || quantity <= 0) continue;
+
+		const variantTargets = getSelectedOptionDirectStockTargets(
+			product.optionGroups,
+			configuration
+		);
+		if (variantTargets.length > 0) {
+			for (const target of variantTargets) {
+				const key = `${product.id}:${target.groupId}:${target.optionId}`;
+				const avail = workingOptionDirectStock.has(key)
+					? workingOptionDirectStock.get(key)!
+					: Math.max(0, roundStockQty(target.directStock));
+				if (quantity > avail + 1e-9) {
+					return {
+						canFulfill: false,
+						error: `Stock insuficiente para "${product.name} (${target.label})". Disponible: ${avail} u, solicitado: ${quantity} u.`,
+						rawConsumedMap
+					};
+				}
+				workingOptionDirectStock.set(key, roundStockQty(Math.max(0, avail - quantity)));
+			}
+			if (product.components.length === 0) {
+				continue;
+			}
+		}
 
 		if (product.components.length === 0 && hasDirectStockTracking(product)) {
 			const availDirect = workingDirectStock.has(product.id)

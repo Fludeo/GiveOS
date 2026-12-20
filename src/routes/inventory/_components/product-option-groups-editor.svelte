@@ -195,11 +195,58 @@
 		const nextOptions = [...group.options];
 		nextOptions[choiceIndex] = {
 			...choice,
+			directStock: null,
 			stockComponents: [...existing, { itemId: firstItem.id, quantity: 1 }]
 		};
 		const next = [...optionGroups];
 		next[groupIndex] = { ...group, options: nextOptions };
 		optionGroups = next;
+	}
+
+	function updateGroup(
+		groupIndex: number,
+		updater: (group: ProductOptionGroup) => ProductOptionGroup
+	) {
+		optionGroups = optionGroups.map((g, i) => (i === groupIndex ? updater(g) : g));
+	}
+
+	function updateChoice(
+		groupIndex: number,
+		choiceIndex: number,
+		patch: Partial<ProductOptionChoice>
+	) {
+		updateGroup(groupIndex, (group) => {
+			if (group.type === 'text_input') return group;
+			return {
+				...group,
+				options: group.options.map((opt, i) =>
+					i === choiceIndex ? { ...opt, ...patch } : opt
+				)
+			};
+		});
+	}
+
+	function updateStockComponent(
+		groupIndex: number,
+		choiceIndex: number,
+		compIndex: number,
+		patch: Partial<ProductOptionStockComponent>
+	) {
+		updateGroup(groupIndex, (group) => {
+			if (group.type === 'text_input') return group;
+			return {
+				...group,
+				options: group.options.map((opt, i) => {
+					if (i !== choiceIndex) return opt;
+					return {
+						...opt,
+						stockComponents: (opt.stockComponents ?? []).map((comp, k) =>
+							k === compIndex ? { ...comp, ...patch } : comp
+						)
+					};
+				})
+			};
+		});
 	}
 
 	function removeStockComponent(groupIndex: number, choiceIndex: number, compIndex: number) {
@@ -325,7 +372,11 @@
 						<div class="space-y-1">
 							<Label class="text-xs">Nombre del grupo *</Label>
 							<Input
-								bind:value={group.name}
+								value={group.name}
+								oninput={(e) => {
+									const val = e.currentTarget.value;
+									updateGroup(gi, (g) => ({ ...g, name: val }));
+								}}
 								placeholder={group.type === 'single_select'
 									? 'Ej: Tamaño, Sabor, Porciones'
 									: group.type === 'multi_select'
@@ -338,7 +389,11 @@
 							<label class="flex items-center gap-2 text-xs cursor-pointer">
 								<input
 									type="checkbox"
-									bind:checked={group.required}
+									checked={group.required}
+									onchange={(e) => {
+										const checked = e.currentTarget.checked;
+										updateGroup(gi, (g) => ({ ...g, required: checked }));
+									}}
 									class="size-4 rounded border-input accent-primary"
 								/>
 								<span>Obligatorio</span>
@@ -348,7 +403,8 @@
 									type="checkbox"
 									checked={group.enabled !== false}
 									onchange={(e) => {
-										group.enabled = e.currentTarget.checked;
+										const checked = e.currentTarget.checked;
+										updateGroup(gi, (g) => ({ ...g, enabled: checked }));
 									}}
 									class="size-4 rounded border-input accent-primary"
 								/>
@@ -395,7 +451,11 @@
 									value={group.minSelections ?? ''}
 									oninput={(e) => {
 										const raw = e.currentTarget.value.trim();
-										group.minSelections = raw === '' ? undefined : Math.max(0, parseInt(raw, 10) || 0);
+										const minSelections =
+											raw === '' ? undefined : Math.max(0, parseInt(raw, 10) || 0);
+										updateGroup(gi, (g) =>
+											g.type === 'multi_select' ? { ...g, minSelections } : g
+										);
 									}}
 									placeholder="Opcional"
 								/>
@@ -409,7 +469,11 @@
 									value={group.maxSelections ?? ''}
 									oninput={(e) => {
 										const raw = e.currentTarget.value.trim();
-										group.maxSelections = raw === '' ? undefined : Math.max(1, parseInt(raw, 10) || 1);
+										const maxSelections =
+											raw === '' ? undefined : Math.max(1, parseInt(raw, 10) || 1);
+										updateGroup(gi, (g) =>
+											g.type === 'multi_select' ? { ...g, maxSelections } : g
+										);
 									}}
 									placeholder="Sin límite"
 								/>
@@ -423,8 +487,11 @@
 									value={group.inputType ?? 'text'}
 									onchange={(e) => {
 										const val = e.currentTarget.value;
-										group.inputType =
+										const inputType =
 											val === 'textarea' || val === 'number' ? val : 'text';
+										updateGroup(gi, (g) =>
+											g.type === 'text_input' ? { ...g, inputType } : g
+										);
 									}}
 									class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
 								>
@@ -438,7 +505,10 @@
 								<Input
 									value={group.placeholder ?? ''}
 									oninput={(e) => {
-										group.placeholder = e.currentTarget.value;
+										const placeholder = e.currentTarget.value;
+										updateGroup(gi, (g) =>
+											g.type === 'text_input' ? { ...g, placeholder } : g
+										);
 									}}
 									placeholder="Ej: Feliz cumpleaños María"
 								/>
@@ -465,7 +535,10 @@
 											<div class="flex-1 min-w-0 space-y-1">
 												<Label class="text-[11px] text-muted-foreground">Nombre *</Label>
 												<Input
-													bind:value={choice.label}
+													value={choice.label}
+													oninput={(e) => {
+														updateChoice(gi, ci, { label: e.currentTarget.value });
+													}}
 													placeholder="Ej: Grande (20 porciones)"
 												/>
 											</div>
@@ -481,7 +554,9 @@
 													value={choice.price}
 													oninput={(e) => {
 														const n = Number(e.currentTarget.value);
-														choice.price = Number.isFinite(n) ? n : 0;
+														updateChoice(gi, ci, {
+															price: Number.isFinite(n) ? n : 0
+														});
 													}}
 												/>
 											</div>
@@ -502,11 +577,36 @@
 														oninput={(e) => {
 															const raw = e.currentTarget.value.trim();
 															if (!raw) {
-																choice.directCost = null;
+																updateChoice(gi, ci, { directCost: null });
 																return;
 															}
 															const n = Number(raw);
-															choice.directCost = Number.isFinite(n) && n >= 0 ? n : null;
+															updateChoice(gi, ci, {
+																directCost:
+																	Number.isFinite(n) && n >= 0 ? n : null
+															});
+														}}
+													/>
+												</div>
+												<div class="w-24 sm:w-28 shrink-0 space-y-1">
+													<Label class="text-[11px] text-muted-foreground">Stock (un)</Label>
+													<Input
+														type="number"
+														min="0"
+														step="any"
+														value={choice.directStock ?? ''}
+														placeholder="Sin límite"
+														oninput={(e) => {
+															const raw = e.currentTarget.value.trim();
+															if (!raw) {
+																updateChoice(gi, ci, { directStock: null });
+																return;
+															}
+															const n = Number(raw);
+															updateChoice(gi, ci, {
+																directStock:
+																	Number.isFinite(n) && n >= 0 ? n : null
+															});
 														}}
 													/>
 												</div>
@@ -539,7 +639,7 @@
 													type="checkbox"
 													checked={choice.isActive !== false}
 													onchange={(e) => {
-														choice.isActive = e.currentTarget.checked;
+														updateChoice(gi, ci, { isActive: e.currentTarget.checked });
 													}}
 													class="size-3.5 rounded border-input accent-primary"
 												/>
@@ -549,7 +649,7 @@
 
 										<!-- Stock components per choice -->
 										<div class="border-t border-border/60 pt-2 space-y-1.5">
-											<div class="flex items-center justify-between">
+											<div class="flex items-center justify-between gap-2">
 												<span class="flex items-center gap-1 text-[11px] text-muted-foreground">
 													<Package class="size-3" />
 													Componentes de inventario vinculados ({(choice.stockComponents ?? []).length})
@@ -565,6 +665,10 @@
 														<Plus class="mr-1 size-3" />
 														Vincular insumo
 													</Button>
+												{:else}
+													<span class="text-[11px] text-muted-foreground">
+														Crea ítems en Inventario → Stock para vincular
+													</span>
 												{/if}
 											</div>
 
@@ -573,7 +677,12 @@
 													{#each choice.stockComponents ?? [] as comp, ki}
 														<div class="flex items-center gap-2">
 															<select
-																bind:value={comp.itemId}
+																value={comp.itemId}
+																onchange={(e) => {
+																	updateStockComponent(gi, ci, ki, {
+																		itemId: e.currentTarget.value
+																	});
+																}}
 																class="h-8 flex-1 rounded-md border border-input bg-background px-2 text-xs"
 															>
 																{#each linkableItems as item (item.id)}
@@ -589,7 +698,19 @@
 																value={comp.quantity}
 																oninput={(e) => {
 																	const n = Number(e.currentTarget.value);
-																	comp.quantity = Number.isFinite(n) && n > 0 ? n : 0.001;
+																	if (Number.isFinite(n) && n > 0) {
+																		updateStockComponent(gi, ci, ki, {
+																			quantity: n
+																		});
+																	}
+																}}
+																onblur={(e) => {
+																	const n = Number(e.currentTarget.value);
+																	if (!Number.isFinite(n) || n <= 0) {
+																		updateStockComponent(gi, ci, ki, {
+																			quantity: 0.001
+																		});
+																	}
 																}}
 																class="h-8 w-24 text-xs"
 																placeholder="Cant."

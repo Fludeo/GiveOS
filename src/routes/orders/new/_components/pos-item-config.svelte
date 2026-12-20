@@ -22,6 +22,7 @@
 		type SalesProductWithItems
 	} from '#lib/features/orders/domain/order.entity';
 	import {
+		getSelectedOptionDirectStockTargets,
 		resolveProductConfiguration,
 		type OrderItemConfiguration,
 		type RawOptionSelectionInput
@@ -184,8 +185,25 @@
 	const effectiveConfigUnitPrice = $derived(autoPriceCalculation.unitPrice);
 
 	const tracksStock = $derived(hasProductStockTracking(product));
-	const shelfStock = $derived(availability?.shelfStock ?? getProductAvailableStock(product));
-	const maxProducibleNow = $derived(availability?.maxProducibleNow ?? 0);
+	const selectedVariantDirectTargets = $derived(
+		getSelectedOptionDirectStockTargets(product.optionGroups, resolvedOptions.configuration)
+	);
+	const baseShelfStock = $derived(availability?.shelfStock ?? getProductAvailableStock(product));
+	const baseMaxProducibleNow = $derived(availability?.maxProducibleNow ?? 0);
+	const shelfStock = $derived.by(() => {
+		if (selectedVariantDirectTargets.length === 0) return baseShelfStock;
+		const variantMinStock = Math.min(
+			...selectedVariantDirectTargets.map((t) => Math.max(0, t.directStock))
+		);
+		return product.components.length === 0
+			? variantMinStock
+			: Math.min(baseShelfStock, variantMinStock);
+	});
+	const maxProducibleNow = $derived(
+		selectedVariantDirectTargets.length > 0 && product.components.length === 0
+			? 0
+			: baseMaxProducibleNow
+	);
 	const hasImmediateComponent = $derived(availability?.hasImmediateComponent ?? false);
 	const atpWarningMaterials = $derived(availability?.atpWarningMaterials ?? []);
 	const maxImmediateQty = $derived(
@@ -414,6 +432,11 @@
 												({opt.price > 0 ? '+' : ''}{formatCurrency(opt.price)})
 											</span>
 										{/if}
+										{#if !(opt.stockComponents?.length) && typeof opt.directStock === 'number'}
+											<span class="ml-1 font-mono text-[10px] opacity-80">
+												· {opt.directStock > 0 ? `${opt.directStock} u` : 'Agotado'}
+											</span>
+										{/if}
 									</button>
 								{/each}
 							</div>
@@ -432,6 +455,11 @@
 										{#if opt.price !== 0}
 											<span class="ml-1 font-mono opacity-85">
 												({opt.price > 0 ? '+' : ''}{formatCurrency(opt.price)})
+											</span>
+										{/if}
+										{#if !(opt.stockComponents?.length) && typeof opt.directStock === 'number'}
+											<span class="ml-1 font-mono text-[10px] opacity-80">
+												· {opt.directStock > 0 ? `${opt.directStock} u` : 'Agotado'}
 											</span>
 										{/if}
 									</button>

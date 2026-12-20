@@ -27,6 +27,7 @@ import {
 	type RawMaterialAtpInfo
 } from '../domain/order.entity';
 import type { IOrderRepository } from '../domain/order.repository';
+import { hasVariantDirectStockTracking } from '../domain/product-options.entity';
 import type { SalesCatalogService } from './sales-catalog.service';
 import {
 	buildLinesByParentMap,
@@ -864,7 +865,10 @@ export class OrderForecastService {
 				continue;
 			}
 
-			if (hasDirectStockTracking(product)) {
+			if (
+				hasDirectStockTracking(product) ||
+				(!product.components.length && hasVariantDirectStockTracking(product))
+			) {
 				availabilityMap[product.id] = {
 					shelfStock: getProductAvailableStock(product, now),
 					maxProducibleNow: 0,

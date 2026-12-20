@@ -45,7 +45,8 @@ export const productOptionChoiceSchema = z.object({
 		.nullable()
 		.optional()
 		.transform((v) => v ?? undefined),
-	directStock: z.coerce.number().min(0).nullable().optional()
+	directStock: z.coerce.number().min(0).nullable().optional(),
+	directCost: z.coerce.number().min(0).nullable().optional()
 });
 
 export const productOptionGroupSchema = z.discriminatedUnion('type', [

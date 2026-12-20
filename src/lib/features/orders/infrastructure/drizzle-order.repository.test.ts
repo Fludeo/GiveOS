@@ -373,4 +373,103 @@ describe('PGlite integration: Phase 4 migrations, per-line delivery_date, consol
 			await client.close();
 		}
 	}, 20000);
+
+	it('manages per-variant directStock lifecycle (immediate deduction, insufficient check, cancellation restore)', async () => {
+		const client = new PGlite();
+		const db = drizzle(client, { schema }) as unknown as AppDb;
+		activeTestDb = db;
+
+		try {
+			await migrate(db as any, { migrationsFolder: './drizzle' });
+
+			const [biz] = await db
+				.insert(schema.businesses)
+				.values({ name: 'Pastelería Variant Direct Stock' })
+				.returning();
+
+			const itemRepo = new DrizzleItemRepository(db);
+			const stockLossRepo = new DrizzleStockLossRepository(db);
+			const recipeRepo = new DrizzleRecipeRepository(db);
+			const orderRepo = new DrizzleOrderRepository(db);
+			const recipeService = new RecipeService(recipeRepo, itemRepo, stockLossRepo);
+			const orderService = new OrderService(orderRepo, itemRepo, recipeService, stockLossRepo);
+
+			const tarta = await orderService.createSalesProduct({
+				businessId: biz.id,
+				name: 'Tarta Frutal',
+				salePrice: 12000,
+				components: [],
+				optionGroups: [
+					{
+						id: 'size',
+						name: 'Tamaño',
+						type: 'single_select',
+						required: true,
+						priceMode: 'override',
+						stockMode: 'add',
+						options: [
+							{ id: 'chica', label: 'Chica', price: 12000, directStock: 4 },
+							{ id: 'grande', label: 'Grande', price: 20000, directStock: 2 }
+						]
+					}
+				]
+			});
+
+			const { resolveProductConfiguration } = await import('../domain/product-options.entity');
+			const confChica = resolveProductConfiguration(
+				{ salePrice: tarta.salePrice, components: [], optionGroups: tarta.optionGroups ?? [] },
+				[{ groupId: 'size', optionIds: ['chica'] }]
+			);
+
+			// 1. Immediate order of 2 Chica -> Chica drops 4 -> 2, Grande stays 2
+			const order1 = await orderService.createOrder({
+				businessId: biz.id,
+				customerName: 'Cliente Mostrador',
+				lines: [
+					{
+						salesProductId: tarta.id,
+						quantity: 2,
+						fulfillmentType: 'immediate',
+						configuration: confChica.configuration
+					}
+				]
+			});
+
+			const afterSale = await orderRepo.findSalesProductById(tarta.id, biz.id);
+			const grpAfterSale = afterSale?.optionGroups?.[0];
+			expect(
+				grpAfterSale?.type === 'single_select' ? grpAfterSale.options[0].directStock : null
+			).toBe(2);
+			expect(
+				grpAfterSale?.type === 'single_select' ? grpAfterSale.options[1].directStock : null
+			).toBe(2);
+
+			// 2. Immediate order of 3 Chica -> rejected (only 2 available)
+			await expect(
+				orderService.createOrder({
+					businessId: biz.id,
+					customerName: 'Cliente Mostrador',
+					lines: [
+						{
+							salesProductId: tarta.id,
+							quantity: 3,
+							fulfillmentType: 'immediate',
+							configuration: confChica.configuration
+						}
+					]
+				})
+			).rejects.toThrow(/Stock insuficiente/);
+
+			// 3. Cancel order1 -> Chica restores 2 -> 4
+			await orderService.cancelOrder(biz.id, order1.id);
+			const afterCancel = await orderRepo.findSalesProductById(tarta.id, biz.id);
+			const grpAfterCancel = afterCancel?.optionGroups?.[0];
+			expect(
+				grpAfterCancel?.type === 'single_select' ? grpAfterCancel.options[0].directStock : null
+			).toBe(4);
+		} finally {
+			activeTestDb = null;
+			await client.close();
+		}
+	}, 20000);
 });

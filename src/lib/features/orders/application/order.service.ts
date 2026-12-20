@@ -48,6 +48,10 @@ import {
 	type UpdateSalesProductInput
 } from '../domain/order.entity';
 import type { IOrderRepository } from '../domain/order.repository';
+import {
+	applyOptionDirectStockDelta,
+	getSelectedOptionDirectStockTargets
+} from '../domain/product-options.entity';
 import type { CustomerService } from '#lib/features/customers/application/customer.service';
 import { SalesCatalogService } from './sales-catalog.service';
 import { OrderForecastService } from './order-forecast.service';
@@ -181,7 +185,11 @@ export class OrderService {
 
 		let totalAmount = 0;
 		const now = new Date();
-		const immediateLinesToValidate: Array<{ product: SalesProductWithItems; quantity: number }> = [];
+		const immediateLinesToValidate: Array<{
+			product: SalesProductWithItems;
+			quantity: number;
+			configuration?: OrderItemConfiguration | null;
+		}> = [];
 		const fallbackOrderDeliveryDate =
 			input.deliveryDate && Number.isFinite(new Date(input.deliveryDate).getTime())
 				? new Date(input.deliveryDate)
@@ -250,7 +258,8 @@ export class OrderService {
 			if (fulfillmentType === 'immediate' && hasProductStockTracking(effectiveProductForStock)) {
 				immediateLinesToValidate.push({
 					product: effectiveProductForStock,
-					quantity: line.quantity
+					quantity: line.quantity,
+					configuration: effectiveConfig
 				});
 			}
 
@@ -403,9 +412,31 @@ export class OrderService {
 			configuredComponents && configuredComponents.length > 0
 				? configuredComponents
 				: await this.orderRepo.findSalesProductItemsByProductIds([line.salesProductId]);
+
+		const prod = await this.orderRepo.findSalesProductById(line.salesProductId, businessId);
+		const variantTargets = prod
+			? getSelectedOptionDirectStockTargets(prod.optionGroups, line.configuration)
+			: [];
+		if (prod && variantTargets.length > 0) {
+			const { nextOptionGroups, changed } = applyOptionDirectStockDelta(
+				prod.optionGroups,
+				variantTargets,
+				-line.quantity
+			);
+			if (changed) {
+				await this.orderRepo.updateSalesProduct(prod.id, businessId, {
+					optionGroups: nextOptionGroups
+				});
+			}
+		}
+
 		if (productComponents.length === 0) {
-			const prod = await this.orderRepo.findSalesProductById(line.salesProductId, businessId);
-			if (prod && typeof prod.directStock === 'number' && Number.isFinite(prod.directStock)) {
+			if (
+				variantTargets.length === 0 &&
+				prod &&
+				typeof prod.directStock === 'number' &&
+				Number.isFinite(prod.directStock)
+			) {
 				const nextStock = Math.max(0, roundStockQty(prod.directStock - line.quantity));
 				await this.orderRepo.updateSalesProduct(prod.id, businessId, {
 					directStock: nextStock
@@ -1444,10 +1475,31 @@ export class OrderService {
 					}
 				}
 			} else if (wasConfirmed && (line.status === 'delivered' || line.status === 'ready')) {
+				const prod = await this.orderRepo.findSalesProductById(line.salesProductId, businessId);
+				const variantTargets = prod
+					? getSelectedOptionDirectStockTargets(prod.optionGroups, line.configuration)
+					: [];
+				if (prod && variantTargets.length > 0) {
+					const { nextOptionGroups, changed } = applyOptionDirectStockDelta(
+						prod.optionGroups,
+						variantTargets,
+						line.quantity
+					);
+					if (changed) {
+						await this.orderRepo.updateSalesProduct(prod.id, businessId, {
+							optionGroups: nextOptionGroups
+						});
+					}
+				}
+
 				const productComponents = componentsByProductId.get(line.salesProductId) ?? [];
 				if (productComponents.length === 0) {
-					const prod = await this.orderRepo.findSalesProductById(line.salesProductId, businessId);
-					if (prod && typeof prod.directStock === 'number' && Number.isFinite(prod.directStock)) {
+					if (
+						variantTargets.length === 0 &&
+						prod &&
+						typeof prod.directStock === 'number' &&
+						Number.isFinite(prod.directStock)
+					) {
 						const nextStock = roundStockQty(prod.directStock + line.quantity);
 						await this.orderRepo.updateSalesProduct(prod.id, businessId, {
 							directStock: nextStock

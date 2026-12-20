@@ -6,6 +6,7 @@
 		hasDirectStockTracking,
 		type SalesProductWithItems
 	} from '#lib/features/orders/domain/order.entity';
+	import { hasVariantDirectStockTracking } from '#lib/features/orders/domain/product-options.entity';
 	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
 	import TablePagination from '#lib/components/ui/pagination/table-pagination.svelte';
 	import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '#lib/components/ui/card';
@@ -268,6 +269,17 @@
 											{directQty > 0 ? `Stock: ${formatQuantity(directQty)} u` : 'Agotado (0 u)'}
 										</span>
 									</div>
+								{:else if hasVariantDirectStockTracking(sp)}
+									{@const directQty = getProductAvailableStock(sp)}
+									<div class="mt-3 flex flex-wrap gap-1.5">
+										<span
+											class="inline-flex items-center rounded-md px-2 py-1 font-mono text-[11px] font-semibold {directQty > 0
+												? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+												: 'bg-amber-500/15 text-amber-700 dark:text-amber-300'}"
+										>
+											{directQty > 0 ? `Stock variantes: ${formatQuantity(directQty)} u` : 'Agotado (0 u)'}
+										</span>
+									</div>
 								{:else}
 									<div class="mt-3 flex flex-wrap gap-1.5">
 										<span class="inline-flex items-center rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-muted-foreground">
@@ -414,6 +426,15 @@
 														: 'bg-amber-500/15 text-amber-700 dark:text-amber-300'}"
 												>
 													{directQty > 0 ? `Stock directo: ${formatQuantity(directQty)} u` : 'Agotado (0 u)'}
+												</span>
+											{:else if hasVariantDirectStockTracking(sp)}
+												{@const directQty = getProductAvailableStock(sp)}
+												<span
+													class="inline-flex items-center rounded-md px-2 py-0.5 font-mono text-xs font-semibold {directQty > 0
+														? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+														: 'bg-amber-500/15 text-amber-700 dark:text-amber-300'}"
+												>
+													{directQty > 0 ? `Stock variantes: ${formatQuantity(directQty)} u` : 'Agotado (0 u)'}
 												</span>
 											{:else}
 												<span class="inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">

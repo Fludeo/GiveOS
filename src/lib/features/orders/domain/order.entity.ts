@@ -6,9 +6,11 @@ import {
 	type ShelfLifePolicy,
 	type UnitOfMeasure
 } from '#lib/features/items/domain/item.entity';
-import type {
-	OrderItemConfiguration,
-	ProductOptionGroup
+import {
+	getVariantDirectStockSummary,
+	hasVariantDirectStockTracking,
+	type OrderItemConfiguration,
+	type ProductOptionGroup
 } from './product-options.entity';
 
 export const ORDER_STATUSES = ['unconfirmed', 'pending', 'completed', 'cancelled'] as const;
@@ -260,7 +262,9 @@ export function hasProductStockTracking(
 	product: SalesProductWithItems | null | undefined
 ): boolean {
 	return Boolean(
-		(product?.components && product.components.length > 0) || hasDirectStockTracking(product)
+		(product?.components && product.components.length > 0) ||
+			hasDirectStockTracking(product) ||
+			hasVariantDirectStockTracking(product)
 	);
 }
 
@@ -279,6 +283,9 @@ export function getProductAvailableStock(
 	if (!product.components || product.components.length === 0) {
 		if (hasDirectStockTracking(product)) {
 			return Math.max(0, Number(product.directStock!.toFixed(4)));
+		}
+		if (hasVariantDirectStockTracking(product)) {
+			return getVariantDirectStockSummary(product.optionGroups);
 		}
 		return 0;
 	}

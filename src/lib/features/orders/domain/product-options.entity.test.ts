@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { updateSalesProductSchema } from '#lib/schemas/sales-product.schema';
 import {
+	applyOptionDirectStockDelta,
+	getSelectedOptionDirectStockTargets,
+	getVariantDirectStockSummary,
+	hasVariantDirectStockTracking,
 	normalizeProductOptionGroups,
 	resolveProductConfiguration,
 	type ProductOptionGroup
@@ -251,5 +255,55 @@ describe('product-options.entity', () => {
 		expect(res.effectiveUnitCost).toBe(9100);
 		expect(res.configuration.costOverride).toBe(8200);
 		expect(res.configuration.optionsCostDelta).toBe(900);
+	});
+
+	it('tracks, summarizes, targets, and updates per-variant directStock', () => {
+		const normalized = normalizeProductOptionGroups([
+			{
+				id: 'size',
+				name: 'Tamaño',
+				type: 'single_select',
+				required: true,
+				priceMode: 'override',
+				stockMode: 'add',
+				options: [
+					{ id: 'chica', label: 'Chica', price: 10000, directStock: 5 },
+					{ id: 'grande', label: 'Grande', price: 18000, directStock: 3 },
+					{
+						id: 'con-insumo',
+						label: 'Con insumo',
+						price: 20000,
+						directStock: 99,
+						stockComponents: [{ itemId: 'item-1', quantity: 1 }]
+					}
+				]
+			}
+		]);
+
+		// directStock must be cleared when stockComponents are present
+		const conInsumo =
+			normalized[0].type === 'single_select' ? normalized[0].options[2] : undefined;
+		expect(conInsumo?.directStock).toBeUndefined();
+
+		expect(hasVariantDirectStockTracking({ optionGroups: normalized })).toBe(true);
+		expect(getVariantDirectStockSummary(normalized)).toBe(8);
+
+		const resolved = resolveProductConfiguration(
+			{ salePrice: 10000, components: [], optionGroups: normalized },
+			[{ groupId: 'size', optionIds: ['chica'] }]
+		);
+
+		const targets = getSelectedOptionDirectStockTargets(normalized, resolved.configuration);
+		expect(targets).toEqual([
+			{ groupId: 'size', groupName: 'Tamaño', optionId: 'chica', label: 'Chica', directStock: 5 }
+		]);
+
+		const deducted = applyOptionDirectStockDelta(normalized, targets, -2);
+		expect(deducted.changed).toBe(true);
+		expect(getVariantDirectStockSummary(deducted.nextOptionGroups)).toBe(6);
+
+		const restored = applyOptionDirectStockDelta(deducted.nextOptionGroups, targets, 2);
+		expect(restored.changed).toBe(true);
+		expect(getVariantDirectStockSummary(restored.nextOptionGroups)).toBe(8);
 	});
 });

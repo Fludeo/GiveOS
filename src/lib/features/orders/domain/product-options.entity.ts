@@ -126,7 +126,9 @@ function sanitizeChoices(raw: unknown, groupIdx: number): ProductOptionChoice[] 
 		const stockComponents = sanitizeStockComponents(opt.stockComponents);
 		const rawDirectStock = opt.directStock;
 		const directStock =
-			typeof rawDirectStock === 'number' && Number.isFinite(rawDirectStock)
+			stockComponents.length === 0 &&
+			typeof rawDirectStock === 'number' &&
+			Number.isFinite(rawDirectStock)
 				? Math.max(0, rawDirectStock)
 				: null;
 		const rawDirectCost = opt.directCost !== null && opt.directCost !== undefined && opt.directCost !== ''
@@ -482,4 +484,136 @@ export function resolveProductConfiguration(
 		missingRequiredGroups,
 		validationErrors
 	};
+}
+
+export interface VariantDirectStockTarget {
+	groupId: string;
+	groupName: string;
+	optionId: string;
+	label: string;
+	directStock: number;
+}
+
+function hasChoiceDirectStock(opt: ProductOptionChoice): boolean {
+	return (
+		(!opt.stockComponents || opt.stockComponents.length === 0) &&
+		typeof opt.directStock === 'number' &&
+		Number.isFinite(opt.directStock)
+	);
+}
+
+/**
+ * Indica si al menos una opción activa en los grupos habilitados controla stock directo propio.
+ */
+export function hasVariantDirectStockTracking(
+	product: { optionGroups?: ProductOptionGroup[] | null } | null | undefined
+): boolean {
+	const groups = product?.optionGroups ?? [];
+	for (const group of groups) {
+		if (group.enabled === false || group.type === 'text_input') continue;
+		for (const opt of group.options) {
+			if (opt.isActive === false) continue;
+			if (hasChoiceDirectStock(opt)) return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Resume el stock disponible agregado entre las variantes/opciones con stock directo.
+ * Por cada grupo habilitado que tenga opciones con stock directo, suma el stock de sus opciones activas,
+ * y devuelve el mínimo entre esos grupos (cuello de botella entre grupos independientes).
+ */
+export function getVariantDirectStockSummary(
+	optionGroups: ProductOptionGroup[] | null | undefined
+): number {
+	if (!optionGroups || optionGroups.length === 0) return 0;
+	let minGroupTotal = Infinity;
+	let trackedGroups = 0;
+
+	for (const group of optionGroups) {
+		if (group.enabled === false || group.type === 'text_input') continue;
+		let groupSum = 0;
+		let hasTrackedOption = false;
+		for (const opt of group.options) {
+			if (opt.isActive === false) continue;
+			if (!hasChoiceDirectStock(opt)) continue;
+			hasTrackedOption = true;
+			groupSum += Math.max(0, opt.directStock!);
+		}
+		if (hasTrackedOption) {
+			trackedGroups++;
+			if (groupSum < minGroupTotal) minGroupTotal = groupSum;
+		}
+	}
+
+	if (trackedGroups === 0 || minGroupTotal === Infinity) return 0;
+	return Math.max(0, Number(minGroupTotal.toFixed(4)));
+}
+
+/**
+ * Obtiene las opciones seleccionadas en `configuration` que controlan stock directo propio.
+ */
+export function getSelectedOptionDirectStockTargets(
+	optionGroups: ProductOptionGroup[] | null | undefined,
+	configuration: OrderItemConfiguration | null | undefined
+): VariantDirectStockTarget[] {
+	if (!optionGroups || optionGroups.length === 0) return [];
+	const selections = configuration?.selections ?? [];
+	if (selections.length === 0) return [];
+
+	const targets: VariantDirectStockTarget[] = [];
+	for (const sel of selections) {
+		if (sel.type === 'text_input' || !sel.selectedOptions?.length) continue;
+		const group = optionGroups.find((g) => g.id === sel.groupId);
+		if (!group || group.type === 'text_input') continue;
+
+		for (const chosen of sel.selectedOptions) {
+			const opt = group.options.find((o) => o.id === chosen.optionId);
+			if (!opt || !hasChoiceDirectStock(opt)) continue;
+			targets.push({
+				groupId: group.id,
+				groupName: group.name,
+				optionId: opt.id,
+				label: opt.label,
+				directStock: Math.max(0, opt.directStock!)
+			});
+		}
+	}
+	return targets;
+}
+
+/**
+ * Aplica un delta (+/-) al `directStock` de las opciones indicadas de forma inmutable.
+ */
+export function applyOptionDirectStockDelta(
+	optionGroups: ProductOptionGroup[] | null | undefined,
+	targets: Array<{ groupId: string; optionId: string }>,
+	delta: number
+): { nextOptionGroups: ProductOptionGroup[]; changed: boolean } {
+	if (!optionGroups || optionGroups.length === 0 || targets.length === 0 || delta === 0) {
+		return { nextOptionGroups: optionGroups ? [...optionGroups] : [], changed: false };
+	}
+
+	const targetKeys = new Set(targets.map((t) => `${t.groupId}:${t.optionId}`));
+	let changed = false;
+
+	const nextOptionGroups = optionGroups.map((group) => {
+		if (group.type === 'text_input') return group;
+		let groupChanged = false;
+		const nextOptions = group.options.map((opt) => {
+			if (!targetKeys.has(`${group.id}:${opt.id}`) || !hasChoiceDirectStock(opt)) {
+				return opt;
+			}
+			groupChanged = true;
+			changed = true;
+			return {
+				...opt,
+				directStock: Math.max(0, Number((opt.directStock! + delta).toFixed(4)))
+			};
+		});
+		return groupChanged ? { ...group, options: nextOptions } : group;
+	});
+
+	return { nextOptionGroups, changed };
 }
