@@ -48,6 +48,10 @@
 		pushStore,
 		syncAppIconBadge
 	} from '#lib/features/notifications/ui/push-notifications.svelte';
+	import {
+		getEffectiveNotificationTopics,
+		NOTIFICATION_TOPIC_COLOR_STYLES
+	} from '#lib/features/notifications/domain/notification-topic.entity';
 	import PushSettingsCard from '#lib/features/notifications/ui/push-settings-card.svelte';
 	import AssistantDrawer from '#lib/features/mcp/ui/assistant-drawer.svelte';
 	import SidebarCreditsMeter from '#lib/features/ai/ui/sidebar-credits-meter.svelte';
@@ -97,19 +101,26 @@
 	let assistantOpen = $state(false);
 	let isSigningOut = $state(false);
 	let isCollapsed = $state(false);
-	let liveUnconfirmedCount = $state(0);
+	let unattendedAlerts = $state<Array<{ phone: string; topicId: string }>>([]);
 	let liveBusinessUnconfirmedCount = $state(0);
 	let collapsedFlyoutId = $state<string | null>(null);
 	let collapsedFlyoutTop = $state(96);
 	let openGroupId = $state<string | null>('orders');
 
-	$effect(() => {
-		if (unconfirmedOrdersCount > 0) {
-			liveUnconfirmedCount = unconfirmedOrdersCount;
-		}
+	const liveUnconfirmedCount = $derived(unattendedAlerts.length);
+	const messagesAlertBadgeColor = $derived.by(() => {
+		const latest = unattendedAlerts[0];
+		if (!latest) return 'bg-violet-600';
+		const topics = getEffectiveNotificationTopics(activeBusiness?.settings);
+		const topic = topics.find((t) => t.id === latest.topicId);
+		return topic ? NOTIFICATION_TOPIC_COLOR_STYLES[topic.color].dot : 'bg-violet-600';
 	});
 
-	// Sincronizar el badge numérico del ícono de la PWA instalada cuando cambian las órdenes por confirmar
+	function normalizeAlertPhone(phone: string): string {
+		return String(phone || '').replace(/\D/g, '') || String(phone || '').trim();
+	}
+
+	// Sincronizar el badge numérico del ícono de la PWA instalada cuando cambian las alertas sin atender
 	$effect(() => {
 		syncAppIconBadge(liveUnconfirmedCount + liveBusinessUnconfirmedCount);
 	});
@@ -127,8 +138,8 @@
 		es.addEventListener('whatsapp:unconfirmed_count', (e) => {
 			try {
 				const payload = JSON.parse(e.data);
-				if (typeof payload.count === 'number') {
-					liveUnconfirmedCount = Math.max(0, payload.count);
+				if (Array.isArray(payload.unattendedAlerts)) {
+					unattendedAlerts = payload.unattendedAlerts;
 				}
 				if (typeof payload.businessCount === 'number') {
 					liveBusinessUnconfirmedCount = Math.max(0, payload.businessCount);
@@ -136,19 +147,21 @@
 			} catch (_) {}
 		});
 
-		es.addEventListener('whatsapp:unconfirmed_order_created', () => {
-			liveUnconfirmedCount = liveUnconfirmedCount + 1;
-		});
-
-		es.addEventListener('whatsapp:order_resolved', () => {
-			liveUnconfirmedCount = Math.max(0, liveUnconfirmedCount - 1);
-		});
-
-		es.addEventListener('whatsapp:bot_pause_changed', (e) => {
+		es.addEventListener('whatsapp:alert_updated', (e) => {
 			try {
 				const payload = JSON.parse(e.data);
-				if (payload.botPaused === false) {
-					liveUnconfirmedCount = Math.max(0, liveUnconfirmedCount - 1);
+				const normPhone = normalizeAlertPhone(payload.phone);
+				if (!normPhone) return;
+				const filtered = unattendedAlerts.filter(
+					(a) => normalizeAlertPhone(a.phone) !== normPhone
+				);
+				if (payload.topicId && !payload.acknowledgedAt) {
+					unattendedAlerts = [
+						{ phone: String(payload.phone), topicId: String(payload.topicId) },
+						...filtered
+					];
+				} else {
+					unattendedAlerts = filtered;
 				}
 			} catch (_) {}
 		});
@@ -618,8 +631,8 @@
 									/>
 									{#if item.id === 'messages' && liveUnconfirmedCount > 0 && isCollapsed}
 										<span
-											class="absolute -top-2 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
-											title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar en chat`}
+											class="absolute -top-2 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full {messagesAlertBadgeColor} px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+											title={`${liveUnconfirmedCount} notificación${liveUnconfirmedCount > 1 ? 'es' : ''} sin atender`}
 										>
 											{liveUnconfirmedCount > 9 ? '9+' : liveUnconfirmedCount}
 										</span>
@@ -636,8 +649,8 @@
 									<span class="truncate flex-1">{item.label}</span>
 									{#if item.id === 'messages' && liveUnconfirmedCount > 0}
 										<span
-											class="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-violet-600 text-white font-bold text-[10px] px-1.5 shadow-xs"
-											title={`${liveUnconfirmedCount} pedido${liveUnconfirmedCount > 1 ? 's' : ''} por confirmar en chat`}
+											class="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full {messagesAlertBadgeColor} text-white font-bold text-[10px] px-1.5 shadow-xs"
+											title={`${liveUnconfirmedCount} notificación${liveUnconfirmedCount > 1 ? 'es' : ''} sin atender`}
 										>
 											{liveUnconfirmedCount > 99 ? '99+' : liveUnconfirmedCount}
 										</span>
@@ -963,7 +976,7 @@
 						<MessageSquare class="size-4.5 shrink-0" />
 						{#if liveUnconfirmedCount > 0}
 							<span
-								class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-600 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+								class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full {messagesAlertBadgeColor} px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
 							>
 								{liveUnconfirmedCount > 9 ? '9+' : liveUnconfirmedCount}
 							</span>

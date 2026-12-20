@@ -71,21 +71,6 @@ export const actions: Actions = {
 			};
 		}
 
-		if (mode === 'template') {
-			const created = await agentFlowService.createFromDefaultTemplate(activeBusiness.id);
-			if (customName || customDescription) {
-				await agentFlowService.updateFlow(activeBusiness.id, created.id, {
-					...(customName ? { name: customName } : {}),
-					...(customDescription ? { description: customDescription } : {})
-				});
-			}
-			return {
-				success: true,
-				createdId: created.id,
-				message: `Flujo "${customName || created.name}" creado con plantilla básica.`
-			};
-		}
-
 		const name = customName || 'Nuevo Flujo';
 		const initialStateId = 'start';
 		const created = await agentFlowService.createFlow({

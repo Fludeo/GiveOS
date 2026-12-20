@@ -1,7 +1,7 @@
 import type { RequestHandler } from './$types';
-import { and, count, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
-import { orders } from '#lib/server/db/schema';
+import { chatSessions, orders } from '#lib/server/db/schema';
 import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import type { RealtimeEvent } from '#lib/features/integrations/whatsapp/domain/whatsapp.entity';
@@ -26,21 +26,24 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 	const { zernioWhatsAppAdapter, chatService } = getServices();
 	const sessionInfo = await zernioWhatsAppAdapter.getSessionInfoAsync(businessId);
 
-	// Contar chats que requieren atención humana (pedidos unconfirmed + sesiones pausadas) deduplicados por teléfono,
-	// separados de pedidos del negocio sin chat para no duplicar badges en el sidebar
+	// Contar alertas de chat sin atender (lastAlertTopicId != null y lastAlertAcknowledgedAt == null),
+	// ordenadas de la más reciente a la más antigua para mostrar cantidad y color en el badge de Mensajes.
 	const db = getDb();
-	const [chatUnconfirmedRows, pausedSessionRows, [businessUnconfirmedRow]] = await Promise.all([
+	const [unattendedAlertRows, [businessUnconfirmedRow]] = await Promise.all([
 		db
-			.select({ phone: orders.transactionId })
-			.from(orders)
+			.select({
+				phone: chatSessions.customerPhone,
+				topicId: chatSessions.lastAlertTopicId
+			})
+			.from(chatSessions)
 			.where(
 				and(
-					eq(orders.businessId, businessId),
-					eq(orders.status, 'unconfirmed'),
-					isNotNull(orders.transactionId)
+					eq(chatSessions.businessId, businessId),
+					isNotNull(chatSessions.lastAlertTopicId),
+					isNull(chatSessions.lastAlertAcknowledgedAt)
 				)
-			),
-		chatService.getPausedSessions(businessId),
+			)
+			.orderBy(desc(chatSessions.lastAlertAt)),
 		db
 			.select({ total: count() })
 			.from(orders)
@@ -52,16 +55,15 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 				)
 			)
 	]);
-	const attentionPhones = new Set<string>();
-	for (const r of chatUnconfirmedRows) {
+	const seenAlertPhones = new Set<string>();
+	const initialUnattendedAlerts: Array<{ phone: string; topicId: string }> = [];
+	for (const r of unattendedAlertRows) {
 		const norm = String(r.phone || '').replace(/\D/g, '') || String(r.phone || '').trim();
-		if (norm) attentionPhones.add(norm);
+		if (!norm || !r.topicId || seenAlertPhones.has(norm)) continue;
+		seenAlertPhones.add(norm);
+		initialUnattendedAlerts.push({ phone: r.phone, topicId: r.topicId });
 	}
-	for (const r of pausedSessionRows) {
-		const norm = String(r.phone || '').replace(/\D/g, '') || String(r.phone || '').trim();
-		if (norm) attentionPhones.add(norm);
-	}
-	const initialChatUnconfirmedCount = attentionPhones.size;
+	const initialChatAlertCount = initialUnattendedAlerts.length;
 	const initialBusinessUnconfirmedCount = Number(businessUnconfirmedRow?.total ?? 0);
 
 	let keepAliveTimer: NodeJS.Timeout | null = null;
@@ -88,9 +90,10 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 			sendEvent({
 				type: 'whatsapp:unconfirmed_count',
 				businessId,
-				count: initialChatUnconfirmedCount,
-				businessCount: initialBusinessUnconfirmedCount
-			});
+				count: initialChatAlertCount,
+				businessCount: initialBusinessUnconfirmedCount,
+				unattendedAlerts: initialUnattendedAlerts
+			} as any);
 
 			// 2. Suscribirse a eventos en tiempo real (agnóstico al canal)
 			unsubscribe = chatService.subscribe(businessId, (event) => {

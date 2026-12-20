@@ -172,8 +172,13 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 										? ('manual' as const)
 										: ('ai' as const);
 							const matchType =
-								t.matchType === 'contains' || t.matchType === 'regex'
-									? (t.matchType as 'contains' | 'regex')
+								t.matchType === 'contains' ||
+								t.matchType === 'regex' ||
+								t.matchType === 'media_any' ||
+								t.matchType === 'media_image' ||
+								t.matchType === 'media_audio' ||
+								t.matchType === 'media_video'
+									? t.matchType
 									: ('exact' as const);
 							const patterns = Array.isArray(t.patterns)
 								? t.patterns.map((p: any) => String(p).trim()).filter(Boolean)
@@ -536,14 +541,6 @@ export function validateFlowGraph(
 				stateId: s.id
 			});
 		}
-		if (s.allowedTools.includes('finalize_order_draft') && !s.allowedTools.includes('get_business_info')) {
-			pushIssue({
-				severity: 'warning',
-				code: 'missing_business_info',
-				message: `${label}: finaliza pedidos sin get_business_info; el bot no podrá leer los datos de pago.`,
-				stateId: s.id
-			});
-		}
 
 		const validateHookList = (actions: StateLifecycleAction[] | undefined, hookName: string) => {
 			if (!actions || actions.length === 0) return;
@@ -595,28 +592,35 @@ export function validateFlowGraph(
 				});
 			}
 			if (t.mode === 'deterministic') {
-				if (!t.patterns || t.patterns.length === 0) {
-					pushIssue({
-						severity: 'error',
-						code: 'invalid_deterministic_pattern',
-						message: `${label}: transición determinista "${t.id}" requiere al menos un patrón en patterns.`,
-						stateId: s.id,
-						transitionId: t.id,
-						groupId: t.groupId
-					});
-				} else if (t.matchType === 'regex') {
-					for (const p of t.patterns) {
-						try {
-							new RegExp(p, 'i');
-						} catch {
-							pushIssue({
-								severity: 'error',
-								code: 'invalid_deterministic_pattern',
-								message: `${label}: patrón regex inválido "${p}" en transición "${t.id}".`,
-								stateId: s.id,
-								transitionId: t.id,
-								groupId: t.groupId
-							});
+				const isMediaMatch =
+					t.matchType === 'media_any' ||
+					t.matchType === 'media_image' ||
+					t.matchType === 'media_audio' ||
+					t.matchType === 'media_video';
+				if (!isMediaMatch) {
+					if (!t.patterns || t.patterns.length === 0) {
+						pushIssue({
+							severity: 'error',
+							code: 'invalid_deterministic_pattern',
+							message: `${label}: transición determinista "${t.id}" requiere al menos un patrón en patterns.`,
+							stateId: s.id,
+							transitionId: t.id,
+							groupId: t.groupId
+						});
+					} else if (t.matchType === 'regex') {
+						for (const p of t.patterns) {
+							try {
+								new RegExp(p, 'i');
+							} catch {
+								pushIssue({
+									severity: 'error',
+									code: 'invalid_deterministic_pattern',
+									message: `${label}: patrón regex inválido "${p}" en transición "${t.id}".`,
+									stateId: s.id,
+									transitionId: t.id,
+									groupId: t.groupId
+								});
+							}
 						}
 					}
 				}
@@ -731,22 +735,52 @@ function normalizeForMatch(text: string): string {
 		.trim();
 }
 
+export interface IncomingMediaInfo {
+	imageCount: number;
+	audioCount: number;
+	videoCount?: number;
+}
+
 /**
- * Evalúa las transiciones deterministas de un estado contra el mensaje entrante del cliente.
+ * Evalúa las transiciones deterministas de un estado contra el mensaje entrante del cliente
+ * (texto y/o archivos multimedia adjuntos).
  * Devuelve la primera transición que coincida, o `null` si ninguna coincide.
  */
 export function matchDeterministicTransition(
 	transitions: AgentFlowState['transitions'],
-	messageText: string
+	messageText: string,
+	incomingMedia?: IncomingMediaInfo
 ): AgentFlowState['transitions'][number] | null {
 	const raw = messageText.trim();
 	const normalized = normalizeForMatch(raw);
-	if (!normalized) return null;
+	const imgCount = incomingMedia?.imageCount ?? 0;
+	const audCount = incomingMedia?.audioCount ?? 0;
+	const vidCount = incomingMedia?.videoCount ?? 0;
+	const totalMedia = imgCount + audCount + vidCount;
 
 	for (const tr of transitions) {
 		if (!isTransitionEnabled(tr)) continue;
-		if (tr.mode !== 'deterministic' || !tr.patterns || tr.patterns.length === 0) continue;
+		if (tr.mode !== 'deterministic') continue;
 		const matchType = tr.matchType ?? 'exact';
+
+		if (matchType === 'media_any') {
+			if (totalMedia > 0) return tr;
+			continue;
+		}
+		if (matchType === 'media_image') {
+			if (imgCount > 0) return tr;
+			continue;
+		}
+		if (matchType === 'media_audio') {
+			if (audCount > 0) return tr;
+			continue;
+		}
+		if (matchType === 'media_video') {
+			if (vidCount > 0) return tr;
+			continue;
+		}
+
+		if (!normalized || !tr.patterns || tr.patterns.length === 0) continue;
 		for (const pattern of tr.patterns) {
 			const cleanPattern = pattern.trim();
 			if (!cleanPattern) continue;

@@ -132,48 +132,6 @@ export const BOT_TOOL_REGISTRY = [
 		// La instrucción posterior es dinámica (depende del borrador): se arma en el servicio.
 	}),
 	defineBotTool({
-		id: 'finalize_order_draft',
-		label: 'Confirmar comprobante / crear orden',
-		description:
-			'Registra el pedido del borrador activo como orden pendiente de confirmación humana cuando el cliente informa que ya realizó el pago/transferencia o envía su comprobante.',
-		parameters: {
-			type: 'object',
-			properties: {
-				payment_notes: {
-					type: 'string',
-					description: 'Detalle opcional del aviso de pago o comprobante enviado por el cliente'
-				}
-			},
-			required: []
-		},
-		resultInstruction:
-			'Agradece brevemente al cliente, confirma que recibiste su aviso de pago/comprobante y avísale que un encargado verificará la acreditación para confirmar su pedido.'
-	}),
-	defineBotTool({
-		id: 'request_human_attention',
-		label: 'Derivar a atención humana',
-		description:
-			'Notifica a un encargado humano que este chat requiere asistencia personal. Úsala cuando el cliente pida hablar con una persona, tenga un reclamo, requiera una cotización especial o necesite asistencia humana.',
-		parameters: {
-			type: 'object',
-			properties: {
-				reason: {
-					type: 'string',
-					description:
-						'Motivo breve de la derivación para el encargado (ej. reclamo, pedido personalizado complejo, solicitud del cliente)'
-				},
-				pause_bot: {
-					type: 'boolean',
-					description:
-						'Opcional. Solo aplica si el negocio tiene activada la pausa automática al derivar.'
-				}
-			},
-			required: ['reason']
-		},
-		resultInstruction:
-			'Infórmale brevemente y con amabilidad al cliente que ya avisaste a un encargado humano, quien se pondrá en contacto por este mismo chat a la brevedad. Si botPaused es false, puedes seguir ayudándolo con consultas generales mientras tanto.'
-	}),
-	defineBotTool({
 		id: 'send_custom_notification',
 		label: 'Enviar alerta personalizada',
 		description:

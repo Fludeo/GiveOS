@@ -1,5 +1,4 @@
 import {
-	createDefaultSalesFlowTemplate,
 	getPublishedFlowView,
 	resolveManualTransitionsForState,
 	type AgentFlow,
@@ -62,19 +61,6 @@ export class AgentFlowService {
 			publishedInitialStateId: input.initialStateId,
 			publishedStates: input.states,
 			publishedAt: new Date()
-		});
-	}
-
-	async createFromDefaultTemplate(businessId: string): Promise<AgentFlow> {
-		const tpl = createDefaultSalesFlowTemplate();
-		return this.createFlow({
-			businessId,
-			name: tpl.name,
-			description: tpl.description,
-			isDefault: true,
-			isActive: true,
-			initialStateId: tpl.initialStateId,
-			states: tpl.states
 		});
 	}
 

@@ -21,10 +21,7 @@ import type {
 	MessagingChannelId
 } from '#lib/features/messaging/domain/chat.entity';
 import { getPushNotificationService } from '#lib/features/notifications/application/push-notification.service';
-import {
-	DEFAULT_NOTIFICATION_TOPICS,
-	getEffectiveNotificationTopics
-} from '#lib/features/notifications/domain/notification-topic.entity';
+import { getEffectiveNotificationTopics } from '#lib/features/notifications/domain/notification-topic.entity';
 import {
 	dispatchCustomTopicNotification,
 	runStateTransitionHooks
@@ -771,109 +768,6 @@ export async function executeBotToolCall(
 				readyForPayment,
 				paymentInstructions: ctx.paymentInstructions || null
 			});
-		} catch (err: any) {
-			toolResultContent = JSON.stringify({
-				exito: false,
-				error: err.message
-			});
-		}
-	} else if (toolCall.name === 'finalize_order_draft') {
-		try {
-			if (ctx.isSandbox) {
-				if (!currentSandboxDraft || currentSandboxDraft.items.length === 0) {
-					toolResultContent = JSON.stringify({
-						exito: false,
-						error: 'No hay un borrador activo con productos para finalizar.'
-					});
-				} else {
-					const totalFormatted = `${ctx.currency}${currentSandboxDraft.estimatedTotal.toLocaleString('es-AR')}`;
-					const simName = currentSandboxDraft.customerName || ctx.customerName || '';
-					currentSandboxDraft = null;
-					toolResultContent = JSON.stringify({
-						exito: true,
-						simulado: true,
-						mensaje: `[Simulación] Comprobante recibido${simName ? ` de ${simName}` : ''} por ${totalFormatted}. Orden registrada para confirmación humana.`
-					});
-				}
-			} else {
-				const rawPaymentNotes =
-					typeof toolCall.arguments?.payment_notes === 'string'
-						? toolCall.arguments.payment_notes.trim()
-						: '';
-				const finalized = await ctx.finalizeDraftOnPaymentProof({
-					businessId: ctx.businessId,
-					channel: ctx.channel,
-					customerPhone: ctx.customerPhone,
-					customerName: ctx.customerName,
-					...(rawPaymentNotes ? { paymentNotes: rawPaymentNotes } : {})
-				});
-				if (finalized.orderCreated) {
-					orderCreated = finalized.orderCreated;
-				}
-				toolResultContent = JSON.stringify({
-					exito: true,
-					fromDraft: finalized.fromDraft,
-					orderCreated: finalized.orderCreated ?? null,
-					mensaje: finalized.replyText
-				});
-			}
-		} catch (err: any) {
-			toolResultContent = JSON.stringify({
-				exito: false,
-				error: err.message
-			});
-		}
-	} else if (toolCall.name === 'request_human_attention') {
-		try {
-			const args = toolCall.arguments || {};
-			const reason = String(args.reason || 'Solicitud de atención humana').trim();
-			const shouldAutoPause =
-				ctx.business?.settings?.integrations?.bot?.pauseOnHumanAttention === true;
-			const pauseBot = shouldAutoPause && args.pause_bot !== false;
-
-			if (ctx.isSandbox) {
-				toolResultContent = JSON.stringify({
-					exito: true,
-					simulado: true,
-					botPaused: pauseBot,
-					reason,
-					mensaje: `[Simulación] Conversación derivada a atención humana (${reason}).`
-				});
-			} else {
-				if (pauseBot) {
-					await ctx.chatService.setSessionBotPaused(
-						ctx.businessId,
-						ctx.customerPhone,
-						true,
-						ctx.channel,
-						{ mode: 'end_of_day' }
-					);
-				}
-				const humanTopic =
-					getEffectiveNotificationTopics(ctx.business?.settings).find(
-						(t) => t.id === 'human_attention'
-					) ?? DEFAULT_NOTIFICATION_TOPICS[0];
-
-				await dispatchCustomTopicNotification({
-					businessId: ctx.businessId,
-					channel: ctx.channel,
-					customerPhone: ctx.customerPhone,
-					customerName: ctx.customerName,
-					sessionChatId: ctx.sessionChatId,
-					topic: humanTopic,
-					message: reason,
-					now: ctx.now,
-					db: ctx.db,
-					chatService: ctx.chatService,
-					eventBus: ctx.eventBus
-				});
-
-				toolResultContent = JSON.stringify({
-					exito: true,
-					botPaused: pauseBot,
-					reason
-				});
-			}
 		} catch (err: any) {
 			toolResultContent = JSON.stringify({
 				exito: false,

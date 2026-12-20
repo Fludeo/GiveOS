@@ -142,8 +142,6 @@ export interface BotSettingsConfig {
 	rejectVideoMessage?: string;
 	/** Minutos de pausa automática del bot cuando un humano responde manualmente (0 = desactivada, default 30) */
 	manualReplyPauseMinutes?: number;
-	/** Si true, request_human_attention pausa automáticamente el bot; si false (default), solo notifica */
-	pauseOnHumanAttention?: boolean;
 	updatedAt?: string;
 }
 
@@ -299,6 +297,5 @@ export const DEFAULT_BOT_CONFIG: BotSettingsConfig = {
 	allowVideos: false,
 	rejectVideoMessage:
 		'Por el momento no podemos recibir videos por este medio. Por favor escribinos tu consulta por texto.',
-	manualReplyPauseMinutes: BOT_MANUAL_PAUSE_DEFAULT_MINUTES,
-	pauseOnHumanAttention: false
+	manualReplyPauseMinutes: BOT_MANUAL_PAUSE_DEFAULT_MINUTES
 };

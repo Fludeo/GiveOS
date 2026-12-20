@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-	createDefaultSalesFlowTemplate,
 	getActiveStateTransitions,
 	getPublishedFlowView,
 	hasUnpublishedFlowChanges,
@@ -8,8 +7,75 @@ import {
 	resolveDefaultFlow,
 	resolveManualTransitionsForState,
 	validateFlowTransition,
-	type AgentFlow
+	type AgentFlow,
+	type AgentFlowState
 } from './agent-flow.entity';
+
+function createDefaultSalesFlowTemplate(): {
+	name: string;
+	description: string;
+	initialStateId: string;
+	states: AgentFlowState[];
+} {
+	return {
+		name: 'Flujo de Ventas',
+		description: 'Flujo de prueba',
+		initialStateId: 'welcome',
+		states: [
+			{
+				id: 'welcome',
+				name: '1. Bienvenida',
+				objective: 'Saludar y clasificar.',
+				enabled: true,
+				catalogMode: 'all',
+				allowedProductIds: [],
+				allowedTools: ['get_catalog', 'get_business_info', 'get_customer_orders'],
+				transitions: [
+					{
+						id: 'tr_welcome_to_collect',
+						when: 'Cuando quiere pedir.',
+						targetType: 'state',
+						targetId: 'collect_order'
+					}
+				]
+			},
+			{
+				id: 'collect_order',
+				name: '2. Armado del Pedido',
+				objective: 'Confirmar productos y datos con upsert_order_draft.',
+				enabled: true,
+				catalogMode: 'all',
+				allowedProductIds: [],
+				allowedTools: ['get_catalog', 'get_business_info', 'upsert_order_draft'],
+				transitions: [
+					{
+						id: 'tr_collect_to_payment',
+						when: 'Cuando el borrador está completo.',
+						targetType: 'state',
+						targetId: 'payment_confirmation'
+					}
+				]
+			},
+			{
+				id: 'payment_confirmation',
+				name: '3. Seña y Confirmación',
+				objective: 'Mostrar resumen y datos de pago.',
+				enabled: true,
+				catalogMode: 'none',
+				allowedProductIds: [],
+				allowedTools: ['get_business_info', 'get_customer_orders'],
+				transitions: [
+					{
+						id: 'tr_payment_back_to_collect',
+						when: 'Si quiere modificar el pedido.',
+						targetType: 'state',
+						targetId: 'collect_order'
+					}
+				]
+			}
+		]
+	};
+}
 
 function buildFlow(overrides: Partial<AgentFlow> = {}): AgentFlow {
 	const tpl = createDefaultSalesFlowTemplate();

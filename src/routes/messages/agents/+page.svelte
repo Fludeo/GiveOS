@@ -57,7 +57,7 @@
 	let showFlowSettings = $state(false);
 	let showTestDrawer = $state(false);
 	let showNewFlowModal = $state(false);
-	let newFlowMode = $state<'template' | 'duplicate'>('template');
+	let newFlowMode = $state<'blank' | 'duplicate'>('blank');
 	let newFlowName = $state('');
 	let newFlowDescription = $state('');
 	let newFlowSourceId = $state('');
@@ -65,7 +65,7 @@
 	let deletingFlow = $state<AgentFlow | null>(null);
 
 	function openNewFlowModal() {
-		newFlowMode = 'template';
+		newFlowMode = 'blank';
 		newFlowName = '';
 		newFlowDescription = '';
 		newFlowSourceId = selectedFlow?.id ?? data.flows[0]?.id ?? '';
@@ -910,10 +910,10 @@
 				<div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
 					<form method="POST" action="?/createFlow" use:enhance>
 						<input type="hidden" name="businessId" value={data.activeBusiness.id} />
-						<input type="hidden" name="mode" value="template" />
+						<input type="hidden" name="mode" value="blank" />
 						<Button type="submit" class="gap-1.5 cursor-pointer">
 							<Sparkles class="size-4" />
-							<span>Crear con Plantilla de Ventas</span>
+							<span>Crear Nuevo Flujo</span>
 						</Button>
 					</form>
 					<form method="POST" action="?/createFlow" use:enhance>
@@ -1223,12 +1223,12 @@
 						<div class="inline-flex w-full rounded-xl border border-border bg-background p-1 gap-1">
 							<button
 								type="button"
-								onclick={() => (newFlowMode = 'template')}
-								class="flex-1 rounded-lg py-1.5 text-xs font-medium transition-colors cursor-pointer {newFlowMode === 'template'
+								onclick={() => (newFlowMode = 'blank')}
+								class="flex-1 rounded-lg py-1.5 text-xs font-medium transition-colors cursor-pointer {newFlowMode === 'blank'
 									? 'bg-primary text-primary-foreground font-semibold'
 									: 'text-muted-foreground hover:text-foreground'}"
 							>
-								Plantilla básica
+								Desde cero
 							</button>
 							<button
 								type="button"

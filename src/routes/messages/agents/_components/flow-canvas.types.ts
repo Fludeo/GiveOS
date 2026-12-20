@@ -1,11 +1,14 @@
-import type { AgentFlowManualInputField } from '#lib/features/ai/domain/agent-flow.entity';
+import type {
+	AgentFlowManualInputField,
+	AgentFlowTransitionMatchType
+} from '#lib/features/ai/domain/agent-flow.entity';
 
 export interface TransitionBlock {
 	id: string;
 	when: string;
 	enabled: boolean;
 	mode?: 'ai' | 'deterministic' | 'manual';
-	matchType?: 'exact' | 'contains' | 'regex';
+	matchType?: AgentFlowTransitionMatchType;
 	patterns?: string[];
 	buttonLabel?: string;
 	autoRespond?: boolean;

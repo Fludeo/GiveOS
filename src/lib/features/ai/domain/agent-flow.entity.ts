@@ -5,7 +5,14 @@ import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/shared/kernel';
 export { AGENT_FLOW_TOOLS, AGENT_FLOW_TOOL_LABELS, type AgentFlowToolId };
 
 export type AgentFlowTransitionMode = 'ai' | 'deterministic' | 'manual';
-export type AgentFlowTransitionMatchType = 'exact' | 'contains' | 'regex';
+export type AgentFlowTransitionMatchType =
+	| 'exact'
+	| 'contains'
+	| 'regex'
+	| 'media_any'
+	| 'media_image'
+	| 'media_audio'
+	| 'media_video';
 export type AgentFlowEndResetMode = 'manual' | 'timeout' | 'next_day';
 
 export interface AgentFlowManualInputField {
@@ -166,83 +173,6 @@ export interface ChatAgentFlowState {
 }
 
 export const DEFAULT_FLOW_STATE_TTL_MS = 24 * 60 * 60 * 1000;
-
-export function createDefaultSalesFlowTemplate(): {
-	name: string;
-	description: string;
-	initialStateId: string;
-	states: AgentFlowState[];
-} {
-	return {
-		name: 'Flujo de Ventas',
-		description: 'Flujo guiado desde la consulta inicial hasta la confirmación y seña del pedido.',
-		initialStateId: 'welcome',
-		states: [
-			{
-				id: 'welcome',
-				name: '1. Bienvenida y Clasificación',
-				objective:
-					'Saludar con calidez, entender qué busca el cliente (producto estándar, pedido personalizado o consulta de horario/estado) y orientarlo sin abrumar.',
-				enabled: true,
-				catalogMode: 'all',
-				allowedProductIds: [],
-				allowedTools: ['get_catalog', 'get_business_info', 'get_customer_orders'],
-				position: { x: 80, y: 40 },
-				transitions: [
-					{
-						id: 'tr_welcome_to_collect',
-						when: 'Cuando el cliente muestra intención de comprar o pedir productos concretos.',
-						targetType: 'state',
-						targetId: 'collect_order'
-					}
-				]
-			},
-			{
-				id: 'collect_order',
-				name: '2. Armado del Pedido',
-				objective:
-					'Confirmar productos exactos, cantidades, fecha/hora de entrega o retiro y nombre del cliente usando upsert_order_draft. Verificar que no falte ningún dato obligatorio.',
-				enabled: true,
-				catalogMode: 'all',
-				allowedProductIds: [],
-				allowedTools: ['get_catalog', 'get_business_info', 'upsert_order_draft'],
-				position: { x: 80, y: 400 },
-				transitions: [
-					{
-						id: 'tr_collect_to_payment',
-						when: 'Cuando el borrador ya tiene productos, fecha de entrega y nombre del cliente completos.',
-						targetType: 'state',
-						targetId: 'payment_confirmation'
-					}
-				]
-			},
-			{
-				id: 'payment_confirmation',
-				name: '3. Seña y Confirmación',
-				objective:
-					'Mostrar el resumen final del pedido, informar el total y los datos de pago/seña del negocio, y pedir al cliente que envíe el comprobante para confirmar la orden.',
-				enabled: true,
-				catalogMode: 'none',
-				allowedProductIds: [],
-				allowedTools: [
-					'get_business_info',
-					'get_customer_orders',
-					'finalize_order_draft',
-					'request_human_attention'
-				],
-				position: { x: 80, y: 760 },
-				transitions: [
-					{
-						id: 'tr_payment_back_to_collect',
-						when: 'Si el cliente quiere agregar, quitar o modificar productos, cantidades o fecha antes de pagar.',
-						targetType: 'state',
-						targetId: 'collect_order'
-					}
-				]
-			}
-		]
-	};
-}
 
 export interface ResolvedFlowTurn {
 	flow: AgentFlow;

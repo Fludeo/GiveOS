@@ -210,20 +210,22 @@
 										{sp.code}
 									</span>
 									<div class="flex items-center gap-1.5">
-										<form method="POST" action="?/toggleSalesProductShortcut" use:enhance class="inline">
-											<input type="hidden" name="businessId" value={businessId} />
-											<input type="hidden" name="id" value={sp.id} />
-											<button
-												type="submit"
-												class="inline-flex size-6 items-center justify-center rounded-full border transition-colors cursor-pointer {sp.isShortcut
-													? 'border-amber-500/40 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:text-amber-400'
-													: 'border-border bg-muted/30 text-muted-foreground hover:bg-muted hover:text-foreground'}"
-												title={sp.isShortcut ? 'Quitar de mostrador / atajo rápido' : 'Destacar en mostrador / atajo rápido'}
-												aria-label={sp.isShortcut ? 'Quitar de mostrador / atajo rápido' : 'Destacar en mostrador / atajo rápido'}
-											>
-												<Star class="size-3.5 {sp.isShortcut ? 'fill-amber-500 text-amber-500' : ''}" />
-											</button>
-										</form>
+										{#if sp.isActive}
+											<form method="POST" action="?/toggleSalesProductShortcut" use:enhance class="inline">
+												<input type="hidden" name="businessId" value={businessId} />
+												<input type="hidden" name="id" value={sp.id} />
+												<button
+													type="submit"
+													class="inline-flex size-6 items-center justify-center rounded-full border transition-colors cursor-pointer {sp.isShortcut
+														? 'border-amber-500/40 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:text-amber-400'
+														: 'border-border bg-muted/30 text-muted-foreground hover:bg-muted hover:text-foreground'}"
+													title={sp.isShortcut ? 'Quitar de mostrador / atajo rápido' : 'Destacar en mostrador / atajo rápido'}
+													aria-label={sp.isShortcut ? 'Quitar de mostrador / atajo rápido' : 'Destacar en mostrador / atajo rápido'}
+												>
+													<Star class="size-3.5 {sp.isShortcut ? 'fill-amber-500 text-amber-500' : ''}" />
+												</button>
+											</form>
+										{/if}
 										{#if sp.isCombo}
 											<Badge variant="secondary" class="text-[10px]">
 												Combo ({sp.components.length})
@@ -319,28 +321,30 @@
 							</div>
 
 							<!-- Footer con Acciones -->
-							<div class="mt-3.5 flex items-center justify-end gap-2 border-t border-border/50 pt-3">
-								<div class="flex items-center gap-1.5">
-									<Button
-										variant="ghost"
-										size="sm"
-										class="h-9 sm:h-8 px-2.5 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-										onclick={() => onOpenDeleteProduct(sp)}
-									>
-										<Trash2 class="size-3.5 sm:mr-1" />
-										<span class="hidden sm:inline">Eliminar</span>
-									</Button>
-									<Button
-										variant="outline"
-										size="sm"
-										class="h-9 sm:h-8 px-3 text-xs font-semibold gap-1.5 cursor-pointer"
-										onclick={() => onOpenEditProduct(sp)}
-									>
-										<Pencil class="size-3.5" />
-										<span>Editar</span>
-									</Button>
+							{#if sp.isActive}
+								<div class="mt-3.5 flex items-center justify-end gap-2 border-t border-border/50 pt-3">
+									<div class="flex items-center gap-1.5">
+										<Button
+											variant="ghost"
+											size="sm"
+											class="h-9 sm:h-8 px-2.5 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+											onclick={() => onOpenDeleteProduct(sp)}
+										>
+											<Trash2 class="size-3.5 sm:mr-1" />
+											<span class="hidden sm:inline">Eliminar</span>
+										</Button>
+										<Button
+											variant="outline"
+											size="sm"
+											class="h-9 sm:h-8 px-3 text-xs font-semibold gap-1.5 cursor-pointer"
+											onclick={() => onOpenEditProduct(sp)}
+										>
+											<Pencil class="size-3.5" />
+											<span>Editar</span>
+										</Button>
+									</div>
 								</div>
-							</div>
+							{/if}
 						</div>
 					{/each}
 				</div>
@@ -469,39 +473,43 @@
 										</td>
 
 										<td class="py-4 pr-5 pl-4 text-right align-middle whitespace-nowrap">
-											<div class="inline-flex items-center justify-end gap-1">
-												<form method="POST" action="?/toggleSalesProductShortcut" use:enhance class="inline">
-													<input type="hidden" name="businessId" value={businessId} />
-													<input type="hidden" name="id" value={sp.id} />
-													<button
-														type="submit"
-														class="inline-flex size-8 items-center justify-center rounded-md hover:bg-muted cursor-pointer {sp.isShortcut ? 'text-amber-500' : 'text-muted-foreground/40 hover:text-muted-foreground'}"
-														title={sp.isShortcut ? 'Quitar de atajos rápidos' : 'Marcar como atajo rápido en ventas'}
+											{#if sp.isActive}
+												<div class="inline-flex items-center justify-end gap-1">
+													<form method="POST" action="?/toggleSalesProductShortcut" use:enhance class="inline">
+														<input type="hidden" name="businessId" value={businessId} />
+														<input type="hidden" name="id" value={sp.id} />
+														<button
+															type="submit"
+															class="inline-flex size-8 items-center justify-center rounded-md hover:bg-muted cursor-pointer {sp.isShortcut ? 'text-amber-500' : 'text-muted-foreground/40 hover:text-muted-foreground'}"
+															title={sp.isShortcut ? 'Quitar de atajos rápidos' : 'Marcar como atajo rápido en ventas'}
+														>
+															<Star class="size-4 {sp.isShortcut ? 'fill-amber-500' : ''}" />
+														</button>
+													</form>
+													<Button
+														type="button"
+														size="icon"
+														variant="ghost"
+														class="size-8 text-muted-foreground hover:text-foreground cursor-pointer"
+														title="Editar producto de venta"
+														onclick={() => onOpenEditProduct(sp)}
 													>
-														<Star class="size-4 {sp.isShortcut ? 'fill-amber-500' : ''}" />
-													</button>
-												</form>
-												<Button
-													type="button"
-													size="icon"
-													variant="ghost"
-													class="size-8 text-muted-foreground hover:text-foreground cursor-pointer"
-													title="Editar producto de venta"
-													onclick={() => onOpenEditProduct(sp)}
-												>
-													<Pencil class="size-4" />
-												</Button>
-												<Button
-													type="button"
-													size="icon"
-													variant="ghost"
-													class="size-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-													title="Eliminar producto de venta"
-													onclick={() => onOpenDeleteProduct(sp)}
-												>
-													<Trash2 class="size-4" />
-												</Button>
-											</div>
+														<Pencil class="size-4" />
+													</Button>
+													<Button
+														type="button"
+														size="icon"
+														variant="ghost"
+														class="size-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+														title="Eliminar producto de venta"
+														onclick={() => onOpenDeleteProduct(sp)}
+													>
+														<Trash2 class="size-4" />
+													</Button>
+												</div>
+											{:else}
+												<span class="text-xs text-muted-foreground">—</span>
+											{/if}
 										</td>
 									</tr>
 								{/each}

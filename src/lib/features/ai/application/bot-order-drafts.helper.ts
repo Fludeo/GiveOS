@@ -110,18 +110,9 @@ export async function listActiveBotOrderDrafts(
 		orderBy: [desc(drafts.updatedAt)]
 	});
 
-	const nowMs = Date.now();
 	const results: ChatOrderDraftSummary[] = [];
 	for (const d of activeDrafts) {
 		if (!d.sessionId?.startsWith('bot:')) continue;
-		const updatedMs = d.updatedAt instanceof Date ? d.updatedAt.getTime() : 0;
-		if (updatedMs > 0 && nowMs - updatedMs > DRAFT_EXPIRE_MS) {
-			await db
-				.update(drafts)
-				.set({ status: 'discarded', updatedAt: new Date() })
-				.where(eq(drafts.id, d.id));
-			continue;
-		}
 		const summary = buildBotDraftSummaryFromRecord(d as any);
 		if (summary && summary.phone) {
 			results.push(summary);
@@ -147,13 +138,6 @@ export async function getFreshActiveBotDraft(
 	if (!active) return { draft: null, isStale: false, ageHours: 0 };
 
 	const ageMs = Date.now() - (active.updatedAt instanceof Date ? active.updatedAt.getTime() : 0);
-	if (ageMs > DRAFT_EXPIRE_MS) {
-		await db
-			.update(drafts)
-			.set({ status: 'discarded', updatedAt: new Date() })
-			.where(eq(drafts.id, active.id));
-		return { draft: null, isStale: false, ageHours: 0 };
-	}
 
 	return {
 		draft: active,
@@ -377,7 +361,7 @@ export async function finalizeBotDraftOnPaymentProof(
 	const created = await orderService.createOrder({
 		businessId: params.businessId,
 		customerName: draftData.customerName || params.customerName || `Cliente ${channelLabel}`,
-		status: 'unconfirmed',
+		status: 'pending',
 		transactionId: params.customerPhone,
 		deliveryDate: parsedDeliveryDate,
 		notes: `[Bot ${channelLabel} ${params.customerPhone}]${extraNotes ? ` ${extraNotes}` : ''}`.trim(),

@@ -28,7 +28,6 @@ import {
 	describeBotToolsForAssistant
 } from '#lib/features/ai/domain/bot-tool-registry';
 import {
-	createDefaultSalesFlowTemplate,
 	hasUnpublishedFlowChanges,
 	type AgentFlow,
 	type AgentFlowToolId
@@ -698,9 +697,9 @@ export class McpRegistryService {
 					.default(false)
 					.describe('Si es true, incluye un flujo de ejemplo completo (usa muchos tokens; solo si lo necesitas)')
 			}),
-			execute: async (ctx, args) => {
+			execute: async (ctx) => {
 				const { activeProducts, flows, notificationTopics } = await buildFlowValidationContext(ctx.businessId);
-				const example = args?.includeExample ? createDefaultSalesFlowTemplate() : undefined;
+				const example = undefined;
 				return {
 					tools: describeBotToolsForAssistant(),
 					notificationTopics: notificationTopics.map((t) => ({

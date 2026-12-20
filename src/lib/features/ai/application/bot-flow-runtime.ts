@@ -218,6 +218,11 @@ export async function evaluateDeterministicFlowTurn(params: {
 	customerPhone: string;
 	customerName?: string;
 	messageText: string;
+	incomingMedia?: {
+		imageCount: number;
+		audioCount: number;
+		videoCount?: number;
+	};
 	now: Date;
 	isSandbox: boolean;
 	sessionChatId: string | null;
@@ -282,7 +287,11 @@ export async function evaluateDeterministicFlowTurn(params: {
 		lifecycleLogs.push(...msgHookRes.sandboxLogs);
 	}
 	const activePrevTransitions = getActiveStateTransitions(prevFlow, prevState, params.allFlows);
-	const matchedDet = matchDeterministicTransition(activePrevTransitions, params.messageText);
+	const matchedDet = matchDeterministicTransition(
+		activePrevTransitions,
+		params.messageText,
+		params.incomingMedia
+	);
 
 	if (matchedDet) {
 		const check = validateFlowTransition(

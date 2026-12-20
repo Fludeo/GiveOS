@@ -420,6 +420,7 @@ export class EcommerceBotService {
 				customerPhone: input.customerPhone,
 				customerName: input.customerName,
 				messageText: input.messageText,
+				incomingMedia: input.incomingMedia,
 				now,
 				isSandbox,
 				sessionChatId,
@@ -726,7 +727,7 @@ function buildToolPromptInstruction(
 			return `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: El borrador se actualizó. Prioriza el objetivo obligatorio del estado actual ("${resolvedFlow.state.objective}"): revisa si falta algún dato, nota o especificación pedida en ese objetivo (verificando los campos notes del borrador y de cada ítem) o algún campo en missingFields. Si falta algo, haz 1 pregunta breve por el siguiente dato faltante y NO muestres el resumen final ni cierres el pedido todavía. Solo cuando se cumpla TODO el objetivo del estado y readyForPayment sea true, llama a transition_flow (si corresponde) o presenta el resumen final usando exactamente los ítems y el estimatedTotal devueltos arriba.`;
 		}
 		if (draftParsed?.readyForPayment) {
-			return `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: El borrador ya está COMPLETO (readyForPayment = true). Muestra el **Resumen de tu pedido** usando exactamente los ítems y el estimatedTotal devueltos arriba, incluye los datos de pago/seña y pídele al cliente que envíe el comprobante de pago al transferir.`;
+			return `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: El borrador ya está COMPLETO. Muestra el **Resumen de tu pedido** usando exactamente los ítems y el estimatedTotal devueltos arriba y sigue las instrucciones del flujo actual.`;
 		}
 		const firstMissing = draftParsed?.missingFields?.[0] ?? 'el dato faltante';
 		return `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: El borrador se guardó parcialmente. Pregúntale al cliente ÚNICAMENTE por: ${firstMissing} en 1 oración breve.`;
@@ -763,7 +764,7 @@ function buildToolFallbackReply(
 		try {
 			const parsed = JSON.parse(lastToolResultContent);
 			if (parsed?.readyForPayment) {
-				return `**Resumen de tu pedido:**\n**Total estimado:** ${parsed.estimatedTotal}${paymentInstructions ? `\n${paymentInstructions}` : ''}\n\nCuando realices el pago, envíanos el comprobante para confirmar tu pedido.`;
+				return `**Resumen de tu pedido:**\n**Total estimado:** ${parsed.estimatedTotal}`;
 			}
 			if (Array.isArray(parsed?.missingFields) && parsed.missingFields.length > 0) {
 				return `Anotado. Para completar tu pedido, ¿me indicas ${parsed.missingFields[0]}?`;

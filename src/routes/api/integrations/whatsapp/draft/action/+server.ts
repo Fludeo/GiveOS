@@ -2,7 +2,6 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
 import { orders, orderItems } from '#lib/server/db/schema';
-import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import { getEcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
 
@@ -87,15 +86,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				...(fullOrder || finalized.orderCreated),
 				items: createdItems || []
 			};
-
-			const { chatService } = getServices();
-			chatService.broadcast(businessId, {
-				type: 'whatsapp:unconfirmed_order_created',
-				businessId,
-				channel,
-				phone: contactId,
-				order: enrichedOrder
-			});
 
 			return json({ success: true, order: enrichedOrder });
 		}
