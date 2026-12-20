@@ -2,10 +2,12 @@ import { eq, and, isNotNull } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
 import { businesses, orders, orderItems, chatSessions } from '#lib/server/db/schema';
 import {
+	DEFAULT_BUSINESS_TIMEZONE,
 	JOB_QUEUES,
 	type DomainEventBus,
 	type IJobQueue
 } from '#lib/shared/kernel';
+import { getServices } from '#lib/server/container';
 import { getEcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
 import {
 	normalizeBotResponseDelaySeconds,
@@ -400,10 +402,20 @@ export class ChatService {
 						: `[El cliente adjuntó ${imageCount} imágenes (solo metadato, la IA no procesa las imágenes)]`
 				);
 			}
+			if (textParts.length === 0 && videoCount > 0) {
+				textParts.push(
+					videoCount === 1 ? '[El cliente adjuntó 1 video]' : `[El cliente adjuntó ${videoCount} videos]`
+				);
+			}
+			if (textParts.length === 0 && audioCount > 0) {
+				textParts.push(
+					audioCount === 1 ? '[El cliente adjuntó 1 audio]' : `[El cliente adjuntó ${audioCount} audios]`
+				);
+			}
 
 			const combinedText = textParts.join('\n').trim();
 
-			if (!combinedText) return;
+			if (!combinedText && imageCount === 0 && audioCount === 0 && videoCount === 0) return;
 
 			// 3. Historial conversacional previo recortado por bloques (preserva prefijo para caché de Gemini)
 			const fullPriorHistory = (
@@ -430,13 +442,42 @@ export class ChatService {
 				`[ChatService] Procesando mensajes acumulados (${channel}) de "${customerName}" (${customerPhone}):\n"${combinedText}"`
 			);
 
+			// 5. Resolver nombre autoritativo del cliente (cliente registrado -> sesión -> perfil webhook)
+			let resolvedCustomerName = customerName;
+			try {
+				const registered = await getServices().customerService.findCustomerByPhone(
+					businessId,
+					customerPhone
+				);
+				if (registered?.name && /[a-zA-Z\u00C0-\u024F]/.test(registered.name)) {
+					resolvedCustomerName = registered.name;
+				} else {
+					const db = getDb();
+					const sessionRow = await db.query.chatSessions.findFirst({
+						where: and(
+							eq(chatSessions.businessId, businessId),
+							eq(chatSessions.channel, channel),
+							eq(chatSessions.customerPhone, customerPhone)
+						),
+						columns: { customerName: true }
+					});
+					if (
+						sessionRow?.customerName &&
+						sessionRow.customerName.trim() &&
+						sessionRow.customerName.trim() !== customerPhone
+					) {
+						resolvedCustomerName = sessionRow.customerName.trim();
+					}
+				}
+			} catch {}
+
 			// 6. Ejecutar el servicio de Bot de IA agnóstico al canal
 			const botService = this.getBotProcessor ? this.getBotProcessor() : getEcommerceBotService();
 			const botOutput = await botService.processMessage({
 				businessId,
 				channel,
 				customerPhone,
-				customerName,
+				customerName: resolvedCustomerName,
 				messageText: combinedText,
 				chatHistory,
 				customSystemPrompt: botConfig?.systemPrompt,
@@ -616,10 +657,13 @@ export class ChatService {
 			params.channel,
 			params.cleanContact
 		);
+		const timeZone = params.businessSettings?.timezone || DEFAULT_BUSINESS_TIMEZONE;
 		const resolved = resolveActiveStateForTurn(
 			publishedFlows,
 			sessionStateInfo?.state,
-			Date.now()
+			Date.now(),
+			undefined,
+			timeZone
 		);
 		if (!resolved) return;
 

@@ -11,6 +11,9 @@
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import Cpu from '@lucide/svelte/icons/cpu';
 	import ClipboardList from '@lucide/svelte/icons/clipboard-list';
+	import ImageIcon from '@lucide/svelte/icons/image';
+	import Mic from '@lucide/svelte/icons/mic';
+	import Video from '@lucide/svelte/icons/video';
 	import type { ChatOrderDraftSummary } from '#lib/features/messaging/domain/chat.entity';
 	import type {
 		AgentFlowState,
@@ -152,21 +155,41 @@
 		return new Intl.NumberFormat('es-AR').format(n);
 	}
 
-	async function sendMessage() {
+	async function sendMessage(overrideMedia?: {
+		imageCount?: number;
+		audioCount?: number;
+		videoCount?: number;
+	}) {
 		const trimmed = inputText.trim();
-		if (!trimmed || isSending) return;
+		const media = {
+			imageCount: overrideMedia?.imageCount ?? 0,
+			audioCount: overrideMedia?.audioCount ?? 0,
+			videoCount: overrideMedia?.videoCount ?? 0
+		};
+		const hasMedia = media.imageCount + media.audioCount + media.videoCount > 0;
+		if ((!trimmed && !hasMedia) || isSending) return;
 
 		const historyPayload = messages.map((m) => ({
 			role: m.role,
 			text: m.text
 		}));
 
+		const mediaBadge =
+			media.imageCount > 0
+				? '[Imagen adjunta]'
+				: media.audioCount > 0
+					? '[Audio adjunto]'
+					: media.videoCount > 0
+						? '[Video adjunto]'
+						: '';
+		const bubbleText = trimmed && mediaBadge ? `${trimmed}\n${mediaBadge}` : trimmed || mediaBadge;
+
 		messages = [
 			...messages,
 			{
 				id: `u_${Date.now()}`,
 				role: 'user',
-				text: trimmed
+				text: bubbleText
 			}
 		];
 		inputText = '';
@@ -179,6 +202,7 @@
 				body: JSON.stringify({
 					businessId,
 					messageText: trimmed,
+					incomingMedia: hasMedia ? media : undefined,
 					chatHistory: historyPayload,
 					aiProvider: selectedProvider,
 					sandboxFlowState,
@@ -459,8 +483,41 @@
 							e.preventDefault();
 							sendMessage();
 						}}
-						class="flex items-center gap-2 border-t border-border bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
+						class="flex items-center gap-1.5 border-t border-border bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
 					>
+						<Button
+							type="button"
+							variant="outline"
+							size="icon"
+							class="size-10 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
+							title="Simular envío de imagen (ej. comprobante)"
+							disabled={isSending}
+							onclick={() => sendMessage({ imageCount: 1 })}
+						>
+							<ImageIcon class="size-4" />
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							size="icon"
+							class="size-10 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
+							title="Simular envío de audio"
+							disabled={isSending}
+							onclick={() => sendMessage({ audioCount: 1 })}
+						>
+							<Mic class="size-4" />
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							size="icon"
+							class="size-10 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
+							title="Simular envío de video"
+							disabled={isSending}
+							onclick={() => sendMessage({ videoCount: 1 })}
+						>
+							<Video class="size-4" />
+						</Button>
 						<Input
 							bind:value={inputText}
 							placeholder="Escribe un mensaje de prueba..."

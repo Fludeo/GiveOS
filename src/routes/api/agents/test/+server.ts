@@ -19,7 +19,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		initialFlowId = null,
 		draftFlowOverride = null,
 		sessionContactId = 'agent-tester',
-		customerName = 'Tester Agente'
+		customerName = 'Tester Agente',
+		incomingMedia = null
 	} = body;
 
 	if (!businessId) {
@@ -37,9 +38,26 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		});
 	}
 
-	if (!messageText || !String(messageText).trim()) {
-		return json({ error: 'messageText es requerido' }, { status: 400 });
+	const normalizedMedia = {
+		imageCount: Math.max(0, Number(incomingMedia?.imageCount) || 0),
+		audioCount: Math.max(0, Number(incomingMedia?.audioCount) || 0),
+		videoCount: Math.max(0, Number(incomingMedia?.videoCount) || 0)
+	};
+	const totalMedia =
+		normalizedMedia.imageCount + normalizedMedia.audioCount + normalizedMedia.videoCount;
+
+	const cleanMessageText = messageText ? String(messageText).trim() : '';
+	if (!cleanMessageText && totalMedia === 0) {
+		return json({ error: 'messageText o incomingMedia es requerido' }, { status: 400 });
 	}
+
+	const effectiveMessageText =
+		cleanMessageText ||
+		(normalizedMedia.imageCount > 0
+			? '[El cliente adjuntó 1 imagen (solo metadato, la IA no procesa la imagen)]'
+			: normalizedMedia.audioCount > 0
+				? '[El cliente adjuntó 1 audio]'
+				: '[El cliente adjuntó 1 video]');
 
 	const botService = getEcommerceBotService();
 	const startTime = Date.now();
@@ -50,9 +68,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			channel: 'web',
 			customerPhone: String(sessionContactId || 'agent-tester').trim(),
 			customerName,
-			messageText: String(messageText).trim(),
+			messageText: effectiveMessageText,
 			chatHistory: Array.isArray(chatHistory) ? chatHistory : [],
 			aiProvider: aiProvider === 'gemini' || aiProvider === 'ollama' ? aiProvider : undefined,
+			incomingMedia: normalizedMedia,
 			sandbox: {
 				flowState: sandboxFlowState,
 				draft: sandboxDraft,

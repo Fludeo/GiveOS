@@ -337,7 +337,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				}
 			} else if (check.nextState.mode !== 'static') {
 				const allMsgs = await chatService.getConversationsWithMessages(businessId, activeChannel);
-				const contactMsgs = allMsgs.filter((m) => contactsMatch(m.from, targetPhone));
+				const contactMsgs = allMsgs
+					.filter((m) => contactsMatch(m.from, targetPhone))
+					.reverse();
 				const historySource = sliceHistoryByBlocks(contactMsgs, 20, 10);
 				const chatHistory = historySource
 					.map((msg) => ({

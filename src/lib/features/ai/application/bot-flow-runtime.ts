@@ -1,6 +1,6 @@
 import type { AiTool } from '../domain/ai-provider.interface';
 import type { AppDb } from '#lib/server/db/index';
-import type { DomainEventBus } from '#lib/shared/kernel';
+import { DEFAULT_BUSINESS_TIMEZONE, type DomainEventBus } from '#lib/shared/kernel';
 import {
 	getActiveStateTransitions,
 	getPublishedFlowView,
@@ -16,7 +16,11 @@ import { matchDeterministicTransition } from '../domain/agent-flow-validation';
 import type { AgentFlowService } from './agent-flow.service';
 import type { ChatService } from '#lib/features/messaging/application/chat.service';
 import type { MessagingChannelId } from '#lib/features/messaging/domain/chat.entity';
-import { runStateOnMessageHooks, runStateTransitionHooks } from './state-lifecycle-runner';
+import {
+	interpolateLifecycleTemplate,
+	runStateOnMessageHooks,
+	runStateTransitionHooks
+} from './state-lifecycle-runner';
 
 export interface FlowTurnSetupResult {
 	allFlows: AgentFlow[];
@@ -52,6 +56,7 @@ export async function resolveBotFlowForTurn(params: {
 	let sessionChatId: string | null = null;
 	let currentSandboxFlowState = params.sandboxFlowState;
 	const lifecycleLogs: string[] = [];
+	const timeZone = params.businessSettings?.timezone || DEFAULT_BUSINESS_TIMEZONE;
 
 	try {
 		const rawFlows = await params.agentFlowService.listFlows(params.businessId);
@@ -87,7 +92,9 @@ export async function resolveBotFlowForTurn(params: {
 				resolvedFlow = resolveActiveStateForTurn(
 					flowsForSandbox,
 					currentSandboxFlowState,
-					params.now.getTime()
+					params.now.getTime(),
+					undefined,
+					timeZone
 				);
 				if (resolvedFlow) {
 					if (resolvedFlow.wasReset && params.db) {
@@ -131,7 +138,9 @@ export async function resolveBotFlowForTurn(params: {
 				resolvedFlow = resolveActiveStateForTurn(
 					allFlows,
 					sessionStateInfo?.state,
-					params.now.getTime()
+					params.now.getTime(),
+					undefined,
+					timeZone
 				);
 				if (resolvedFlow && sessionChatId) {
 					const turnTimestamp = params.now.toISOString();
@@ -286,6 +295,16 @@ export async function evaluateDeterministicFlowTurn(params: {
 		});
 		lifecycleLogs.push(...msgHookRes.sandboxLogs);
 	}
+	const buildStaticTemplateVars = (vars: Record<string, string>): Record<string, string> => ({
+		...vars,
+		customerName: params.customerName?.trim() || params.customerPhone,
+		customerPhone: params.customerPhone,
+		nombreCliente: params.customerName?.trim() || params.customerPhone,
+		telefonoCliente: params.customerPhone,
+		mensaje: params.messageText.trim(),
+		messageText: params.messageText.trim()
+	});
+
 	const activePrevTransitions = getActiveStateTransitions(prevFlow, prevState, params.allFlows);
 	const matchedDet = matchDeterministicTransition(
 		activePrevTransitions,
@@ -377,12 +396,17 @@ export async function evaluateDeterministicFlowTurn(params: {
 			};
 
 			if (check.nextState.mode === 'static' && check.nextState.staticMessage?.trim()) {
+				const renderedStatic =
+					interpolateLifecycleTemplate(
+						check.nextState.staticMessage.trim(),
+						buildStaticTemplateVars(resolvedFlow.variables)
+					).trim() || check.nextState.staticMessage.trim();
 				return {
 					resolvedFlow,
 					sandboxFlowState: currentSandboxFlowState,
 					lifecycleLogs,
 					shortCircuitReply: {
-						replyText: check.nextState.staticMessage.trim(),
+						replyText: renderedStatic,
 						flowTrace: {
 							flowId: prevFlow.id,
 							flowName: prevFlow.name,
@@ -410,12 +434,17 @@ export async function evaluateDeterministicFlowTurn(params: {
 				? prevState.staticMessage?.trim()
 				: prevState.fallbackMessage?.trim() || prevState.staticMessage?.trim();
 			if (staticReply) {
+				const renderedStatic =
+					interpolateLifecycleTemplate(
+						staticReply,
+						buildStaticTemplateVars(resolvedFlow.variables)
+					).trim() || staticReply;
 				return {
 					resolvedFlow,
 					sandboxFlowState: currentSandboxFlowState,
 					lifecycleLogs,
 					shortCircuitReply: {
-						replyText: staticReply,
+						replyText: renderedStatic,
 						flowTrace: {
 							flowId: prevFlow.id,
 							flowName: prevFlow.name,

@@ -52,6 +52,7 @@ import {
 } from './bot-flow-runtime';
 import { sliceHistoryByBlocks } from '../domain/prompt-cache.utils';
 import { executeBotToolCall } from './bot-tool-executor';
+import { interpolateLifecycleTemplate } from './state-lifecycle-runner';
 
 export { DEFAULT_BOT_PROMPT, buildBotSystemPrompt, DEFAULT_BOT_CONFIG };
 export { isPromptExtractionAttempt, getSafeGuardRefusal, sanitizeBotOutput };
@@ -256,7 +257,7 @@ export class EcommerceBotService {
 				: 2;
 		const useEmojis = botConfig?.useEmojis === true;
 		const temperature = toneLevel >= 3 ? 0.0 : 0.05;
-		const maxOutputTokens = 320;
+		const maxOutputTokens = 600;
 		const topP = 0.8;
 
 		const isLocalDev = process.env.NODE_ENV !== 'production';
@@ -462,9 +463,12 @@ export class EcommerceBotService {
 			}
 		}
 
-		const freshDraftInfo = isSandbox
-			? { draft: null, isStale: false, ageHours: 0 }
-			: await getFreshActiveBotDraft({ getDb: () => db }, input.businessId, sessionIdForDraft);
+		const canCheckStaleDraft =
+			!isSandbox &&
+			(!resolvedFlow || (resolvedFlow.state.allowedTools ?? []).includes('upsert_order_draft'));
+		const freshDraftInfo = canCheckStaleDraft
+			? await getFreshActiveBotDraft({ getDb: () => db }, input.businessId, sessionIdForDraft)
+			: { draft: null, isStale: false, ageHours: 0 };
 		let staleDraftHint = '';
 		if (freshDraftInfo.draft && freshDraftInfo.isStale) {
 			const summary = buildBotDraftSummaryFromRecord(
@@ -521,6 +525,8 @@ export class EcommerceBotService {
 		// 3. Loop agéntico de herramientas (máximo 10 pasos por turno)
 		const MAX_TOOL_STEPS = 10;
 		let toolExecuted: string | undefined = undefined;
+		const toolsExecutedList: string[] = [];
+		let toolRounds = 0;
 		let lastToolArgs: any = undefined;
 		let lastToolResultContent = '';
 		let orderCreated: BotProcessOutput['orderCreated'] = undefined;
@@ -541,6 +547,7 @@ export class EcommerceBotService {
 			: undefined;
 
 		for (let step = 0; step < MAX_TOOL_STEPS; step++) {
+			toolRounds++;
 			const stepResponse = await aiProvider.chat({
 				messages,
 				tools: stableTools,
@@ -562,77 +569,114 @@ export class EcommerceBotService {
 				break;
 			}
 
-			const toolCall = stepResponse.toolCalls[0];
-			toolExecuted = toolCall.name;
-			lastToolArgs = toolCall.arguments;
+			const roundInstructions: string[] = [];
+			const roundActions: string[] = [];
+			let transitionedToStaticReply: string | null = null;
 
-			const execRes = await executeBotToolCall({
-				toolCall,
-				businessId: input.businessId,
-				business,
-				businessName,
-				currency,
-				paymentInstructions,
-				channel: activeChannel,
-				channelLabel,
-				customerPhone: input.customerPhone,
-				customerName: input.customerName,
-				now,
-				isSandbox,
-				sessionChatId,
-				allowedProductIds,
-				allFlows,
-				resolvedFlow,
-				sandboxFlowState: currentSandboxFlowState,
-				sandboxDraft: currentSandboxDraft,
-				db,
-				orderService: this.getOrderServiceInstance(),
-				customerService: this.getCustomerServiceInstance(),
-				draftService: this.getDraftServiceInstance(),
-				agentFlowService,
-				chatService,
-				eventBus: this.deps?.eventBus,
-				finalizeDraftOnPaymentProof: (p) => this.finalizeDraftOnPaymentProof(p)
-			});
-
-			resolvedFlow = execRes.resolvedFlow;
-			currentSandboxFlowState = execRes.sandboxFlowState;
-			currentSandboxDraft = execRes.sandboxDraft;
-			if (execRes.orderCreated) orderCreated = execRes.orderCreated;
-			if (execRes.lifecycleLogs && execRes.lifecycleLogs.length > 0) {
-				turnLifecycleLogs = [...turnLifecycleLogs, ...execRes.lifecycleLogs];
-				if (flowTrace) {
-					flowTrace = { ...flowTrace, lifecycleLogs: turnLifecycleLogs };
+			for (const toolCall of stepResponse.toolCalls) {
+				toolExecuted = toolCall.name;
+				if (!toolsExecutedList.includes(toolCall.name)) {
+					toolsExecutedList.push(toolCall.name);
 				}
-			}
-			if (execRes.flowTransitionedTo) {
-				if (flowTrace) {
-					flowTrace = {
-						...flowTrace,
-						variables: execRes.flowTransitionedTo.variables,
-						...(turnLifecycleLogs.length > 0 ? { lifecycleLogs: turnLifecycleLogs } : {}),
-						transitionedTo: {
-							flowId: execRes.flowTransitionedTo.flowId,
-							flowName: execRes.flowTransitionedTo.flowName,
-							stateId: execRes.flowTransitionedTo.stateId,
-							stateName: execRes.flowTransitionedTo.stateName
-						}
-					};
+				lastToolArgs = toolCall.arguments;
+
+				const execRes = await executeBotToolCall({
+					toolCall,
+					businessId: input.businessId,
+					business,
+					businessName,
+					currency,
+					paymentInstructions,
+					channel: activeChannel,
+					channelLabel,
+					customerPhone: input.customerPhone,
+					customerName: input.customerName,
+					now,
+					isSandbox,
+					sessionChatId,
+					allowedProductIds,
+					allFlows,
+					resolvedFlow,
+					sandboxFlowState: currentSandboxFlowState,
+					sandboxDraft: currentSandboxDraft,
+					db,
+					orderService: this.getOrderServiceInstance(),
+					customerService: this.getCustomerServiceInstance(),
+					draftService: this.getDraftServiceInstance(),
+					agentFlowService,
+					chatService,
+					eventBus: this.deps?.eventBus,
+					finalizeDraftOnPaymentProof: (p) => this.finalizeDraftOnPaymentProof(p)
+				});
+
+				resolvedFlow = execRes.resolvedFlow;
+				currentSandboxFlowState = execRes.sandboxFlowState;
+				currentSandboxDraft = execRes.sandboxDraft;
+				if (execRes.orderCreated) orderCreated = execRes.orderCreated;
+				if (execRes.lifecycleLogs && execRes.lifecycleLogs.length > 0) {
+					turnLifecycleLogs = [...turnLifecycleLogs, ...execRes.lifecycleLogs];
+					if (flowTrace) {
+						flowTrace = { ...flowTrace, lifecycleLogs: turnLifecycleLogs };
+					}
 				}
+				if (execRes.flowTransitionedTo) {
+					if (flowTrace) {
+						flowTrace = {
+							...flowTrace,
+							variables: execRes.flowTransitionedTo.variables,
+							...(turnLifecycleLogs.length > 0 ? { lifecycleLogs: turnLifecycleLogs } : {}),
+							transitionedTo: {
+								flowId: execRes.flowTransitionedTo.flowId,
+								flowName: execRes.flowTransitionedTo.flowName,
+								stateId: execRes.flowTransitionedTo.stateId,
+								stateName: execRes.flowTransitionedTo.stateName
+							}
+						};
+					}
+				}
+
+				const toolResultContent = execRes.toolResultContent;
+				lastToolResultContent = toolResultContent;
+				roundActions.push(
+					toolCall.name === 'transition_flow'
+						? 'Avanzando al siguiente paso de atención...'
+						: (getBotToolDefinition(toolCall.name)?.progressText ?? 'Procesando el pedido...')
+				);
+
+				if (
+					execRes.flowTransitionedTo &&
+					resolvedFlow?.state.mode === 'static' &&
+					resolvedFlow.state.staticMessage?.trim()
+				) {
+					const rawStatic = resolvedFlow.state.staticMessage.trim();
+					transitionedToStaticReply =
+						interpolateLifecycleTemplate(rawStatic, {
+							...resolvedFlow.variables,
+							customerName: input.customerName?.trim() || input.customerPhone,
+							customerPhone: input.customerPhone,
+							nombreCliente: input.customerName?.trim() || input.customerPhone,
+							telefonoCliente: input.customerPhone,
+							mensaje: input.messageText.trim(),
+							messageText: input.messageText.trim()
+						}).trim() || rawStatic;
+					break;
+				}
+
+				roundInstructions.push(
+					buildToolPromptInstruction(toolCall.name, toolResultContent, resolvedFlow)
+				);
 			}
 
-			const toolResultContent = execRes.toolResultContent;
-			lastToolResultContent = toolResultContent;
-			const assistantActionText =
-				stepResponse.content?.trim() ||
-				(toolCall.name === 'transition_flow'
-					? 'Avanzando al siguiente paso de atención...'
-					: (getBotToolDefinition(toolCall.name)?.progressText ?? 'Procesando el pedido...'));
+			if (transitionedToStaticReply !== null) {
+				finalReply = transitionedToStaticReply;
+				break;
+			}
 
+			const assistantActionText = stepResponse.content?.trim() || roundActions.join(' ');
 			messages.push({ role: 'assistant', content: assistantActionText });
 			messages.push({
 				role: 'user',
-				content: buildToolPromptInstruction(toolCall.name, toolResultContent, resolvedFlow)
+				content: roundInstructions.join('\n\n')
 			});
 		}
 
@@ -654,8 +698,8 @@ export class EcommerceBotService {
 			sessionId: `bot:${activeChannel}:${input.customerPhone}`,
 			operation: 'bot_chat',
 			promptPreview: input.messageText,
-			toolsUsed: toolExecuted ? [toolExecuted] : [],
-			rounds: toolExecuted ? 2 : 1,
+			toolsUsed: toolsExecutedList,
+			rounds: toolRounds,
 			provider: aiProvider.id,
 			model: aiProvider.model,
 			inputTokens: accInputTokens,
@@ -712,7 +756,7 @@ function buildToolPromptInstruction(
 			? ` Respeta siempre el objetivo del estado actual ("${resolvedFlow.state.objective}") y no inventes productos o variantes fuera del resultado devuelto.`
 			: '';
 		const optionsReminder = hasOptions
-			? ' IMPORTANTE: Los productos con campo "opciones" tienen variantes o campos configurables; cuando el cliente consulte o pida uno de ellos, infórmale las opciones disponibles y pídele obligatoriamente todas las marcadas con obligatorio: true antes de avanzar o cerrar el pedido.'
+			? ' IMPORTANTE: Los productos con campo "opciones" tienen variantes o campos configurables; cuando el cliente elija un producto para pedir, llama a upsert_order_draft() para ir pidiendo cada grupo de opciones de a 1 por vez (incluyendo opcionales) con su texto_formateado exacto.'
 			: '';
 		return `[Resultado del sistema para get_catalog]:\n${toolResultContent}\n\nInstrucción: ${registryInstruction || 'Responde usando exclusivamente los productos reales devueltos.'}${optionsReminder}${stateReminder}`;
 	}
