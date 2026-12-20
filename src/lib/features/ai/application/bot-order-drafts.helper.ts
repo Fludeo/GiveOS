@@ -303,6 +303,7 @@ export async function finalizeBotDraftOnPaymentProof(
 		channel?: MessagingChannelId;
 		customerPhone: string;
 		customerName?: string;
+		paymentNotes?: string;
 	}
 ): Promise<{
 	orderCreated?: {
@@ -368,13 +369,17 @@ export async function finalizeBotDraftOnPaymentProof(
 		.map((l: any) => `${l.productName || 'Ítem'}: ${String(l.notes).trim()}`)
 		.join(' | ');
 
+	const extraNotes = [draftData.notes, params.paymentNotes?.trim(), itemNotesSummary]
+		.filter(Boolean)
+		.join(' · ');
+
 	const created = await orderService.createOrder({
 		businessId: params.businessId,
 		customerName: draftData.customerName || params.customerName || `Cliente ${channelLabel}`,
 		status: 'unconfirmed',
 		transactionId: params.customerPhone,
 		deliveryDate: parsedDeliveryDate,
-		notes: `[Bot ${channelLabel} ${params.customerPhone}] [Comprobante recibido - Atención humana requerida] ${[draftData.notes, itemNotesSummary].filter(Boolean).join(' · ')}`.trim(),
+		notes: `[Bot ${channelLabel} ${params.customerPhone}]${extraNotes ? ` ${extraNotes}` : ''}`.trim(),
 		lines: draftLines.map((l) => ({
 			salesProductId: l.salesProductId,
 			quantity: l.quantity,
@@ -402,10 +407,6 @@ export async function finalizeBotDraftOnPaymentProof(
 		channel,
 		phone: params.customerPhone,
 		draft: null
-	});
-
-	await chatService.setSessionBotPaused(params.businessId, params.customerPhone, true, channel, {
-		mode: 'end_of_day'
 	});
 
 	const business = await db.query.businesses.findFirst({

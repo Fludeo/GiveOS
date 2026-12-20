@@ -135,19 +135,6 @@ export interface EcommerceBotServiceDeps {
 	recordAiUsage?: (input: RecordAiUsageInput) => Promise<void>;
 }
 
-export function isPaymentProofMessage(text: string): boolean {
-	const normalized = text.trim().toLowerCase();
-	if (!normalized) return false;
-	return (
-		normalized.includes('comprobante') ||
-		normalized.includes('ya transferí') ||
-		normalized.includes('ya transferi') ||
-		normalized === 'transferido' ||
-		normalized.includes('ya pagué') ||
-		normalized.includes('ya pague')
-	);
-}
-
 /** TTL (1h por defecto, configurable vía env para subir en prod) para el caché del system prompt global del Bot en Gemini. */
 const BOT_CACHE_TTL_SECONDS = Number(process.env.BOT_CACHE_TTL_SECONDS) || 3600;
 
@@ -231,6 +218,7 @@ export class EcommerceBotService {
 		channel?: MessagingChannelId;
 		customerPhone: string;
 		customerName?: string;
+		paymentNotes?: string;
 	}): Promise<{
 		orderCreated?: BotProcessOutput['orderCreated'];
 		replyText: string;
@@ -281,53 +269,9 @@ export class EcommerceBotService {
 			};
 		}
 
-		// Si el cliente envió su comprobante, finalizar el borrador activo en orden lista para confirmación humana
 		const isSandbox = Boolean(input.sandbox);
 		let currentSandboxFlowState: ChatAgentFlowState | null = input.sandbox?.flowState ?? null;
 		let currentSandboxDraft: ChatOrderDraftSummary | null = input.sandbox?.draft ?? null;
-
-		if (isPaymentProofMessage(input.messageText)) {
-			if (isSandbox) {
-				if (!currentSandboxDraft || currentSandboxDraft.items.length === 0) {
-					return {
-						replyText: normalizeBotMarkdown(
-							'[Simulación] Recibimos tu mensaje de comprobante, pero todavía no hay un borrador armado con productos.',
-							{ useEmojis }
-						),
-						provider: aiProvider.id,
-						model: aiProvider.model,
-						sandboxFlowState: currentSandboxFlowState,
-						sandboxDraft: currentSandboxDraft
-					};
-				}
-				const totalFormatted = `${currency}${currentSandboxDraft.estimatedTotal.toLocaleString('es-AR')}`;
-				const simName = currentSandboxDraft.customerName || input.customerName || '';
-				currentSandboxDraft = null;
-				return {
-					replyText: normalizeBotMarkdown(
-						`[Simulación] ¡Muchas gracias${simName ? ` ${simName}` : ''}! Comprobante recibido por **${totalFormatted}**. En producción aquí se crearía la orden para confirmación humana (sin guardar datos reales).`,
-						{ useEmojis }
-					),
-					provider: aiProvider.id,
-					model: aiProvider.model,
-					toolExecuted: 'finalize_order_draft',
-					sandboxFlowState: currentSandboxFlowState,
-					sandboxDraft: null
-				};
-			}
-
-			const finalized = await this.finalizeDraftOnPaymentProof({
-				businessId: input.businessId,
-				channel: activeChannel,
-				customerPhone: input.customerPhone,
-				customerName: input.customerName
-			});
-			return {
-				replyText: normalizeBotMarkdown(finalized.replyText, { useEmojis }),
-				toolExecuted: finalized.fromDraft ? 'finalize_order_draft' : undefined,
-				orderCreated: finalized.orderCreated
-			};
-		}
 
 		const paymentInstructions = botConfig?.paymentInstructions?.trim() || '';
 		const customRules = botConfig?.customRules?.trim() || '';

@@ -115,12 +115,6 @@ export type RealtimeChatEvent =
 			order: any;
 	  }
 	| {
-			type: 'chat:proof_submitted' | 'whatsapp:proof_submitted';
-			businessId: string;
-			channel?: MessagingChannelId;
-			phone: string;
-	  }
-	| {
 			type: 'whatsapp:status';
 			businessId: string;
 			status: ChannelSessionStatus;
@@ -149,15 +143,6 @@ export type RealtimeChatEvent =
 			channel?: MessagingChannelId;
 			phone: string;
 			flowState: ChatFlowStateSummary | null;
-	  }
-	| {
-			type: 'whatsapp:human_attention_requested';
-			businessId: string;
-			channel?: MessagingChannelId;
-			phone: string;
-			senderName?: string;
-			reason: string;
-			botPaused: boolean;
 	  }
 	| {
 			type: 'whatsapp:custom_notification';

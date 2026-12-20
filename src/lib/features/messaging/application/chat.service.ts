@@ -6,10 +6,7 @@ import {
 	type DomainEventBus,
 	type IJobQueue
 } from '#lib/shared/kernel';
-import {
-	getEcommerceBotService,
-	isPaymentProofMessage
-} from '#lib/features/ai/application/ecommerce-bot.service';
+import { getEcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
 import {
 	normalizeBotResponseDelaySeconds,
 	normalizeManualReplyPauseMinutes
@@ -157,7 +154,6 @@ export class ChatService {
 		remoteHandle?: string;
 		getRecentMessages?: () => ChatMessage[];
 		onOrderCreated?: (order: any) => void;
-		onProofSubmitted?: (phone: string) => void;
 	}): void {
 		const { businessId, channel, customerPhone, customerName } = params;
 		const cleanContact =
@@ -225,8 +221,7 @@ export class ChatService {
 				const canUseDurableQueue =
 					this.jobQueue?.isStarted() &&
 					!params.getRecentMessages &&
-					!params.onOrderCreated &&
-					!params.onProofSubmitted;
+					!params.onOrderCreated;
 
 				if (canUseDurableQueue && this.jobQueue) {
 					await this.jobQueue.cancelByKey(JOB_QUEUES.BOT_DEBOUNCED_REPLY, timerKey);
@@ -342,7 +337,6 @@ export class ChatService {
 		botConfig: any;
 		getRecentMessages?: () => ChatMessage[];
 		onOrderCreated?: (order: any) => void;
-		onProofSubmitted?: (phone: string) => void;
 	}): Promise<void> {
 		const {
 			businessId,
@@ -352,8 +346,7 @@ export class ChatService {
 			remoteHandle,
 			botConfig,
 			getRecentMessages,
-			onOrderCreated,
-			onProofSubmitted
+			onOrderCreated
 		} = params;
 
 		const adapter = this.getChannelAdapter(channel);
@@ -426,53 +419,7 @@ export class ChatService {
 				chatHistory.push({ role, text, timestamp: msg.timestamp });
 			}
 
-			// 4. Evaluar aviso de comprobante de pago: finaliza el Draft en orden lista para confirmación humana
-			if (isPaymentProofMessage(combinedText)) {
-				const botService = this.getBotProcessor ? this.getBotProcessor() : getEcommerceBotService();
-				const finalized = await botService.finalizeDraftOnPaymentProof({
-					businessId,
-					channel,
-					customerPhone,
-					customerName
-				});
-
-				if (adapter) {
-					await adapter.sendMessage(businessId, customerPhone, finalized.replyText, true);
-				}
-
-				if (finalized.orderCreated) {
-					const db = getDb();
-					const fullOrder = await db.query.orders.findFirst({
-						where: eq(orders.id, finalized.orderCreated.orderId)
-					});
-					const items = await db.query.orderItems.findMany({
-						where: eq(orderItems.orderId, finalized.orderCreated.orderId)
-					});
-					const enrichedOrder = {
-						...(fullOrder || finalized.orderCreated),
-						items: items || []
-					};
-					onOrderCreated?.(enrichedOrder);
-					this.broadcast(businessId, {
-						type: 'whatsapp:unconfirmed_order_created',
-						businessId,
-						channel,
-						phone: customerPhone,
-						order: enrichedOrder
-					});
-				}
-
-				onProofSubmitted?.(customerPhone);
-				this.broadcast(businessId, {
-					type: 'whatsapp:proof_submitted',
-					businessId,
-					channel,
-					phone: customerPhone
-				});
-				return;
-			}
-
-			// 5. Simular presencia humana ("Escribiendo...") en el canal si lo soporta
+			// 4. Simular presencia humana ("Escribiendo...") en el canal si lo soporta
 			if (adapter?.sendPresenceUpdate) {
 				await adapter
 					.sendPresenceUpdate(businessId, customerPhone, 'composing', remoteHandle)

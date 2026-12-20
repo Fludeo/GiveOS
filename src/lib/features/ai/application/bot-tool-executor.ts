@@ -80,6 +80,7 @@ export interface BotToolExecutionContext {
 		channel?: MessagingChannelId;
 		customerPhone: string;
 		customerName?: string;
+		paymentNotes?: string;
 	}) => Promise<{
 		orderCreated?: { orderId: string; orderNumber: string; totalAmount: number };
 		replyText: string;
@@ -771,11 +772,16 @@ export async function executeBotToolCall(
 					});
 				}
 			} else {
+				const rawPaymentNotes =
+					typeof toolCall.arguments?.payment_notes === 'string'
+						? toolCall.arguments.payment_notes.trim()
+						: '';
 				const finalized = await ctx.finalizeDraftOnPaymentProof({
 					businessId: ctx.businessId,
 					channel: ctx.channel,
 					customerPhone: ctx.customerPhone,
-					customerName: ctx.customerName
+					customerName: ctx.customerName,
+					...(rawPaymentNotes ? { paymentNotes: rawPaymentNotes } : {})
 				});
 				if (finalized.orderCreated) {
 					orderCreated = finalized.orderCreated;
@@ -838,15 +844,6 @@ export async function executeBotToolCall(
 					eventBus: ctx.eventBus
 				});
 
-				ctx.chatService.broadcast(ctx.businessId, {
-					type: 'whatsapp:human_attention_requested',
-					businessId: ctx.businessId,
-					channel: ctx.channel,
-					phone: ctx.customerPhone,
-					senderName: ctx.customerName || ctx.customerPhone,
-					reason,
-					botPaused: pauseBot
-				});
 				toolResultContent = JSON.stringify({
 					exito: true,
 					botPaused: pauseBot,

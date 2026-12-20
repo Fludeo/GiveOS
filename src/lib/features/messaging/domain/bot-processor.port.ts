@@ -40,6 +40,7 @@ export interface BotPaymentProofInput {
 	customerPhone: string;
 	customerName?: string;
 	messageText?: string;
+	paymentNotes?: string;
 }
 
 export interface BotPaymentProofOutput {

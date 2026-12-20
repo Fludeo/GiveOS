@@ -153,35 +153,6 @@
 			} catch (_) {}
 		});
 
-		es.addEventListener('whatsapp:human_attention_requested', (e) => {
-			try {
-				const payload = JSON.parse(e.data);
-				const label = String(payload.senderName || payload.phone || 'Un cliente');
-				const reason = String(payload.reason || 'Requiere atención humana');
-				liveUnconfirmedCount = liveUnconfirmedCount + 1;
-				try {
-					const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-					if (AudioCtx) {
-						const ctx = new AudioCtx();
-						[660, 880].forEach((freq, idx) => {
-							const osc = ctx.createOscillator();
-							const gain = ctx.createGain();
-							osc.type = 'sine';
-							osc.frequency.value = freq;
-							gain.gain.value = 0.08;
-							osc.connect(gain);
-							gain.connect(ctx.destination);
-							const start = ctx.currentTime + idx * 0.14;
-							osc.start(start);
-							osc.stop(start + 0.12);
-						});
-					}
-				} catch (_) {}
-
-				toast.warning('Atención humana requerida', `${label}: ${reason}`);
-			} catch (_) {}
-		});
-
 		es.addEventListener('whatsapp:custom_notification', (e) => {
 			try {
 				const payload = JSON.parse(e.data);
@@ -211,37 +182,6 @@
 				} else {
 					toast.info(`${topicName} · ${label}`, message);
 				}
-			} catch (_) {}
-		});
-
-		es.addEventListener('whatsapp:proof_submitted', (e) => {
-			try {
-				const payload = JSON.parse(e.data);
-				const rawPhone = String(payload.phone || '');
-				// Alerta sonora distintiva de doble tono para atención humana
-				try {
-					const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-					if (AudioCtx) {
-						const ctx = new AudioCtx();
-						[660, 880].forEach((freq, idx) => {
-							const osc = ctx.createOscillator();
-							const gain = ctx.createGain();
-							osc.type = 'sine';
-							osc.frequency.value = freq;
-							gain.gain.value = 0.08;
-							osc.connect(gain);
-							gain.connect(ctx.destination);
-							const start = ctx.currentTime + idx * 0.14;
-							osc.start(start);
-							osc.stop(start + 0.12);
-						});
-					}
-				} catch (_) {}
-
-				toast.warning(
-					'Atención humana requerida · Comprobante recibido',
-					`El cliente ${rawPhone} envió su comprobante. Ve a Mensajes para verificar y confirmar el pedido.`
-				);
 			} catch (_) {}
 		});
 

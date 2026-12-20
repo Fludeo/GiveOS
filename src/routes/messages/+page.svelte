@@ -119,7 +119,6 @@
 	let rejectReason = $state('');
 	let sendWhatsAppReject = $state(true);
 	let isRejectingOrder = $state(false);
-	let proofSubmittedPhones = $state<Record<string, boolean>>({});
 
 	let showRenameModal = $state(false);
 	let renameContactInput = $state('');
@@ -256,19 +255,6 @@
 			} catch (_) {}
 		});
 
-		es.addEventListener('whatsapp:proof_submitted', (e) => {
-			try {
-				const payload = JSON.parse(e.data);
-				const rawPhone = String(payload.phone || '');
-				const p = rawPhone.replace(/\D/g, '') || rawPhone;
-				if (p) {
-					proofSubmittedPhones[p] = true;
-					proofSubmittedPhones = { ...proofSubmittedPhones };
-				}
-				if (isWideDesktop()) showOrderPanel = true;
-			} catch (_) {}
-		});
-
 		es.addEventListener('whatsapp:order_resolved', (e) => {
 			try {
 				const payload = JSON.parse(e.data);
@@ -298,10 +284,6 @@
 				if (payload.phone) {
 					const rawPhone = String(payload.phone);
 					const clean = rawPhone.replace(/\D/g, '') || rawPhone;
-					if (proofSubmittedPhones[clean]) {
-						delete proofSubmittedPhones[clean];
-						proofSubmittedPhones = { ...proofSubmittedPhones };
-					}
 				}
 			} catch (_) {}
 		});
@@ -712,9 +694,7 @@
 
 		if (!order) return null;
 
-		const hasProofSubmitted =
-			!!proofSubmittedPhones[clean] ||
-			conv.messages.some((m) => {
+		const hasProofSubmitted = conv.messages.some((m) => {
 				if (m.fromMe) return false;
 				const t = m.text.toLowerCase();
 				return (
