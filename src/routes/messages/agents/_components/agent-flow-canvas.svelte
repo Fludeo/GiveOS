@@ -593,7 +593,11 @@
 					allowVideo: st.allowVideo,
 					lifecycleBadges: [
 						...(st.onEnter ?? []).map((a) => ({ action: a, phase: 'Al entrar' as const })),
-						...(st.onExit ?? []).map((a) => ({ action: a, phase: 'Al salir' as const }))
+						...(st.onExit ?? []).map((a) => ({ action: a, phase: 'Al salir' as const })),
+						...(st.onMessage ?? []).map((a) => ({
+							action: a,
+							phase: 'Al recibir mensaje' as const
+						}))
 					]
 						.filter(({ action }) => action.enabled !== false)
 						.map(({ action: a, phase }) => {

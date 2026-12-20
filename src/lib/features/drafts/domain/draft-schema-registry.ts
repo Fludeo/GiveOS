@@ -234,6 +234,65 @@ export const draftSalesProductComponentSchema = z
 	})
 	.describe('Vínculo entre el producto comercial del catálogo y el ítem de inventario/receta');
 
+export const draftProductOptionChoiceSchema = z
+	.object({
+		id: z.string().optional().describe('ID opcional de la opción'),
+		label: z
+			.string()
+			.min(1, 'El nombre de la opción es obligatorio')
+			.describe('Nombre visible de la opción (ej: "10 porciones", "Extra dulce de leche")'),
+		price: z
+			.number()
+			.min(0)
+			.default(0)
+			.describe('Precio final si el grupo usa priceMode "override", o recargo si usa "add"'),
+		directCost: z
+			.number()
+			.min(0)
+			.nullable()
+			.optional()
+			.describe('Costo directo opcional de esta opción cuando no tiene insumos vinculados'),
+		isDefault: z.boolean().optional().describe('Si viene preseleccionada por defecto'),
+		isActive: z.boolean().optional().default(true).describe('Si la opción está activa'),
+		stockComponents: z
+			.array(draftSalesProductComponentSchema)
+			.optional()
+			.describe('Opcional: insumos/elaboraciones que consume esta opción')
+	})
+	.describe('Opción individual dentro de un grupo');
+
+export const draftProductOptionGroupSchema = z
+	.object({
+		id: z.string().optional().describe('ID opcional del grupo'),
+		name: z
+			.string()
+			.min(1, 'El nombre del grupo es obligatorio')
+			.describe('Nombre del grupo (ej: "Porciones", "Relleno", "Dedicatoria")'),
+		type: z
+			.enum(['single_select', 'multi_select', 'text_input'])
+			.describe('"single_select" (única/variante), "multi_select" (extras) o "text_input" (campo de texto)'),
+		required: z.boolean().default(false).describe('Si es obligatorio elegir/completar este grupo'),
+		enabled: z.boolean().optional().default(true).describe('Si el grupo está habilitado'),
+		priceMode: z
+			.enum(['add', 'override'])
+			.optional()
+			.describe('Solo single_select: "override" reemplaza el precio base (variante), "add" suma recargo'),
+		stockMode: z
+			.enum(['add', 'replace'])
+			.optional()
+			.describe('Solo single_select: "replace" reemplaza la receta/stock base, "add" suma insumos'),
+		minSelections: z.number().int().min(0).optional().describe('Mínimo de selecciones (multi_select)'),
+		maxSelections: z.number().int().min(1).optional().describe('Máximo de selecciones (multi_select)'),
+		inputType: z.enum(['text', 'textarea', 'number']).optional().describe('Tipo de campo (text_input)'),
+		placeholder: z.string().optional().describe('Texto de ayuda (text_input)'),
+		maxLength: z.number().int().min(1).optional().describe('Largo máximo (text_input)'),
+		options: z
+			.array(draftProductOptionChoiceSchema)
+			.optional()
+			.describe('Opciones disponibles (obligatorio para single_select y multi_select)')
+	})
+	.describe('Grupo de variantes, extras o campo de texto de un producto de venta');
+
 export const draftSalesProductCreateSchema = z
 	.object({
 		name: z
@@ -253,6 +312,22 @@ export const draftSalesProductCreateSchema = z
 			.boolean()
 			.default(false)
 			.describe('Si aparece como botón rápido en el mostrador de pedidos'),
+		directCost: z
+			.number()
+			.min(0)
+			.nullable()
+			.optional()
+			.describe('Costo directo opcional del producto cuando no tiene receta/insumos vinculados'),
+		directStock: z
+			.number()
+			.min(0)
+			.nullable()
+			.optional()
+			.describe('Stock directo opcional cuando el producto no tiene componentes de inventario'),
+		optionGroups: z
+			.array(draftProductOptionGroupSchema)
+			.optional()
+			.describe('Grupos de variantes (single_select), extras (multi_select) o campos de texto (text_input) del producto'),
 		components: z
 			.array(draftSalesProductComponentSchema)
 			.optional()
@@ -270,6 +345,12 @@ export const draftSalesProductUpdateSchema = z
 		description: z.string().optional().nullable().describe('Nueva descripción comercial'),
 		isActive: z.boolean().optional().describe('Si el producto está activo en el catálogo'),
 		isShortcut: z.boolean().optional().describe('Si aparece en accesos rápidos'),
+		directCost: z.number().min(0).nullable().optional().describe('Costo directo opcional'),
+		directStock: z.number().min(0).nullable().optional().describe('Stock directo opcional'),
+		optionGroups: z
+			.array(draftProductOptionGroupSchema)
+			.optional()
+			.describe('Grupos de variantes, extras o campos de texto del producto'),
 		components: z
 			.array(draftSalesProductComponentSchema)
 			.min(1)
@@ -305,7 +386,22 @@ export const draftOrderLineSchema = z
 			.describe(
 				'Modalidad de entrega de esta línea: "immediate" (venta directa / entrega en el momento descontando stock) o "preorder" (encargo para otra fecha). Un pedido puede combinar líneas "immediate" y "preorder"'
 			),
-		notes: z.string().optional().nullable().describe('Aclaraciones sobre este producto (ej: decoración, sabor)')
+		notes: z.string().optional().nullable().describe('Aclaraciones sobre este producto (ej: decoración, sabor)'),
+		selectedOptions: z
+			.array(
+				z.object({
+					groupId: z.string().optional(),
+					groupName: z.string().optional(),
+					optionIds: z.array(z.string()).optional(),
+					values: z.array(z.string()).optional(),
+					textValue: z.string().optional()
+				})
+			)
+			.optional()
+			.nullable()
+			.describe(
+				'Opciones/variantes seleccionadas para este producto (obligatorio completar los grupos required del producto)'
+			)
 	})
 	.describe('Producto solicitado dentro de un pedido');
 

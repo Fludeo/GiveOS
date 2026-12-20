@@ -33,9 +33,6 @@ class PushNotificationsStore {
 	testing = $state(false);
 	permission = $state<NotificationPermission>('default');
 	subscribed = $state(false);
-	notifyOrders = $state(true);
-	notifyMessages = $state(true);
-	notifyOnlyPausedMessages = $state(false);
 	topicPreferences = $state<Record<string, boolean>>({});
 	deviceCount = $state(0);
 	isIos = $state(false);
@@ -82,9 +79,6 @@ class PushNotificationsStore {
 					configured: boolean;
 					publicKey: string | null;
 					subscribed: boolean;
-					notifyOrders: boolean;
-					notifyMessages: boolean;
-					notifyOnlyPausedMessages?: boolean;
 					topicPreferences?: Record<string, boolean>;
 					deviceCount: number;
 					badgeCount: number;
@@ -92,9 +86,6 @@ class PushNotificationsStore {
 				this.configured = data.configured;
 				this.publicKey = data.publicKey;
 				this.subscribed = Boolean(endpoint && data.subscribed);
-				this.notifyOrders = data.notifyOrders;
-				this.notifyMessages = data.notifyMessages;
-				this.notifyOnlyPausedMessages = data.notifyOnlyPausedMessages ?? false;
 				this.topicPreferences = data.topicPreferences ?? {};
 				this.deviceCount = data.deviceCount;
 				syncAppIconBadge(data.badgeCount);
@@ -150,9 +141,6 @@ class PushNotificationsStore {
 						p256dh: subJson.keys.p256dh,
 						auth: subJson.keys.auth
 					},
-					notifyOrders: this.notifyOrders,
-					notifyMessages: this.notifyMessages,
-					notifyOnlyPausedMessages: this.notifyOnlyPausedMessages,
 					topicPreferences: this.topicPreferences
 				})
 			});
@@ -167,7 +155,7 @@ class PushNotificationsStore {
 			await this.init();
 			toast.success(
 				'¡Notificaciones activadas!',
-				'Este dispositivo recibirá alertas de órdenes por confirmar y mensajes.'
+				'Este dispositivo recibirá las alertas personalizadas que configures.'
 			);
 		} catch (err) {
 			toast.error(
@@ -209,44 +197,6 @@ class PushNotificationsStore {
 			);
 		} finally {
 			this.busy = false;
-		}
-	}
-
-	async togglePreference(field: 'notifyOrders' | 'notifyMessages' | 'notifyOnlyPausedMessages') {
-		if (!this.currentEndpoint || !this.subscribed) return;
-
-		const nextOrders = field === 'notifyOrders' ? !this.notifyOrders : this.notifyOrders;
-		const nextMessages = field === 'notifyMessages' ? !this.notifyMessages : this.notifyMessages;
-		const nextOnlyPaused =
-			field === 'notifyOnlyPausedMessages'
-				? !this.notifyOnlyPausedMessages
-				: this.notifyOnlyPausedMessages;
-
-		this.notifyOrders = nextOrders;
-		this.notifyMessages = nextMessages;
-		this.notifyOnlyPausedMessages = nextOnlyPaused;
-
-		try {
-			const res = await fetch('/api/push/preferences', {
-				method: 'PATCH',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					endpoint: this.currentEndpoint,
-					notifyOrders: nextOrders,
-					notifyMessages: nextMessages,
-					notifyOnlyPausedMessages: nextOnlyPaused
-				})
-			});
-			if (!res.ok) {
-				throw new Error('No se pudieron actualizar las preferencias.');
-			}
-		} catch (err) {
-			// Revertir en caso de error
-			await this.init();
-			toast.error(
-				'Error',
-				err instanceof Error ? err.message : 'No se pudieron guardar tus preferencias.'
-			);
 		}
 	}
 

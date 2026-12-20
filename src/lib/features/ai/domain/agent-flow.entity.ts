@@ -67,6 +67,8 @@ export interface AgentFlowState {
 	onEnter?: StateLifecycleAction[];
 	/** Acciones deterministas ejecutadas al salir del estado. */
 	onExit?: StateLifecycleAction[];
+	/** Acciones deterministas ejecutadas al recibir un mensaje del cliente en este estado (incluso con el bot pausado). */
+	onMessage?: StateLifecycleAction[];
 	transitions: AgentFlowTransition[];
 	position?: { x: number; y: number };
 }

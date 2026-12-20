@@ -17,9 +17,6 @@ export interface PushSubscriptionInput {
 		auth: string;
 	};
 	userAgent?: string;
-	notifyOrders?: boolean;
-	notifyMessages?: boolean;
-	notifyOnlyPausedMessages?: boolean;
 	topicPreferences?: Record<string, boolean>;
 }
 
@@ -83,11 +80,6 @@ export class PushNotificationService {
 					p256dh: input.keys.p256dh,
 					auth: input.keys.auth,
 					userAgent: input.userAgent ?? existing.userAgent,
-					...(input.notifyOrders !== undefined ? { notifyOrders: input.notifyOrders } : {}),
-					...(input.notifyMessages !== undefined ? { notifyMessages: input.notifyMessages } : {}),
-					...(input.notifyOnlyPausedMessages !== undefined
-						? { notifyOnlyPausedMessages: input.notifyOnlyPausedMessages }
-						: {}),
 					...(input.topicPreferences !== undefined
 						? { topicPreferences: input.topicPreferences }
 						: {}),
@@ -106,9 +98,6 @@ export class PushNotificationService {
 				p256dh: input.keys.p256dh,
 				auth: input.keys.auth,
 				userAgent: input.userAgent ?? '',
-				notifyOrders: input.notifyOrders ?? true,
-				notifyMessages: input.notifyMessages ?? true,
-				notifyOnlyPausedMessages: input.notifyOnlyPausedMessages ?? false,
 				topicPreferences: input.topicPreferences ?? {},
 				createdAt: now,
 				updatedAt: now
@@ -131,9 +120,6 @@ export class PushNotificationService {
 		userId: string,
 		endpoint: string,
 		prefs: {
-			notifyOrders?: boolean;
-			notifyMessages?: boolean;
-			notifyOnlyPausedMessages?: boolean;
 			topicPreferences?: Record<string, boolean>;
 		}
 	) {
@@ -141,11 +127,6 @@ export class PushNotificationService {
 		const [updated] = await db
 			.update(pushSubscriptions)
 			.set({
-				...(prefs.notifyOrders !== undefined ? { notifyOrders: prefs.notifyOrders } : {}),
-				...(prefs.notifyMessages !== undefined ? { notifyMessages: prefs.notifyMessages } : {}),
-				...(prefs.notifyOnlyPausedMessages !== undefined
-					? { notifyOnlyPausedMessages: prefs.notifyOnlyPausedMessages }
-					: {}),
 				...(prefs.topicPreferences !== undefined
 					? { topicPreferences: prefs.topicPreferences }
 					: {}),
@@ -175,9 +156,6 @@ export class PushNotificationService {
 			configured: this.isConfigured(),
 			publicKey: this.getPublicKey(),
 			subscribed: Boolean(match),
-			notifyOrders: match?.notifyOrders ?? true,
-			notifyMessages: match?.notifyMessages ?? true,
-			notifyOnlyPausedMessages: match?.notifyOnlyPausedMessages ?? false,
 			topicPreferences: (match?.topicPreferences as Record<string, boolean> | undefined) ?? {},
 			deviceCount: userSubs.length,
 			badgeCount
@@ -186,43 +164,27 @@ export class PushNotificationService {
 
 	async getPendingBadgeCountForUser(userId: string): Promise<number> {
 		const db = getDb();
-		const [memberships, userSubs] = await Promise.all([
-			db
-				.select({ businessId: userBusinesses.businessId })
-				.from(userBusinesses)
-				.where(eq(userBusinesses.userId, userId)),
-			db
-				.select({
-					notifyOrders: pushSubscriptions.notifyOrders,
-					notifyMessages: pushSubscriptions.notifyMessages
-				})
-				.from(pushSubscriptions)
-				.where(eq(pushSubscriptions.userId, userId))
-		]);
+		const memberships = await db
+			.select({ businessId: userBusinesses.businessId })
+			.from(userBusinesses)
+			.where(eq(userBusinesses.userId, userId));
 
 		const businessIds = memberships.map((m) => m.businessId);
 		if (businessIds.length === 0) return 0;
 
-		const wantsOrders = userSubs.length === 0 || userSubs.some((s) => s.notifyOrders);
-		const wantsMessages = userSubs.length === 0 || userSubs.some((s) => s.notifyMessages);
-
 		const [unconfirmedTotal, unreadTotal] = await Promise.all([
-			wantsOrders
-				? db
-						.select({ total: count() })
-						.from(orders)
-						.where(and(inArray(orders.businessId, businessIds), eq(orders.status, 'unconfirmed')))
-						.then((r) => Number(r[0]?.total ?? 0))
-				: Promise.resolve(0),
-			wantsMessages
-				? db
-						.select({
-							total: sql<number>`coalesce(sum(${chatSessions.unreadCount}), 0)`
-						})
-						.from(chatSessions)
-						.where(inArray(chatSessions.businessId, businessIds))
-						.then((r) => Number(r[0]?.total ?? 0))
-				: Promise.resolve(0)
+			db
+				.select({ total: count() })
+				.from(orders)
+				.where(and(inArray(orders.businessId, businessIds), eq(orders.status, 'unconfirmed')))
+				.then((r) => Number(r[0]?.total ?? 0)),
+			db
+				.select({
+					total: sql<number>`coalesce(sum(${chatSessions.unreadCount}), 0)`
+				})
+				.from(chatSessions)
+				.where(inArray(chatSessions.businessId, businessIds))
+				.then((r) => Number(r[0]?.total ?? 0))
 		]);
 
 		return unconfirmedTotal + unreadTotal;
@@ -281,11 +243,10 @@ export class PushNotificationService {
 		return { sent, failed, removed };
 	}
 
-	private async notifyBusinessMembers(
+	private async notifyBusinessMembersForTopic(
 		businessId: string,
-		category: 'orders' | 'messages',
-		buildPayload: (businessName: string, userHasMultipleBusinesses: boolean, badgeCount: number) => PushNotificationPayload,
-		options?: { isUrgentMessage?: boolean; topicId?: string }
+		topicId: string,
+		buildPayload: (businessName: string, userHasMultipleBusinesses: boolean, badgeCount: number) => PushNotificationPayload
 	): Promise<void> {
 		if (!this.ensureVapidReady()) return;
 
@@ -307,27 +268,15 @@ export class PushNotificationService {
 			const userIds = [...new Set(members.map((m) => m.userId))];
 			if (userIds.length === 0) return;
 
-			const conditions = [
-				inArray(pushSubscriptions.userId, userIds),
-				category === 'orders'
-					? eq(pushSubscriptions.notifyOrders, true)
-					: eq(pushSubscriptions.notifyMessages, true)
-			];
-			if (category === 'messages' && !options?.isUrgentMessage && !options?.topicId) {
-				conditions.push(eq(pushSubscriptions.notifyOnlyPausedMessages, false));
-			}
-
 			const rawSubs = await db
 				.select()
 				.from(pushSubscriptions)
-				.where(and(...conditions));
+				.where(inArray(pushSubscriptions.userId, userIds));
 
-			const subs = options?.topicId
-				? rawSubs.filter((s) => {
-						const prefs = s.topicPreferences as Record<string, boolean> | null | undefined;
-						return prefs?.[options.topicId!] !== false;
-					})
-				: rawSubs;
+			const subs = rawSubs.filter((s) => {
+				const prefs = s.topicPreferences as Record<string, boolean> | null | undefined;
+				return prefs?.[topicId] !== false;
+			});
 
 			if (subs.length === 0) return;
 
@@ -355,73 +304,8 @@ export class PushNotificationService {
 				})
 			);
 		} catch (err) {
-			console.error('[PushNotificationService] Error en notifyBusinessMembers:', err);
+			console.error('[PushNotificationService] Error en notifyBusinessMembersForTopic:', err);
 		}
-	}
-
-	async notifyUnconfirmedOrder(params: {
-		businessId: string;
-		orderNumber: string;
-		customerName: string;
-		totalAmount: number;
-		currencySymbol?: string;
-		customerPhone?: string;
-	}): Promise<void> {
-		const currency = params.currencySymbol || '$';
-		const formattedTotal = new Intl.NumberFormat('es-AR', {
-			maximumFractionDigits: 2
-		}).format(params.totalAmount);
-		const phone = params.customerPhone?.trim();
-		const targetUrl = phone
-			? `/messages?business=${encodeURIComponent(params.businessId)}&chat=${encodeURIComponent(phone)}`
-			: `/orders?business=${encodeURIComponent(params.businessId)}`;
-
-		await this.notifyBusinessMembers(params.businessId, 'orders', (bizName, hasMultiple, badgeCount) => ({
-			title: hasMultiple
-				? `Nueva orden por confirmar · ${bizName}`
-				: 'Nueva orden por confirmar',
-			body: `${params.orderNumber} · ${params.customerName} (${currency}${formattedTotal})`,
-			url: targetUrl,
-			tag: `order-${params.businessId}-${params.orderNumber}`,
-			badgeCount
-		}));
-	}
-
-	async notifyIncomingMessage(params: {
-		businessId: string;
-		customerPhone: string;
-		senderName?: string | null;
-		text: string;
-		isBotPaused?: boolean;
-		isHumanAttention?: boolean;
-	}): Promise<void> {
-		const who = params.senderName?.trim() || params.customerPhone;
-		const preview = params.text.trim().slice(0, 120) || 'Nuevo mensaje';
-		const isUrgent = Boolean(params.isBotPaused || params.isHumanAttention);
-		await this.notifyBusinessMembers(
-			params.businessId,
-			'messages',
-			(bizName, hasMultiple, badgeCount) => {
-				let baseTitle = hasMultiple ? `${who} · ${bizName}` : `Mensaje de ${who}`;
-				if (params.isHumanAttention) {
-					baseTitle = hasMultiple
-						? `Atención humana · ${who} · ${bizName}`
-						: `Atención humana · ${who}`;
-				} else if (params.isBotPaused) {
-					baseTitle = hasMultiple
-						? `Bot pausado · ${who} · ${bizName}`
-						: `Bot pausado · ${who}`;
-				}
-				return {
-					title: baseTitle,
-					body: preview,
-					url: `/messages?business=${encodeURIComponent(params.businessId)}&chat=${encodeURIComponent(params.customerPhone)}`,
-					tag: `msg-${params.businessId}-${params.customerPhone}`,
-					badgeCount
-				};
-			},
-			{ isUrgentMessage: isUrgent }
-		);
 	}
 
 	async notifyCustomTopic(params: {
@@ -435,9 +319,9 @@ export class PushNotificationService {
 	}): Promise<void> {
 		const who = params.senderName?.trim() || params.customerPhone;
 		const preview = params.message.trim().slice(0, 140) || params.topicName;
-		await this.notifyBusinessMembers(
+		await this.notifyBusinessMembersForTopic(
 			params.businessId,
-			'messages',
+			params.topicId,
 			(bizName, hasMultiple, badgeCount) => ({
 				title: hasMultiple
 					? `${params.topicName} · ${who} · ${bizName}`
@@ -446,8 +330,7 @@ export class PushNotificationService {
 				url: `/messages?business=${encodeURIComponent(params.businessId)}&chat=${encodeURIComponent(params.customerPhone)}`,
 				tag: `topic-${params.businessId}-${params.topicId}-${params.customerPhone}`,
 				badgeCount
-			}),
-			{ isUrgentMessage: true, topicId: params.topicId }
+			})
 		);
 	}
 
@@ -469,8 +352,8 @@ export class PushNotificationService {
 		const badgeCount = await this.getPendingBadgeCountForUser(userId);
 		return this.deliverToSubscriptions(subs, {
 			title: '¡Notificaciones activas en GiveOS!',
-			body: 'Vas a recibir alertas cuando entren órdenes por confirmar o mensajes de clientes.',
-			url: businessId ? `/orders?business=${encodeURIComponent(businessId)}` : '/orders',
+			body: 'Vas a recibir las alertas personalizadas configuradas en tu negocio.',
+			url: businessId ? `/messages?business=${encodeURIComponent(businessId)}` : '/messages',
 			tag: `giveos-test-${userId}`,
 			badgeCount
 		});

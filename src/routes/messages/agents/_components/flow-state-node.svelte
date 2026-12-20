@@ -56,7 +56,7 @@
 			label: string;
 			color: NotificationTopicColor;
 			icon: 'bell' | 'pause' | 'play' | 'var' | 'trash';
-			phase?: 'Al entrar' | 'Al salir';
+			phase?: 'Al entrar' | 'Al salir' | 'Al recibir mensaje';
 		}>;
 		outgoingHandleIds: string[];
 		direction?: 'TB' | 'LR' | 'BT' | 'RL';

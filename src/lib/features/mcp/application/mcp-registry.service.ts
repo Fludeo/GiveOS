@@ -138,6 +138,10 @@ const flowStateInputSchema = z.object({
 		.array(stateLifecycleActionSchema)
 		.optional()
 		.describe('Acciones deterministas ejecutadas al salir del estado.'),
+	onMessage: z
+		.array(stateLifecycleActionSchema)
+		.optional()
+		.describe('Acciones deterministas ejecutadas cada vez que el cliente escribe en este estado (incluso si el bot está pausado).'),
 	transitions: z
 		.array(
 			z.object({
@@ -367,6 +371,29 @@ export class McpRegistryService {
 
 				for (const prod of salesProducts) {
 					if (!prod.isActive) continue;
+					const activeGroups = (prod.optionGroups ?? [])
+						.filter((g) => g.enabled !== false)
+						.map((g) => ({
+							id: g.id,
+							name: g.name,
+							type: g.type,
+							required: g.required,
+							...(g.type === 'single_select'
+								? { priceMode: g.priceMode, stockMode: g.stockMode }
+								: {}),
+							...(g.type !== 'text_input'
+								? {
+										options: g.options
+											.filter((o) => o.isActive !== false)
+											.map((o) => ({
+												id: o.id,
+												label: o.label,
+												price: o.price,
+												...(o.directCost != null ? { directCost: o.directCost } : {})
+											}))
+									}
+								: {})
+						}));
 					candidates.push({
 						id: prod.id,
 						entityType: 'sales_product',
@@ -374,7 +401,9 @@ export class McpRegistryService {
 						name: prod.name,
 						meta: {
 							salePrice: prod.salePrice,
-							hasStockTracking: prod.components.length > 0
+							...(prod.directCost != null ? { directCost: prod.directCost } : {}),
+							hasStockTracking: prod.components.length > 0 || prod.directStock != null,
+							...(activeGroups.length > 0 ? { optionGroups: activeGroups } : {})
 						}
 					});
 				}
@@ -461,7 +490,10 @@ export class McpRegistryService {
 						code: p.code,
 						name: p.name,
 						salePrice: p.salePrice,
+						directCost: p.directCost ?? null,
+						directStock: p.directStock ?? null,
 						isActive: p.isActive,
+						optionGroups: p.optionGroups ?? [],
 						components: p.components.map((c) => ({
 							itemId: c.itemId,
 							itemName: c.item?.name,
@@ -703,7 +735,7 @@ export class McpRegistryService {
 						'Mantené 1 objetivo claro por estado (idealmente 4–6 estados) y condiciones (when) mutuamente excluyentes dentro de un mismo estado.',
 						'Principio de mínimo privilegio: asigná cada herramienta en allowedTools solo al estado donde corresponde y usá catalogMode "none" cuando el estado no necesite ver productos.',
 						'Bloques sin IA (0 tokens): usá estados mode "static" (con staticMessage) y transiciones mode "deterministic" (con patterns) para menús de opciones, confirmaciones simples o derivaciones rápidas.',
-						'Acciones automáticas (onEnter / onExit): usá onEnter para notificaciones garantizadas (notify) o pausas del bot (pause_bot con "minutes" o "end_of_day") al entrar a un estado, incluso en estados static. Si necesitás una categoría nueva, creala con upsert_notification_topic.',
+						'Acciones automáticas (onEnter / onExit / onMessage): usá onEnter para notificaciones garantizadas (notify) o pausas del bot (pause_bot con "minutes" o "end_of_day") al entrar a un estado, y onMessage para notificar o actuar con cada nuevo mensaje del cliente en ese estado (incluso si el bot está pausado). Si necesitás una categoría nueva, creala con upsert_notification_topic.',
 						'create_flow y update_flow guardan el flujo en el borrador activo; al confirmarse con commit_draft queda inactivo hasta publish_flow.'
 					],
 					...(example ? { exampleFlow: example } : {})

@@ -28,7 +28,7 @@ vi.mock('#lib/server/db/index', () => ({
 
 vi.mock('#lib/features/notifications/application/push-notification.service', () => ({
 	getPushNotificationService: () => ({
-		notifyUnconfirmedOrder: async () => {}
+		notifyCustomTopic: async () => {}
 	})
 }));
 

@@ -131,10 +131,6 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 	const pushNotificationService = lazy<INotificationPort>('pushNotificationService', () => {
 		if (overrides.pushNotificationService) {
 			return {
-				notifyUnconfirmedOrder:
-					overrides.pushNotificationService.notifyUnconfirmedOrder ?? (async () => {}),
-				notifyIncomingMessage:
-					overrides.pushNotificationService.notifyIncomingMessage ?? (async () => {}),
 				notifyCustomTopic:
 					overrides.pushNotificationService.notifyCustomTopic ?? (async () => {})
 			};
@@ -144,28 +140,6 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 	const eventBus = lazy<DomainEventBus>('eventBus', () => {
 		if (overrides.eventBus) return overrides.eventBus;
 		const bus = createDomainEventBus();
-		bus.on('order.unconfirmed_created', async (payload) => {
-			if (!overrides.pushNotificationService && jobQueue().isStarted()) {
-				await jobQueue().enqueue(
-					JOB_QUEUES.NOTIFICATIONS_WEB_PUSH,
-					{ kind: 'unconfirmed_order', payload },
-					{ groupId: payload.businessId, priority: 8, retryLimit: 3, retryDelaySeconds: 5, retryBackoff: true }
-				);
-				return;
-			}
-			await pushNotificationService().notifyUnconfirmedOrder(payload);
-		});
-		bus.on('messaging.incoming_message', async (payload) => {
-			if (!overrides.pushNotificationService && jobQueue().isStarted()) {
-				await jobQueue().enqueue(
-					JOB_QUEUES.NOTIFICATIONS_WEB_PUSH,
-					{ kind: 'incoming_message', payload },
-					{ groupId: payload.businessId, priority: 5, retryLimit: 3, retryDelaySeconds: 5, retryBackoff: true }
-				);
-				return;
-			}
-			await pushNotificationService().notifyIncomingMessage(payload);
-		});
 		bus.on('messaging.custom_notification', async (payload) => {
 			if (!overrides.pushNotificationService && jobQueue().isStarted()) {
 				await jobQueue().enqueue(

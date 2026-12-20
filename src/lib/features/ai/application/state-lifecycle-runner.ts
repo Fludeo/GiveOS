@@ -18,6 +18,7 @@ export interface StateLifecycleRunnerContext {
 	channel: MessagingChannelId;
 	customerPhone: string;
 	customerName?: string;
+	messageText?: string;
 	sessionChatId: string | null;
 	isSandbox: boolean;
 	now: Date;
@@ -118,11 +119,14 @@ export async function runStateTransitionHooks(params: {
 		customerName: ctx.customerName?.trim() || ctx.customerPhone,
 		customerPhone: ctx.customerPhone,
 		nombreCliente: ctx.customerName?.trim() || ctx.customerPhone,
-		telefonoCliente: ctx.customerPhone
+		telefonoCliente: ctx.customerPhone,
+		...(ctx.messageText !== undefined
+			? { mensaje: ctx.messageText, messageText: ctx.messageText }
+			: {})
 	};
 
 	const executeSideEffectAction = async (
-		hookLabel: 'onExit' | 'onEnter',
+		hookLabel: 'onExit' | 'onEnter' | 'onMessage',
 		action: StateLifecycleAction
 	) => {
 		if (action.enabled === false) return;
@@ -248,6 +252,133 @@ export async function runStateTransitionHooks(params: {
 	for (const act of onEnterActions) {
 		if (act.type !== 'set_variables') {
 			await executeSideEffectAction('onEnter', act);
+		}
+	}
+
+	return { variables: nextVariables, sandboxLogs };
+}
+
+export async function runStateOnMessageHooks(params: {
+	state: AgentFlowState;
+	variables: Record<string, string>;
+	messageText: string;
+	ctx: StateLifecycleRunnerContext;
+	persistVariables?: (nextVariables: Record<string, string>) => Promise<void>;
+}): Promise<{ variables: Record<string, string>; sandboxLogs: string[] }> {
+	const onMessageActions = (params.state.onMessage ?? []).filter((a) => a.enabled !== false);
+	if (onMessageActions.length === 0) {
+		return { variables: { ...params.variables }, sandboxLogs: [] };
+	}
+
+	const { ctx } = params;
+	const nextVariables: Record<string, string> = { ...params.variables };
+	const sandboxLogs: string[] = [];
+	const topics = getEffectiveNotificationTopics(ctx.businessSettings);
+	const cleanMsg = params.messageText.trim();
+
+	const templateVars: Record<string, string> = {
+		...nextVariables,
+		customerName: ctx.customerName?.trim() || ctx.customerPhone,
+		customerPhone: ctx.customerPhone,
+		nombreCliente: ctx.customerName?.trim() || ctx.customerPhone,
+		telefonoCliente: ctx.customerPhone,
+		mensaje: cleanMsg,
+		messageText: cleanMsg
+	};
+
+	let varsMutated = false;
+	for (const act of onMessageActions) {
+		if (act.type === 'set_variables') {
+			for (const [k, v] of Object.entries(act.values)) {
+				nextVariables[k] = v;
+			}
+			varsMutated = true;
+			if (ctx.isSandbox) {
+				sandboxLogs.push(`[onMessage] Variables: ${JSON.stringify(act.values)}`);
+			}
+		}
+	}
+
+	if (varsMutated && params.persistVariables) {
+		await params.persistVariables(nextVariables);
+	}
+
+	for (const act of onMessageActions) {
+		if (act.type === 'set_variables') continue;
+
+		if (act.type === 'notify') {
+			const topic = topics.find((t) => t.id === act.topicId);
+			if (!topic || !topic.enabled) continue;
+
+			const mergedTemplateVars = { ...templateVars, ...nextVariables };
+			const rawTemplate =
+				act.messageTemplate?.trim() ||
+				`Nuevo mensaje de {{nombreCliente}}: {{mensaje}}`;
+			const rendered = interpolateLifecycleTemplate(rawTemplate, mergedTemplateVars).trim();
+
+			if (ctx.isSandbox) {
+				sandboxLogs.push(`[onMessage] Notificar (${topic.name}): ${rendered}`);
+				continue;
+			}
+
+			await dispatchCustomTopicNotification({
+				businessId: ctx.businessId,
+				channel: ctx.channel,
+				customerPhone: ctx.customerPhone,
+				customerName: ctx.customerName,
+				sessionChatId: ctx.sessionChatId,
+				topic,
+				message: rendered,
+				now: ctx.now,
+				db: ctx.db,
+				chatService: ctx.chatService,
+				eventBus: ctx.eventBus
+			});
+		} else if (act.type === 'pause_bot') {
+			const mode = act.mode === 'minutes' ? 'minutes' : 'end_of_day';
+			if (ctx.isSandbox) {
+				const detail = mode === 'minutes' ? `${act.durationMinutes ?? 30} min` : 'fin del día';
+				sandboxLogs.push(`[onMessage] Pausar bot (${detail})`);
+				continue;
+			}
+			await ctx.chatService.setSessionBotPaused(
+				ctx.businessId,
+				ctx.customerPhone,
+				true,
+				ctx.channel,
+				{
+					mode,
+					durationMinutes: act.durationMinutes
+				}
+			);
+		} else if (act.type === 'resume_bot') {
+			if (ctx.isSandbox) {
+				sandboxLogs.push(`[onMessage] Reanudar bot`);
+				continue;
+			}
+			await ctx.chatService.setSessionBotPaused(
+				ctx.businessId,
+				ctx.customerPhone,
+				false,
+				ctx.channel
+			);
+		} else if (act.type === 'discard_draft') {
+			if (ctx.isSandbox) {
+				sandboxLogs.push(`[onMessage] Descartar borrador de pedido`);
+				continue;
+			}
+			await discardBotOrderDraft(
+				{
+					getDb: () => ctx.db,
+					getChatService: () => ctx.chatService
+				},
+				{
+					businessId: ctx.businessId,
+					channel: ctx.channel,
+					customerPhone: ctx.customerPhone,
+					pauseBot: false
+				}
+			);
 		}
 	}
 

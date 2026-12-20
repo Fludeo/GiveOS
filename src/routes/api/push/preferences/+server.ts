@@ -9,9 +9,6 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
 
 	let body: {
 		endpoint?: string;
-		notifyOrders?: boolean;
-		notifyMessages?: boolean;
-		notifyOnlyPausedMessages?: boolean;
 		topicPreferences?: Record<string, boolean>;
 	};
 	try {
@@ -26,9 +23,6 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
 
 	const pushService = getPushNotificationService();
 	const updated = await pushService.updatePreferences(locals.user.id, body.endpoint, {
-		notifyOrders: body.notifyOrders,
-		notifyMessages: body.notifyMessages,
-		notifyOnlyPausedMessages: body.notifyOnlyPausedMessages,
 		topicPreferences: body.topicPreferences
 	});
 
@@ -38,9 +32,6 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
 
 	return json({
 		ok: true,
-		notifyOrders: updated.notifyOrders,
-		notifyMessages: updated.notifyMessages,
-		notifyOnlyPausedMessages: updated.notifyOnlyPausedMessages,
 		topicPreferences: updated.topicPreferences
 	});
 };

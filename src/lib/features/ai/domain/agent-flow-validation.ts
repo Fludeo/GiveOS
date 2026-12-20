@@ -148,6 +148,7 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 			const allowVideo = s.allowVideo === false ? false : true;
 			const onEnter = normalizeLifecycleActions(s.onEnter, `enter_${idx}`);
 			const onExit = normalizeLifecycleActions(s.onExit, `exit_${idx}`);
+			const onMessage = normalizeLifecycleActions(s.onMessage, `msg_${idx}`);
 			const transitions = Array.isArray(s.transitions)
 				? s.transitions
 						.filter((t: any) => t && typeof t === 'object' && t.targetId)
@@ -215,6 +216,7 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 				...(allowVideo ? {} : { allowVideo: false }),
 				...(onEnter ? { onEnter } : {}),
 				...(onExit ? { onExit } : {}),
+				...(onMessage ? { onMessage } : {}),
 				transitions,
 				...(position ? { position } : {})
 			};
@@ -530,6 +532,7 @@ export function validateFlowGraph(
 		};
 		validateHookList(s.onEnter, 'Al entrar');
 		validateHookList(s.onExit, 'Al salir');
+		validateHookList(s.onMessage, 'Al recibir mensaje');
 
 		const activeTransitions = s.transitions.filter((t) => isTransitionEnabled(t));
 

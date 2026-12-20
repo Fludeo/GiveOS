@@ -82,7 +82,7 @@
 						Recibes alertas en este dispositivo aunque GiveOS esté cerrada ({pushStore.deviceCount}
 						{pushStore.deviceCount === 1 ? 'dispositivo activo' : 'dispositivos activos'}).
 					{:else}
-						Activa alertas instantáneas en tu celular o PC cuando entren órdenes por confirmar o mensajes de clientes.
+						Activa alertas instantáneas en tu celular o PC para recibir las notificaciones configuradas en tu negocio.
 					{/if}
 				</p>
 			</div>
@@ -152,85 +152,9 @@
 			<code class="font-mono text-foreground">VAPID_PRIVATE_KEY</code> en el entorno del servidor para activar Web Push.
 		</div>
 	{:else if pushStore.subscribed}
-		<div class="grid grid-cols-1 gap-2.5 border-t border-border pt-4 sm:grid-cols-2">
-			<button
-				type="button"
-				role="switch"
-				aria-checked={pushStore.notifyOrders}
-				onclick={() => pushStore.togglePreference('notifyOrders')}
-				class="flex items-center justify-between gap-3 rounded-xl border border-border bg-background px-3.5 py-2.5 text-left transition-colors hover:bg-muted/30 cursor-pointer"
-			>
-				<div class="space-y-0.5">
-					<p class="text-xs font-semibold text-foreground">Órdenes por confirmar</p>
-					<p class="text-[11px] text-muted-foreground">Nuevos pedidos listos para aprobar</p>
-				</div>
-				<span
-					class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors {pushStore.notifyOrders
-						? 'bg-primary'
-						: 'bg-muted-foreground/30'}"
-				>
-					<span
-						class="inline-block size-3.5 transform rounded-full bg-background transition-transform {pushStore.notifyOrders
-							? 'translate-x-4'
-							: 'translate-x-1'}"
-					></span>
-				</span>
-			</button>
-
-			<button
-				type="button"
-				role="switch"
-				aria-checked={pushStore.notifyMessages}
-				onclick={() => pushStore.togglePreference('notifyMessages')}
-				class="flex items-center justify-between gap-3 rounded-xl border border-border bg-background px-3.5 py-2.5 text-left transition-colors hover:bg-muted/30 cursor-pointer"
-			>
-				<div class="space-y-0.5">
-					<p class="text-xs font-semibold text-foreground">Mensajes de clientes</p>
-					<p class="text-[11px] text-muted-foreground">Alertas de WhatsApp entrantes</p>
-				</div>
-				<span
-					class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors {pushStore.notifyMessages
-						? 'bg-primary'
-						: 'bg-muted-foreground/30'}"
-				>
-					<span
-						class="inline-block size-3.5 transform rounded-full bg-background transition-transform {pushStore.notifyMessages
-							? 'translate-x-4'
-							: 'translate-x-1'}"
-					></span>
-				</span>
-			</button>
-
-			{#if pushStore.notifyMessages}
-				<button
-					type="button"
-					role="switch"
-					aria-checked={pushStore.notifyOnlyPausedMessages}
-					onclick={() => pushStore.togglePreference('notifyOnlyPausedMessages')}
-					class="flex items-center justify-between gap-3 rounded-xl border border-border bg-background px-3.5 py-2.5 text-left transition-colors hover:bg-muted/30 cursor-pointer sm:col-span-2"
-				>
-					<div class="space-y-0.5">
-						<p class="text-xs font-semibold text-foreground">Solo chats pausados o atención humana</p>
-						<p class="text-[11px] text-muted-foreground">
-							Evita alertas mientras el bot responde solo; te notifica cuando un chat está pausado o pide ayuda humana
-						</p>
-					</div>
-					<span
-						class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors {pushStore.notifyOnlyPausedMessages
-							? 'bg-primary'
-							: 'bg-muted-foreground/30'}"
-					>
-						<span
-							class="inline-block size-3.5 transform rounded-full bg-background transition-transform {pushStore.notifyOnlyPausedMessages
-								? 'translate-x-4'
-								: 'translate-x-1'}"
-						></span>
-					</span>
-				</button>
-			{/if}
-
+		<div class="border-t border-border pt-4">
 			{#if effectiveTopics.length > 0}
-				<div class="sm:col-span-2 space-y-2 border-t border-border/60 pt-3">
+				<div class="space-y-2">
 					<p class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
 						Alertas personalizadas en este dispositivo
 					</p>
@@ -263,6 +187,14 @@
 							</button>
 						{/each}
 					</div>
+				</div>
+			{:else}
+				<div class="rounded-xl border border-dashed border-border bg-muted/20 p-3 text-xs text-muted-foreground">
+					No hay alertas personalizadas activas. Crealas en
+					<a href="/settings" class="font-semibold text-primary hover:underline">Ajustes</a>
+					y asociálas a estados de tu flujo (<code class="font-mono text-foreground">Al entrar</code>,
+					<code class="font-mono text-foreground">Al salir</code> o
+					<code class="font-mono text-foreground">Al recibir mensaje</code>).
 				</div>
 			{/if}
 		</div>

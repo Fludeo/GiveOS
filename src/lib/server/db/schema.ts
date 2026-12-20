@@ -488,9 +488,6 @@ export const pushSubscriptions = pgTable(
 		p256dh: text('p256dh').notNull(),
 		auth: text('auth').notNull(),
 		userAgent: text('user_agent').notNull().default(''),
-		notifyOrders: boolean('notify_orders').notNull().default(true),
-		notifyMessages: boolean('notify_messages').notNull().default(true),
-		notifyOnlyPausedMessages: boolean('notify_only_paused_messages').notNull().default(false),
 		topicPreferences: jsonb('topic_preferences')
 			.$type<Record<string, boolean>>()
 			.notNull()

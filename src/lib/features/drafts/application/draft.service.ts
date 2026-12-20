@@ -10,6 +10,11 @@ import type { ItemService } from '#lib/features/items/application/item.service';
 import type { Item, UnitOfMeasure } from '#lib/features/items/domain/item.entity';
 import type { OrderService } from '#lib/features/orders/application/order.service';
 import type { SalesProductWithItems } from '#lib/features/orders/domain/order.entity';
+import {
+	normalizeProductOptionGroups,
+	resolveProductConfiguration,
+	type ProductOptionGroup
+} from '#lib/features/orders/domain/product-options.entity';
 import type { RecipeService } from '#lib/features/recipes/application/recipe.service';
 import { validateDraftEntryData } from '../domain/draft-schema-registry';
 import {
@@ -253,8 +258,8 @@ export class DraftService {
 				(e.entityType === 'item' && Array.isArray(e.data?.ingredients) && e.data.ingredients.length > 0) ||
 				e.entityType === 'recipe_line' ||
 				(e.entityType === 'sales_product' &&
-					Array.isArray(e.data?.components) &&
-					e.data.components.length > 0)
+					((Array.isArray(e.data?.components) && e.data.components.length > 0) ||
+						(Array.isArray(e.data?.optionGroups) && e.data.optionGroups.length > 0)))
 		);
 		const needsProducts = entries.some(
 			(e) =>
@@ -479,6 +484,27 @@ export class DraftService {
 							field: `lines.${idx}.productRef`,
 							message: buildNotFoundMessage(ref, 'el producto', productCandidates)
 						});
+					} else if (ref) {
+						const normRef = normalizeSearchText(ref);
+						const lowerRef = ref.toLowerCase();
+						const matchedProduct = activeDbProducts.find(
+							(p) =>
+								p.id.toLowerCase() === lowerRef ||
+								p.code.toLowerCase() === lowerRef ||
+								normalizeSearchText(p.name) === normRef
+						);
+						if (matchedProduct && (matchedProduct.optionGroups?.length ?? 0) > 0) {
+							const configRes = resolveProductConfiguration(
+								matchedProduct,
+								Array.isArray(line.selectedOptions) ? line.selectedOptions : []
+							);
+							if (configRes.validationErrors.length > 0) {
+								issues.push({
+									field: `lines.${idx}.selectedOptions`,
+									message: configRes.validationErrors.join(' ')
+								});
+							}
+						}
 					}
 				});
 			}
@@ -521,6 +547,23 @@ export class DraftService {
 							message: buildNotFoundMessage(ref, 'el ítem vinculado', itemCandidates)
 						});
 					}
+				});
+			}
+			if (entry.entityType === 'sales_product' && Array.isArray(entry.data?.optionGroups)) {
+				entry.data.optionGroups.forEach((grp: any, gIdx: number) => {
+					if (!Array.isArray(grp?.options)) return;
+					grp.options.forEach((opt: any, oIdx: number) => {
+						if (!Array.isArray(opt?.stockComponents)) return;
+						opt.stockComponents.forEach((comp: any, cIdx: number) => {
+							const ref = String(comp?.itemRef ?? '').trim();
+							if (ref && !matchesExact(ref, itemCandidates, draftItemKeys, true)) {
+								issues.push({
+									field: `optionGroups.${gIdx}.options.${oIdx}.stockComponents.${cIdx}.itemRef`,
+									message: buildNotFoundMessage(ref, 'el ítem vinculado en opción', itemCandidates)
+								});
+							}
+						});
+					});
 				});
 			}
 
@@ -660,9 +703,29 @@ export class DraftService {
 			registerItemRef(item);
 		}
 
-		const productRefMap = new Map<string, SalesProductWithItems | { id: string; code: string; name: string; salePrice: number }>();
+		const productRefMap = new Map<
+			string,
+			| SalesProductWithItems
+			| {
+					id: string;
+					code: string;
+					name: string;
+					salePrice: number;
+					directCost?: number | null;
+					components?: Array<{ itemId: string; quantity: number }>;
+					optionGroups?: ProductOptionGroup[] | null;
+			  }
+		>();
 		const registerProductRef = (
-			prod: { id: string; code: string; name: string; salePrice: number },
+			prod: {
+				id: string;
+				code: string;
+				name: string;
+				salePrice: number;
+				directCost?: number | null;
+				components?: Array<{ itemId: string; quantity: number }>;
+				optionGroups?: ProductOptionGroup[] | null;
+			},
 			alias?: string
 		) => {
 			productRefMap.set(prod.id.toLowerCase(), prod);
@@ -1083,6 +1146,30 @@ export class DraftService {
 		}
 
 		// 3. Crear / actualizar Productos de Venta (sales_product)
+		const resolveDraftOptionGroups = (rawGroups: unknown): ProductOptionGroup[] => {
+			if (!Array.isArray(rawGroups)) return [];
+			const mapped = rawGroups.map((grp: any) => {
+				if (!grp || typeof grp !== 'object') return grp;
+				if (!Array.isArray(grp.options)) return grp;
+				return {
+					...grp,
+					options: grp.options.map((opt: any) => {
+						if (!opt || typeof opt !== 'object') return opt;
+						const rawComps = Array.isArray(opt.stockComponents) ? opt.stockComponents : [];
+						const stockComponents = rawComps.map((c: any) => ({
+							itemId: c.itemRef ? resolveItem(c.itemRef).id : String(c.itemId || '').trim(),
+							quantity: Number(c.quantity ?? 1)
+						}));
+						return {
+							...opt,
+							...(stockComponents.length > 0 ? { stockComponents } : {})
+						};
+					})
+				};
+			});
+			return normalizeProductOptionGroups(mapped);
+		};
+
 		const salesProductEntries = entries.filter(
 			(e) => e.entityType === 'sales_product' && (e.action === 'create' || e.action === 'update')
 		);
@@ -1102,6 +1189,11 @@ export class DraftService {
 					salePrice: Number(d.salePrice),
 					description: d.description ?? null,
 					isShortcut: Boolean(d.isShortcut),
+					directCost: d.directCost ?? null,
+					directStock: d.directStock ?? null,
+					optionGroups: Array.isArray(d.optionGroups)
+						? resolveDraftOptionGroups(d.optionGroups)
+						: [],
 					components: resolvedComponents
 				});
 				registerProductRef(created, entry.entryId);
@@ -1120,8 +1212,11 @@ export class DraftService {
 							quantity: Number(comp.quantity ?? 1)
 						}))
 					: undefined;
+				const resolvedOptionGroups =
+					d.optionGroups !== undefined ? resolveDraftOptionGroups(d.optionGroups) : undefined;
 				const updated = await this.orderService.updateSalesProduct(target.id, businessId, {
 					...d,
+					...(resolvedOptionGroups !== undefined ? { optionGroups: resolvedOptionGroups } : {}),
 					components: resolvedComponents
 				});
 				registerProductRef(updated, entry.entryId);
@@ -1141,15 +1236,47 @@ export class DraftService {
 			const d = entry.data;
 			const resolvedLines = (d.lines ?? []).map((line: any) => {
 				const prod = resolveSalesProduct(line.productRef);
+				let configuration = null;
+				let resolvedUnitPrice = Number(prod.salePrice);
+
+				const prodOptionGroups =
+					'optionGroups' in prod && Array.isArray(prod.optionGroups) ? prod.optionGroups : [];
+				if (prodOptionGroups.length > 0 || Array.isArray(line.selectedOptions)) {
+					const configRes = resolveProductConfiguration(
+						{
+							salePrice: prod.salePrice,
+							directCost: 'directCost' in prod ? prod.directCost : null,
+							estimatedRecipeCost:
+								'estimatedRecipeCost' in prod && typeof prod.estimatedRecipeCost === 'number'
+									? prod.estimatedRecipeCost
+									: undefined,
+							components:
+								'components' in prod && Array.isArray(prod.components)
+									? prod.components
+									: [],
+							optionGroups: prodOptionGroups
+						},
+						Array.isArray(line.selectedOptions) ? line.selectedOptions : []
+					);
+					if (configRes.validationErrors.length > 0) {
+						throw new Error(
+							`Faltan opciones obligatorias para "${prod.name}": ${configRes.validationErrors.join(' ')}`
+						);
+					}
+					configuration = configRes.configuration;
+					resolvedUnitPrice = configRes.effectiveUnitPrice;
+				}
+
 				return {
 					salesProductId: prod.id,
 					quantity: Number(line.quantity),
 					unitPrice:
 						line.unitPrice !== undefined && line.unitPrice !== null
 							? Number(line.unitPrice)
-							: Number(prod.salePrice),
+							: resolvedUnitPrice,
 					fulfillmentType: line.fulfillmentType ?? 'preorder',
-					notes: line.notes ?? null
+					notes: line.notes ?? null,
+					configuration
 				};
 			});
 

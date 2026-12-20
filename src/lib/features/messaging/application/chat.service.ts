@@ -31,7 +31,10 @@ import type { ChatRepository } from '../domain/chat.repository';
 import type { MessagingChannelPort } from '../domain/messaging-channel.port';
 import type { IBotProcessorPort } from '../domain/bot-processor.port';
 import { DrizzleChatRepository } from '../infrastructure/drizzle-chat.repository';
-import { getPushNotificationService } from '#lib/features/notifications/application/push-notification.service';
+import { getPublishedFlowView, resolveActiveStateForTurn } from '#lib/features/ai/domain/agent-flow.entity';
+import { runStateOnMessageHooks } from '#lib/features/ai/application/state-lifecycle-runner';
+import { DrizzleAgentFlowRepository } from '#lib/features/ai/infrastructure/drizzle-agent-flow.repository';
+import { AgentFlowService } from '#lib/features/ai/application/agent-flow.service';
 
 export interface BotDebouncedReplyJob {
 	businessId: string;
@@ -94,35 +97,6 @@ export class ChatService {
 	}
 
 	broadcast(businessId: string, event: RealtimeChatEvent): void {
-		// Disparar notificación Web Push en segundo plano para mensajes entrantes (si el usuario la tiene activada).
-		// Los pedidos por confirmar notifican directamente desde OrderService para evitar duplicados con proof_submitted.
-		if (
-			(event.type === 'whatsapp:message' || event.type === 'chat:message') &&
-			!event.message.fromMe &&
-			!event.message.isBot
-		) {
-			const msgChannel = event.channel || event.message.channel || 'whatsapp';
-			const customerPhone = event.message.from;
-			const senderName = event.message.senderName;
-			const text = event.message.text;
-			void this.isSessionBotPaused(businessId, customerPhone, msgChannel)
-				.catch(() => false)
-				.then((isBotPaused) => {
-					const payload = {
-						businessId,
-						customerPhone,
-						senderName,
-						text,
-						isBotPaused
-					};
-					if (this.eventBus) {
-						void this.eventBus.emit('messaging.incoming_message', payload);
-					} else {
-						void getPushNotificationService().notifyIncomingMessage(payload);
-					}
-				});
-		}
-
 		const set = this.listenersByBusiness.get(businessId);
 		if (!set) return;
 		for (const listener of set) {
@@ -218,6 +192,17 @@ export class ChatService {
 				const botConfig = biz?.settings?.integrations?.bot;
 
 				if (!botConfig?.enabled) return;
+
+				await this.triggerCurrentStateOnMessageHooks({
+					businessId,
+					businessSettings: biz?.settings,
+					channel,
+					cleanContact,
+					customerName,
+					getRecentMessages: params.getRecentMessages
+				}).catch((err) => {
+					console.error('[ChatService] Error ejecutando onMessage hooks:', err);
+				});
 
 				// Verificar si un humano tomó control (pausó el bot) en esta conversación puntual
 				if (await this.isSessionPauseActiveOrExpire(businessId, cleanContact, channel)) {
@@ -660,6 +645,84 @@ export class ChatService {
 		channel?: MessagingChannelId
 	): Promise<void> {
 		await this.chatRepository.updateContactName(businessId, contactId, newName, channel);
+	}
+
+	private async triggerCurrentStateOnMessageHooks(params: {
+		businessId: string;
+		businessSettings?: any;
+		channel: MessagingChannelId;
+		cleanContact: string;
+		customerName: string;
+		getRecentMessages?: () => ChatMessage[];
+	}): Promise<void> {
+		const db = getDb();
+		const flowService = new AgentFlowService(new DrizzleAgentFlowRepository(() => db));
+		const rawFlows = await flowService.listFlows(params.businessId);
+		const publishedFlows = rawFlows.map((f) => getPublishedFlowView(f));
+		if (!publishedFlows.some((f) => f.isActive)) return;
+
+		const sessionStateInfo = await flowService.getSessionFlowState(
+			params.businessId,
+			params.channel,
+			params.cleanContact
+		);
+		const resolved = resolveActiveStateForTurn(
+			publishedFlows,
+			sessionStateInfo?.state,
+			Date.now()
+		);
+		if (!resolved) return;
+
+		const activeOnMessage = (resolved.state.onMessage ?? []).filter((a) => a.enabled !== false);
+		if (activeOnMessage.length === 0) return;
+
+		let latestText = '';
+		if (params.getRecentMessages) {
+			const recent = params.getRecentMessages();
+			const lastClientMsg = [...recent].reverse().find((m) => !m.fromMe && !m.isBot);
+			latestText = lastClientMsg?.text ?? '';
+		} else {
+			const allMsgs = await this.chatRepository.getConversationsWithMessages(
+				params.businessId,
+				params.channel
+			);
+			const contactMsgs = allMsgs.filter((m) => contactsMatch(m.from, params.cleanContact));
+			const lastClientMsg = [...contactMsgs].reverse().find((m) => !m.fromMe && !m.isBot);
+			latestText = lastClientMsg?.text ?? '';
+		}
+
+		await runStateOnMessageHooks({
+			state: resolved.state,
+			variables: resolved.variables,
+			messageText: latestText,
+			ctx: {
+				businessId: params.businessId,
+				businessSettings: params.businessSettings,
+				channel: params.channel,
+				customerPhone: params.cleanContact,
+				customerName: params.customerName,
+				messageText: latestText,
+				sessionChatId: sessionStateInfo?.chatSessionId ?? null,
+				isSandbox: false,
+				now: new Date(),
+				db,
+				chatService: this,
+				eventBus: this.eventBus
+			},
+			persistVariables: async (nextVars) => {
+				await flowService.saveSessionFlowState(
+					params.businessId,
+					params.channel,
+					params.cleanContact,
+					{
+						activeFlowId: resolved.flow.id,
+						currentStateId: resolved.state.id,
+						variables: nextVars,
+						updatedAt: new Date().toISOString()
+					}
+				);
+			}
+		});
 	}
 
 	private async isSessionPauseActiveOrExpire(

@@ -379,16 +379,6 @@ export class OrderService {
 		return createdOrder;
 		});
 
-		if (created.status === 'unconfirmed' && this.eventBus) {
-			void this.eventBus.emit('order.unconfirmed_created', {
-				businessId: created.businessId,
-				orderNumber: created.orderNumber,
-				customerName: created.customerName,
-				totalAmount: created.totalAmount,
-				customerPhone: created.transactionId || undefined
-			});
-		}
-
 		return created;
 	}
 

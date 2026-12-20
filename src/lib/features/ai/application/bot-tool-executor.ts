@@ -847,19 +847,6 @@ export async function executeBotToolCall(
 					reason,
 					botPaused: pauseBot
 				});
-				const notifPayload = {
-					businessId: ctx.businessId,
-					customerPhone: ctx.customerPhone,
-					senderName: ctx.customerName || ctx.customerPhone,
-					text: `[Atención humana requerida] ${reason}`,
-					isHumanAttention: true,
-					isBotPaused: pauseBot
-				};
-				if (ctx.eventBus) {
-					void ctx.eventBus.emit('messaging.incoming_message', notifPayload);
-				} else {
-					void getPushNotificationService().notifyIncomingMessage(notifPayload);
-				}
 				toolResultContent = JSON.stringify({
 					exito: true,
 					botPaused: pauseBot,

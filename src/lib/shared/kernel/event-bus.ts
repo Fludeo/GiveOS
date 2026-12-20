@@ -1,19 +1,4 @@
 export interface AppDomainEvents {
-	'order.unconfirmed_created': {
-		businessId: string;
-		orderNumber: string;
-		customerName: string;
-		totalAmount: number;
-		customerPhone?: string;
-	};
-	'messaging.incoming_message': {
-		businessId: string;
-		customerPhone: string;
-		senderName?: string | null;
-		text: string;
-		isBotPaused?: boolean;
-		isHumanAttention?: boolean;
-	};
 	'messaging.custom_notification': {
 		businessId: string;
 		customerPhone: string;

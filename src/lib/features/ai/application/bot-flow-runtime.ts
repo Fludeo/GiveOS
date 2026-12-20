@@ -15,7 +15,7 @@ import { matchDeterministicTransition } from '../domain/agent-flow-validation';
 import type { AgentFlowService } from './agent-flow.service';
 import type { ChatService } from '#lib/features/messaging/application/chat.service';
 import type { MessagingChannelId } from '#lib/features/messaging/domain/chat.entity';
-import { runStateTransitionHooks } from './state-lifecycle-runner';
+import { runStateOnMessageHooks, runStateTransitionHooks } from './state-lifecycle-runner';
 
 export interface FlowTurnSetupResult {
 	allFlows: AgentFlow[];
@@ -250,6 +250,31 @@ export async function evaluateDeterministicFlowTurn(params: {
 	const lifecycleLogs: string[] = [...(params.initialLifecycleLogs ?? [])];
 	const prevFlow = resolvedFlow.flow;
 	const prevState = resolvedFlow.state;
+	if (params.isSandbox && params.db && (prevState.onMessage ?? []).some((a) => a.enabled !== false)) {
+		const msgHookRes = await runStateOnMessageHooks({
+			state: prevState,
+			variables: resolvedFlow.variables,
+			messageText: params.messageText,
+			ctx: {
+				businessId: params.businessId,
+				businessSettings: params.businessSettings,
+				channel: params.activeChannel,
+				customerPhone: params.customerPhone,
+				customerName: params.customerName,
+				messageText: params.messageText,
+				sessionChatId: params.sessionChatId,
+				isSandbox: true,
+				now: params.now,
+				db: params.db,
+				chatService: params.chatService,
+				eventBus: params.eventBus
+			},
+			persistVariables: async (nextVars) => {
+				resolvedFlow = { ...resolvedFlow, variables: nextVars };
+			}
+		});
+		lifecycleLogs.push(...msgHookRes.sandboxLogs);
+	}
 	const activePrevTransitions = getActiveStateTransitions(prevFlow, prevState, params.allFlows);
 	const matchedDet = matchDeterministicTransition(activePrevTransitions, params.messageText);
 

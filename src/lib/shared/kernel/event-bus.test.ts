@@ -6,25 +6,31 @@ describe('DomainEventBus', () => {
 		const bus = createDomainEventBus();
 		const received: string[] = [];
 
-		const unsubscribe = bus.on('order.unconfirmed_created', (payload) => {
-			received.push(payload.orderNumber);
+		const unsubscribe = bus.on('messaging.custom_notification', (payload) => {
+			received.push(payload.topicId);
 		});
 
-		await bus.emit('order.unconfirmed_created', {
+		await bus.emit('messaging.custom_notification', {
 			businessId: 'biz-1',
-			orderNumber: 'ORD-0042',
-			customerName: 'Ana',
-			totalAmount: 1500
+			customerPhone: '5491112345678',
+			senderName: 'Ana',
+			topicId: 'atencion-humana',
+			topicName: 'Atención humana',
+			priority: 'high',
+			message: 'Necesita ayuda'
 		});
 		unsubscribe();
-		await bus.emit('order.unconfirmed_created', {
+		await bus.emit('messaging.custom_notification', {
 			businessId: 'biz-1',
-			orderNumber: 'ORD-0043',
-			customerName: 'Luis',
-			totalAmount: 2000
+			customerPhone: '5491112345678',
+			senderName: 'Luis',
+			topicId: 'reclamo',
+			topicName: 'Reclamo',
+			priority: 'normal',
+			message: 'Consulta'
 		});
 
-		expect(received).toEqual(['ORD-0042']);
+		expect(received).toEqual(['atencion-humana']);
 	});
 
 	it('aísla errores de un listener para no interrumpir a los demás', async () => {
@@ -32,17 +38,20 @@ describe('DomainEventBus', () => {
 		const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		const secondListener = vi.fn();
 
-		bus.on('order.unconfirmed_created', () => {
+		bus.on('messaging.custom_notification', () => {
 			throw new Error('push falló');
 		});
-		bus.on('order.unconfirmed_created', secondListener);
+		bus.on('messaging.custom_notification', secondListener);
 
 		await expect(
-			bus.emit('order.unconfirmed_created', {
+			bus.emit('messaging.custom_notification', {
 				businessId: 'biz-1',
-				orderNumber: 'ORD-0001',
-				customerName: 'Test',
-				totalAmount: 100
+				customerPhone: '5491112345678',
+				senderName: 'Test',
+				topicId: 'presupuesto',
+				topicName: 'Presupuesto',
+				priority: 'normal',
+				message: 'Pedido de presupuesto'
 			})
 		).resolves.toBeUndefined();
 

@@ -85,7 +85,7 @@
 	}: Props = $props();
 
 	let productSearch = $state('');
-	let lifecycleTab = $state<'onEnter' | 'onExit'>('onEnter');
+	let lifecycleTab = $state<'onEnter' | 'onExit' | 'onMessage'>('onEnter');
 	let showQuickTopicForm = $state(false);
 	let quickTopicName = $state('');
 	let quickTopicColor = $state<NotificationTopicColor>('indigo');
@@ -107,13 +107,17 @@
 	}
 
 	const activeHookActions = $derived(
-		lifecycleTab === 'onEnter' ? (flowState.onEnter ?? []) : (flowState.onExit ?? [])
+		lifecycleTab === 'onEnter'
+			? (flowState.onEnter ?? [])
+			: lifecycleTab === 'onExit'
+				? (flowState.onExit ?? [])
+				: (flowState.onMessage ?? [])
 	);
 
 	const definedFlowVariableKeys = $derived.by(() => {
 		const keys = new Set<string>();
 		for (const st of states) {
-			for (const act of [...(st.onEnter ?? []), ...(st.onExit ?? [])]) {
+			for (const act of [...(st.onEnter ?? []), ...(st.onExit ?? []), ...(st.onMessage ?? [])]) {
 				if (act.type !== 'set_variables' || !act.values) continue;
 				for (const k of Object.keys(act.values)) {
 					const clean = k.trim();
@@ -137,8 +141,10 @@
 	function setHookActions(next: StateLifecycleAction[]) {
 		if (lifecycleTab === 'onEnter') {
 			flowState.onEnter = next;
-		} else {
+		} else if (lifecycleTab === 'onExit') {
 			flowState.onExit = next;
+		} else {
+			flowState.onMessage = next;
 		}
 	}
 
@@ -650,14 +656,14 @@
 		</div>
 	{/if}
 
-	<!-- Acciones automáticas (onEnter / onExit) -->
+	<!-- Acciones automáticas (onEnter / onExit / onMessage) -->
 	<div class="space-y-2.5 rounded-xl border border-border bg-muted/15 p-3">
-		<div class="flex items-center justify-between gap-2">
+		<div class="flex flex-wrap items-center justify-between gap-2">
 			<div class="flex items-center gap-1.5">
 				<Bell class="size-3.5 text-primary" />
 				<span class="font-semibold text-foreground">Acciones automáticas</span>
 			</div>
-			<div class="inline-flex rounded-lg border border-border bg-background p-0.5 text-[11px]">
+			<div class="inline-flex flex-wrap rounded-lg border border-border bg-background p-0.5 text-[11px]">
 				<button
 					type="button"
 					onclick={() => (lifecycleTab = 'onEnter')}
@@ -676,12 +682,31 @@
 				>
 					Al salir ({flowState.onExit?.length ?? 0})
 				</button>
+				<button
+					type="button"
+					onclick={() => (lifecycleTab = 'onMessage')}
+					class="rounded-md px-2 py-0.5 font-medium cursor-pointer {lifecycleTab === 'onMessage'
+						? 'bg-primary text-primary-foreground'
+						: 'text-muted-foreground hover:text-foreground'}"
+				>
+					Al recibir mensaje ({flowState.onMessage?.length ?? 0})
+				</button>
 			</div>
 		</div>
 
+		{#if lifecycleTab === 'onMessage'}
+			<p class="text-[11px] text-muted-foreground">
+				Se ejecuta cada vez que el cliente escribe mientras está en este estado, incluso si el bot está pausado.
+			</p>
+		{/if}
+
 		{#if activeHookActions.length === 0}
 			<p class="text-[11px] text-muted-foreground">
-				Sin acciones {lifecycleTab === 'onEnter' ? 'al entrar' : 'al salir'} de este estado.
+				Sin acciones {lifecycleTab === 'onEnter'
+					? 'al entrar a'
+					: lifecycleTab === 'onExit'
+						? 'al salir de'
+						: 'al recibir mensaje en'} este estado.
 			</p>
 		{:else}
 			<div class="space-y-2">
@@ -818,6 +843,15 @@
 										>
 											+ Teléfono
 										</button>
+										{#if lifecycleTab === 'onMessage'}
+											<button
+												type="button"
+												onclick={() => appendTemplateVariable(act.id, 'mensaje')}
+												class="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted cursor-pointer"
+											>
+												+ Mensaje
+											</button>
+										{/if}
 										{#each definedFlowVariableKeys as varKey (varKey)}
 											<button
 												type="button"

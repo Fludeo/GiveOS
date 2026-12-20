@@ -9,6 +9,7 @@ vi.mock('$app/env/private', () => ({
 import type { AgentFlowState } from '../domain/agent-flow.entity';
 import {
 	interpolateLifecycleTemplate,
+	runStateOnMessageHooks,
 	runStateTransitionHooks
 } from './state-lifecycle-runner';
 
@@ -203,5 +204,52 @@ describe('state-lifecycle-runner', () => {
 			mode: 'end_of_day',
 			durationMinutes: undefined
 		});
+	});
+
+	it('ejecuta onMessage interpolando {{mensaje}} y {{nombreCliente}} en Sandbox', async () => {
+		const st = makeState({
+			id: 'atencion_humana',
+			name: 'Atención humana',
+			onMessage: [
+				{
+					id: 'msg1',
+					type: 'notify',
+					topicId: 'human-attention',
+					messageTemplate: '{{nombreCliente}} escribió: {{mensaje}}'
+				}
+			]
+		});
+
+		const res = await runStateOnMessageHooks({
+			state: st,
+			variables: {},
+			messageText: 'Hola, siguen ahí?',
+			ctx: {
+				businessId: 'biz-1',
+				businessSettings: {
+					notificationTopics: [
+						{
+							id: 'human-attention',
+							name: 'Atención humana',
+							color: 'rose',
+							priority: 'high',
+							enabled: true
+						}
+					]
+				},
+				channel: 'whatsapp',
+				customerPhone: '5491112345678',
+				customerName: 'Sofía',
+				sessionChatId: null,
+				isSandbox: true,
+				now: new Date(),
+				db: {} as any,
+				chatService: {} as any
+			}
+		});
+
+		expect(res.sandboxLogs).toEqual([
+			'[onMessage] Notificar (Atención humana): Sofía escribió: Hola, siguen ahí?'
+		]);
 	});
 });

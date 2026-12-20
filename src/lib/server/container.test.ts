@@ -53,28 +53,32 @@ describe('createAppContainer (Composition Root Lazy)', () => {
 		expect(fakeChatService.registerChannelAdapter).not.toHaveBeenCalled();
 	});
 
-	it('conecta order.unconfirmed_created en eventBus hacia pushNotificationService', async () => {
-		const notifyUnconfirmedOrder = vi.fn(async () => {});
+	it('conecta messaging.custom_notification en eventBus hacia pushNotificationService', async () => {
+		const notifyCustomTopic = vi.fn(async () => {});
 		const container = createAppContainer({
 			db: {} as any,
-			pushNotificationService: { notifyUnconfirmedOrder }
+			pushNotificationService: { notifyCustomTopic }
 		});
 
-		await container.eventBus.emit('order.unconfirmed_created', {
+		await container.eventBus.emit('messaging.custom_notification', {
 			businessId: 'biz-1',
-			orderNumber: 'ORD-0099',
-			customerName: 'Sofía',
-			totalAmount: 5000,
-			customerPhone: '5491112345678'
+			customerPhone: '5491112345678',
+			senderName: 'Sofía',
+			topicId: 'confirmacion-pedido',
+			topicName: 'Confirmación de pedido',
+			priority: 'high',
+			message: 'Comprobante enviado'
 		});
 
-		expect(notifyUnconfirmedOrder).toHaveBeenCalledTimes(1);
-		expect(notifyUnconfirmedOrder).toHaveBeenCalledWith({
+		expect(notifyCustomTopic).toHaveBeenCalledTimes(1);
+		expect(notifyCustomTopic).toHaveBeenCalledWith({
 			businessId: 'biz-1',
-			orderNumber: 'ORD-0099',
-			customerName: 'Sofía',
-			totalAmount: 5000,
-			customerPhone: '5491112345678'
+			customerPhone: '5491112345678',
+			senderName: 'Sofía',
+			topicId: 'confirmacion-pedido',
+			topicName: 'Confirmación de pedido',
+			priority: 'high',
+			message: 'Comprobante enviado'
 		});
 	});
 

@@ -8,7 +8,7 @@ export interface SearchCandidate {
 	code: string;
 	name: string;
 	/** Metadatos compactos útiles para el agente sin inflar tokens */
-	meta?: Record<string, string | number | boolean | null | undefined>;
+	meta?: Record<string, any>;
 }
 
 export interface SearchMatch {
@@ -16,7 +16,7 @@ export interface SearchMatch {
 	code: string;
 	name: string;
 	score: number;
-	meta?: Record<string, string | number | boolean | null | undefined>;
+	meta?: Record<string, any>;
 }
 
 export interface BulkSearchQueryResult {
