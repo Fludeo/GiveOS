@@ -57,6 +57,11 @@
 		type WhatsAppMessage,
 		type WhatsAppSessionStatus
 	} from '#lib/features/integrations/whatsapp/domain/whatsapp.entity';
+	import {
+		matchesCustomerQuery,
+		normalizeCustomerPhone,
+		phonesMatchCustomer
+	} from '#lib/features/customers/domain/customer.entity';
 
 	let { data }: PageProps = $props();
 
@@ -93,6 +98,9 @@
 	let sessionAlertsMap = $state<
 		Record<string, { topicId: string; alertAt: string | null; acknowledgedAt: string | null }>
 	>({});
+	let registeredCustomers = $state<
+		Array<{ id: string; code: string; name: string; phone: string; phoneNormalized: string }>
+	>([]);
 	let nowMs = $state(Date.now());
 	let pauseMenuOpen = $state(false);
 	let conversationFilter = $state<'all' | 'alerts' | 'paused' | 'drafts' | 'orders'>('all');
@@ -193,6 +201,9 @@
 				};
 			}
 			sessionAlertsMap = alertMap;
+		}
+		if (data.customers) {
+			registeredCustomers = data.customers;
 		}
 		if (data.initialChatParam && data.initialChatParam !== lastAppliedChatParam) {
 			const target = data.initialChatParam;
@@ -417,6 +428,43 @@
 			} catch (_) {}
 		});
 
+		es.addEventListener('whatsapp:contact_updated', (e) => {
+			try {
+				const payload = JSON.parse(e.data);
+				const phoneKey = String(payload.phone || '').trim();
+				const nextName = String(payload.name || '').trim();
+				if (!phoneKey || !nextName) return;
+
+				const nextNames = { ...customContactNames, [phoneKey]: nextName };
+				for (const k of Object.keys(nextNames)) {
+					if (phonesMatch(k, phoneKey)) {
+						nextNames[k] = nextName;
+					}
+				}
+				customContactNames = nextNames;
+
+				const phoneNorm = normalizeCustomerPhone(phoneKey);
+				if (phoneNorm) {
+					const existingIdx = registeredCustomers.findIndex((c) =>
+						phonesMatch(c.phoneNormalized || c.phone, phoneKey)
+					);
+					const nextEntry = {
+						id: String(payload.customerId || (existingIdx >= 0 ? registeredCustomers[existingIdx].id : phoneNorm)),
+						code: String(payload.customerCode || (existingIdx >= 0 ? registeredCustomers[existingIdx].code : '')),
+						name: nextName,
+						phone: existingIdx >= 0 ? registeredCustomers[existingIdx].phone || phoneKey : phoneKey,
+						phoneNormalized: phoneNorm
+					};
+					if (existingIdx >= 0) {
+						registeredCustomers[existingIdx] = nextEntry;
+						registeredCustomers = [...registeredCustomers];
+					} else {
+						registeredCustomers = [nextEntry, ...registeredCustomers];
+					}
+				}
+			} catch (_) {}
+		});
+
 		return () => {
 			es.close();
 		};
@@ -432,6 +480,12 @@
 		messages: WhatsAppMessage[];
 	}
 
+	function getCustomerForPhone(phoneVal: string) {
+		return (
+			registeredCustomers.find((c) => phonesMatch(c.phoneNormalized || c.phone, phoneVal)) ?? null
+		);
+	}
+
 	const conversations = $derived.by<Conversation[]>(() => {
 		const map = new Map<string, Conversation>();
 		const seenMsgIdsByConv = new Map<string, Set<string>>();
@@ -442,10 +496,17 @@
 			let seenIds = seenMsgIdsByConv.get(phoneKey);
 			if (!conv || !seenIds) {
 				const customName = customContactNames[phoneKey];
+				const linkedCustomer = getCustomerForPhone(phoneKey);
+				const linkedHasLetters = Boolean(
+					linkedCustomer?.name && /[a-zA-Z\u00C0-\u024F]/.test(linkedCustomer.name)
+				);
 				conv = {
 					phone: phoneKey,
 					channel: msg.channel || 'whatsapp',
-					contactName: customName || (msg.fromMe ? phoneKey : msg.senderName || phoneKey),
+					contactName:
+						customName ||
+						(linkedHasLetters ? linkedCustomer!.name : '') ||
+						(msg.fromMe ? phoneKey : msg.senderName || phoneKey),
 					lastMessage: msg,
 					unreadCount: 0,
 					messages: []
@@ -464,8 +525,14 @@
 			}
 
 			const customName = customContactNames[phoneKey];
+			const linkedCustomer = getCustomerForPhone(phoneKey);
+			const linkedHasLetters = Boolean(
+				linkedCustomer?.name && /[a-zA-Z\u00C0-\u024F]/.test(linkedCustomer.name)
+			);
 			if (customName) {
 				conv.contactName = customName;
+			} else if (linkedHasLetters) {
+				conv.contactName = linkedCustomer!.name;
 			} else if (!msg.fromMe && msg.senderName && conv.contactName === conv.phone) {
 				conv.contactName = msg.senderName;
 			}
@@ -573,6 +640,14 @@
 		conversations.filter((c) => !!getConversationDraft(c.phone)).length
 	);
 
+	function normalizeSearchText(text: string): string {
+		return text
+			.toLowerCase()
+			.normalize('NFD')
+			.replace(/[\u0300-\u036f]/g, '')
+			.trim();
+	}
+
 	// Filtrar conversaciones por filtro rápido y término de búsqueda
 	const filteredConversations = $derived.by<Conversation[]>(() => {
 		let list = conversations;
@@ -590,14 +665,62 @@
 		}
 
 		if (!contactSearch.trim()) return list;
-		const term = contactSearch.toLowerCase().trim();
-		return list.filter(
-			(c) =>
-				c.contactName.toLowerCase().includes(term) ||
-				c.phone.includes(term) ||
-				c.lastMessage.text.toLowerCase().includes(term)
-		);
+		const term = normalizeSearchText(contactSearch);
+		const termDigits = normalizeCustomerPhone(contactSearch);
+		return list.filter((c) => {
+			const linked = getCustomerForPhone(c.phone);
+			const matchText =
+				normalizeSearchText(c.contactName).includes(term) ||
+				normalizeSearchText(c.lastMessage.text).includes(term) ||
+				(linked ? normalizeSearchText(linked.name).includes(term) : false) ||
+				(linked ? normalizeSearchText(linked.code).includes(term) : false);
+			const phoneNorm = normalizeCustomerPhone(c.phone);
+			const matchDigits =
+				termDigits.length >= 2 &&
+				(phoneNorm.includes(termDigits) ||
+					(termDigits.length >= 7 && phonesMatchCustomer(phoneNorm, termDigits)));
+			const matchCustomer = linked ? matchesCustomerQuery(linked, contactSearch) : false;
+			return matchText || matchDigits || matchCustomer;
+		});
 	});
+
+	const matchingRegisteredCustomers = $derived.by(() => {
+		const q = contactSearch.trim();
+		if (!q) return [];
+		return registeredCustomers
+			.filter((c) => {
+				const phoneNorm = c.phoneNormalized || normalizeCustomerPhone(c.phone);
+				if (phoneNorm.length < 6) return false;
+				if (!matchesCustomerQuery(c, q)) return false;
+				return !filteredConversations.some((conv) => phonesMatch(conv.phone, phoneNorm));
+			})
+			.slice(0, 6);
+	});
+
+	const newChatMatchingCustomers = $derived.by(() => {
+		const q = newChatPhone.trim();
+		if (!q) return [];
+		return registeredCustomers
+			.filter((c) => {
+				const phoneNorm = c.phoneNormalized || normalizeCustomerPhone(c.phone);
+				return phoneNorm.length >= 6 && matchesCustomerQuery(c, q);
+			})
+			.slice(0, 5);
+	});
+
+	function openCustomerChat(customer: { name: string; phone: string; phoneNormalized: string }) {
+		const clean = customer.phoneNormalized || normalizeCustomerPhone(customer.phone);
+		if (!clean) return;
+		const existing = conversations.find((c) => phonesMatch(c.phone, clean));
+		const targetPhone = existing ? existing.phone : clean;
+		customContactNames = { ...customContactNames, [targetPhone]: customer.name };
+		selectedRecipient = targetPhone;
+		mobileView = 'chat';
+		contactSearch = '';
+		newChatPhone = '';
+		showNewChatInput = false;
+		if (isWideDesktop()) showOrderPanel = true;
+	}
 
 	// Conversación actualmente seleccionada
 	const activeConversation = $derived<Conversation | null>(
@@ -1551,16 +1674,15 @@
 					{#if showNewChatInput}
 						<div class="p-2.5 rounded-xl border border-border bg-card space-y-2 animate-in fade-in">
 							<label for="new-phone-input" class="text-[11px] font-semibold text-muted-foreground">
-								Ingresa número con código de país:
+								Buscar cliente por nombre o ingresar número:
 							</label>
 							<div class="flex gap-1.5">
 								<Input
 									id="new-phone-input"
-									type="tel"
-									inputmode="tel"
-									placeholder="Ej: 5491122334455"
+									type="text"
+									placeholder="Ej: María o 5491122334455"
 									bind:value={newChatPhone}
-									class="h-10 sm:h-8 text-base sm:text-xs font-mono"
+									class="h-10 sm:h-8 text-base sm:text-xs"
 								/>
 								<Button
 									type="button"
@@ -1571,6 +1693,22 @@
 									Abrir
 								</Button>
 							</div>
+							{#if newChatMatchingCustomers.length > 0}
+								<div class="divide-y divide-border/40 rounded-lg border border-border/60 bg-background">
+									{#each newChatMatchingCustomers as cust (cust.id)}
+										<button
+											type="button"
+											onclick={() => openCustomerChat(cust)}
+											class="w-full px-2.5 py-1.5 text-left hover:bg-muted/50 transition-colors flex items-center justify-between gap-2 cursor-pointer"
+										>
+											<span class="text-xs font-semibold text-foreground truncate">{cust.name}</span>
+											<span class="text-[10px] font-mono text-muted-foreground shrink-0">
+												{formatPhoneNumber(cust.phoneNormalized || cust.phone)}
+											</span>
+										</button>
+									{/each}
+								</div>
+							{/if}
 						</div>
 					{/if}
 					{#if alertsCount > 0 || pausedCount > 0 || draftsCount > 0}
@@ -1624,7 +1762,7 @@
 					{/if}
 				</div>
 				<div class="flex-1 min-h-0 overflow-y-auto divide-y divide-border/40">
-					{#if filteredConversations.length === 0}
+					{#if filteredConversations.length === 0 && matchingRegisteredCustomers.length === 0}
 						<div class="p-8 text-center text-xs text-muted-foreground space-y-1">
 							<p class="font-medium text-foreground">No hay conversaciones</p>
 							<p class="text-[11px]">Cuando tus clientes escriban por WhatsApp aparecerán aquí.</p>
@@ -1745,6 +1883,33 @@
 								</div>
 							</button>
 						{/each}
+						{#if matchingRegisteredCustomers.length > 0}
+							<div class="px-3 py-1.5 bg-muted/30 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+								Clientes registrados
+							</div>
+							{#each matchingRegisteredCustomers as cust (cust.id)}
+								<button
+									type="button"
+									onclick={() => openCustomerChat(cust)}
+									class="w-full text-left p-3 hover:bg-muted/40 transition-colors flex items-center gap-3 cursor-pointer"
+								>
+									<div class="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary font-bold text-xs">
+										{cust.name.charAt(0).toUpperCase()}
+									</div>
+									<div class="flex-1 min-w-0">
+										<div class="flex items-center justify-between gap-1">
+											<span class="text-xs font-bold text-foreground truncate">{cust.name}</span>
+											{#if cust.code}
+												<span class="text-[10px] font-mono text-muted-foreground shrink-0">{cust.code}</span>
+											{/if}
+										</div>
+										<p class="text-[11px] font-mono text-muted-foreground truncate">
+											{formatPhoneNumber(cust.phoneNormalized || cust.phone)}
+										</p>
+									</div>
+								</button>
+							{/each}
+						{/if}
 					{/if}
 				</div>
 			</div>

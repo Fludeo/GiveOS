@@ -9,11 +9,14 @@ import {
 	hasProductStockTracking
 } from '#lib/features/orders/domain/order.entity';
 import {
+	formatOptionGroupForBot,
+	formatProductOptionsForBot,
 	resolveProductConfiguration,
 	type OrderItemConfiguration,
 	type RawOptionSelectionInput
 } from '#lib/features/orders/domain/product-options.entity';
 import type { OrderService } from '#lib/features/orders/application/order.service';
+import type { CustomerService } from '#lib/features/customers/application/customer.service';
 import type { DraftService } from '#lib/features/drafts/application/draft.service';
 import type { ChatService } from '#lib/features/messaging/application/chat.service';
 import type {
@@ -69,6 +72,7 @@ export interface BotToolExecutionContext {
 	sandboxDraft: ChatOrderDraftSummary | null;
 	db: AppDb;
 	orderService: OrderService;
+	customerService?: CustomerService;
 	draftService: DraftService;
 	agentFlowService: AgentFlowService;
 	chatService: ChatService;
@@ -407,6 +411,11 @@ export async function executeBotToolCall(
 						g.options.some((o) => o.isActive !== false)
 				);
 
+				const opcionesFormateadas =
+					enabledOptionGroups.length > 0
+						? formatProductOptionsForBot(enabledOptionGroups, ctx.currency)
+						: '';
+
 				return {
 					codigo: p.code,
 					nombre: p.name,
@@ -416,7 +425,7 @@ export async function executeBotToolCall(
 						: `${ctx.currency}${p.salePrice}`,
 					stock_inmediato: stockInmediato,
 					disponibilidad_inmediata: disponibilidadInmediata,
-					...(opciones.length > 0 ? { opciones } : {})
+					...(opciones.length > 0 ? { opciones, opciones_formateadas: opcionesFormateadas } : {})
 				};
 			});
 
@@ -523,10 +532,20 @@ export async function executeBotToolCall(
 				notes?: string | null;
 				configuration?: OrderItemConfiguration | null;
 				missingOptions?: string[];
+				pendingOptionalOptions?: string[];
 				customPriceLocked?: boolean;
 			}> = Array.isArray(prevData.lines) ? [...prevData.lines] : [];
 
 			const unmatchedItems: string[] = [];
+			const turnOptionIssues: Array<{
+				producto: string;
+				groupName: string;
+				kind: 'unmatched' | 'ambiguous';
+				rawValue: string;
+				candidatas?: string[];
+				opcionesDisponibles: string[];
+				texto_formateado: string;
+			}> = [];
 
 			if (Array.isArray(args.items) && args.items.length > 0) {
 				const prevLinesSnapshot = [...resolvedLines];
@@ -579,6 +598,14 @@ export async function executeBotToolCall(
 					// Combinar selecciones previas de la línea con las nuevas enviadas por el bot
 					const mergedRawSelections: RawOptionSelectionInput[] = [];
 					for (const prevSel of prevMatch?.configuration?.selections ?? []) {
+						if (prevSel.skipped) {
+							mergedRawSelections.push({
+								groupId: prevSel.groupId,
+								groupName: prevSel.groupName,
+								skipped: true
+							});
+							continue;
+						}
 						if (prevSel.type === 'text_input') {
 							mergedRawSelections.push({
 								groupId: prevSel.groupId,
@@ -600,21 +627,24 @@ export async function executeBotToolCall(
 							if (!optIn || typeof optIn !== 'object') continue;
 							const groupName = String(optIn.group || '').trim();
 							if (!groupName) continue;
+							const isSkipped = optIn.skipped === true;
 							const values = Array.isArray(optIn.values)
 								? optIn.values.map((v: unknown) => String(v).trim()).filter(Boolean)
 								: typeof optIn.value === 'string' && optIn.value.trim()
 									? [optIn.value.trim()]
 									: [];
-							if (values.length === 0) continue;
+							if (values.length === 0 && !isSkipped) continue;
 
 							const existingIdx = mergedRawSelections.findIndex(
 								(s) => s.groupName?.toLowerCase() === groupName.toLowerCase()
 							);
-							const entry: RawOptionSelectionInput = {
-								groupName,
-								values,
-								textValue: values[0]
-							};
+							const entry: RawOptionSelectionInput = isSkipped
+								? { groupName, skipped: true }
+								: {
+										groupName,
+										values,
+										textValue: values[0]
+									};
 							if (existingIdx >= 0) {
 								mergedRawSelections[existingIdx] = entry;
 							} else {
@@ -623,7 +653,23 @@ export async function executeBotToolCall(
 						}
 					}
 
-					const configRes = resolveProductConfiguration(found, mergedRawSelections);
+					const configRes = resolveProductConfiguration(found, mergedRawSelections, {
+						applyDefaults: false
+					});
+
+					for (const issue of configRes.optionIssues) {
+						const grp = (found.optionGroups ?? []).find((g) => g.id === issue.groupId);
+						turnOptionIssues.push({
+							producto: found.name,
+							groupName: issue.groupName,
+							kind: issue.kind,
+							rawValue: issue.rawValue,
+							...(issue.candidates ? { candidatas: issue.candidates } : {}),
+							opcionesDisponibles: issue.availableOptions,
+							texto_formateado: grp ? formatOptionGroupForBot(grp, ctx.currency) : ''
+						});
+					}
+
 					const hasLockedCustomPrice =
 						prevMatch?.customPriceLocked === true &&
 						typeof prevMatch.unitPrice === 'number' &&
@@ -648,6 +694,9 @@ export async function executeBotToolCall(
 							: {}),
 						...(configRes.missingRequiredGroups.length > 0
 							? { missingOptions: configRes.missingRequiredGroups }
+							: {}),
+						...(configRes.missingOptionalGroups.length > 0
+							? { pendingOptionalOptions: configRes.missingOptionalGroups }
 							: {})
 					};
 
@@ -682,11 +731,45 @@ export async function executeBotToolCall(
 				if (Array.isArray(l.missingOptions) && l.missingOptions.length > 0) {
 					missingFields.push(`${l.productName}: elegir ${l.missingOptions.join(', ')}`);
 				}
+				if (Array.isArray(l.pendingOptionalOptions) && l.pendingOptionalOptions.length > 0) {
+					missingFields.push(
+						`${l.productName}: consultar opción opcional ${l.pendingOptionalOptions.join(', ')} (o confirmar si no desea)`
+					);
+				}
 			}
 			if (!mergedData.deliveryDate) missingFields.push('fecha y horario de entrega/retiro');
 			if (!mergedData.customerName) missingFields.push('nombre completo del cliente');
 
-			const readyForPayment = missingFields.length === 0 && unmatchedItems.length === 0;
+			let nextOptionToAsk: {
+				producto: string;
+				grupo: string;
+				obligatorio: boolean;
+				tipo: string;
+				texto_formateado: string;
+			} | null = null;
+
+			for (const l of resolvedLines) {
+				const prod = catalog.find((p) => p.id === l.salesProductId);
+				if (!prod) continue;
+				const enabledGroups = (prod.optionGroups ?? []).filter((g) => g.enabled !== false);
+				const nextGroupName = l.missingOptions?.[0] ?? l.pendingOptionalOptions?.[0];
+				if (!nextGroupName) continue;
+				const grp = enabledGroups.find((g) => g.name === nextGroupName);
+				if (!grp) continue;
+				nextOptionToAsk = {
+					producto: l.productName,
+					grupo: grp.name,
+					obligatorio: grp.required,
+					tipo: grp.type,
+					texto_formateado: formatOptionGroupForBot(grp, ctx.currency)
+				};
+				break;
+			}
+
+			const readyForPayment =
+				missingFields.length === 0 &&
+				unmatchedItems.length === 0 &&
+				turnOptionIssues.length === 0;
 			let draftIdOut = 'sandbox-draft';
 
 			if (ctx.isSandbox) {
@@ -739,6 +822,40 @@ export async function executeBotToolCall(
 						draft: liveDraftSummary
 					});
 				}
+
+				if (mergedData.customerName?.trim() && ctx.customerService) {
+					try {
+						const upsertRes = await ctx.customerService.upsertCustomerByPhone({
+							businessId: ctx.businessId,
+							phone: ctx.customerPhone,
+							name: mergedData.customerName.trim(),
+							overwriteName: false,
+							source: ctx.channel,
+							nameSource: 'order_draft'
+						});
+						if (upsertRes && (upsertRes.created || upsertRes.updated)) {
+							await ctx.chatService
+								.updateContactName(
+									ctx.businessId,
+									ctx.customerPhone,
+									upsertRes.customer.name,
+									ctx.channel
+								)
+								.catch(() => {});
+							ctx.chatService.broadcast(ctx.businessId, {
+								type: 'whatsapp:contact_updated',
+								businessId: ctx.businessId,
+								channel: ctx.channel,
+								phone: ctx.customerPhone,
+								name: upsertRes.customer.name,
+								customerId: upsertRes.customer.id,
+								customerCode: upsertRes.customer.code
+							});
+						}
+					} catch (customerErr) {
+						console.warn('[BotToolExecutor] No se pudo sincronizar cliente desde borrador:', customerErr);
+					}
+				}
 			}
 
 			toolResultContent = JSON.stringify({
@@ -763,11 +880,85 @@ export async function executeBotToolCall(
 							availableProducts: catalog.map((p) => p.name)
 						}
 					: {}),
+				...(turnOptionIssues.length > 0 ? { optionIssues: turnOptionIssues } : {}),
+				...(nextOptionToAsk ? { nextOptionToAsk } : {}),
 				estimatedTotal: `${ctx.currency}${estimatedTotal.toLocaleString('es-AR')}`,
 				missingFields,
 				readyForPayment,
 				paymentInstructions: ctx.paymentInstructions || null
 			});
+		} catch (err: any) {
+			toolResultContent = JSON.stringify({
+				exito: false,
+				error: err.message
+			});
+		}
+	} else if (toolCall.name === 'upsert_customer') {
+		try {
+			const args = toolCall.arguments || {};
+			const name = String(args.name || '').trim();
+			const email = typeof args.email === 'string' ? args.email.trim() || null : null;
+			const notes = typeof args.notes === 'string' ? args.notes.trim() || null : null;
+
+			if (!name) {
+				toolResultContent = JSON.stringify({
+					exito: false,
+					error: 'El nombre del cliente es obligatorio.'
+				});
+			} else if (ctx.isSandbox) {
+				lifecycleLogs.push(`[Tool] Cliente registrado/actualizado: ${name} (${ctx.customerPhone})`);
+				toolResultContent = JSON.stringify({
+					exito: true,
+					simulado: true,
+					customer: { name, phone: ctx.customerPhone }
+				});
+			} else if (!ctx.customerService) {
+				toolResultContent = JSON.stringify({
+					exito: false,
+					error: 'El servicio de clientes no está disponible.'
+				});
+			} else {
+				const res = await ctx.customerService.upsertCustomerByPhone({
+					businessId: ctx.businessId,
+					phone: ctx.customerPhone,
+					name,
+					email,
+					notes,
+					overwriteName: true,
+					source: ctx.channel,
+					nameSource: 'bot_tool'
+				});
+				if (!res) {
+					toolResultContent = JSON.stringify({
+						exito: false,
+						error: 'No se pudo registrar el cliente para este contacto.'
+					});
+				} else {
+					await ctx.chatService
+						.updateContactName(ctx.businessId, ctx.customerPhone, res.customer.name, ctx.channel)
+						.catch(() => {});
+					ctx.chatService.broadcast(ctx.businessId, {
+						type: 'whatsapp:contact_updated',
+						businessId: ctx.businessId,
+						channel: ctx.channel,
+						phone: ctx.customerPhone,
+						name: res.customer.name,
+						customerId: res.customer.id,
+						customerCode: res.customer.code
+					});
+					toolResultContent = JSON.stringify({
+						exito: true,
+						created: res.created,
+						updated: res.updated,
+						customer: {
+							id: res.customer.id,
+							code: res.customer.code,
+							name: res.customer.name,
+							phone: res.customer.phone
+						}
+					});
+				}
+			}
 		} catch (err: any) {
 			toolResultContent = JSON.stringify({
 				exito: false,

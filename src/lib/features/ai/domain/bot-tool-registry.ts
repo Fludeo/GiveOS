@@ -39,7 +39,7 @@ export const BOT_TOOL_REGISTRY = [
 		parameters: emptyParams,
 		progressText: 'Consultando el catálogo de productos disponibles...',
 		resultInstruction:
-			'Presenta amablemente estos productos al cliente de forma clara y ordenada, o continúa con la siguiente herramienta si el cliente ya indicó su pedido. Si hay varios productos (más de 2) en una consulta general, muestra primero solo la lista de productos principales (nombre y precio, o "según variante") sin desplegar todas las opciones para no saturar con texto. Cuando el catálogo tenga 1 o 2 productos, o cuando el cliente consulte o elija un producto específico con "opciones", presenta SIEMPRE todos sus grupos y opciones en líneas separadas (una opción por línea, nunca pegadas en la misma línea) respetando el orden devuelto, aclarando qué es obligatorio u opcional (y mínimos/máximos si aplican). Si un grupo es de variantes (modo_precio "reemplaza_precio_base"), muestra TODOS los precios disponibles de cada variante sin omitir ninguno; en adicionales indica si están incluidos o cuánto suman. Acepta las respuestas del cliente en lenguaje natural sin exigirle que copie el texto exacto de la opción.'
+			'Si el cliente hace una consulta general y hay varios productos (más de 2), muestra primero solo la lista de productos principales (nombre y precio, o "según variante") sin desplegar todas sus opciones. Si el cliente ya eligió un producto para pedir, llama de inmediato a upsert_order_draft() para ir pidiéndole sus opciones de a 1 grupo por vez. Cuando muestres opciones de un producto, copia exactamente las líneas de opciones_formateadas (una opción por línea, con sus nombres y precios exactos).'
 	}),
 	defineBotTool({
 		id: 'get_business_info',
@@ -94,7 +94,7 @@ export const BOT_TOOL_REGISTRY = [
 							options: {
 								type: 'array',
 								description:
-									'Opciones, variantes o campos requeridos/opcionales del producto (ver campo "opciones" en get_catalog). Si un grupo es obligatorio, debes pedirle el dato al cliente y enviarlo aquí. Interpreta la respuesta natural del cliente y envía aquí el nombre exacto del grupo y de cada opción según get_catalog.',
+									'Opciones, variantes o campos del producto (obligatorios u opcionales). Extrae TODAS las opciones que el cliente haya indicado en su mensaje o audio y envíalas aquí juntas; si no estás seguro del nombre exacto, envía igual lo que dijo el cliente en values para que el sistema lo valide o detecte ambigüedades.',
 								items: {
 									type: 'object',
 									properties: {
@@ -104,8 +104,13 @@ export const BOT_TOOL_REGISTRY = [
 										},
 										values: {
 											type: 'array',
-											description: 'Lista de opciones elegidas o el texto ingresado en un campo de entrada (ej. ["24 cm"] o ["Feliz cumple"])',
+											description: 'Lista de opciones elegidas o el texto ingresado en un campo de entrada (ej. ["24 cm"], ["10"] o ["Feliz cumple"])',
 											items: { type: 'string' }
+										},
+										skipped: {
+											type: 'boolean',
+											description:
+												'Usa true ÚNICAMENTE en un grupo opcional cuando el cliente confirmó explícitamente que no quiere nada de ese grupo (ej. "sin extras", "ninguno", "sin dedicatoria"). NUNCA lo envíes true si el cliente no mencionó ese grupo.'
 										}
 									}
 								}
@@ -130,6 +135,33 @@ export const BOT_TOOL_REGISTRY = [
 			required: []
 		}
 		// La instrucción posterior es dinámica (depende del borrador): se arma en el servicio.
+	}),
+	defineBotTool({
+		id: 'upsert_customer',
+		label: 'Registrar / actualizar cliente',
+		description:
+			'Crea o actualiza la ficha del cliente en la base de datos del negocio usando el nombre indicado en la orden y automáticamente el número de teléfono desde el que escribió. Úsala cuando el cliente informe su nombre.',
+		parameters: {
+			type: 'object',
+			properties: {
+				name: {
+					type: 'string',
+					description: 'Nombre del cliente indicado en la conversación u orden'
+				},
+				notes: {
+					type: 'string',
+					description: 'Notas o preferencias opcionales del cliente'
+				},
+				email: {
+					type: 'string',
+					description: 'Email opcional del cliente'
+				}
+			},
+			required: ['name']
+		},
+		progressText: 'Guardando datos del cliente...',
+		resultInstruction:
+			'Continúa normalmente con el objetivo del paso actual sin mencionar registros internos.'
 	}),
 	defineBotTool({
 		id: 'send_custom_notification',

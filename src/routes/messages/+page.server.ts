@@ -29,7 +29,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		zernioWhatsAppAdapter,
 		chatService,
 		orderService,
-		agentFlowService
+		agentFlowService,
+		customerService
 	} = getServices();
 	const initialWhatsAppSession = await zernioWhatsAppAdapter.getSessionInfoAsync(activeBusiness.id);
 
@@ -78,7 +79,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 
 	// Cargar drafts de pedidos activos, sesiones con bot pausado y catálogo activo para edición de drafts
 	const botService = getEcommerceBotService();
-	const [activeOrderDrafts, pausedSessions, allCatalogProducts, sessionFlowStates, allAgentFlows, alertSessions] =
+	const [activeOrderDrafts, pausedSessions, allCatalogProducts, sessionFlowStates, allAgentFlows, alertSessions, rawCustomers] =
 		await Promise.all([
 			botService.listActiveOrderDrafts(activeBusiness.id),
 			chatService.getPausedSessions(activeBusiness.id),
@@ -96,7 +97,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 					lastAlertAt: true,
 					lastAlertAcknowledgedAt: true
 				}
-			})
+			}),
+			customerService.listCustomers(activeBusiness.id)
 		]);
 
 	const publishedActiveFlows = allAgentFlows
@@ -144,6 +146,14 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			salePrice: p.salePrice
 		}));
 
+	const customers = rawCustomers.map((c) => ({
+		id: c.id,
+		code: c.code,
+		name: c.name,
+		phone: c.phone,
+		phoneNormalized: c.phoneNormalized
+	}));
+
 	return {
 		user: locals.user,
 		activeBusiness,
@@ -157,6 +167,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		sessionFlowStates,
 		defaultFlowInitialState,
 		sessionAlerts,
+		customers,
 		notificationTopics: getEffectiveNotificationTopics(activeBusiness.settings),
 		catalogProducts,
 		initialChatParam: url.searchParams.get('chat') || '',

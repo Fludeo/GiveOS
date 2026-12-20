@@ -3,6 +3,7 @@ import type { AppDb } from '#lib/server/db/index';
 import { businesses, drafts, orders } from '#lib/server/db/schema';
 import type { DraftService } from '#lib/features/drafts/application/draft.service';
 import type { OrderService } from '#lib/features/orders/application/order.service';
+import type { CustomerService } from '#lib/features/customers/application/customer.service';
 import type { ChatService } from '#lib/features/messaging/application/chat.service';
 import type {
 	ChatOrderDraftItem,
@@ -18,6 +19,7 @@ export interface BotDraftHelperDeps {
 	getDb: () => AppDb;
 	getDraftService: () => DraftService;
 	getOrderService: () => OrderService;
+	getCustomerService?: () => CustomerService;
 	getChatService: () => ChatService;
 }
 
@@ -358,9 +360,55 @@ export async function finalizeBotDraftOnPaymentProof(
 		.filter(Boolean)
 		.join(' · ');
 
+	const chatService = deps.getChatService();
+	let linkedCustomer: { id: string; code: string; name: string; phone: string } | null = null;
+	if (deps.getCustomerService) {
+		try {
+			const draftCustomerName =
+				typeof draftData.customerName === 'string' ? draftData.customerName.trim() : '';
+			const fallbackName =
+				typeof params.customerName === 'string' ? params.customerName.trim() : '';
+			const upsertRes = await deps.getCustomerService().upsertCustomerByPhone({
+				businessId: params.businessId,
+				phone: params.customerPhone,
+				name: draftCustomerName || fallbackName || undefined,
+				overwriteName: Boolean(draftCustomerName),
+				source: channel,
+				nameSource: 'order'
+			});
+			if (upsertRes?.customer) {
+				linkedCustomer = {
+					id: upsertRes.customer.id,
+					code: upsertRes.customer.code,
+					name: upsertRes.customer.name,
+					phone: upsertRes.customer.phone
+				};
+				if (upsertRes.created || upsertRes.updated) {
+					await chatService
+						.updateContactName(params.businessId, params.customerPhone, upsertRes.customer.name, channel)
+						.catch(() => {});
+					chatService.broadcast(params.businessId, {
+						type: 'whatsapp:contact_updated',
+						businessId: params.businessId,
+						channel,
+						phone: params.customerPhone,
+						name: upsertRes.customer.name,
+						customerId: upsertRes.customer.id,
+						customerCode: upsertRes.customer.code
+					});
+				}
+			}
+		} catch (customerErr) {
+			console.warn('[BotOrderDrafts] No se pudo vincular cliente al finalizar borrador:', customerErr);
+		}
+	}
+
 	const created = await orderService.createOrder({
 		businessId: params.businessId,
-		customerName: draftData.customerName || params.customerName || `Cliente ${channelLabel}`,
+		customerId: linkedCustomer?.id ?? null,
+		customerName:
+			draftData.customerName || linkedCustomer?.name || params.customerName || `Cliente ${channelLabel}`,
+		customerPhone: linkedCustomer?.phone || params.customerPhone,
 		status: 'pending',
 		transactionId: params.customerPhone,
 		deliveryDate: parsedDeliveryDate,
@@ -385,7 +433,6 @@ export async function finalizeBotDraftOnPaymentProof(
 		.set({ status: 'committed', updatedAt: new Date() })
 		.where(eq(drafts.id, summary.draft.id));
 
-	const chatService = deps.getChatService();
 	chatService.broadcast(params.businessId, {
 		type: 'whatsapp:draft_updated',
 		businessId: params.businessId,

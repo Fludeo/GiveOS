@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { updateSalesProductSchema } from '#lib/schemas/sales-product.schema';
 import {
 	applyOptionDirectStockDelta,
+	formatOptionGroupForBot,
 	getSelectedOptionDirectStockTargets,
 	getVariantDirectStockSummary,
 	hasVariantDirectStockTracking,
@@ -305,5 +306,104 @@ describe('product-options.entity', () => {
 		const restored = applyOptionDirectStockDelta(deducted.nextOptionGroups, targets, 2);
 		expect(restored.changed).toBe(true);
 		expect(getVariantDirectStockSummary(restored.nextOptionGroups)).toBe(8);
+	});
+
+	it('resolves unambiguous numeric tokens ("10" -> "10 porciones") and flags unmatched/ambiguous values', () => {
+		const optionGroups: ProductOptionGroup[] = [
+			{
+				id: 'size',
+				name: 'Porciones',
+				type: 'single_select',
+				required: true,
+				priceMode: 'override',
+				stockMode: 'add',
+				options: [
+					{ id: 'p10', label: '10 porciones', price: 14000, isDefault: true },
+					{ id: 'p20', label: '20 porciones', price: 26000 },
+					{ id: 'p100', label: '100 porciones', price: 90000 }
+				]
+			},
+			{
+				id: 'flavor',
+				name: 'Cobertura',
+				type: 'single_select',
+				required: true,
+				priceMode: 'add',
+				stockMode: 'add',
+				options: [
+					{ id: 'cb', label: 'Chocolate blanco', price: 1000 },
+					{ id: 'ca', label: 'Chocolate amargo', price: 1200 }
+				]
+			},
+			{
+				id: 'extras',
+				name: 'Extras',
+				type: 'multi_select',
+				required: false,
+				options: [{ id: 'velas', label: 'Velas', price: 500 }]
+			}
+		];
+
+		// "10" debe matchear "10 porciones" sin matchear "100 porciones"
+		const ok = resolveProductConfiguration(
+			{ salePrice: 0, components: [], optionGroups },
+			[{ groupName: 'Porciones', values: ['10'] }],
+			{ applyDefaults: false }
+		);
+		expect(ok.missingRequiredGroups).toEqual(['Cobertura']);
+		expect(ok.missingOptionalGroups).toEqual(['Extras']);
+		expect(ok.optionIssues).toEqual([]);
+		expect(ok.effectiveUnitPrice).toBe(14000);
+
+		// "15" no existe -> unmatched; "chocolate" es ambiguo -> no elige ninguno
+		const bad = resolveProductConfiguration(
+			{ salePrice: 0, components: [], optionGroups },
+			[
+				{ groupName: 'Porciones', values: ['15'] },
+				{ groupName: 'Cobertura', values: ['chocolate'] },
+				{ groupName: 'Extras', skipped: true }
+			],
+			{ applyDefaults: false }
+		);
+		expect(bad.optionIssues).toEqual([
+			{
+				groupId: 'size',
+				groupName: 'Porciones',
+				kind: 'unmatched',
+				rawValue: '15',
+				availableOptions: ['10 porciones', '20 porciones', '100 porciones']
+			},
+			{
+				groupId: 'flavor',
+				groupName: 'Cobertura',
+				kind: 'ambiguous',
+				rawValue: 'chocolate',
+				candidates: ['Chocolate blanco', 'Chocolate amargo'],
+				availableOptions: ['Chocolate blanco', 'Chocolate amargo']
+			}
+		]);
+		expect(bad.missingOptionalGroups).toEqual([]);
+		expect(bad.configuration.summaryText).toBe('');
+	});
+
+	it('formats option groups deterministically for the bot', () => {
+		const formatted = formatOptionGroupForBot(
+			{
+				id: 'size',
+				name: 'Porciones',
+				type: 'single_select',
+				required: true,
+				priceMode: 'override',
+				stockMode: 'add',
+				options: [
+					{ id: 'p10', label: '10 porciones', price: 14000 },
+					{ id: 'p20', label: '20 porciones', price: 26000 }
+				]
+			},
+			'$'
+		);
+		expect(formatted).toBe(
+			'**Porciones** (obligatorio, elegí 1):\n- 10 porciones — $14.000\n- 20 porciones — $26.000'
+		);
 	});
 });

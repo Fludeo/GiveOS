@@ -64,6 +64,7 @@ export interface OrderItemOptionSelection {
 		priceMode: 'add' | 'override';
 	}>;
 	textValue?: string;
+	skipped?: boolean;
 }
 
 export interface OrderItemConfiguration {
@@ -82,6 +83,16 @@ export interface RawOptionSelectionInput {
 	optionIds?: string[];
 	values?: string[];
 	textValue?: string;
+	skipped?: boolean;
+}
+
+export interface OptionGroupMatchIssue {
+	groupId: string;
+	groupName: string;
+	kind: 'unmatched' | 'ambiguous';
+	rawValue: string;
+	candidates?: string[];
+	availableOptions: string[];
 }
 
 export interface ResolvedProductConfigurationResult {
@@ -89,6 +100,8 @@ export interface ResolvedProductConfigurationResult {
 	effectiveUnitPrice: number;
 	effectiveUnitCost: number;
 	missingRequiredGroups: string[];
+	missingOptionalGroups: string[];
+	optionIssues: OptionGroupMatchIssue[];
 	validationErrors: string[];
 }
 
@@ -256,14 +269,23 @@ function findMatchingInput(
 	});
 }
 
+function escapeRegExp(value: string): string {
+	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function matchChoicesForGroup(
 	options: ProductOptionChoice[],
 	input?: RawOptionSelectionInput
-): ProductOptionChoice[] {
+): {
+	matched: ProductOptionChoice[];
+	issues: Array<{ kind: 'unmatched' | 'ambiguous'; rawValue: string; candidates?: string[] }>;
+} {
 	const activeOpts = options.filter((o) => o.isActive !== false);
-	if (!input) return [];
+	if (!input) return { matched: [], issues: [] };
 
 	const matched: ProductOptionChoice[] = [];
+	const issues: Array<{ kind: 'unmatched' | 'ambiguous'; rawValue: string; candidates?: string[] }> =
+		[];
 	const seen = new Set<string>();
 
 	const pushChoice = (opt: ProductOptionChoice) => {
@@ -281,6 +303,8 @@ function matchChoicesForGroup(
 	for (const rawVal of input.values ?? []) {
 		const valNorm = normalizeLabel(rawVal);
 		if (!valNorm) continue;
+
+		// Nivel 1: Exacto por ID o label normalizado
 		const exact =
 			activeOpts.find((o) => o.id === rawVal) ??
 			activeOpts.find((o) => normalizeLabel(o.label) === valNorm);
@@ -288,14 +312,52 @@ function matchChoicesForGroup(
 			pushChoice(exact);
 			continue;
 		}
-		const partial = activeOpts.find((o) => {
+
+		// Nivel 2: Coincidencia por palabra/número completo (ej. "10" -> "10 porciones", sin matchear "100")
+		const valTokenRegex = new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(valNorm)}(?:$|[^a-z0-9])`);
+		const tokenMatches = activeOpts.filter((o) => {
 			const lbl = normalizeLabel(o.label);
-			return lbl.includes(valNorm) || valNorm.includes(lbl);
+			if (valTokenRegex.test(lbl)) return true;
+			const lblTokenRegex = new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(lbl)}(?:$|[^a-z0-9])`);
+			return lblTokenRegex.test(valNorm);
 		});
-		if (partial) pushChoice(partial);
+		if (tokenMatches.length === 1) {
+			pushChoice(tokenMatches[0]);
+			continue;
+		}
+		if (tokenMatches.length > 1) {
+			issues.push({
+				kind: 'ambiguous',
+				rawValue: rawVal,
+				candidates: tokenMatches.map((o) => o.label)
+			});
+			continue;
+		}
+
+		// Nivel 3: Substring no numérico (mínimo 3 caracteres)
+		if (!/^\d+$/.test(valNorm) && valNorm.length >= 3) {
+			const subMatches = activeOpts.filter((o) => {
+				const lbl = normalizeLabel(o.label);
+				return lbl.includes(valNorm) || valNorm.includes(lbl);
+			});
+			if (subMatches.length === 1) {
+				pushChoice(subMatches[0]);
+				continue;
+			}
+			if (subMatches.length > 1) {
+				issues.push({
+					kind: 'ambiguous',
+					rawValue: rawVal,
+					candidates: subMatches.map((o) => o.label)
+				});
+				continue;
+			}
+		}
+
+		issues.push({ kind: 'unmatched', rawValue: rawVal });
 	}
 
-	return matched;
+	return { matched, issues };
 }
 
 export function resolveProductConfiguration(
@@ -306,11 +368,15 @@ export function resolveProductConfiguration(
 		components: Array<{ itemId: string; quantity: number }>;
 		optionGroups?: ProductOptionGroup[];
 	},
-	rawSelections: RawOptionSelectionInput[] = []
+	rawSelections: RawOptionSelectionInput[] = [],
+	options?: { applyDefaults?: boolean }
 ): ResolvedProductConfigurationResult {
+	const applyDefaults = options?.applyDefaults !== false;
 	const groups = (product.optionGroups ?? []).filter((g) => g.enabled !== false);
 	const selections: OrderItemOptionSelection[] = [];
 	const missingRequiredGroups: string[] = [];
+	const missingOptionalGroups: string[] = [];
+	const optionIssues: OptionGroupMatchIssue[] = [];
 	const validationErrors: string[] = [];
 
 	let priceOverride: number | null = null;
@@ -325,9 +391,38 @@ export function resolveProductConfiguration(
 		const input = findMatchingInput(group, rawSelections);
 
 		if (group.type === 'single_select') {
-			let chosen = matchChoicesForGroup(group.options, input).slice(0, 1);
-			if (chosen.length === 0 && !input) {
-				const def = group.options.find((o) => o.isActive !== false && o.isDefault);
+			if (!group.required && input?.skipped === true) {
+				selections.push({
+					groupId: group.id,
+					groupName: group.name,
+					type: 'single_select',
+					skipped: true
+				});
+				continue;
+			}
+
+			const activeOpts = group.options.filter((o) => o.isActive !== false);
+			const matchRes = matchChoicesForGroup(group.options, input);
+			let chosen = matchRes.matched.slice(0, 1);
+
+			for (const issue of matchRes.issues) {
+				optionIssues.push({
+					groupId: group.id,
+					groupName: group.name,
+					kind: issue.kind,
+					rawValue: issue.rawValue,
+					...(issue.candidates ? { candidates: issue.candidates } : {}),
+					availableOptions: activeOpts.map((o) => o.label)
+				});
+				validationErrors.push(
+					issue.kind === 'ambiguous'
+						? `La respuesta "${issue.rawValue}" es ambigua para "${group.name}".`
+						: `La opción "${issue.rawValue}" no existe en "${group.name}".`
+				);
+			}
+
+			if (chosen.length === 0 && !input && applyDefaults) {
+				const def = activeOpts.find((o) => o.isDefault);
 				if (def) chosen = [def];
 			}
 
@@ -335,6 +430,8 @@ export function resolveProductConfiguration(
 				if (group.required) {
 					missingRequiredGroups.push(group.name);
 					validationErrors.push(`Falta elegir una opción en "${group.name}".`);
+				} else {
+					missingOptionalGroups.push(group.name);
 				}
 				continue;
 			}
@@ -373,9 +470,38 @@ export function resolveProductConfiguration(
 			});
 			summaryParts.push(`${group.name}: ${opt.label}`);
 		} else if (group.type === 'multi_select') {
-			let chosen = matchChoicesForGroup(group.options, input);
-			if (chosen.length === 0 && !input) {
-				chosen = group.options.filter((o) => o.isActive !== false && o.isDefault);
+			if (!group.required && input?.skipped === true) {
+				selections.push({
+					groupId: group.id,
+					groupName: group.name,
+					type: 'multi_select',
+					skipped: true
+				});
+				continue;
+			}
+
+			const activeOpts = group.options.filter((o) => o.isActive !== false);
+			const matchRes = matchChoicesForGroup(group.options, input);
+			let chosen = matchRes.matched;
+
+			for (const issue of matchRes.issues) {
+				optionIssues.push({
+					groupId: group.id,
+					groupName: group.name,
+					kind: issue.kind,
+					rawValue: issue.rawValue,
+					...(issue.candidates ? { candidates: issue.candidates } : {}),
+					availableOptions: activeOpts.map((o) => o.label)
+				});
+				validationErrors.push(
+					issue.kind === 'ambiguous'
+						? `La respuesta "${issue.rawValue}" es ambigua para "${group.name}".`
+						: `La opción "${issue.rawValue}" no existe en "${group.name}".`
+				);
+			}
+
+			if (chosen.length === 0 && !input && applyDefaults) {
+				chosen = activeOpts.filter((o) => o.isDefault);
 			}
 
 			const minReq = Math.max(group.required ? 1 : 0, group.minSelections ?? 0);
@@ -392,7 +518,12 @@ export function resolveProductConfiguration(
 				chosen = chosen.slice(0, group.maxSelections);
 			}
 
-			if (chosen.length === 0) continue;
+			if (chosen.length === 0) {
+				if (!group.required && minReq === 0) {
+					missingOptionalGroups.push(group.name);
+				}
+				continue;
+			}
 
 			for (const opt of chosen) {
 				optionsPriceDelta += opt.price;
@@ -416,6 +547,16 @@ export function resolveProductConfiguration(
 			});
 			summaryParts.push(`${group.name}: ${chosen.map((o) => o.label).join(', ')}`);
 		} else if (group.type === 'text_input') {
+			if (!group.required && input?.skipped === true) {
+				selections.push({
+					groupId: group.id,
+					groupName: group.name,
+					type: 'text_input',
+					skipped: true
+				});
+				continue;
+			}
+
 			const rawText = (input?.textValue ?? input?.values?.[0] ?? '').trim();
 			const finalText =
 				group.maxLength && rawText.length > group.maxLength
@@ -426,6 +567,8 @@ export function resolveProductConfiguration(
 				if (group.required) {
 					missingRequiredGroups.push(group.name);
 					validationErrors.push(`Falta completar "${group.name}".`);
+				} else {
+					missingOptionalGroups.push(group.name);
 				}
 				continue;
 			}
@@ -482,8 +625,63 @@ export function resolveProductConfiguration(
 		effectiveUnitPrice,
 		effectiveUnitCost,
 		missingRequiredGroups,
+		missingOptionalGroups,
+		optionIssues,
 		validationErrors
 	};
+}
+
+/**
+ * Formatea un grupo de opciones en Markdown estandarizado (una opción por línea) para el bot.
+ */
+export function formatOptionGroupForBot(group: ProductOptionGroup, currency = '$'): string {
+	if (group.type === 'single_select') {
+		const header = `**${group.name}** (${group.required ? 'obligatorio, elegí 1' : 'opcional, elegí 1'}):`;
+		const lines = group.options
+			.filter((o) => o.isActive !== false)
+			.map((o) => {
+				if (group.priceMode === 'override') {
+					return `- ${o.label} — ${currency}${o.price.toLocaleString('es-AR')}`;
+				}
+				return `- ${o.label}${o.price > 0 ? ` (+${currency}${o.price.toLocaleString('es-AR')})` : ' (incluido)'}`;
+			});
+		return [header, ...lines].join('\n');
+	}
+
+	if (group.type === 'multi_select') {
+		const parts: string[] = [group.required ? 'obligatorio' : 'opcional'];
+		if (group.minSelections !== undefined && group.minSelections > 0) {
+			parts.push(`mín. ${group.minSelections}`);
+		}
+		if (group.maxSelections !== undefined && group.maxSelections > 0) {
+			parts.push(`máx. ${group.maxSelections}`);
+		}
+		const header = `**${group.name}** (${parts.join(', ')}):`;
+		const lines = group.options
+			.filter((o) => o.isActive !== false)
+			.map(
+				(o) =>
+					`- ${o.label}${o.price > 0 ? ` (+${currency}${o.price.toLocaleString('es-AR')})` : ' (incluido)'}`
+			);
+		return [header, ...lines].join('\n');
+	}
+
+	const header = `**${group.name}** (${group.required ? 'obligatorio' : 'opcional'}):`;
+	const detail = `- Indicá el texto deseado${group.placeholder ? ` (ej. ${group.placeholder})` : ''}${group.priceDelta && group.priceDelta > 0 ? ` (+${currency}${group.priceDelta.toLocaleString('es-AR')})` : ''}`;
+	return `${header}\n${detail}`;
+}
+
+/**
+ * Formatea todos los grupos habilitados de un producto en Markdown estandarizado.
+ */
+export function formatProductOptionsForBot(
+	groups: ProductOptionGroup[],
+	currency = '$'
+): string {
+	return groups
+		.filter((g) => g.enabled !== false)
+		.map((g) => formatOptionGroupForBot(g, currency))
+		.join('\n');
 }
 
 export interface VariantDirectStockTarget {

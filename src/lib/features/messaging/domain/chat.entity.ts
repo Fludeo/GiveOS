@@ -199,6 +199,15 @@ export type RealtimeChatEvent =
 			businessId: string;
 			count: number;
 			businessCount?: number;
+	  }
+	| {
+			type: 'whatsapp:contact_updated';
+			businessId: string;
+			channel?: MessagingChannelId;
+			phone: string;
+			name: string;
+			customerId?: string | null;
+			customerCode?: string | null;
 	  };
 
 /**

@@ -23,6 +23,10 @@
 	import DollarSign from '@lucide/svelte/icons/dollar-sign';
 	import Layers from '@lucide/svelte/icons/layers';
 	import { formatCurrency, formatDateTime } from '../utils';
+	import {
+		normalizeCustomerPhone,
+		phonesMatchCustomer
+	} from '#lib/features/customers/domain/customer.entity';
 
 	interface Props {
 		orders: OrderWithItems[];
@@ -80,6 +84,14 @@
 		}
 	});
 
+	function normalizeSearchText(text: string): string {
+		return text
+			.toLowerCase()
+			.normalize('NFD')
+			.replace(/[\u0300-\u036f]/g, '')
+			.trim();
+	}
+
 	const filteredOrders = $derived.by(() => {
 		const list = orders.filter((order) => {
 			switch (activeFilter) {
@@ -105,14 +117,35 @@
 			}
 
 			if (searchQuery.trim()) {
-				const q = searchQuery.toLowerCase().trim();
+				const q = normalizeSearchText(searchQuery);
+				const qDigits = normalizeCustomerPhone(searchQuery);
+				const qLetters = q.replace(/[^a-z\s]+/g, ' ').replace(/\s+/g, ' ').trim();
+
 				const matchHeader =
-					order.orderNumber.toLowerCase().includes(q) ||
-					order.customerName.toLowerCase().includes(q) ||
-					(order.customerPhone?.toLowerCase().includes(q) ?? false) ||
-					(order.notes?.toLowerCase().includes(q) ?? false);
-				const matchItems = order.items.some((i) => i.productName.toLowerCase().includes(q));
-				return matchHeader || matchItems;
+					normalizeSearchText(order.orderNumber).includes(q) ||
+					normalizeSearchText(order.customerName).includes(q) ||
+					normalizeSearchText(order.notes ?? '').includes(q);
+				const matchItems = order.items.some((i) => normalizeSearchText(i.productName).includes(q));
+
+				const phoneNorm = normalizeCustomerPhone(order.customerPhone);
+				const txNorm = normalizeCustomerPhone(order.transactionId);
+				const matchPhone =
+					qDigits.length >= 2 &&
+					(phoneNorm.includes(qDigits) ||
+						txNorm.includes(qDigits) ||
+						(qDigits.length >= 7 &&
+							(phonesMatchCustomer(order.customerPhone, qDigits) ||
+								phonesMatchCustomer(order.transactionId, qDigits))));
+
+				if (qLetters && qDigits.length >= 2) {
+					return (
+						matchHeader ||
+						matchItems ||
+						(normalizeSearchText(order.customerName).includes(qLetters) && matchPhone)
+					);
+				}
+
+				return matchHeader || matchItems || matchPhone;
 			}
 			return true;
 		});
@@ -217,7 +250,7 @@
 					<Input
 						type="search"
 						inputmode="search"
-						placeholder="Buscar orden, cliente o producto..."
+						placeholder="Buscar orden, cliente, teléfono o producto..."
 						bind:value={searchQuery}
 						class="h-10 sm:h-9 pl-9 text-base sm:text-sm"
 					/>

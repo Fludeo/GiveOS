@@ -3,7 +3,8 @@ import {
 	generateNextCustomerCode,
 	getPhoneLastDigits,
 	matchesCustomerQuery,
-	normalizeCustomerPhone
+	normalizeCustomerPhone,
+	phonesMatchCustomer
 } from './customer.entity';
 
 describe('customer.entity', () => {
@@ -41,5 +42,15 @@ describe('customer.entity', () => {
 		expect(matchesCustomerQuery(customer, 'Maria 3456')).toBe(true);
 		expect(matchesCustomerQuery(customer, 'Juan 3456')).toBe(false);
 		expect(matchesCustomerQuery(customer, '9999')).toBe(false);
+		expect(matchesCustomerQuery(customer, '+54 9 11 5555-3456')).toBe(true);
+		expect(matchesCustomerQuery(customer, '(11) 5555-3456')).toBe(true);
+		expect(matchesCustomerQuery(customer, '541155553456')).toBe(true);
+	});
+
+	it('matches phones across international and Argentine mobile prefix variants', () => {
+		expect(phonesMatchCustomer('5491155553456', '541155553456')).toBe(true);
+		expect(phonesMatchCustomer('+54 9 11 5555-3456', '1155553456')).toBe(true);
+		expect(phonesMatchCustomer('5491155553456', '5491199990000')).toBe(false);
+		expect(phonesMatchCustomer('', '1155553456')).toBe(false);
 	});
 });

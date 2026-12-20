@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
+import { getServices } from '#lib/server/container';
 import { businesses, chatMessages } from '#lib/server/db/schema';
 import {
 	JOB_QUEUES,
@@ -1000,6 +1001,33 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 			channel: 'whatsapp',
 			message: savedMsg
 		});
+
+		try {
+			const hasProfileName = Boolean(
+				senderName && senderName.trim() && senderName.trim() !== cleanPhone
+			);
+			const upsertRes = await getServices().customerService.upsertCustomerByPhone({
+				businessId,
+				phone: cleanPhone,
+				name: hasProfileName ? senderName.trim() : cleanPhone,
+				overwriteName: false,
+				source: 'whatsapp',
+				nameSource: hasProfileName ? 'whatsapp_profile' : 'phone_fallback'
+			});
+			if (upsertRes?.created) {
+				chatService.broadcast(businessId, {
+					type: 'whatsapp:contact_updated',
+					businessId,
+					channel: 'whatsapp',
+					phone: cleanPhone,
+					name: upsertRes.customer.name,
+					customerId: upsertRes.customer.id,
+					customerCode: upsertRes.customer.code
+				});
+			}
+		} catch (customerErr) {
+			console.warn('[ZernioWhatsAppAdapter] No se pudo auto-registrar cliente:', customerErr);
+		}
 
 		if (skipBotFallbackMessage) {
 			const isPaused = await chatService.isSessionBotPaused(businessId, cleanPhone, 'whatsapp');

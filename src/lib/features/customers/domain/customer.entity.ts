@@ -53,6 +53,26 @@ export function normalizeCustomerPhone(phone: string | null | undefined): string
 }
 
 /**
+ * Compara dos números de teléfono normalizados (maneja prefijos internacionales, '9' móvil de AR y sufijos).
+ */
+export function phonesMatchCustomer(a: string | null | undefined, b: string | null | undefined): boolean {
+	const d1 = normalizeCustomerPhone(a);
+	const d2 = normalizeCustomerPhone(b);
+	if (!d1 || !d2) return false;
+	if (d1 === d2) return true;
+	if (d1.length >= 7 && d2.length >= 7 && (d1.endsWith(d2) || d2.endsWith(d1))) {
+		return true;
+	}
+	if (d1.length >= 8 && d2.length >= 8) {
+		const compareLen = Math.min(10, Math.min(d1.length, d2.length));
+		if (d1.slice(-compareLen) === d2.slice(-compareLen)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
  * Devuelve las últimas N cifras del teléfono normalizado (útil para desambiguación).
  */
 export function getPhoneLastDigits(phone: string | null | undefined, count = 4): string {
@@ -109,17 +129,26 @@ export function matchesCustomerQuery(
 		return true;
 	}
 
-	const textOnly = normalizeTextForSearch(trimmed.replace(/\d+/g, ' ')).replace(/\s+/g, ' ').trim();
+	const textOnly = normalizeTextForSearch(trimmed)
+		.replace(/[^a-z\s]+/g, ' ')
+		.replace(/\s+/g, ' ')
+		.trim();
 	const queryDigits = normalizeCustomerPhone(trimmed);
 
 	if (textOnly && queryDigits.length >= 2) {
 		const phoneNorm = customer.phoneNormalized || normalizeCustomerPhone(customer.phone);
-		return normName.includes(textOnly) && phoneNorm.includes(queryDigits);
+		const digitsMatch =
+			phoneNorm.includes(queryDigits) ||
+			(queryDigits.length >= 7 && phonesMatchCustomer(phoneNorm, queryDigits));
+		return normName.includes(textOnly) && digitsMatch;
 	}
 
 	if (queryDigits.length >= 2) {
 		const phoneNorm = customer.phoneNormalized || normalizeCustomerPhone(customer.phone);
-		if (phoneNorm.includes(queryDigits)) {
+		if (
+			phoneNorm.includes(queryDigits) ||
+			(queryDigits.length >= 7 && phonesMatchCustomer(phoneNorm, queryDigits))
+		) {
 			return true;
 		}
 	}

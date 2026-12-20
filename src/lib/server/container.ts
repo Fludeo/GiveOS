@@ -333,6 +333,7 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 				getAgentFlowService: () => agentFlowService(),
 				getDraftService: () => draftService(),
 				getOrderService: () => orderService(),
+				getCustomerService: () => customerService(),
 				getChatService: () => chatService(),
 				eventBus: eventBus(),
 				recordAiUsage: (usage) => aiCreditsService().recordAiUsage(usage)

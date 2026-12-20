@@ -12,6 +12,7 @@ import type {
 } from '#lib/features/messaging/domain/chat.entity';
 import type { DraftService } from '#lib/features/drafts/application/draft.service';
 import type { OrderService } from '#lib/features/orders/application/order.service';
+import type { CustomerService } from '#lib/features/customers/application/customer.service';
 import { getAiProvider, type AiProviderType } from './ai-provider-factory';
 import { recordAiUsage, type RecordAiUsageInput } from './ai-credits.service';
 import type { AgentFlowService } from './agent-flow.service';
@@ -130,6 +131,7 @@ export interface EcommerceBotServiceDeps {
 	getAgentFlowService?: () => AgentFlowService;
 	getDraftService?: () => DraftService;
 	getOrderService?: () => OrderService;
+	getCustomerService?: () => CustomerService;
 	getChatService?: () => ChatService;
 	eventBus?: DomainEventBus;
 	recordAiUsage?: (input: RecordAiUsageInput) => Promise<void>;
@@ -161,6 +163,12 @@ export class EcommerceBotService {
 		return this.deps?.getOrderService ? this.deps.getOrderService() : getServices().orderService;
 	}
 
+	private getCustomerServiceInstance(): CustomerService {
+		return this.deps?.getCustomerService
+			? this.deps.getCustomerService()
+			: getServices().customerService;
+	}
+
 	private getChatServiceInstance(): ChatService {
 		return this.deps?.getChatService ? this.deps.getChatService() : getChatService();
 	}
@@ -170,6 +178,7 @@ export class EcommerceBotService {
 			getDb: () => this.getDbInstance(),
 			getDraftService: () => this.getDraftServiceInstance(),
 			getOrderService: () => this.getOrderServiceInstance(),
+			getCustomerService: () => this.getCustomerServiceInstance(),
 			getChatService: () => this.getChatServiceInstance()
 		};
 	}
@@ -578,6 +587,7 @@ export class EcommerceBotService {
 				sandboxDraft: currentSandboxDraft,
 				db,
 				orderService: this.getOrderServiceInstance(),
+				customerService: this.getCustomerServiceInstance(),
 				draftService: this.getDraftServiceInstance(),
 				agentFlowService,
 				chatService,
@@ -722,6 +732,23 @@ function buildToolPromptInstruction(
 		} catch {}
 		if (Array.isArray(draftParsed?.unmatchedItems) && draftParsed.unmatchedItems.length > 0) {
 			return `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: ATENCIÓN: Los siguientes productos NO existen en el catálogo: ${draftParsed.unmatchedItems.join(', ')}. NO los confirmes ni digas que están disponibles. Infórmale brevemente al cliente que no disponemos de esa opción y ofrécele únicamente los productos reales listados en availableProducts.`;
+		}
+		if (Array.isArray(draftParsed?.optionIssues) && draftParsed.optionIssues.length > 0) {
+			const issue = draftParsed.optionIssues[0];
+			if (issue.kind === 'ambiguous') {
+				const candidatas = Array.isArray(issue.candidatas)
+					? issue.candidatas.join(', ')
+					: (issue.opcionesDisponibles ?? []).join(', ');
+				return `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: La respuesta "${issue.rawValue}" es AMBIGUA para "${issue.groupName}" de ${issue.producto} (coincide con: ${candidatas}). Pídele con amabilidad que aclare cuál prefiere y copia EXACTAMENTE esta lista (una opción por línea):\n${issue.texto_formateado}`;
+			}
+			return `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: La opción "${issue.rawValue}" NO está disponible para "${issue.groupName}" de ${issue.producto}. Infórmalo brevemente, pídele que elija una de las disponibles y copia EXACTAMENTE esta lista (una opción por línea):\n${issue.texto_formateado}`;
+		}
+		if (draftParsed?.nextOptionToAsk) {
+			const next = draftParsed.nextOptionToAsk;
+			const optNote = next.obligatorio
+				? 'Es obligatorio elegir una opción.'
+				: 'Es opcional: aclara que es opcional (puede elegir o indicar que no desea nada de este grupo). NO asumas que lo omite hasta que lo confirme.';
+			return `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: Pide ÚNICAMENTE el siguiente grupo de opciones ("${next.grupo}" de **${next.producto}**). ${optNote} Copia EXACTAMENTE esta lista (una opción por línea, sin resumir ni cambiar precios):\n${next.texto_formateado}\nNo pidas todavía otros grupos, fecha ni nombre hasta resolver este.`;
 		}
 		if (resolvedFlow) {
 			return `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: El borrador se actualizó. Prioriza el objetivo obligatorio del estado actual ("${resolvedFlow.state.objective}"): revisa si falta algún dato, nota o especificación pedida en ese objetivo (verificando los campos notes del borrador y de cada ítem) o algún campo en missingFields. Si falta algo, haz 1 pregunta breve por el siguiente dato faltante y NO muestres el resumen final ni cierres el pedido todavía. Solo cuando se cumpla TODO el objetivo del estado y readyForPayment sea true, llama a transition_flow (si corresponde) o presenta el resumen final usando exactamente los ítems y el estimatedTotal devueltos arriba.`;
