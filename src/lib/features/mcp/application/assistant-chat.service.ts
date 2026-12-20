@@ -113,7 +113,18 @@ function compactDraftEntriesForModel(entries: any[]): any[] {
 				states: states.map((s: any) => ({
 					id: s.id,
 					name: s.name,
-					transitionsCount: Array.isArray(s.transitions) ? s.transitions.length : 0
+					mode: s.mode ?? 'ai',
+					allowedTools: Array.isArray(s.allowedTools) ? s.allowedTools : [],
+					...(Array.isArray(s.onEnter) && s.onEnter.length > 0
+						? { onEnterTypes: s.onEnter.map((a: any) => a.type) }
+						: {}),
+					transitions: Array.isArray(s.transitions)
+						? s.transitions.map((t: any) => ({
+								mode: t.mode ?? 'ai',
+								...(t.matchType ? { matchType: t.matchType } : {}),
+								targetId: t.targetId
+							}))
+						: []
 				}))
 			}
 		};
@@ -176,11 +187,14 @@ export class AssistantChatService {
 
 		const allSchemas = cleanJsonSchemaForAi(getAllDraftEntityJsonSchemas());
 		// Solo enviamos el schema de "create" por entidad (update usa los mismos campos como opcionales y delete solo targetId).
+		// Excluimos agent_flow porque ya recibe el schema autoritativo completo en las tools create_flow / update_flow.
 		const schemasOverview = Object.fromEntries(
-			Object.entries(allSchemas).map(([entityType, actions]: [string, any]) => [
-				entityType,
-				actions?.create ?? actions
-			])
+			Object.entries(allSchemas)
+				.filter(([entityType]) => entityType !== 'agent_flow')
+				.map(([entityType, actions]: [string, any]) => [
+					entityType,
+					actions?.create ?? actions
+				])
 		);
 		const section = resolveAssistantSection(input.currentRoute);
 		const now = new Date();

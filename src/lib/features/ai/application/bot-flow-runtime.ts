@@ -299,7 +299,8 @@ export async function evaluateDeterministicFlowTurn(params: {
 			prevFlow,
 			prevState,
 			matchedDet.targetType,
-			matchedDet.targetId
+			matchedDet.targetId,
+			{ allowDeterministic: true }
 		);
 		if (check.valid) {
 			const persistDetTransition = async (nextVars: Record<string, string>) => {
@@ -487,7 +488,7 @@ export function formatFlowTransitionsList(
 	allFlows: AgentFlow[]
 ): string {
 	const activeTransitions = getActiveStateTransitions(turnFlow.flow, turnFlow.state, allFlows).filter(
-		(t) => t.mode !== 'manual'
+		(t) => (t.mode ?? 'ai') === 'ai'
 	);
 	if (activeTransitions.length === 0) {
 		return '(Sin transiciones salientes en este paso)';
@@ -511,7 +512,7 @@ export function buildFlowStatePromptBlock(
 	const { flow, state, variables } = resolvedFlow;
 	const varsJson = Object.keys(variables).length > 0 ? JSON.stringify(variables) : '{}';
 	const activeTransitions = getActiveStateTransitions(flow, state, allFlows).filter(
-		(t) => t.mode !== 'manual'
+		(t) => (t.mode ?? 'ai') === 'ai'
 	);
 	const allowedToolNames = [...(state.allowedTools ?? [])];
 	if (activeTransitions.length > 0) {
@@ -522,5 +523,5 @@ export function buildFlowStatePromptBlock(
 			? allowedToolNames.join(', ')
 			: '(ninguna — respondé únicamente con texto sin invocar herramientas)';
 
-	return `\n\n[ESTADO ACTUAL DEL FLUJO: "${flow.name}" -> "${state.name}"]\nObjetivo obligatorio de este paso (PRIORIDAD MÁXIMA): ${state.objective}\nHerramientas permitidas en este paso (PROHIBIDO usar otras): ${toolsLine}\nVariables capturadas: ${varsJson}\nTransiciones permitidas:\n${formatFlowTransitionsList(resolvedFlow, allFlows)}\nRegla del paso: Cumple TODOS los requisitos del objetivo de este paso (incluyendo notas, personalizaciones o datos obligatorios) antes de cerrar el pedido o llamar a transition_flow.`;
+	return `\n\n[ESTADO ACTUAL DEL FLUJO: "${flow.name}" -> "${state.name}"]\nObjetivo obligatorio de este paso (PRIORIDAD MÁXIMA): ${state.objective}\nHerramientas permitidas en este paso (PROHIBIDO usar otras): ${toolsLine}\nVariables capturadas: ${varsJson}\nTransiciones permitidas:\n${formatFlowTransitionsList(resolvedFlow, allFlows)}\nRegla del paso: Cumple TODOS los requisitos del objetivo de este paso (incluyendo notas, personalizaciones o datos obligatorios) antes de llamar a transition_flow.`;
 }

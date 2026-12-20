@@ -130,12 +130,12 @@ export async function executeBotToolCall(
 				resolvedFlow.flow,
 				resolvedFlow.state,
 				ctx.allFlows
-			);
+			).filter((t) => (t.mode ?? 'ai') === 'ai');
 			if (activeTransitions.length === 0) {
 				return {
 					toolResultContent: JSON.stringify({
 						exito: false,
-						error: `No hay transiciones salientes habilitadas en el estado "${resolvedFlow.state.name}".`
+						error: `No hay transiciones de IA salientes habilitadas en el estado "${resolvedFlow.state.name}".`
 					}),
 					resolvedFlow,
 					sandboxFlowState: currentSandboxFlowState,

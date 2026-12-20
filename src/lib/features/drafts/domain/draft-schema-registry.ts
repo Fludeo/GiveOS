@@ -517,15 +517,61 @@ export const draftOrderUpdateSchema = z
 	})
 	.describe('Esquema para modificar un pedido existente');
 
+export const draftAgentFlowManualInputFieldSchema = z.object({
+	key: z.string().min(1),
+	label: z.string().min(1),
+	placeholder: z.string().optional(),
+	required: z.boolean().optional(),
+	applyToDraftUnitPrice: z.boolean().optional()
+});
+
+export const draftStateLifecycleActionSchema = z.discriminatedUnion('type', [
+	z.object({
+		id: z.string().optional(),
+		type: z.literal('notify'),
+		topicId: z.string().min(1),
+		messageTemplate: z.string().optional(),
+		enabled: z.boolean().optional()
+	}),
+	z.object({
+		id: z.string().optional(),
+		type: z.literal('pause_bot'),
+		mode: z.enum(['minutes', 'end_of_day']),
+		durationMinutes: z.number().int().min(1).max(240).optional(),
+		enabled: z.boolean().optional()
+	}),
+	z.object({
+		id: z.string().optional(),
+		type: z.literal('resume_bot'),
+		enabled: z.boolean().optional()
+	}),
+	z.object({
+		id: z.string().optional(),
+		type: z.literal('set_variables'),
+		values: z.record(z.string(), z.string()),
+		enabled: z.boolean().optional()
+	}),
+	z.object({
+		id: z.string().optional(),
+		type: z.literal('discard_draft'),
+		enabled: z.boolean().optional()
+	})
+]);
+
 export const draftAgentFlowTransitionSchema = z.object({
 	id: z.string().optional(),
-	when: z.string().min(1, 'Cada transición necesita una condición (when)'),
+	when: z.string().default(''),
 	targetType: z.enum(['state', 'flow']).default('state'),
 	targetId: z.string().min(1, 'Cada transición necesita un targetId'),
 	enabled: z.boolean().optional(),
-	mode: z.enum(['ai', 'deterministic']).optional(),
-	matchType: z.enum(['exact', 'contains', 'regex']).optional(),
+	mode: z.enum(['ai', 'deterministic', 'manual']).optional(),
+	matchType: z
+		.enum(['exact', 'contains', 'regex', 'media_any', 'media_image', 'media_audio', 'media_video'])
+		.optional(),
 	patterns: z.array(z.string()).optional(),
+	buttonLabel: z.string().optional(),
+	autoRespond: z.boolean().optional(),
+	inputFields: z.array(draftAgentFlowManualInputFieldSchema).optional(),
 	groupId: z.string().optional(),
 	position: z.object({ x: z.number(), y: z.number() }).optional()
 });
@@ -539,11 +585,17 @@ export const draftAgentFlowStateSchema = z.object({
 	fallbackMessage: z.string().optional(),
 	enabled: z.boolean().default(true),
 	isEnd: z.boolean().optional(),
-	endResetMode: z.enum(['manual', 'timeout']).optional(),
+	endResetMode: z.enum(['manual', 'timeout', 'next_day']).optional(),
 	endResetMinutes: z.number().int().min(1).optional(),
 	catalogMode: z.enum(['all', 'selected', 'none']).default('all'),
 	allowedProductIds: z.array(z.string()).default([]),
 	allowedTools: z.array(z.string()).default([]),
+	allowImages: z.boolean().optional(),
+	allowAudio: z.boolean().optional(),
+	allowVideo: z.boolean().optional(),
+	onEnter: z.array(draftStateLifecycleActionSchema).optional(),
+	onExit: z.array(draftStateLifecycleActionSchema).optional(),
+	onMessage: z.array(draftStateLifecycleActionSchema).optional(),
 	transitions: z.array(draftAgentFlowTransitionSchema).default([]),
 	position: z.object({ x: z.number(), y: z.number() }).optional()
 });

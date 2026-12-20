@@ -485,4 +485,35 @@ describe('agent-flow.entity', () => {
 			}
 		]);
 	});
+
+	it('blocks deterministic transitions from AI validation unless allowDeterministic is true', () => {
+		const flow = buildFlow();
+		flow.states[0].transitions.push({
+			id: 'tr_det_media',
+			when: 'Al enviar comprobante',
+			mode: 'deterministic',
+			matchType: 'media_image',
+			targetType: 'state',
+			targetId: 'payment_confirmation'
+		});
+
+		const aiCheck = validateFlowTransition(
+			[flow],
+			flow,
+			flow.states[0],
+			'state',
+			'payment_confirmation'
+		);
+		expect(aiCheck.valid).toBe(false);
+
+		const detCheck = validateFlowTransition(
+			[flow],
+			flow,
+			flow.states[0],
+			'state',
+			'payment_confirmation',
+			{ allowDeterministic: true }
+		);
+		expect(detCheck.valid).toBe(true);
+	});
 });

@@ -103,20 +103,16 @@ const flowStateInputSchema = z.object({
 		.optional()
 		.describe('Opcional (si mode es "static"): mensaje cuando el cliente no coincide con ninguna opción determinista.'),
 	enabled: z.boolean().default(true).describe('Si es false, el estado se deshabilita y nunca se envía al prompt.'),
-	isEnd: z
-		.boolean()
-		.optional()
-		.describe('Si es true, marca este estado como cierre (Fin) del flujo.'),
 	endResetMode: z
 		.enum(['manual', 'timeout', 'next_day'])
 		.optional()
-		.describe('Modo de reinicio: "manual" (se reinicia manualmente), "timeout" (tras endResetMinutes de inactividad) o "next_day" (al cambiar de día, después de las 00:00).'),
+		.describe('Modo de reinicio del estado: "manual" (se reinicia manualmente), "timeout" (tras endResetMinutes de inactividad) o "next_day" (al cambiar de día, después de las 00:00).'),
 	endResetMinutes: z
 		.number()
 		.int()
 		.min(1)
 		.optional()
-		.describe('Solo si isEnd es true y endResetMode es "timeout": minutos de inactividad tras el último mensaje para reiniciar al estado inicial.'),
+		.describe('Solo si endResetMode es "timeout": minutos de inactividad tras el último mensaje para reiniciar al estado inicial.'),
 	catalogMode: z
 		.enum(['all', 'selected', 'none'])
 		.default('all')
@@ -129,6 +125,18 @@ const flowStateInputSchema = z.object({
 		.array(z.enum(AGENT_FLOW_TOOLS as unknown as [AgentFlowToolId, ...AgentFlowToolId[]]))
 		.default([])
 		.describe('Herramientas que el bot puede usar en este estado.'),
+	allowImages: z
+		.boolean()
+		.optional()
+		.describe('Si es false, rechaza imágenes en este estado sin gastar tokens (default: true).'),
+	allowAudio: z
+		.boolean()
+		.optional()
+		.describe('Si es false, rechaza audios en este estado sin gastar tokens (default: true).'),
+	allowVideo: z
+		.boolean()
+		.optional()
+		.describe('Si es false, rechaza videos en este estado sin gastar tokens (default: true).'),
 	onEnter: z
 		.array(stateLifecycleActionSchema)
 		.optional()
@@ -145,22 +153,48 @@ const flowStateInputSchema = z.object({
 		.array(
 			z.object({
 				id: z.string().optional(),
-				when: z.string().min(1).describe('Condición en lenguaje natural para pasar al destino.'),
+				when: z
+					.string()
+					.default('')
+					.describe('Condición en lenguaje natural para pasar al destino (opcional en modo "manual" si indicás buttonLabel).'),
 				targetType: z.enum(['state', 'flow']).default('state'),
 				targetId: z.string().min(1).describe('Id del estado (o del flujo si targetType es "flow").'),
 				enabled: z.boolean().default(true).describe('Si es false, la transición se desactiva y no se envía al prompt.'),
 				mode: z
-					.enum(['ai', 'deterministic'])
+					.enum(['ai', 'deterministic', 'manual'])
 					.default('ai')
-					.describe('Tipo de transición: "ai" (evaluada por el LLM) o "deterministic" (evaluada por patrones sin IA).'),
+					.describe('Tipo de transición: "ai" (evaluada por el LLM), "deterministic" (sin IA: texto o multimedia) o "manual" (botón en el chat para el operador).'),
 				matchType: z
-					.enum(['exact', 'contains', 'regex'])
+					.enum(['exact', 'contains', 'regex', 'media_any', 'media_image', 'media_audio', 'media_video'])
 					.default('exact')
-					.describe('Solo si mode es "deterministic": cómo comparar patterns con el mensaje del cliente.'),
+					.describe('Solo si mode es "deterministic": por texto ("exact", "contains", "regex") o por adjunto ("media_image" para comprobantes/fotos, "media_any", "media_audio", "media_video").'),
 				patterns: z
 					.array(z.string().min(1))
 					.optional()
-					.describe('Obligatorio si mode es "deterministic": textos/opciones que disparan esta transición (ej: ["1", "catalogo"]).'),
+					.describe('Solo si mode es "deterministic" y matchType es exact/contains/regex: textos o patrones que disparan la transición. No hace falta en matchType media_*.'),
+				buttonLabel: z
+					.string()
+					.optional()
+					.describe('Solo si mode es "manual": texto del botón que aparece al operador en el chat.'),
+				autoRespond: z
+					.boolean()
+					.optional()
+					.describe('Solo si mode es "manual": si true (default), el bot responde automáticamente al avanzar.'),
+				inputFields: z
+					.array(
+						z.object({
+							key: z.string().min(1).describe('Clave de variable (ej. "precio_cotizado").'),
+							label: z.string().min(1).describe('Etiqueta visible del campo en el modal.'),
+							placeholder: z.string().optional(),
+							required: z.boolean().optional(),
+							applyToDraftUnitPrice: z
+								.boolean()
+								.optional()
+								.describe('Si true, aplica este valor numérico como precio unitario del borrador.')
+						})
+					)
+					.optional()
+					.describe('Solo si mode es "manual": campos que completa el operador al presionar el botón.'),
 				groupId: z
 					.string()
 					.optional()
@@ -690,16 +724,10 @@ export class McpRegistryService {
 		{
 			name: 'get_flow_building_blocks',
 			description:
-				'Devuelve todo lo necesario para diseñar un flujo del bot de ventas: herramientas disponibles para los estados (id, etiqueta, descripción), modos de catálogo, productos activos con su id, otros flujos existentes, reglas de validación y un flujo de ejemplo. Llámala SIEMPRE antes de create_flow.',
-			schema: z.object({
-				includeExample: z
-					.boolean()
-					.default(false)
-					.describe('Si es true, incluye un flujo de ejemplo completo (usa muchos tokens; solo si lo necesitas)')
-			}),
+				'Devuelve todo lo necesario para diseñar un flujo del bot de ventas: herramientas disponibles para los estados (id, etiqueta, descripción), modos de catálogo, modos de transición, acciones de ciclo de vida, productos activos, otros flujos existentes y reglas de validación. Llámala SIEMPRE antes de create_flow.',
+			schema: z.object({}),
 			execute: async (ctx) => {
 				const { activeProducts, flows, notificationTopics } = await buildFlowValidationContext(ctx.businessId);
-				const example = undefined;
 				return {
 					tools: describeBotToolsForAssistant(),
 					notificationTopics: notificationTopics.map((t) => ({
@@ -710,6 +738,14 @@ export class McpRegistryService {
 						allowAiTrigger: Boolean(t.allowAiTrigger),
 						enabled: t.enabled
 					})),
+					transitionModes: {
+						ai: 'Evaluada por el LLM según la condición (when).',
+						deterministic:
+							'Evaluada sin IA (0 tokens) antes del LLM: por texto (exact, contains, regex) o por adjunto (media_image, media_any, media_audio, media_video).',
+						manual:
+							'Botón en el chat para que el operador avance manualmente (admite buttonLabel, autoRespond e inputFields con applyToDraftUnitPrice).'
+					},
+					deterministicMatchTypes: ['exact', 'contains', 'regex', 'media_image', 'media_any', 'media_audio', 'media_video'],
 					lifecycleActionTypes: {
 						notify: 'Dispara una notificación custom (topicId, messageTemplate con {{customerName}}, {{customerPhone}} o variables del flujo).',
 						pause_bot: 'Pausa el bot en el chat (mode: "minutes" con durationMinutes, o "end_of_day" hasta 23:59).',
@@ -726,18 +762,17 @@ export class McpRegistryService {
 					existingFlows: flows.map(summarizeFlow),
 					rules: [
 						'initialStateId debe ser el id de un estado habilitado.',
-						'Cada transición necesita una condición (when) y debe apuntar a un estado existente y habilitado.',
+						'Cada transición necesita una condición (when) —o buttonLabel si es mode "manual"— y debe apuntar a un estado existente y habilitado.',
 						'Todos los estados habilitados deben ser alcanzables desde el estado inicial.',
 						'catalogMode "selected" requiere al menos un producto activo en allowedProductIds.',
-						'Cada estado necesita un objective claro. No menciones estados internos al cliente.',
+						'Cada estado necesita un objective claro (si mode es "ai") o staticMessage (si mode es "static"). No menciones estados internos al cliente.',
 						'No repitas bloques de transición: si 2 o más estados comparten la misma condición (when) hacia el mismo destino, usá el mismo groupId (snake_case).',
 						'Mantené 1 objetivo claro por estado (idealmente 4–6 estados) y condiciones (when) mutuamente excluyentes dentro de un mismo estado.',
 						'Principio de mínimo privilegio: asigná cada herramienta en allowedTools solo al estado donde corresponde y usá catalogMode "none" cuando el estado no necesite ver productos.',
-						'Bloques sin IA (0 tokens): usá estados mode "static" (con staticMessage) y transiciones mode "deterministic" (con patterns) para menús de opciones, confirmaciones simples o derivaciones rápidas.',
-						'Acciones automáticas (onEnter / onExit / onMessage): usá onEnter para notificaciones garantizadas (notify) o pausas del bot (pause_bot con "minutes" o "end_of_day") al entrar a un estado, y onMessage para notificar o actuar con cada nuevo mensaje del cliente en ese estado (incluso si el bot está pausado). Si necesitás una categoría nueva, creala con upsert_notification_topic.',
+						'Flujo determinista recomendado (0 tokens): usá transiciones mode "deterministic" con matchType "media_image" (o "media_any") + estado destino mode "static" + onEnter [notify, pause_bot] para comprobantes de pago o derivaciones garantizadas. Para menús simples usá exact/contains/regex.',
+						'Los borradores de pedido no caducan solos por tiempo: usá la acción discard_draft en onEnter si querés limpiar un borrador al reiniciar o cancelar.',
 						'create_flow y update_flow guardan el flujo en el borrador activo; al confirmarse con commit_draft queda inactivo hasta publish_flow.'
-					],
-					...(example ? { exampleFlow: example } : {})
+					]
 				};
 			}
 		},

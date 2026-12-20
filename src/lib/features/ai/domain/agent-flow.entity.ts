@@ -318,13 +318,15 @@ export function validateFlowTransition(
 	currentState: AgentFlowState,
 	targetType: 'state' | 'flow',
 	targetId: string,
-	options?: { allowManual?: boolean }
+	options?: { allowManual?: boolean; allowDeterministic?: boolean }
 ): TransitionValidationResult {
 	const allowManual = options?.allowManual === true;
+	const allowDeterministic = options?.allowDeterministic === true;
 	const allowed = currentState.transitions.some(
 		(t) =>
 			isTransitionEnabled(t) &&
 			(allowManual || t.mode !== 'manual') &&
+			(allowDeterministic || t.mode !== 'deterministic') &&
 			t.targetType === targetType &&
 			t.targetId === targetId
 	);
