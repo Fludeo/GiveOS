@@ -169,6 +169,16 @@
 		es.addEventListener('whatsapp:custom_notification', (e) => {
 			try {
 				const payload = JSON.parse(e.data);
+				const normPhone = normalizeAlertPhone(payload.phone);
+				if (normPhone && payload.topicId) {
+					const filtered = unattendedAlerts.filter(
+						(a) => normalizeAlertPhone(a.phone) !== normPhone
+					);
+					unattendedAlerts = [
+						{ phone: String(payload.phone), topicId: String(payload.topicId) },
+						...filtered
+					];
+				}
 				const label = String(payload.senderName || payload.phone || 'Un cliente');
 				const topicName = String(payload.topicName || 'Alerta');
 				const message = String(payload.message || '');
