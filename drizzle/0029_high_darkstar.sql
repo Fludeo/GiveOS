@@ -1,0 +1,1 @@
+ALTER TABLE "chat_sessions" ADD COLUMN "last_alert_acknowledged_at" timestamp;

@@ -1,5 +1,7 @@
 import {
 	createDefaultSalesFlowTemplate,
+	getPublishedFlowView,
+	resolveManualTransitionsForState,
 	type AgentFlow,
 	type AgentFlowState,
 	type ChatAgentFlowState
@@ -208,6 +210,8 @@ export class AgentFlowService {
 		]);
 
 		const flowById = new Map(flows.map((f) => [f.id, f]));
+		const publishedFlows = flows.map((f) => getPublishedFlowView(f));
+		const publishedFlowById = new Map(publishedFlows.map((f) => [f.id, f]));
 		const results: Array<{
 			phone: string;
 			channel: MessagingChannelId;
@@ -216,17 +220,17 @@ export class AgentFlowService {
 			stateId: string;
 			stateName: string;
 			updatedAt?: string;
+			manualTransitions?: ReturnType<typeof resolveManualTransitionsForState>;
 		}> = [];
 
 		for (const s of sessions) {
 			const st = s.agentFlowState;
 			if (!st?.activeFlowId || !st?.currentStateId) continue;
-			const flow = flowById.get(st.activeFlowId);
+			const flow = publishedFlowById.get(st.activeFlowId) ?? flowById.get(st.activeFlowId);
 			if (!flow) continue;
-			const state =
-				flow.states.find((x) => x.id === st.currentStateId) ??
-				flow.publishedStates?.find((x) => x.id === st.currentStateId);
+			const state = flow.states.find((x) => x.id === st.currentStateId);
 			if (!state) continue;
+			const manualTransitions = resolveManualTransitionsForState(flow, state, publishedFlows);
 			results.push({
 				phone: s.customerPhone,
 				channel: s.channel as MessagingChannelId,
@@ -234,7 +238,8 @@ export class AgentFlowService {
 				flowName: flow.name,
 				stateId: state.id,
 				stateName: state.name,
-				updatedAt: st.updatedAt
+				updatedAt: st.updatedAt,
+				...(manualTransitions.length > 0 ? { manualTransitions } : {})
 			});
 		}
 

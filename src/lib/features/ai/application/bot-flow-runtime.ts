@@ -5,6 +5,7 @@ import {
 	getActiveStateTransitions,
 	getPublishedFlowView,
 	resolveActiveStateForTurn,
+	resolveManualTransitionsForState,
 	validateFlowTransition,
 	type AgentFlow,
 	type AgentFlowState,
@@ -159,7 +160,12 @@ export async function resolveBotFlowForTurn(params: {
 									flowName: resolvedFlow!.flow.name,
 									stateId: resolvedFlow!.state.id,
 									stateName: resolvedFlow!.state.name,
-									updatedAt: turnTimestamp
+									updatedAt: turnTimestamp,
+									manualTransitions: resolveManualTransitionsForState(
+										resolvedFlow!.flow,
+										resolvedFlow!.state,
+										allFlows
+									)
 								}
 							});
 						}
@@ -315,7 +321,12 @@ export async function evaluateDeterministicFlowTurn(params: {
 							flowName: check.nextFlow.name,
 							stateId: check.nextState.id,
 							stateName: check.nextState.name,
-							updatedAt: nextFlowState.updatedAt
+							updatedAt: nextFlowState.updatedAt,
+							manualTransitions: resolveManualTransitionsForState(
+								check.nextFlow,
+								check.nextState,
+								params.allFlows
+							)
 						}
 					});
 				}
@@ -381,7 +392,9 @@ export async function evaluateDeterministicFlowTurn(params: {
 			}
 		}
 	} else if (prevState.mode === 'static') {
-		const hasAiTransitions = activePrevTransitions.some((t) => (t.mode ?? 'ai') === 'ai');
+		const hasAiTransitions = activePrevTransitions.some(
+			(t) => (t.mode ?? 'ai') === 'ai'
+		);
 		if (!hasAiTransitions) {
 			const staticReply = resolvedFlow.wasReset
 				? prevState.staticMessage?.trim()
@@ -464,7 +477,9 @@ export function formatFlowTransitionsList(
 	turnFlow: ResolvedFlowTurn,
 	allFlows: AgentFlow[]
 ): string {
-	const activeTransitions = getActiveStateTransitions(turnFlow.flow, turnFlow.state, allFlows);
+	const activeTransitions = getActiveStateTransitions(turnFlow.flow, turnFlow.state, allFlows).filter(
+		(t) => t.mode !== 'manual'
+	);
 	if (activeTransitions.length === 0) {
 		return '(Sin transiciones salientes en este paso)';
 	}
@@ -486,7 +501,9 @@ export function buildFlowStatePromptBlock(
 ): string {
 	const { flow, state, variables } = resolvedFlow;
 	const varsJson = Object.keys(variables).length > 0 ? JSON.stringify(variables) : '{}';
-	const activeTransitions = getActiveStateTransitions(flow, state, allFlows);
+	const activeTransitions = getActiveStateTransitions(flow, state, allFlows).filter(
+		(t) => t.mode !== 'manual'
+	);
 	const allowedToolNames = [...(state.allowedTools ?? [])];
 	if (activeTransitions.length > 0) {
 		allowedToolNames.push('transition_flow' as any);

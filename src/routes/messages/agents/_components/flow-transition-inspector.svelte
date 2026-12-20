@@ -206,9 +206,11 @@
 							...b,
 							mode: 'ai',
 							matchType: undefined,
-							patterns: undefined
+							patterns: undefined,
+							buttonLabel: undefined,
+							autoRespond: undefined
 						}))}
-					class="flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {block.mode !== 'deterministic'
+					class="flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {block.mode !== 'deterministic' && block.mode !== 'manual'
 						? 'bg-primary text-primary-foreground'
 						: 'text-muted-foreground hover:text-foreground'}"
 				>
@@ -221,7 +223,9 @@
 							...b,
 							mode: 'deterministic',
 							matchType: b.matchType ?? 'exact',
-							patterns: b.patterns ?? []
+							patterns: b.patterns ?? [],
+							buttonLabel: undefined,
+							autoRespond: undefined
 						}))}
 					class="flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {block.mode === 'deterministic'
 						? 'bg-emerald-600 text-white'
@@ -229,10 +233,63 @@
 				>
 					Determinista
 				</button>
+				<button
+					type="button"
+					onclick={() =>
+						onUpdateBlock(block.id, (b) => ({
+							...b,
+							mode: 'manual',
+							matchType: undefined,
+							patterns: undefined,
+							buttonLabel: b.buttonLabel ?? '',
+							autoRespond: b.autoRespond !== false
+						}))}
+					class="flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {block.mode === 'manual'
+						? 'bg-violet-600 text-white'
+						: 'text-muted-foreground hover:text-foreground'}"
+				>
+					Manual
+				</button>
 			</div>
 		</div>
 
-		{#if block.mode === 'deterministic'}
+		{#if block.mode === 'manual'}
+			<div class="space-y-2.5 rounded-xl border border-violet-500/30 bg-violet-500/5 p-3">
+				<p class="text-[11px] text-muted-foreground">
+					Esta transición <strong>no</strong> la dispara el bot: aparece como botón en el chat para que el vendedor avance la conversación manualmente.
+				</p>
+				<div class="space-y-1">
+					<Label for="inspector-block-button-label" class="text-xs font-semibold">
+						Etiqueta del botón en el chat
+					</Label>
+					<input
+						id="inspector-block-button-label"
+						type="text"
+						value={block.buttonLabel ?? ''}
+						oninput={(e) => {
+							const val = e.currentTarget.value;
+							onUpdateBlock(block.id, (b) => ({ ...b, buttonLabel: val }));
+						}}
+						placeholder="Ej. Aprobar cotización / Pasar a pago"
+						class="flex h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+					/>
+				</div>
+				<label class="flex items-start gap-2 text-[11px] cursor-pointer">
+					<input
+						type="checkbox"
+						checked={block.autoRespond !== false}
+						onchange={(e) => {
+							const checked = e.currentTarget.checked;
+							onUpdateBlock(block.id, (b) => ({ ...b, autoRespond: checked }));
+						}}
+						class="mt-0.5 size-3.5 rounded border-input accent-primary"
+					/>
+					<span class="text-foreground">
+						Responder automáticamente al avanzar (si el bot no está pausado)
+					</span>
+				</label>
+			</div>
+		{:else if block.mode === 'deterministic'}
 			<div class="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">
 				<div class="space-y-1">
 					<Label for="inspector-block-matchtype" class="text-xs font-semibold">Coincidencia</Label>
@@ -276,7 +333,9 @@
 			<Label for="inspector-block-when" class="text-xs font-semibold">
 				{block.mode === 'deterministic'
 					? 'Etiqueta / descripción de la regla'
-					: 'Condición para disparar la transición'}
+					: block.mode === 'manual'
+						? 'Descripción interna (opcional si pusiste etiqueta)'
+						: 'Condición para disparar la transición'}
 			</Label>
 			<textarea
 				id="inspector-block-when"

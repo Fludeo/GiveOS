@@ -126,4 +126,41 @@ describe('autoLayoutStates', () => {
 		const kept = autoLayoutStates(tpl.states, tpl.initialStateId);
 		expect(kept[0].position).toEqual(tpl.states[0].position);
 	});
+
+	it('normaliza transiciones manuales y permite buttonLabel sin when', () => {
+		const normalized = normalizeStates([
+			{
+				id: 'review',
+				name: 'Revisión humana',
+				objective: 'Esperar aprobación',
+				transitions: [
+					{
+						id: 'tr_man',
+						mode: 'manual',
+						buttonLabel: 'Aprobar pedido',
+						autoRespond: false,
+						when: '',
+						targetType: 'state',
+						targetId: 'done'
+					}
+				]
+			},
+			{
+				id: 'done',
+				name: 'Finalizado',
+				objective: 'Cerrar',
+				transitions: []
+			}
+		]);
+
+		expect(normalized[0].transitions[0]).toMatchObject({
+			id: 'tr_man',
+			mode: 'manual',
+			buttonLabel: 'Aprobar pedido',
+			autoRespond: false
+		});
+
+		const validation = validateFlowGraph(normalized, 'review', ctx);
+		expect(validation.issues.some((i) => i.code === 'empty_transition_when')).toBe(false);
+	});
 });

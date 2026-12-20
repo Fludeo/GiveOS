@@ -386,6 +386,7 @@ export const chatSessions = pgTable(
 		botPausedUntil: timestamp('bot_paused_until', { mode: 'date' }),
 		lastAlertTopicId: text('last_alert_topic_id'),
 		lastAlertAt: timestamp('last_alert_at', { mode: 'date' }),
+		lastAlertAcknowledgedAt: timestamp('last_alert_acknowledged_at', { mode: 'date' }),
 		agentFlowState: jsonb('agent_flow_state').$type<ChatAgentFlowState | null>(),
 		createdAt: timestamp('created_at', { mode: 'date' })
 			.notNull()

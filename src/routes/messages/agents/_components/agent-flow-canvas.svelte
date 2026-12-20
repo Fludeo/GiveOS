@@ -414,7 +414,13 @@
 									matchType: tr.matchType ?? 'exact',
 									patterns: tr.patterns ?? []
 								}
-							: {}),
+							: tr.mode === 'manual'
+								? {
+										mode: tr.mode,
+										buttonLabel: tr.buttonLabel ?? '',
+										autoRespond: tr.autoRespond !== false
+									}
+								: {}),
 						position: { x: pos.x, y: pos.y }
 					});
 					idx++;
@@ -455,7 +461,13 @@
 								matchType: block.matchType ?? 'exact',
 								patterns: block.patterns ?? []
 							}
-						: {}),
+						: block.mode === 'manual'
+							? {
+									mode: block.mode,
+									...(block.buttonLabel?.trim() ? { buttonLabel: block.buttonLabel.trim() } : {}),
+									...(block.autoRespond === false ? { autoRespond: false } : {})
+								}
+							: {}),
 					groupId: block.id,
 					position: { x: Math.round(block.position.x), y: Math.round(block.position.y) }
 				});
@@ -716,6 +728,7 @@
 					toggleDisabledReason: blockToggleCheck.reason,
 					mode: block.mode,
 					patterns: block.patterns,
+					buttonLabel: block.buttonLabel,
 					isExternal,
 					highlighted: isHighlightedFromState,
 					sourceCount: block.sourceStateIds.filter((sid) => states.some((s) => s.id === sid)).length,

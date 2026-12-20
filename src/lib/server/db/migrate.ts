@@ -150,6 +150,7 @@ export async function runMigrations() {
 						ALTER TABLE "chat_sessions" ADD COLUMN IF NOT EXISTS "bot_paused_until" timestamp;
 						ALTER TABLE "chat_sessions" ADD COLUMN IF NOT EXISTS "last_alert_topic_id" text;
 						ALTER TABLE "chat_sessions" ADD COLUMN IF NOT EXISTS "last_alert_at" timestamp;
+						ALTER TABLE "chat_sessions" ADD COLUMN IF NOT EXISTS "last_alert_acknowledged_at" timestamp;
 						ALTER TABLE "push_subscriptions" ADD COLUMN IF NOT EXISTS "notify_only_paused_messages" boolean DEFAULT false NOT NULL;
 						ALTER TABLE "push_subscriptions" ADD COLUMN IF NOT EXISTS "topic_preferences" jsonb DEFAULT '{}'::jsonb NOT NULL;
 						ALTER TABLE "drafts" ADD COLUMN IF NOT EXISTS "chat_session_id" text REFERENCES "chat_sessions"("id") ON DELETE SET NULL;
@@ -292,6 +293,9 @@ export async function runMigrations() {
 				`.catch(() => {});
 				await migrationClient`
 					ALTER TABLE IF EXISTS "chat_sessions" ADD COLUMN IF NOT EXISTS "last_alert_at" timestamp;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "chat_sessions" ADD COLUMN IF NOT EXISTS "last_alert_acknowledged_at" timestamp;
 				`.catch(() => {});
 				await migrationClient`
 					ALTER TABLE IF EXISTS "push_subscriptions" ADD COLUMN IF NOT EXISTS "notify_only_paused_messages" boolean DEFAULT false NOT NULL;

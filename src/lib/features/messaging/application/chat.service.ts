@@ -1,4 +1,4 @@
-import { eq, and } from 'drizzle-orm';
+import { eq, and, isNotNull } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
 import { businesses, orders, orderItems, chatSessions } from '#lib/server/db/schema';
 import {
@@ -500,6 +500,9 @@ export class ChatService {
 			await this.applyManualReplyAutoPause(businessId, toContact, channel).catch((err) => {
 				console.warn('[ChatService] No se pudo aplicar auto-pausa por respuesta manual:', err);
 			});
+			await this.acknowledgeSessionAlert(businessId, toContact, channel).catch((err) => {
+				console.warn('[ChatService] No se pudo marcar alerta como atendida:', err);
+			});
 		}
 
 		return sent;
@@ -712,6 +715,94 @@ export class ChatService {
 		}
 
 		return state.active;
+	}
+
+	async acknowledgeSessionAlert(
+		businessId: string,
+		contactId: string,
+		channel: MessagingChannelId = 'whatsapp'
+	): Promise<{ topicId: string | null; alertAt: string | null; acknowledgedAt: string | null }> {
+		const db = getDb();
+		const now = new Date();
+		const sessions = await db.query.chatSessions.findMany({
+			where: and(
+				eq(chatSessions.businessId, businessId),
+				eq(chatSessions.channel, channel),
+				isNotNull(chatSessions.lastAlertTopicId)
+			)
+		});
+		const matching = sessions.filter((s) => contactsMatch(s.customerPhone, contactId));
+		if (matching.length === 0) {
+			return { topicId: null, alertAt: null, acknowledgedAt: null };
+		}
+
+		const acknowledgedAtIso = now.toISOString();
+		for (const session of matching) {
+			await db
+				.update(chatSessions)
+				.set({
+					lastAlertAcknowledgedAt: now,
+					updatedAt: now
+				})
+				.where(eq(chatSessions.id, session.id));
+		}
+
+		const primary = matching[0];
+		this.broadcast(businessId, {
+			type: 'whatsapp:alert_updated',
+			businessId,
+			channel,
+			phone: primary.customerPhone,
+			topicId: primary.lastAlertTopicId ?? null,
+			alertAt: primary.lastAlertAt ? primary.lastAlertAt.toISOString() : null,
+			acknowledgedAt: acknowledgedAtIso
+		});
+
+		return {
+			topicId: primary.lastAlertTopicId ?? null,
+			alertAt: primary.lastAlertAt ? primary.lastAlertAt.toISOString() : null,
+			acknowledgedAt: acknowledgedAtIso
+		};
+	}
+
+	async clearSessionAlert(
+		businessId: string,
+		contactId: string,
+		channel: MessagingChannelId = 'whatsapp'
+	): Promise<void> {
+		const db = getDb();
+		const now = new Date();
+		const sessions = await db.query.chatSessions.findMany({
+			where: and(
+				eq(chatSessions.businessId, businessId),
+				eq(chatSessions.channel, channel),
+				isNotNull(chatSessions.lastAlertTopicId)
+			)
+		});
+		const matching = sessions.filter((s) => contactsMatch(s.customerPhone, contactId));
+		if (matching.length === 0) return;
+
+		for (const session of matching) {
+			await db
+				.update(chatSessions)
+				.set({
+					lastAlertTopicId: null,
+					lastAlertAt: null,
+					lastAlertAcknowledgedAt: null,
+					updatedAt: now
+				})
+				.where(eq(chatSessions.id, session.id));
+		}
+
+		this.broadcast(businessId, {
+			type: 'whatsapp:alert_updated',
+			businessId,
+			channel,
+			phone: matching[0].customerPhone,
+			topicId: null,
+			alertAt: null,
+			acknowledgedAt: null
+		});
 	}
 
 	async setSessionBotPaused(

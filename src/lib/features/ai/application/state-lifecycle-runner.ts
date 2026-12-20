@@ -59,6 +59,7 @@ export async function dispatchCustomTopicNotification(params: {
 			.set({
 				lastAlertTopicId: params.topic.id,
 				lastAlertAt: now,
+				lastAlertAcknowledgedAt: null,
 				updatedAt: now
 			})
 			.where(eq(chatSessions.id, params.sessionChatId))

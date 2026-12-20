@@ -1,0 +1,308 @@
+import { json, type RequestHandler } from '@sveltejs/kit';
+import { and, eq } from 'drizzle-orm';
+import { getDb } from '#lib/server/db/index';
+import { businesses, chatSessions, orderItems, orders } from '#lib/server/db/schema';
+import { getServices } from '#lib/server/container';
+import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { getEcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
+import {
+	interpolateLifecycleTemplate,
+	runStateTransitionHooks
+} from '#lib/features/ai/application/state-lifecycle-runner';
+import {
+	getPublishedFlowView,
+	isTransitionEnabled,
+	resolveActiveStateForTurn,
+	resolveManualTransitionsForState,
+	validateFlowTransition,
+	type ChatAgentFlowState
+} from '#lib/features/ai/domain/agent-flow.entity';
+import { sliceHistoryByBlocks } from '#lib/features/ai/domain/prompt-cache.utils';
+import { isBotPauseActive } from '#lib/features/messaging/domain/bot-pause.utils';
+import {
+	contactsMatch,
+	type ChatFlowStateSummary,
+	type MessagingChannelId
+} from '#lib/features/messaging/domain/chat.entity';
+import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/shared/kernel';
+
+export const POST: RequestHandler = async ({ request, locals }) => {
+	if (!locals.user) {
+		return json({ error: 'No autorizado' }, { status: 401 });
+	}
+
+	const body = await request.json().catch(() => ({}));
+	const {
+		businessId,
+		contactId,
+		transitionId,
+		channel = 'whatsapp',
+		variables: extraVariables
+	} = body;
+
+	if (!businessId || !contactId || !transitionId) {
+		return json(
+			{ error: 'businessId, contactId y transitionId son requeridos' },
+			{ status: 400 }
+		);
+	}
+
+	await resolveBusinessOrRedirect(locals.user.id, businessId);
+
+	const activeChannel = (channel || 'whatsapp') as MessagingChannelId;
+	const cleanContact =
+		activeChannel === 'whatsapp'
+			? String(contactId).replace(/\D/g, '') || String(contactId).trim()
+			: String(contactId).trim();
+
+	const db = getDb();
+	const { agentFlowService, chatService, eventBus } = getServices();
+	const now = new Date();
+
+	const [business, rawFlows, directSession] = await Promise.all([
+		db.query.businesses.findFirst({ where: eq(businesses.id, businessId) }),
+		agentFlowService.listFlows(businessId),
+		agentFlowService.getSessionFlowState(businessId, activeChannel, cleanContact)
+	]);
+
+	let targetPhone = cleanContact;
+	let sessionChatId = directSession?.chatSessionId ?? null;
+	let currentSessionFlowState: ChatAgentFlowState | null = directSession?.state ?? null;
+
+	// Si no hubo coincidencia exacta, buscar sesión por coincidencia de contacto (ej. prefijo 9 de Argentina)
+	if (!sessionChatId) {
+		const allChannelSessions = await db.query.chatSessions.findMany({
+			where: and(
+				eq(chatSessions.businessId, businessId),
+				eq(chatSessions.channel, activeChannel)
+			)
+		});
+		const matchedSession = allChannelSessions.find((s) =>
+			contactsMatch(s.customerPhone, cleanContact)
+		);
+		if (matchedSession) {
+			targetPhone = matchedSession.customerPhone;
+			sessionChatId = matchedSession.id;
+			currentSessionFlowState = matchedSession.agentFlowState ?? null;
+		}
+	}
+
+	const publishedFlows = rawFlows.map((f) => getPublishedFlowView(f));
+	const timezone = business?.settings?.timezone || DEFAULT_BUSINESS_TIMEZONE;
+	const resolved = resolveActiveStateForTurn(
+		publishedFlows,
+		currentSessionFlowState,
+		now.getTime(),
+		undefined,
+		timezone
+	);
+
+	if (!resolved) {
+		return json(
+			{ error: 'No hay un flujo publicado activo para esta conversación.' },
+			{ status: 400 }
+		);
+	}
+
+	const transition = resolved.state.transitions.find(
+		(t) => t.id === transitionId && isTransitionEnabled(t) && t.mode === 'manual'
+	);
+	if (!transition) {
+		return json(
+			{
+				error: `La transición manual "${transitionId}" no existe o no está habilitada en el estado "${resolved.state.name}".`
+			},
+			{ status: 400 }
+		);
+	}
+
+	const check = validateFlowTransition(
+		publishedFlows,
+		resolved.flow,
+		resolved.state,
+		transition.targetType,
+		transition.targetId,
+		{ allowManual: true }
+	);
+	if (!check.valid) {
+		return json({ error: check.reason }, { status: 400 });
+	}
+
+	// Marcar la alerta actual como atendida antes de ejecutar onEnter del nuevo estado
+	await chatService.acknowledgeSessionAlert(businessId, targetPhone, activeChannel).catch(() => {});
+
+	const mergedVars: Record<string, string> = { ...resolved.variables };
+	if (extraVariables && typeof extraVariables === 'object') {
+		for (const [k, v] of Object.entries(extraVariables)) {
+			const cleanKey = String(k).trim();
+			if (cleanKey && v !== undefined && v !== null) {
+				mergedVars[cleanKey] = String(v);
+			}
+		}
+	}
+
+	const sessionRow = sessionChatId
+		? await db.query.chatSessions.findFirst({ where: eq(chatSessions.id, sessionChatId) })
+		: null;
+	const customerName = sessionRow?.customerName?.trim() || targetPhone;
+
+	let finalFlowStateSummary: ChatFlowStateSummary = {
+		phone: targetPhone,
+		channel: activeChannel,
+		flowId: check.nextFlow.id,
+		flowName: check.nextFlow.name,
+		stateId: check.nextState.id,
+		stateName: check.nextState.name,
+		updatedAt: now.toISOString(),
+		manualTransitions: resolveManualTransitionsForState(
+			check.nextFlow,
+			check.nextState,
+			publishedFlows
+		)
+	};
+
+	const persistManualTransition = async (finalVars: Record<string, string>) => {
+		const updatedAt = now.toISOString();
+		const nextFlowStatePayload: ChatAgentFlowState = {
+			activeFlowId: check.nextFlow.id,
+			currentStateId: check.nextState.id,
+			variables: finalVars,
+			updatedAt
+		};
+		await agentFlowService.saveSessionFlowState(
+			businessId,
+			activeChannel,
+			targetPhone,
+			nextFlowStatePayload
+		);
+		finalFlowStateSummary = {
+			...finalFlowStateSummary,
+			updatedAt
+		};
+		chatService.broadcast(businessId, {
+			type: 'whatsapp:flow_state_updated',
+			businessId,
+			channel: activeChannel,
+			phone: targetPhone,
+			flowState: finalFlowStateSummary
+		});
+	};
+
+	const hookRes = await runStateTransitionHooks({
+		fromState: resolved.state,
+		toState: check.nextState,
+		variables: mergedVars,
+		ctx: {
+			businessId,
+			businessSettings: business?.settings,
+			channel: activeChannel,
+			customerPhone: targetPhone,
+			customerName,
+			sessionChatId,
+			isSandbox: false,
+			now,
+			db,
+			chatService,
+			eventBus
+		},
+		persistState: persistManualTransition
+	});
+
+	let autoResponded = false;
+	let replyText = '';
+
+	if (transition.autoRespond !== false) {
+		const latestSession = sessionChatId
+			? await db.query.chatSessions.findFirst({ where: eq(chatSessions.id, sessionChatId) })
+			: await db.query.chatSessions.findFirst({
+					where: and(
+						eq(chatSessions.businessId, businessId),
+						eq(chatSessions.channel, activeChannel),
+						eq(chatSessions.customerPhone, targetPhone)
+					)
+				});
+
+		const stillPaused = isBotPauseActive(latestSession ?? null, now);
+		if (!stillPaused) {
+			if (check.nextState.mode === 'static' && check.nextState.staticMessage?.trim()) {
+				const templateVars: Record<string, string> = {
+					...hookRes.variables,
+					customerName,
+					customerPhone: targetPhone,
+					nombreCliente: customerName,
+					telefonoCliente: targetPhone
+				};
+				const rendered = interpolateLifecycleTemplate(
+					check.nextState.staticMessage.trim(),
+					templateVars
+				).trim();
+				if (rendered) {
+					await chatService.sendMessage(businessId, targetPhone, rendered, activeChannel, true);
+					autoResponded = true;
+					replyText = rendered;
+				}
+			} else if (check.nextState.mode !== 'static') {
+				const allMsgs = await chatService.getConversationsWithMessages(businessId, activeChannel);
+				const contactMsgs = allMsgs.filter((m) => contactsMatch(m.from, targetPhone));
+				const historySource = sliceHistoryByBlocks(contactMsgs, 20, 10);
+				const chatHistory = historySource
+					.map((msg) => ({
+						role: msg.fromMe ? ('assistant' as const) : ('user' as const),
+						text: msg.text.trim(),
+						timestamp: msg.timestamp
+					}))
+					.filter((m) => Boolean(m.text));
+
+				const botService = getEcommerceBotService();
+				const botOutput = await botService.processMessage({
+					businessId,
+					channel: activeChannel,
+					customerPhone: targetPhone,
+					customerName,
+					messageText:
+						'[Sistema: el equipo humano acaba de aprobar y avanzar la conversación a este estado. Continúa atendiendo al cliente directamente según el objetivo actual sin mencionar transiciones ni pasos internos.]',
+					chatHistory,
+					customSystemPrompt: business?.settings?.integrations?.bot?.systemPrompt
+				});
+
+				if (botOutput.replyText?.trim()) {
+					await chatService.sendMessage(
+						businessId,
+						targetPhone,
+						botOutput.replyText,
+						activeChannel,
+						true
+					);
+					autoResponded = true;
+					replyText = botOutput.replyText;
+				}
+
+				if (botOutput.orderCreated) {
+					const fullOrder = await db.query.orders.findFirst({
+						where: eq(orders.id, botOutput.orderCreated.orderId)
+					});
+					const items = await db.query.orderItems.findMany({
+						where: eq(orderItems.orderId, botOutput.orderCreated.orderId)
+					});
+					chatService.broadcast(businessId, {
+						type: 'whatsapp:unconfirmed_order_created',
+						businessId,
+						channel: activeChannel,
+						phone: targetPhone,
+						order: {
+							...(fullOrder || botOutput.orderCreated),
+							items: items || []
+						}
+					});
+				}
+			}
+		}
+	}
+
+	return json({
+		success: true,
+		flowState: finalFlowStateSummary,
+		autoResponded,
+		replyText
+	});
+};

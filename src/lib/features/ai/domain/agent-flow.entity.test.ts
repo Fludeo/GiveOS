@@ -6,6 +6,7 @@ import {
 	hasUnpublishedFlowChanges,
 	resolveActiveStateForTurn,
 	resolveDefaultFlow,
+	resolveManualTransitionsForState,
 	validateFlowTransition,
 	type AgentFlow
 } from './agent-flow.entity';
@@ -357,5 +358,49 @@ describe('agent-flow.entity', () => {
 		expect(resetTurn?.flow.id).toBe('flow-root');
 		expect(resetTurn?.state.id).toBe('menu');
 		expect(resetTurn?.wasReset).toBe(true);
+	});
+
+	it('blocks manual transitions from AI validation unless allowManual is true, and resolves manual button metadata', () => {
+		const flow = buildFlow();
+		flow.states[0].transitions.push({
+			id: 'tr_manual_approve',
+			when: '',
+			buttonLabel: 'Aprobar manualmente',
+			autoRespond: false,
+			mode: 'manual',
+			targetType: 'state',
+			targetId: 'payment_confirmation'
+		});
+
+		const aiCheck = validateFlowTransition(
+			[flow],
+			flow,
+			flow.states[0],
+			'state',
+			'payment_confirmation'
+		);
+		expect(aiCheck.valid).toBe(false);
+
+		const manualCheck = validateFlowTransition(
+			[flow],
+			flow,
+			flow.states[0],
+			'state',
+			'payment_confirmation',
+			{ allowManual: true }
+		);
+		expect(manualCheck.valid).toBe(true);
+
+		const manualButtons = resolveManualTransitionsForState(flow, flow.states[0], [flow]);
+		expect(manualButtons).toEqual([
+			{
+				id: 'tr_manual_approve',
+				label: 'Aprobar manualmente',
+				targetType: 'state',
+				targetId: 'payment_confirmation',
+				targetName: '3. Seña y Confirmación',
+				autoRespond: false
+			}
+		]);
 	});
 });

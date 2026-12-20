@@ -3,6 +3,7 @@
 	import GitBranch from '@lucide/svelte/icons/git-branch';
 	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import Zap from '@lucide/svelte/icons/zap';
+	import Hand from '@lucide/svelte/icons/hand';
 	import Power from '@lucide/svelte/icons/power';
 	import AlertCircle from '@lucide/svelte/icons/alert-circle';
 	import type { AgentFlowTransitionMode } from '#lib/features/ai/domain/agent-flow.entity';
@@ -14,6 +15,7 @@
 		toggleDisabledReason?: string;
 		mode?: AgentFlowTransitionMode;
 		patterns?: string[];
+		buttonLabel?: string;
 		isExternal: boolean;
 		highlighted: boolean;
 		sourceCount: number;
@@ -45,10 +47,15 @@
 	);
 
 	const isDeterministic = $derived(data.mode === 'deterministic');
+	const isManual = $derived(data.mode === 'manual');
 	const isDisabled = $derived(data.enabled === false);
 	const canToggle = $derived(data.canToggleEnabled !== false);
 	const isUnconnected = $derived(data.sourceCount === 0 || !data.hasTarget);
-	const labelText = $derived(data.when?.trim() || 'Define la condición de esta transición...');
+	const labelText = $derived(
+		isManual
+			? data.buttonLabel?.trim() || data.when?.trim() || 'Etiqueta del botón manual...'
+			: data.when?.trim() || 'Define la condición de esta transición...'
+	);
 </script>
 
 <div
@@ -61,7 +68,9 @@
 				? 'border-destructive ring-2 ring-destructive/35 shadow-md'
 				: isDeterministic
 					? 'border-emerald-500 ring-2 ring-emerald-500/35 shadow-md'
-					: 'border-primary ring-2 ring-primary/35 shadow-md'
+					: isManual
+						? 'border-violet-500 ring-2 ring-violet-500/35 shadow-md'
+						: 'border-primary ring-2 ring-primary/35 shadow-md'
 			: data.issueSeverity === 'error'
 				? 'border-destructive/80 ring-1 ring-destructive/25'
 				: data.highlighted
@@ -69,14 +78,18 @@
 						? 'border-amber-500 ring-2 ring-amber-500/30 shadow-md'
 						: isDeterministic
 							? 'border-emerald-500/80 ring-2 ring-emerald-500/25 shadow-md'
-							: 'border-primary/80 ring-2 ring-primary/25 shadow-md'
+							: isManual
+								? 'border-violet-500/80 ring-2 ring-violet-500/25 shadow-md'
+								: 'border-primary/80 ring-2 ring-primary/25 shadow-md'
 					: isUnconnected
 						? 'border-dashed border-muted-foreground/60 bg-card/90'
 						: data.isExternal
 							? 'border-amber-500/60'
 							: isDeterministic
 								? 'border-emerald-500/50'
-								: 'border-border'}"
+								: isManual
+									? 'border-violet-500/50'
+									: 'border-border'}"
 >
 	<Handle
 		type="target"
@@ -93,9 +106,11 @@
 						? 'text-amber-600 dark:text-amber-400'
 						: isDeterministic
 							? 'text-emerald-600 dark:text-emerald-400'
-							: selected || data.highlighted
-								? 'text-primary'
-								: 'text-muted-foreground'}"
+							: isManual
+								? 'text-violet-600 dark:text-violet-400'
+								: selected || data.highlighted
+									? 'text-primary'
+									: 'text-muted-foreground'}"
 			>
 				{#if data.isExternal}
 					<ExternalLink class="size-2.5 shrink-0" />
@@ -103,6 +118,9 @@
 				{:else if isDeterministic}
 					<Zap class="size-2.5 shrink-0" />
 					<span>Determinista</span>
+				{:else if isManual}
+					<Hand class="size-2.5 shrink-0" />
+					<span>Manual</span>
 				{:else}
 					<GitBranch class="size-2.5 shrink-0" />
 					<span>Transición IA</span>

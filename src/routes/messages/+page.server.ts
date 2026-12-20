@@ -2,7 +2,11 @@ import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import { getServices } from '#lib/server/container';
-import { getPublishedFlowView, resolveDefaultFlow } from '#lib/features/ai/domain/agent-flow.entity';
+import {
+	getPublishedFlowView,
+	resolveDefaultFlow,
+	resolveManualTransitionsForState
+} from '#lib/features/ai/domain/agent-flow.entity';
 import { getDb } from '#lib/server/db/index';
 import { orders, orderItems, chatSessions } from '#lib/server/db/schema';
 import { eq, and, desc, isNotNull } from 'drizzle-orm';
@@ -89,7 +93,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 				columns: {
 					customerPhone: true,
 					lastAlertTopicId: true,
-					lastAlertAt: true
+					lastAlertAt: true,
+					lastAlertAcknowledgedAt: true
 				}
 			})
 		]);
@@ -112,7 +117,12 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 					flowId: defaultPublishedFlow.id,
 					flowName: defaultPublishedFlow.name,
 					stateId: defaultInitialState.id,
-					stateName: defaultInitialState.name
+					stateName: defaultInitialState.name,
+					manualTransitions: resolveManualTransitionsForState(
+						defaultPublishedFlow,
+						defaultInitialState,
+						publishedActiveFlows
+					)
 				}
 			: null;
 
@@ -121,7 +131,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		.map((s) => ({
 			phone: s.customerPhone,
 			topicId: s.lastAlertTopicId!,
-			alertAt: s.lastAlertAt ? s.lastAlertAt.toISOString() : null
+			alertAt: s.lastAlertAt ? s.lastAlertAt.toISOString() : null,
+			acknowledgedAt: s.lastAlertAcknowledgedAt ? s.lastAlertAcknowledgedAt.toISOString() : null
 		}));
 
 	const catalogProducts = allCatalogProducts

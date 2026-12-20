@@ -4,7 +4,7 @@ import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/shared/kernel';
 // Fuente única: ver bot-tool-registry.ts. Se re-exporta para no romper los imports existentes.
 export { AGENT_FLOW_TOOLS, AGENT_FLOW_TOOL_LABELS, type AgentFlowToolId };
 
-export type AgentFlowTransitionMode = 'ai' | 'deterministic';
+export type AgentFlowTransitionMode = 'ai' | 'deterministic' | 'manual';
 export type AgentFlowTransitionMatchType = 'exact' | 'contains' | 'regex';
 export type AgentFlowEndResetMode = 'manual' | 'timeout' | 'next_day';
 
@@ -17,6 +17,8 @@ export interface AgentFlowTransition {
 	mode?: AgentFlowTransitionMode;
 	matchType?: AgentFlowTransitionMatchType;
 	patterns?: string[];
+	buttonLabel?: string;
+	autoRespond?: boolean;
 	groupId?: string;
 	position?: { x: number; y: number };
 }
@@ -376,15 +378,21 @@ export function validateFlowTransition(
 	currentFlow: AgentFlow,
 	currentState: AgentFlowState,
 	targetType: 'state' | 'flow',
-	targetId: string
+	targetId: string,
+	options?: { allowManual?: boolean }
 ): TransitionValidationResult {
+	const allowManual = options?.allowManual === true;
 	const allowed = currentState.transitions.some(
-		(t) => isTransitionEnabled(t) && t.targetType === targetType && t.targetId === targetId
+		(t) =>
+			isTransitionEnabled(t) &&
+			(allowManual || t.mode !== 'manual') &&
+			t.targetType === targetType &&
+			t.targetId === targetId
 	);
 	if (!allowed) {
 		return {
 			valid: false,
-			reason: `La transición hacia (${targetType}:${targetId}) no está declarada en el estado "${currentState.name}".`
+			reason: `La transición hacia (${targetType}:${targetId}) no está declarada o no está permitida para el bot en el estado "${currentState.name}".`
 		};
 	}
 
@@ -426,4 +434,44 @@ export function validateFlowTransition(
 		nextFlow,
 		nextState: initialState
 	};
+}
+
+export interface ResolvedManualTransition {
+	id: string;
+	label: string;
+	targetType: 'state' | 'flow';
+	targetId: string;
+	targetName: string;
+	autoRespond: boolean;
+}
+
+export function resolveManualTransitionsForState(
+	flow: Pick<AgentFlow, 'states'>,
+	state: AgentFlowState,
+	allFlows: Array<Pick<AgentFlow, 'id' | 'name' | 'isActive' | 'states'>>
+): ResolvedManualTransition[] {
+	const activeTransitions = getActiveStateTransitions(flow, state, allFlows);
+	const results: ResolvedManualTransition[] = [];
+
+	for (const tr of activeTransitions) {
+		if (tr.mode !== 'manual') continue;
+		let targetName = tr.targetId;
+		if (tr.targetType === 'state') {
+			const st = flow.states.find((s) => s.id === tr.targetId && s.enabled);
+			if (st) targetName = st.name;
+		} else {
+			const fl = allFlows.find((f) => f.id === tr.targetId && f.isActive);
+			if (fl) targetName = fl.name;
+		}
+		results.push({
+			id: tr.id,
+			label: tr.buttonLabel?.trim() || tr.when.trim() || targetName,
+			targetType: tr.targetType,
+			targetId: tr.targetId,
+			targetName,
+			autoRespond: tr.autoRespond !== false
+		});
+	}
+
+	return results;
 }

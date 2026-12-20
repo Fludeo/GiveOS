@@ -38,6 +38,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		}
 	}
 
+	await chatService.clearSessionAlert(businessId, cleanContact, channel);
+
 	chatService.broadcast(businessId, {
 		type: 'whatsapp:flow_state_updated',
 		businessId,

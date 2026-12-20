@@ -78,6 +78,15 @@ export interface ChatOrderDraftSummary {
 	updatedAt: string;
 }
 
+export interface ChatFlowManualTransition {
+	id: string;
+	label: string;
+	targetType: 'state' | 'flow';
+	targetId: string;
+	targetName: string;
+	autoRespond: boolean;
+}
+
 export interface ChatFlowStateSummary {
 	phone: string;
 	channel: MessagingChannelId;
@@ -86,6 +95,7 @@ export interface ChatFlowStateSummary {
 	stateId: string;
 	stateName: string;
 	updatedAt?: string;
+	manualTransitions?: ChatFlowManualTransition[];
 }
 
 export type RealtimeChatEvent =
@@ -155,6 +165,15 @@ export type RealtimeChatEvent =
 			topicColor: NotificationTopicColor;
 			priority: NotificationTopicPriority;
 			message: string;
+	  }
+	| {
+			type: 'whatsapp:alert_updated';
+			businessId: string;
+			channel?: MessagingChannelId;
+			phone: string;
+			topicId: string | null;
+			alertAt?: string | null;
+			acknowledgedAt?: string | null;
 	  }
 	| {
 			type: 'whatsapp:order_resolved';

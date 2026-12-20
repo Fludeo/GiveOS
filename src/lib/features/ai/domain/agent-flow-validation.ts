@@ -164,7 +164,12 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 							const groupId =
 								typeof t.groupId === 'string' && t.groupId.trim() ? t.groupId.trim() : undefined;
 							const trEnabled = t.enabled !== false;
-							const trMode = t.mode === 'deterministic' ? ('deterministic' as const) : ('ai' as const);
+							const trMode =
+								t.mode === 'deterministic'
+									? ('deterministic' as const)
+									: t.mode === 'manual'
+										? ('manual' as const)
+										: ('ai' as const);
 							const matchType =
 								t.matchType === 'contains' || t.matchType === 'regex'
 									? (t.matchType as 'contains' | 'regex')
@@ -172,6 +177,11 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 							const patterns = Array.isArray(t.patterns)
 								? t.patterns.map((p: any) => String(p).trim()).filter(Boolean)
 								: undefined;
+							const buttonLabel =
+								typeof t.buttonLabel === 'string' && t.buttonLabel.trim()
+									? t.buttonLabel.trim()
+									: undefined;
+							const autoRespond = t.autoRespond === false ? false : undefined;
 							return {
 								id: String(t.id || `tr_${idx}_${tIdx}`),
 								when: String(t.when || '').trim(),
@@ -180,7 +190,13 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 								...(trEnabled ? {} : { enabled: false }),
 								...(trMode === 'deterministic'
 									? { mode: trMode, matchType, patterns: patterns ?? [] }
-									: {}),
+									: trMode === 'manual'
+										? {
+												mode: trMode,
+												...(buttonLabel ? { buttonLabel } : {}),
+												...(autoRespond === false ? { autoRespond: false } : {})
+											}
+										: {}),
 								...(groupId ? { groupId } : {}),
 								...(trPosition ? { position: trPosition } : {})
 							};
@@ -537,11 +553,14 @@ export function validateFlowGraph(
 		const activeTransitions = s.transitions.filter((t) => isTransitionEnabled(t));
 
 		for (const t of activeTransitions) {
-			if (!t.when.trim()) {
+			if (t.mode === 'manual' ? !t.buttonLabel?.trim() && !t.when.trim() : !t.when.trim()) {
 				pushIssue({
 					severity: 'error',
 					code: 'empty_transition_when',
-					message: `${label}: transición "${t.id}" sin condición (when).`,
+					message:
+						t.mode === 'manual'
+							? `${label}: transición manual "${t.id}" sin etiqueta ni descripción.`
+							: `${label}: transición "${t.id}" sin condición (when).`,
 					stateId: s.id,
 					transitionId: t.id,
 					groupId: t.groupId

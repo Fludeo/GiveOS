@@ -34,6 +34,7 @@ const customNotificationCooldownMap = new Map<string, number>();
 const CUSTOM_NOTIFICATION_COOLDOWN_MS = 5 * 60_000;
 import {
 	getActiveStateTransitions,
+	resolveManualTransitionsForState,
 	validateFlowTransition,
 	type AgentFlow,
 	type ChatAgentFlowState,
@@ -252,7 +253,12 @@ export async function executeBotToolCall(
 							flowName: check.nextFlow.name,
 							stateId: check.nextState.id,
 							stateName: check.nextState.name,
-							updatedAt: nextFlowStatePayload.updatedAt
+							updatedAt: nextFlowStatePayload.updatedAt,
+							manualTransitions: resolveManualTransitionsForState(
+								check.nextFlow,
+								check.nextState,
+								ctx.allFlows
+							)
 						}
 					});
 				}

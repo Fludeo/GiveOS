@@ -89,12 +89,16 @@
 	let pausedSessionsMap = $state<
 		Record<string, { pausedAt: string | null; pausedUntil: string | null }>
 	>({});
-	let sessionAlertsMap = $state<Record<string, { topicId: string; alertAt: string | null }>>({});
+	let sessionAlertsMap = $state<
+		Record<string, { topicId: string; alertAt: string | null; acknowledgedAt: string | null }>
+	>({});
 	let nowMs = $state(Date.now());
 	let pauseMenuOpen = $state(false);
 	let conversationFilter = $state<'all' | 'paused' | 'drafts' | 'orders'>('all');
 	let isTogglingBotControl = $state(false);
 	let isResettingFlowState = $state(false);
+	let isAdvancingFlow = $state<string | null>(null);
+	let isAcknowledgingAlert = $state(false);
 	let failedMediaUrls = $state<Record<string, boolean>>({});
 	let mobileView = $state<'list' | 'chat'>('list');
 	let showOrderPanel = $state(false);
@@ -174,9 +178,16 @@
 			pausedSessionsMap = map;
 		}
 		if (data.sessionAlerts) {
-			const alertMap: Record<string, { topicId: string; alertAt: string | null }> = {};
+			const alertMap: Record<
+				string,
+				{ topicId: string; alertAt: string | null; acknowledgedAt: string | null }
+			> = {};
 			for (const sa of data.sessionAlerts) {
-				alertMap[sa.phone] = { topicId: sa.topicId, alertAt: sa.alertAt };
+				alertMap[sa.phone] = {
+					topicId: sa.topicId,
+					alertAt: sa.alertAt,
+					acknowledgedAt: sa.acknowledgedAt ?? null
+				};
 			}
 			sessionAlertsMap = alertMap;
 		}
@@ -335,8 +346,32 @@
 				if (!phoneKey || !topicId) return;
 				sessionAlertsMap = {
 					...sessionAlertsMap,
-					[phoneKey]: { topicId, alertAt: new Date().toISOString() }
+					[phoneKey]: {
+						topicId,
+						alertAt: new Date().toISOString(),
+						acknowledgedAt: null
+					}
 				};
+			} catch (_) {}
+		});
+
+		es.addEventListener('whatsapp:alert_updated', (e) => {
+			try {
+				const payload = JSON.parse(e.data);
+				const phoneKey = String(payload.phone || '');
+				if (!phoneKey) return;
+				const next = { ...sessionAlertsMap };
+				for (const k of Object.keys(next)) {
+					if (phonesMatch(k, phoneKey)) delete next[k];
+				}
+				if (payload.topicId) {
+					next[phoneKey] = {
+						topicId: String(payload.topicId),
+						alertAt: payload.alertAt ?? null,
+						acknowledgedAt: payload.acknowledgedAt ?? null
+					};
+				}
+				sessionAlertsMap = next;
 			} catch (_) {}
 		});
 
@@ -501,13 +536,21 @@
 		return activeOrderDrafts.find((d) => phonesMatch(d.phone, phone)) ?? null;
 	}
 
-	function getConversationTopicAlert(phone: string): NotificationTopic | null {
+	function getConversationTopicAlert(
+		phone: string
+	): { topic: NotificationTopic; acknowledged: boolean } | null {
 		const matchedKey = Object.keys(sessionAlertsMap).find((k) => phonesMatch(k, phone));
 		if (!matchedKey) return null;
-		const topicId = sessionAlertsMap[matchedKey]?.topicId;
+		const entry = sessionAlertsMap[matchedKey];
+		const topicId = entry?.topicId;
 		if (!topicId) return null;
 		const topics = (data.notificationTopics ?? []) as NotificationTopic[];
-		return topics.find((t) => t.id === topicId) ?? null;
+		const topic = topics.find((t) => t.id === topicId) ?? null;
+		if (!topic) return null;
+		return {
+			topic,
+			acknowledged: Boolean(entry.acknowledgedAt)
+		};
 	}
 
 	function formatElapsedSince(iso?: string | null): string {
@@ -545,6 +588,10 @@
 	// Conversación actualmente seleccionada
 	const activeConversation = $derived<Conversation | null>(
 		conversations.find((c) => c.phone === selectedRecipient) ?? conversations[0] ?? null
+	);
+
+	const activeAlert = $derived(
+		activeConversation ? getConversationTopicAlert(activeConversation.phone) : null
 	);
 
 	// Pedido pendiente de confirmación correspondiente al chat activo
@@ -984,6 +1031,8 @@
 		return `+${clean}`;
 	}
 
+	const activeManualTransitions = $derived(displayedFlowState?.manualTransitions ?? []);
+
 	function formatTime(timestamp: number): string {
 		const d = new Date(timestamp);
 		return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -1006,6 +1055,11 @@
 			const result = await res.json();
 			if (res.ok && result.success) {
 				sessionFlowStates = sessionFlowStates.filter((s) => !phonesMatch(s.phone, targetPhone));
+				const nextAlerts = { ...sessionAlertsMap };
+				for (const k of Object.keys(nextAlerts)) {
+					if (phonesMatch(k, targetPhone)) delete nextAlerts[k];
+				}
+				sessionAlertsMap = nextAlerts;
 				toast.success('Flujo reiniciado', 'El cliente volverá al estado inicial en su próximo mensaje.');
 			} else {
 				toast.error('Error al reiniciar', result.error || 'No se pudo reiniciar el estado.');
@@ -1014,6 +1068,88 @@
 			toast.error('Error de red', e.message || 'No se pudo reiniciar el estado.');
 		} finally {
 			isResettingFlowState = false;
+		}
+	}
+
+	async function handleAdvanceManualFlow(transitionId: string) {
+		if (!activeConversation || isAdvancingFlow) return;
+		const targetPhone = activeFlowState?.phone || activeConversation.phone;
+		isAdvancingFlow = transitionId;
+		try {
+			const res = await fetch('/api/integrations/whatsapp/chat/flow-advance', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					businessId: data.activeBusiness.id,
+					contactId: targetPhone,
+					transitionId,
+					channel: 'whatsapp'
+				})
+			});
+			const result = await res.json();
+			if (res.ok && result.success) {
+				if (result.flowState) {
+					const idx = sessionFlowStates.findIndex((s) => phonesMatch(s.phone, targetPhone));
+					if (idx >= 0) {
+						sessionFlowStates[idx] = result.flowState;
+						sessionFlowStates = [...sessionFlowStates];
+					} else {
+						sessionFlowStates = [result.flowState, ...sessionFlowStates];
+					}
+				}
+				const nextAlerts = { ...sessionAlertsMap };
+				for (const k of Object.keys(nextAlerts)) {
+					if (phonesMatch(k, targetPhone) && !nextAlerts[k].acknowledgedAt) {
+						nextAlerts[k] = { ...nextAlerts[k], acknowledgedAt: new Date().toISOString() };
+					}
+				}
+				sessionAlertsMap = nextAlerts;
+				toast.success(
+					'Flujo avanzado',
+					result.autoResponded
+						? `Se avanzó a "${result.flowState?.stateName ?? 'nuevo estado'}" y el bot respondió al cliente.`
+						: `Se avanzó a "${result.flowState?.stateName ?? 'nuevo estado'}".`
+				);
+			} else {
+				toast.error('No se pudo avanzar', result.error || 'Error al avanzar el estado del flujo.');
+			}
+		} catch (e: any) {
+			toast.error('Error de red', e.message || 'No se pudo avanzar el estado del flujo.');
+		} finally {
+			isAdvancingFlow = null;
+		}
+	}
+
+	async function handleAcknowledgeAlert() {
+		if (!activeConversation || !activeAlert || activeAlert.acknowledged || isAcknowledgingAlert) return;
+		const targetPhone = activeConversation.phone;
+		isAcknowledgingAlert = true;
+		try {
+			const res = await fetch('/api/integrations/whatsapp/chat/alert-ack', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					businessId: data.activeBusiness.id,
+					contactId: targetPhone,
+					channel: 'whatsapp'
+				})
+			});
+			const result = await res.json();
+			if (res.ok && result.success) {
+				const next = { ...sessionAlertsMap };
+				for (const k of Object.keys(next)) {
+					if (phonesMatch(k, targetPhone)) {
+						next[k] = {
+							...next[k],
+							acknowledgedAt: result.acknowledgedAt ?? new Date().toISOString()
+						};
+					}
+				}
+				sessionAlertsMap = next;
+			}
+		} catch (_) {
+		} finally {
+			isAcknowledgingAlert = false;
 		}
 	}
 
@@ -1464,7 +1600,7 @@
 							{@const convBotPaused = isConversationBotPaused(conv.phone)}
 							{@const convPausedAt = getConversationPausedAt(conv.phone)}
 							{@const convPausedUntil = getConversationPausedUntil(conv.phone)}
-							{@const convAlertTopic = getConversationTopicAlert(conv.phone)}
+							{@const convAlert = getConversationTopicAlert(conv.phone)}
 							<button
 								type="button"
 								onclick={() => {
@@ -1551,15 +1687,25 @@
 												</Badge>
 											{/if}
 										</div>
-									{:else if convAlertTopic}
-										{@const alertStyle = NOTIFICATION_TOPIC_COLOR_STYLES[convAlertTopic.color]}
+									{:else if convAlert}
+										{@const alertStyle = NOTIFICATION_TOPIC_COLOR_STYLES[convAlert.topic.color]}
 										<div class="flex items-center gap-1">
-											<span
-												class="inline-flex items-center gap-1 rounded-full border px-1.5 py-0 text-[9.5px] font-medium {alertStyle.badge}"
-											>
-												<span class="size-1.5 rounded-full {alertStyle.dot}"></span>
-												<span>{convAlertTopic.name}</span>
-											</span>
+											{#if convAlert.acknowledged}
+												<span
+													class="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-1.5 py-0 text-[9.5px] font-medium text-muted-foreground"
+													title="Alerta atendida"
+												>
+													<Check class="size-2.5" />
+													<span>{convAlert.topic.name}</span>
+												</span>
+											{:else}
+												<span
+													class="inline-flex items-center gap-1 rounded-full border px-1.5 py-0 text-[9.5px] font-medium {alertStyle.badge}"
+												>
+													<span class="size-1.5 rounded-full {alertStyle.dot}"></span>
+													<span>{convAlert.topic.name}</span>
+												</span>
+											{/if}
 										</div>
 									{/if}
 
@@ -1650,6 +1796,31 @@
 							</div>
 
 							<div class="flex items-center gap-1.5 shrink-0">
+								{#if activeAlert}
+									{@const activeAlertStyle = NOTIFICATION_TOPIC_COLOR_STYLES[activeAlert.topic.color]}
+									{#if activeAlert.acknowledged}
+										<span
+											class="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+											title="Última alerta (atendida)"
+										>
+											<Check class="size-2.5" />
+											<span class="truncate max-w-[100px]">{activeAlert.topic.name}</span>
+										</span>
+									{:else}
+										<button
+											type="button"
+											disabled={isAcknowledgingAlert}
+											onclick={handleAcknowledgeAlert}
+											class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-opacity hover:opacity-80 cursor-pointer disabled:opacity-50 {activeAlertStyle.badge}"
+											title="Clic para marcar como atendida"
+										>
+											<span class="size-1.5 rounded-full {activeAlertStyle.dot}"></span>
+											<span class="truncate max-w-[100px]">{activeAlert.topic.name}</span>
+											<Check class="size-3 ml-0.5 opacity-75" />
+										</button>
+									{/if}
+								{/if}
+
 								{#if displayedFlowState}
 									<div
 										class="hidden sm:flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-md border border-border/70 bg-background/70 max-w-[210px]"
@@ -1916,6 +2087,30 @@
 
 						<!-- Barra Inferior de Composición y Respuestas Rápidas (shrink-0) -->
 						<div class="p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-3 border-t border-border bg-background space-y-2 shrink-0">
+							{#if activeManualTransitions.length > 0}
+								<div class="flex flex-wrap items-center gap-1.5 rounded-lg border border-violet-500/25 bg-violet-500/5 px-2.5 py-1.5">
+									<span class="text-[10px] font-semibold text-violet-700 dark:text-violet-300 shrink-0">
+										Avanzar flujo:
+									</span>
+									{#each activeManualTransitions as tr (tr.id)}
+										<button
+											type="button"
+											disabled={isAdvancingFlow !== null}
+											onclick={() => handleAdvanceManualFlow(tr.id)}
+											title={`Avanzar a "${tr.targetName}"`}
+											class="inline-flex items-center gap-1 rounded-full border border-violet-500/40 bg-violet-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-violet-700 transition-colors cursor-pointer disabled:opacity-50"
+										>
+											{#if isAdvancingFlow === tr.id}
+												<Loader2 class="size-3 animate-spin" />
+											{:else}
+												<ArrowRight class="size-3" />
+											{/if}
+											<span>{tr.label}</span>
+										</button>
+									{/each}
+								</div>
+							{/if}
+
 							<!-- Chips de Respuestas Rápidas -->
 							<div class="flex items-center gap-1.5 overflow-x-auto pb-1 text-[11px] text-muted-foreground">
 								<span class="text-[10px] font-semibold shrink-0">Atajos:</span>
