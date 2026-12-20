@@ -24,6 +24,7 @@ import {
 	type ReconcileExpiredStockFn
 } from '#lib/features/items/application/item.service';
 import type { IBusinessRepository } from '#lib/features/businesses/domain/business.repository';
+import type { OrderItemConfiguration } from '../domain/product-options.entity';
 import type { RecipeService } from '#lib/features/recipes/application/recipe.service';
 import {
 	computeOrderStatusFromItems,
@@ -171,6 +172,7 @@ export class OrderService {
 			status: 'delivered' | 'pending_delivery';
 			deliveryDate: Date | null;
 			notes: string | null;
+			configuration: OrderItemConfiguration | null;
 		}> = [];
 
 		let totalAmount = 0;
@@ -208,11 +210,41 @@ export class OrderService {
 			const lineDeliveryDate =
 				parsedLineDate ?? (fulfillmentType === 'preorder' ? fallbackOrderDeliveryDate : null);
 
-			if (fulfillmentType === 'immediate' && hasProductStockTracking(salesProduct)) {
-				immediateLinesToValidate.push({ product: salesProduct, quantity: line.quantity });
+			const effectiveConfig = line.configuration ?? null;
+			const hasConfiguredComponents = Boolean(
+				effectiveConfig?.resolvedComponents && effectiveConfig.resolvedComponents.length > 0
+			);
+			const effectiveProductForStock = effectiveConfig && hasConfiguredComponents
+				? {
+						...salesProduct,
+						components: effectiveConfig.resolvedComponents.map((rc) => ({
+							id: `${salesProduct.id}:${rc.itemId}`,
+							lineRecipeCost: 0,
+							salesProductId: salesProduct.id,
+							itemId: rc.itemId,
+							quantity: rc.quantity,
+							item: itemsById.get(rc.itemId) ?? null
+						}))
+					}
+				: salesProduct;
+
+			if (fulfillmentType === 'immediate' && hasProductStockTracking(effectiveProductForStock)) {
+				immediateLinesToValidate.push({
+					product: effectiveProductForStock,
+					quantity: line.quantity
+				});
 			}
 
 			totalAmount += line.quantity * unitPrice;
+
+			const rawNotes = line.notes?.trim() || '';
+			const configSummary = effectiveConfig?.summaryText?.trim() || '';
+			const combinedNotes =
+				configSummary && !rawNotes.includes(configSummary)
+					? rawNotes
+						? `${configSummary} · ${rawNotes}`
+						: configSummary
+					: rawNotes || null;
 
 			preparedLines.push({
 				salesProductId: salesProduct.id,
@@ -223,7 +255,8 @@ export class OrderService {
 				fulfillmentType,
 				status,
 				deliveryDate: lineDeliveryDate,
-				notes: line.notes?.trim() || null
+				notes: combinedNotes,
+				configuration: effectiveConfig
 			});
 		}
 
@@ -321,14 +354,20 @@ export class OrderService {
 	 */
 	private async fulfillOrderLineInventory(
 		businessId: string,
-		line: { salesProductId: string; quantity: number },
+		line: {
+			salesProductId: string;
+			quantity: number;
+			configuration?: OrderItemConfiguration | null;
+		},
 		useDisplayStock: boolean = false,
 		options?: { orderId?: string | null; now?: Date }
 	): Promise<{ totalActualCost: number; actualUnitCost: number }> {
 		const now = options?.now ?? new Date();
-		const productComponents = await this.orderRepo.findSalesProductItemsByProductIds([
-			line.salesProductId
-		]);
+		const configuredComponents = line.configuration?.resolvedComponents;
+		const productComponents =
+			configuredComponents && configuredComponents.length > 0
+				? configuredComponents
+				: await this.orderRepo.findSalesProductItemsByProductIds([line.salesProductId]);
 		if (productComponents.length === 0) {
 			const prod = await this.orderRepo.findSalesProductById(line.salesProductId, businessId);
 			if (prod && typeof prod.directStock === 'number' && Number.isFinite(prod.directStock)) {

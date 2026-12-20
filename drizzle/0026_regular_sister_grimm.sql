@@ -1,0 +1,2 @@
+ALTER TABLE "order_items" ADD COLUMN IF NOT EXISTS "configuration" jsonb;--> statement-breakpoint
+ALTER TABLE "sales_products" ADD COLUMN IF NOT EXISTS "option_groups" jsonb DEFAULT '[]'::jsonb NOT NULL;

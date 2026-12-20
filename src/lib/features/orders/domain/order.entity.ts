@@ -6,6 +6,10 @@ import {
 	type ShelfLifePolicy,
 	type UnitOfMeasure
 } from '#lib/features/items/domain/item.entity';
+import type {
+	OrderItemConfiguration,
+	ProductOptionGroup
+} from './product-options.entity';
 
 export const ORDER_STATUSES = ['unconfirmed', 'pending', 'completed', 'cancelled'] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
@@ -40,6 +44,7 @@ export interface DraftOrderLine {
 	fulfillmentType: OrderItemFulfillmentType;
 	deliveryDate: string;
 	notes: string;
+	configuration?: OrderItemConfiguration | null;
 }
 
 export const FULFILLMENT_TYPE_LABELS: Record<OrderItemFulfillmentType, string> = {
@@ -223,11 +228,13 @@ export interface SalesProduct {
 	directStock?: number | null;
 	directCost?: number | null;
 	pricingTiers?: PriceTier[] | string | null;
+	optionGroups?: ProductOptionGroup[] | null;
 	createdAt: Date;
 }
 
-export interface SalesProductWithItems extends Omit<SalesProduct, 'pricingTiers'> {
+export interface SalesProductWithItems extends Omit<SalesProduct, 'pricingTiers' | 'optionGroups'> {
 	pricingTiers: PriceTier[];
+	optionGroups: ProductOptionGroup[];
 	components: SalesProductComponentWithItem[];
 	estimatedRecipeCost: number;
 	isCombo: boolean;
@@ -307,6 +314,7 @@ export interface CreateSalesProductInput {
 	directStock?: number | null;
 	directCost?: number | null;
 	pricingTiers?: PriceTier[];
+	optionGroups?: ProductOptionGroup[];
 	components: SalesProductComponentInput[];
 }
 
@@ -320,6 +328,7 @@ export interface UpdateSalesProductInput {
 	directStock?: number | null;
 	directCost?: number | null;
 	pricingTiers?: PriceTier[];
+	optionGroups?: ProductOptionGroup[];
 	components?: SalesProductComponentInput[];
 }
 
@@ -348,6 +357,7 @@ export interface OrderItem {
 	status: OrderItemStatus;
 	deliveryDate?: Date | null;
 	notes: string | null;
+	configuration?: OrderItemConfiguration | null;
 }
 
 export interface Order {
@@ -377,6 +387,7 @@ export interface CreateOrderLineInput {
 	fulfillmentType: OrderItemFulfillmentType;
 	deliveryDate?: Date | null;
 	notes?: string | null;
+	configuration?: OrderItemConfiguration | null;
 }
 
 export interface CreateOrderInput {

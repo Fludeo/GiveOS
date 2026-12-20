@@ -1,4 +1,5 @@
 import type { OrderItemFulfillmentType } from '#lib/features/orders/domain/order.entity';
+import type { OrderItemConfiguration } from '#lib/features/orders/domain/product-options.entity';
 import { formatSmartDateTime } from '#lib/utils/format-date';
 
 export interface DraftOrderLine {
@@ -12,6 +13,7 @@ export interface DraftOrderLine {
 	fulfillmentType: OrderItemFulfillmentType;
 	deliveryDate: string;
 	notes: string;
+	configuration?: OrderItemConfiguration | null;
 }
 
 export function formatCurrency(val: number): string {

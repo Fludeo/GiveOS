@@ -184,7 +184,12 @@ export class OrderForecastService {
 				const sp = salesProductsById.get(line.salesProductId);
 				if (!sp) continue;
 
-				for (const comp of sp.components) {
+				const effectiveComponents =
+					line.configuration?.resolvedComponents && line.configuration.resolvedComponents.length > 0
+						? line.configuration.resolvedComponents
+						: sp.components;
+
+				for (const comp of effectiveComponents) {
 					const itemQty = line.quantity * comp.quantity;
 					const list = productOrderDemandsMap.get(comp.itemId) ?? [];
 					list.push({ deliveryDate: effectiveLineDeliveryDate, qty: itemQty });

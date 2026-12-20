@@ -13,6 +13,8 @@
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 	import Layers from '@lucide/svelte/icons/layers';
+	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+	import ProductOptionGroupsEditor from '../product-option-groups-editor.svelte';
 	import { formatCurrency, formatQuantity, calculateComponentsRecipeCost } from '../utils';
 
 	interface Props {
@@ -68,6 +70,7 @@
 				$form.components = [];
 			}
 			$form.pricingTiers = product.pricingTiers ?? [];
+			$form.optionGroups = product.optionGroups ?? [];
 		}
 	});
 
@@ -123,7 +126,7 @@
 				: 0
 	);
 
-	let editTab = $state<'general' | 'pricing'>('general');
+	let editTab = $state<'general' | 'pricing' | 'options'>('general');
 
 	function handleDirectCostInput(rawValue: string) {
 		const trimmed = rawValue.trim();
@@ -209,6 +212,16 @@
 					>
 						<Layers class="size-3.5" />
 						<span>Precios por cantidad ({($form.pricingTiers ?? []).length})</span>
+					</Button>
+					<Button
+						type="button"
+						variant={editTab === 'options' ? 'default' : 'ghost'}
+						size="sm"
+						class="h-7 flex-1 text-xs gap-1.5"
+						onclick={() => (editTab = 'options')}
+					>
+						<SlidersHorizontal class="size-3.5" />
+						<span>Opciones ({($form.optionGroups ?? []).length})</span>
 					</Button>
 				</div>
 			</div>
@@ -478,7 +491,7 @@
 							</span>
 						</div>
 					</div>
-					{:else}
+					{:else if editTab === 'pricing'}
 						<div class="space-y-4">
 							<div class="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 text-xs">
 								<span class="text-muted-foreground">Precio unitario base:</span>
@@ -583,6 +596,11 @@
 								</div>
 							{/if}
 						</div>
+					{:else if editTab === 'options'}
+						<ProductOptionGroupsEditor
+							bind:optionGroups={$form.optionGroups}
+							{linkableItems}
+						/>
 					{/if}
 				</div>
 

@@ -29,6 +29,55 @@ export const priceTierSchema = z
 	})
 	.describe('Escala de precios por cantidad');
 
+export const productOptionStockComponentSchema = z.object({
+	itemId: z.string().min(1),
+	quantity: z.number().min(0.001)
+});
+
+export const productOptionChoiceSchema = z.object({
+	id: z.string().min(1),
+	label: z.string().min(1),
+	price: z.number().min(0).default(0),
+	isDefault: z.boolean().optional(),
+	isActive: z.boolean().optional(),
+	stockComponents: z.array(productOptionStockComponentSchema).optional(),
+	directStock: z.number().min(0).nullable().optional()
+});
+
+export const productOptionGroupSchema = z.discriminatedUnion('type', [
+	z.object({
+		id: z.string().min(1),
+		name: z.string().min(1),
+		type: z.literal('single_select'),
+		required: z.boolean().default(false),
+		enabled: z.boolean().optional(),
+		priceMode: z.enum(['add', 'override']).default('add'),
+		stockMode: z.enum(['add', 'replace']).default('add'),
+		options: z.array(productOptionChoiceSchema).default([])
+	}),
+	z.object({
+		id: z.string().min(1),
+		name: z.string().min(1),
+		type: z.literal('multi_select'),
+		required: z.boolean().default(false),
+		enabled: z.boolean().optional(),
+		minSelections: z.number().int().min(0).optional(),
+		maxSelections: z.number().int().min(1).optional(),
+		options: z.array(productOptionChoiceSchema).default([])
+	}),
+	z.object({
+		id: z.string().min(1),
+		name: z.string().min(1),
+		type: z.literal('text_input'),
+		required: z.boolean().default(false),
+		enabled: z.boolean().optional(),
+		inputType: z.enum(['text', 'textarea', 'number']).optional(),
+		placeholder: z.string().optional(),
+		maxLength: z.number().int().min(1).optional(),
+		priceDelta: z.number().min(0).optional()
+	})
+]);
+
 export const createSalesProductSchema = z
 	.object({
 		businessId: z.string().optional().describe('ID del negocio'),
@@ -73,7 +122,11 @@ export const createSalesProductSchema = z
 		pricingTiers: z
 			.array(priceTierSchema)
 			.default([])
-			.describe('Escalas opcionales de descuento por cantidad')
+			.describe('Escalas opcionales de descuento por cantidad'),
+		optionGroups: z
+			.array(productOptionGroupSchema)
+			.default([])
+			.describe('Grupos de opciones/variantes y campos de entrada configurables')
 	})
 	.describe('Esquema para crear un Producto de Venta en el catálogo comercial');
 
@@ -89,7 +142,8 @@ export const updateSalesProductSchema = z.object({
 	directStock: z.number().min(0, 'El stock no puede ser negativo').nullable().optional(),
 	directCost: z.number().min(0, 'El costo no puede ser negativo').nullable().optional(),
 	components: z.array(salesProductComponentSchema).default([]),
-	pricingTiers: z.array(priceTierSchema).default([])
+	pricingTiers: z.array(priceTierSchema).default([]),
+	optionGroups: z.array(productOptionGroupSchema).default([])
 });
 
 export type CreateSalesProductSchema = typeof createSalesProductSchema;

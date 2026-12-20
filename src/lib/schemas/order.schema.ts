@@ -27,7 +27,12 @@ export const createOrderLineSchema = z
 			.string()
 			.optional()
 			.nullable()
-			.describe('Fecha/hora de entrega si es encargo (ISO 8601 o YYYY-MM-DD HH:mm)')
+			.describe('Fecha/hora de entrega si es encargo (ISO 8601 o YYYY-MM-DD HH:mm)'),
+		configuration: z
+			.any()
+			.optional()
+			.nullable()
+			.describe('Configuración seleccionada de variantes, extras y campos de texto')
 	})
 	.describe('Línea de producto dentro de un pedido');
 

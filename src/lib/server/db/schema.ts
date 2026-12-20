@@ -1,5 +1,9 @@
 import type { BusinessSettings } from '#lib/features/businesses/domain/business.entity';
 import type { DraftPayload, DraftStatus } from '#lib/features/drafts/domain/draft.entity';
+import type {
+	OrderItemConfiguration,
+	ProductOptionGroup
+} from '#lib/features/orders/domain/product-options.entity';
 // GiveOS PostgreSQL Schema - Drizzle ORM
 import { v7 as uuidv7 } from 'uuid';
 import { sql } from 'drizzle-orm';
@@ -231,6 +235,10 @@ export const salesProducts = pgTable(
 		directStock: doublePrecision('direct_stock'),
 		directCost: doublePrecision('direct_cost'),
 		pricingTiers: text('pricing_tiers'),
+		optionGroups: jsonb('option_groups')
+			.$type<ProductOptionGroup[]>()
+			.notNull()
+			.default([]),
 		createdAt: timestamp('created_at', { mode: 'date' })
 			.notNull()
 			.$defaultFn(() => new Date())
@@ -311,7 +319,8 @@ export const orderItems = pgTable('order_items', {
 		.default('immediate'),
 	status: text('status').$type<OrderItemStatus>().notNull().default('delivered'),
 	deliveryDate: timestamp('delivery_date', { mode: 'date' }),
-	notes: text('notes')
+	notes: text('notes'),
+	configuration: jsonb('configuration').$type<OrderItemConfiguration | null>()
 });
 
 // ==========================================

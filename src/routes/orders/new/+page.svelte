@@ -129,7 +129,8 @@
 			unitPrice: l.unitPrice,
 			notes: l.notes || null,
 			fulfillmentType: l.fulfillmentType,
-			deliveryDate: l.deliveryDate || null
+			deliveryDate: l.deliveryDate || null,
+			configuration: l.configuration ?? null
 		}));
 		if (draftLines.length > 0 && $errors.lines) {
 			$errors.lines = undefined;
@@ -291,6 +292,10 @@
 
 	function handleQuickAddOne(product: (typeof data.salesProducts)[number]) {
 		const liveProduct = liveProductsById.get(product.id) ?? product;
+		if ((liveProduct.optionGroups ?? []).some((g) => g.enabled !== false && g.required)) {
+			configuringProductId = product.id;
+			return;
+		}
 		const tracksStock = hasProductStockTracking(liveProduct);
 		const hasInventoryComponents = Boolean(liveProduct.components && liveProduct.components.length > 0);
 		const targetFulfillment: 'immediate' | 'preorder' =
@@ -384,7 +389,9 @@
 				l.salesProductId === line.salesProductId &&
 				l.fulfillmentType === 'immediate' &&
 				!l.notes &&
-				!line.notes
+				!line.notes &&
+				!l.configuration &&
+				!line.configuration
 		);
 
 		if (existingIndex >= 0 && liveProduct) {

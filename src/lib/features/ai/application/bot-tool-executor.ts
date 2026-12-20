@@ -8,6 +8,11 @@ import {
 	hasDirectStockTracking,
 	hasProductStockTracking
 } from '#lib/features/orders/domain/order.entity';
+import {
+	resolveProductConfiguration,
+	type OrderItemConfiguration,
+	type RawOptionSelectionInput
+} from '#lib/features/orders/domain/product-options.entity';
 import type { OrderService } from '#lib/features/orders/application/order.service';
 import type { DraftService } from '#lib/features/drafts/application/draft.service';
 import type { ChatService } from '#lib/features/messaging/application/chat.service';
@@ -314,13 +319,51 @@ export async function executeBotToolCall(
 							: 'Sin stock para entrega inmediata (solo por encargo)';
 				}
 
+				const enabledOptionGroups = (p.optionGroups ?? []).filter((g) => g.enabled !== false);
+				const opciones = enabledOptionGroups.map((g) => {
+					if (g.type === 'text_input') {
+						return {
+							grupo: g.name,
+							tipo: 'campo_texto',
+							obligatorio: g.required,
+							...(g.placeholder ? { ejemplo: g.placeholder } : {}),
+							...(g.priceDelta && g.priceDelta > 0
+								? { precio_adicional: `+${ctx.currency}${g.priceDelta}` }
+								: {})
+						};
+					}
+					return {
+						grupo: g.name,
+						tipo: g.type === 'single_select' ? 'seleccion_unica' : 'seleccion_multiple',
+						obligatorio: g.required,
+						...(g.type === 'single_select'
+							? { modo_precio: g.priceMode === 'override' ? 'reemplaza_precio_base' : 'suma_al_precio' }
+							: {
+									...(g.minSelections !== undefined ? { minimo: g.minSelections } : {}),
+									...(g.maxSelections !== undefined ? { maximo: g.maxSelections } : {})
+								}),
+						opciones: g.options
+							.filter((o) => o.isActive !== false)
+							.map((o) => ({
+								nombre: o.label,
+								precio:
+									g.type === 'single_select' && g.priceMode === 'override'
+										? `${ctx.currency}${o.price}`
+										: o.price > 0
+											? `+${ctx.currency}${o.price}`
+											: 'incluido'
+							}))
+					};
+				});
+
 				return {
 					codigo: p.code,
 					nombre: p.name,
 					descripcion: p.description,
 					precio: `${ctx.currency}${p.salePrice}`,
 					stock_inmediato: stockInmediato,
-					disponibilidad_inmediata: disponibilidadInmediata
+					disponibilidad_inmediata: disponibilidadInmediata,
+					...(opciones.length > 0 ? { opciones } : {})
 				};
 			});
 
@@ -425,6 +468,8 @@ export async function executeBotToolCall(
 				quantity: number;
 				fulfillmentType: 'preorder' | 'immediate';
 				notes?: string | null;
+				configuration?: OrderItemConfiguration | null;
+				missingOptions?: string[];
 			}> = Array.isArray(prevData.lines) ? [...prevData.lines] : [];
 
 			const unmatchedItems: string[] = [];
@@ -477,15 +522,71 @@ export async function executeBotToolCall(
 							? item.notes.trim()
 							: (prevMatch?.notes ?? null);
 
+					// Combinar selecciones previas de la línea con las nuevas enviadas por el bot
+					const mergedRawSelections: RawOptionSelectionInput[] = [];
+					for (const prevSel of prevMatch?.configuration?.selections ?? []) {
+						if (prevSel.type === 'text_input') {
+							mergedRawSelections.push({
+								groupId: prevSel.groupId,
+								groupName: prevSel.groupName,
+								textValue: prevSel.textValue
+							});
+						} else {
+							mergedRawSelections.push({
+								groupId: prevSel.groupId,
+								groupName: prevSel.groupName,
+								optionIds: (prevSel.selectedOptions ?? []).map((o) => o.optionId),
+								values: (prevSel.selectedOptions ?? []).map((o) => o.label)
+							});
+						}
+					}
+
+					if (Array.isArray(item.options)) {
+						for (const optIn of item.options) {
+							if (!optIn || typeof optIn !== 'object') continue;
+							const groupName = String(optIn.group || '').trim();
+							if (!groupName) continue;
+							const values = Array.isArray(optIn.values)
+								? optIn.values.map((v: unknown) => String(v).trim()).filter(Boolean)
+								: typeof optIn.value === 'string' && optIn.value.trim()
+									? [optIn.value.trim()]
+									: [];
+							if (values.length === 0) continue;
+
+							const existingIdx = mergedRawSelections.findIndex(
+								(s) => s.groupName?.toLowerCase() === groupName.toLowerCase()
+							);
+							const entry: RawOptionSelectionInput = {
+								groupName,
+								values,
+								textValue: values[0]
+							};
+							if (existingIdx >= 0) {
+								mergedRawSelections[existingIdx] = entry;
+							} else {
+								mergedRawSelections.push(entry);
+							}
+						}
+					}
+
+					const configRes = resolveProductConfiguration(found, mergedRawSelections);
+
 					const nextLine = {
 						salesProductId: found.id,
 						productName: found.name,
-						unitPrice: found.salePrice,
+						unitPrice: configRes.effectiveUnitPrice,
 						quantity: qty,
 						fulfillmentType: (args.delivery_date || prevData.deliveryDate
 							? 'preorder'
 							: 'immediate') as 'preorder' | 'immediate',
-						notes: itemNotes
+						notes: itemNotes,
+						...(configRes.configuration.selections.length > 0 ||
+						configRes.configuration.resolvedComponents.length > 0
+							? { configuration: configRes.configuration }
+							: {}),
+						...(configRes.missingRequiredGroups.length > 0
+							? { missingOptions: configRes.missingRequiredGroups }
+							: {})
 					};
 
 					if (shouldReplaceAll) {
@@ -515,6 +616,11 @@ export async function executeBotToolCall(
 
 			const missingFields: string[] = [];
 			if (resolvedLines.length === 0) missingFields.push('productos y cantidades');
+			for (const l of resolvedLines) {
+				if (Array.isArray(l.missingOptions) && l.missingOptions.length > 0) {
+					missingFields.push(`${l.productName}: elegir ${l.missingOptions.join(', ')}`);
+				}
+			}
 			if (!mergedData.deliveryDate) missingFields.push('fecha y horario de entrega/retiro');
 			if (!mergedData.customerName) missingFields.push('nombre completo del cliente');
 
@@ -583,6 +689,10 @@ export async function executeBotToolCall(
 					producto: l.productName,
 					cantidad: l.quantity,
 					subtotal: `${ctx.currency}${(l.unitPrice * l.quantity).toLocaleString('es-AR')}`,
+					...(l.configuration?.summaryText ? { opciones: l.configuration.summaryText } : {}),
+					...(l.missingOptions && l.missingOptions.length > 0
+						? { opcionesFaltantes: l.missingOptions }
+						: {}),
 					...(l.notes ? { notas: l.notes } : {})
 				})),
 				...(unmatchedItems.length > 0

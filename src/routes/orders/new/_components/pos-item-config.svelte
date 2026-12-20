@@ -22,6 +22,11 @@
 		type SalesProductWithItems
 	} from '#lib/features/orders/domain/order.entity';
 	import {
+		resolveProductConfiguration,
+		type OrderItemConfiguration,
+		type RawOptionSelectionInput
+	} from '#lib/features/orders/domain/product-options.entity';
+	import {
 		formatCurrency,
 		roundToNext15Minutes,
 		toDateString,
@@ -59,6 +64,7 @@
 			fulfillmentType: 'immediate';
 			deliveryDate: string;
 			notes: string;
+			configuration?: OrderItemConfiguration | null;
 		}) => void;
 		onAddPreorder: (item: {
 			salesProductId: string;
@@ -72,6 +78,7 @@
 			fulfillmentType: 'preorder';
 			deliveryDate: string;
 			notes: string;
+			configuration?: OrderItemConfiguration | null;
 		}) => void;
 		onCancel: () => void;
 	} = $props();
@@ -99,9 +106,76 @@
 
 	const minDeliveryDateOnly = $derived(toDateString(new Date()));
 
+	const enabledOptionGroups = $derived(
+		(product.optionGroups ?? []).filter((g) => g.enabled !== false)
+	);
+
+	let selectedSingle = $state<Record<string, string>>({});
+	let selectedMulti = $state<Record<string, string[]>>({});
+	let textInputs = $state<Record<string, string>>({});
+
+	$effect(() => {
+		const groups = (product.optionGroups ?? []).filter((g) => g.enabled !== false);
+		const nextSingle: Record<string, string> = {};
+		const nextMulti: Record<string, string[]> = {};
+		const nextText: Record<string, string> = {};
+		for (const group of groups) {
+			if (group.type === 'single_select') {
+				const def = group.options.find((o) => o.isActive !== false && o.isDefault);
+				if (def) nextSingle[group.id] = def.id;
+			} else if (group.type === 'multi_select') {
+				const defs = group.options
+					.filter((o) => o.isActive !== false && o.isDefault)
+					.map((o) => o.id);
+				if (defs.length > 0) nextMulti[group.id] = defs;
+			} else {
+				nextText[group.id] = '';
+			}
+		}
+		selectedSingle = nextSingle;
+		selectedMulti = nextMulti;
+		textInputs = nextText;
+	});
+
+	const rawOptionSelections = $derived.by<RawOptionSelectionInput[]>(() => {
+		const list: RawOptionSelectionInput[] = [];
+		for (const group of enabledOptionGroups) {
+			if (group.type === 'single_select') {
+				const optId = selectedSingle[group.id];
+				if (optId) list.push({ groupId: group.id, optionIds: [optId] });
+			} else if (group.type === 'multi_select') {
+				const optIds = selectedMulti[group.id] ?? [];
+				if (optIds.length > 0) list.push({ groupId: group.id, optionIds: optIds });
+			} else {
+				const val = textInputs[group.id] ?? '';
+				if (val.trim()) list.push({ groupId: group.id, textValue: val });
+			}
+		}
+		return list;
+	});
+
+	const resolvedOptions = $derived.by(() =>
+		resolveProductConfiguration(product, rawOptionSelections)
+	);
+
+	const hasMissingRequiredOptions = $derived(
+		resolvedOptions.missingRequiredGroups.length > 0 ||
+			resolvedOptions.validationErrors.length > 0
+	);
+
+	function toggleMultiOption(groupId: string, optionId: string, maxSelections?: number) {
+		const current = selectedMulti[groupId] ?? [];
+		if (current.includes(optionId)) {
+			selectedMulti = { ...selectedMulti, [groupId]: current.filter((id) => id !== optionId) };
+			return;
+		}
+		if (maxSelections && current.length >= maxSelections) return;
+		selectedMulti = { ...selectedMulti, [groupId]: [...current, optionId] };
+	}
+
 	const autoPriceCalculation = $derived.by(() => {
 		return calculateEffectiveUnitPrice(
-			product.salePrice,
+			resolvedOptions.effectiveUnitPrice,
 			itemConfigQuantity,
 			product.pricingTiers ?? []
 		);
@@ -152,7 +226,7 @@
 	}
 
 	function handleAddImmediate() {
-		if (hasInsufficientStockForSale) return;
+		if (hasInsufficientStockForSale || hasMissingRequiredOptions) return;
 		const discountText = autoPriceCalculation.appliedTier
 			? `${autoPriceCalculation.discountPct}% OFF`
 			: null;
@@ -162,16 +236,18 @@
 			productCode: product.code,
 			isCombo: product.isCombo,
 			quantity: itemConfigQuantity > 0 ? itemConfigQuantity : 1,
-			listPrice: product.salePrice,
+			listPrice: resolvedOptions.effectiveUnitPrice,
 			unitPrice: effectiveConfigUnitPrice,
 			discountLabel: discountText,
 			fulfillmentType: 'immediate',
 			deliveryDate: '',
-			notes: ''
+			notes: '',
+			configuration: enabledOptionGroups.length > 0 ? resolvedOptions.configuration : null
 		});
 	}
 
 	function handleAddPreorder() {
+		if (hasMissingRequiredOptions) return;
 		const discountText = autoPriceCalculation.appliedTier
 			? `${autoPriceCalculation.discountPct}% OFF`
 			: null;
@@ -181,12 +257,13 @@
 			productCode: product.code,
 			isCombo: product.isCombo,
 			quantity: itemConfigQuantity > 0 ? itemConfigQuantity : 1,
-			listPrice: product.salePrice,
+			listPrice: resolvedOptions.effectiveUnitPrice,
 			unitPrice: effectiveConfigUnitPrice,
 			discountLabel: discountText,
 			fulfillmentType: 'preorder',
 			deliveryDate: itemConfigDeliveryDate,
-			notes: itemConfigNotes.trim()
+			notes: itemConfigNotes.trim(),
+			configuration: enabledOptionGroups.length > 0 ? resolvedOptions.configuration : null
 		});
 	}
 </script>
@@ -295,6 +372,110 @@
 		</div>
 	</div>
 
+	{#if enabledOptionGroups.length > 0}
+		<div class="space-y-4 border-t border-border pt-4">
+			<Label class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+				Opciones y Personalización
+			</Label>
+
+			<div class="space-y-3">
+				{#each enabledOptionGroups as group (group.id)}
+					<div class="rounded-xl border border-border bg-muted/20 p-3 space-y-2">
+						<div class="flex items-center justify-between gap-2">
+							<span class="text-xs font-semibold text-foreground">{group.name}</span>
+							{#if group.required}
+								<Badge variant="default" class="text-[10px]">Obligatorio</Badge>
+							{:else}
+								<Badge variant="outline" class="text-[10px]">Opcional</Badge>
+							{/if}
+						</div>
+
+						{#if group.type === 'single_select'}
+							<div class="flex flex-wrap gap-1.5">
+								{#each group.options.filter((o) => o.isActive !== false) as opt (opt.id)}
+									{@const active = selectedSingle[group.id] === opt.id}
+									<button
+										type="button"
+										onclick={() => {
+											selectedSingle = {
+												...selectedSingle,
+												[group.id]: active && !group.required ? '' : opt.id
+											};
+										}}
+										class="rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-all cursor-pointer {active
+											? 'border-primary bg-primary text-primary-foreground shadow-2xs'
+											: 'border-border bg-background text-foreground hover:border-primary/50'}"
+									>
+										<span>{opt.label}</span>
+										{#if group.priceMode === 'override'}
+											<span class="ml-1 font-mono opacity-85">({formatCurrency(opt.price)})</span>
+										{:else if opt.price !== 0}
+											<span class="ml-1 font-mono opacity-85">
+												({opt.price > 0 ? '+' : ''}{formatCurrency(opt.price)})
+											</span>
+										{/if}
+									</button>
+								{/each}
+							</div>
+						{:else if group.type === 'multi_select'}
+							<div class="flex flex-wrap gap-1.5">
+								{#each group.options.filter((o) => o.isActive !== false) as opt (opt.id)}
+									{@const active = (selectedMulti[group.id] ?? []).includes(opt.id)}
+									<button
+										type="button"
+										onclick={() => toggleMultiOption(group.id, opt.id, group.maxSelections)}
+										class="rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-all cursor-pointer {active
+											? 'border-primary bg-primary text-primary-foreground shadow-2xs'
+											: 'border-border bg-background text-foreground hover:border-primary/50'}"
+									>
+										<span>{opt.label}</span>
+										{#if opt.price !== 0}
+											<span class="ml-1 font-mono opacity-85">
+												({opt.price > 0 ? '+' : ''}{formatCurrency(opt.price)})
+											</span>
+										{/if}
+									</button>
+								{/each}
+							</div>
+						{:else if group.inputType === 'textarea'}
+							<textarea
+								rows={2}
+								value={textInputs[group.id] ?? ''}
+								placeholder={group.placeholder ?? ''}
+								maxlength={group.maxLength}
+								oninput={(e) => {
+									textInputs = { ...textInputs, [group.id]: e.currentTarget.value };
+								}}
+								class="w-full rounded-md border border-input bg-background px-3 py-2 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+							></textarea>
+						{:else}
+							<Input
+								type={group.inputType === 'number' ? 'number' : 'text'}
+								value={textInputs[group.id] ?? ''}
+								placeholder={group.placeholder ?? ''}
+								maxlength={group.maxLength}
+								oninput={(e) => {
+									textInputs = { ...textInputs, [group.id]: e.currentTarget.value };
+								}}
+								class="h-9 text-xs"
+							/>
+						{/if}
+					</div>
+				{/each}
+			</div>
+
+			{#if hasMissingRequiredOptions}
+				<div class="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+					{#if resolvedOptions.missingRequiredGroups.length > 0}
+						Falta completar: <strong>{resolvedOptions.missingRequiredGroups.join(', ')}</strong>.
+					{:else}
+						{resolvedOptions.validationErrors.join(' · ')}
+					{/if}
+				</div>
+			{/if}
+		</div>
+	{/if}
+
 	<!-- PASO 2: ASIGNACIÓN AUTOMÁTICA DE PRECIO SEGÚN ESCALA POR CANTIDAD -->
 	<div class="space-y-3 border-t border-border pt-4">
 		<div class="flex flex-wrap items-center justify-between gap-2">
@@ -386,8 +567,8 @@
 				<button
 					type="button"
 					onclick={handleAddImmediate}
-					disabled={hasInsufficientStockForSale}
-					class="group flex flex-col justify-between rounded-2xl border-2 p-4 sm:p-5 text-left transition-all active:scale-[0.98] {hasInsufficientStockForSale
+					disabled={hasInsufficientStockForSale || hasMissingRequiredOptions}
+					class="group flex flex-col justify-between rounded-2xl border-2 p-4 sm:p-5 text-left transition-all active:scale-[0.98] {hasInsufficientStockForSale || hasMissingRequiredOptions
 						? 'border-border bg-muted/30 opacity-60 cursor-not-allowed'
 						: isCounterJitOnly
 							? 'border-teal-500/45 bg-teal-500/5 hover:border-teal-500 hover:bg-teal-500/10 hover:shadow-md cursor-pointer'
@@ -475,8 +656,9 @@
 				<!-- Orden por Encargo -->
 				<button
 					type="button"
+					disabled={hasMissingRequiredOptions}
 					onclick={() => (itemConfigStep = 'preorder_details')}
-					class="group flex flex-col justify-between rounded-2xl border-2 border-amber-500/40 bg-amber-500/5 p-4 sm:p-5 text-left transition-all hover:border-amber-500 hover:bg-amber-500/10 hover:shadow-md cursor-pointer active:scale-[0.98]"
+					class="group flex flex-col justify-between rounded-2xl border-2 border-amber-500/40 bg-amber-500/5 p-4 sm:p-5 text-left transition-all hover:border-amber-500 hover:bg-amber-500/10 hover:shadow-md cursor-pointer active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
 				>
 					<div class="space-y-1.5">
 						<div class="flex size-9 items-center justify-center rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300">
@@ -592,6 +774,7 @@
 
 					<Button
 						type="button"
+						disabled={hasMissingRequiredOptions}
 						class="bg-amber-600 hover:bg-amber-700 text-white gap-2 font-bold shadow-sm"
 						onclick={handleAddPreorder}
 					>

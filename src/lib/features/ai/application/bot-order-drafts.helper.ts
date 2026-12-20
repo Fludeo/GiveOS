@@ -309,7 +309,10 @@ export async function finalizeBotDraftOnPaymentProof(
 	const draftLines: Array<{
 		salesProductId: string;
 		quantity: number;
+		unitPrice?: number;
 		fulfillmentType: 'preorder' | 'immediate';
+		notes?: string | null;
+		configuration?: any;
 	}> = Array.isArray(draftData.lines) ? draftData.lines : [];
 
 	if (draftLines.length === 0) {
@@ -340,7 +343,14 @@ export async function finalizeBotDraftOnPaymentProof(
 		transactionId: params.customerPhone,
 		deliveryDate: parsedDeliveryDate,
 		notes: `[Bot ${channelLabel} ${params.customerPhone}] [Comprobante recibido - Atención humana requerida] ${[draftData.notes, itemNotesSummary].filter(Boolean).join(' · ')}`.trim(),
-		lines: draftLines
+		lines: draftLines.map((l) => ({
+			salesProductId: l.salesProductId,
+			quantity: l.quantity,
+			...(typeof l.unitPrice === 'number' ? { unitPrice: l.unitPrice } : {}),
+			fulfillmentType: l.fulfillmentType,
+			...(l.notes ? { notes: l.notes } : {}),
+			...(l.configuration ? { configuration: l.configuration } : {})
+		}))
 	});
 
 	await db

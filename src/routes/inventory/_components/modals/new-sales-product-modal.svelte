@@ -13,6 +13,7 @@
 	import Check from '@lucide/svelte/icons/check';
 	import CakeSlice from '@lucide/svelte/icons/cake-slice';
 	import Layers from '@lucide/svelte/icons/layers';
+	import ProductOptionGroupsEditor from '../product-option-groups-editor.svelte';
 	import { formatCurrency, formatQuantity, calculateComponentsRecipeCost } from '../utils';
 
 	interface Props {
@@ -37,7 +38,7 @@
 		onOpenNewItem
 	}: Props = $props();
 
-	let newSalesStep = $state<1 | 2 | 3>(1);
+	let newSalesStep = $state<1 | 2 | 3 | 4>(1);
 	let newSalesIsCombo = $state(false);
 
 	// svelte-ignore state_referenced_locally
@@ -66,6 +67,7 @@
 			$form.directStock = null;
 			$form.directCost = null;
 			$form.pricingTiers = [];
+			$form.optionGroups = [];
 		}
 	});
 
@@ -172,13 +174,15 @@
 						¿Qué producto vas a vender?
 					{:else if newSalesStep === 2}
 						Precio base y venta rápida
-					{:else}
+					{:else if newSalesStep === 3}
 						Precios por cantidad (opcional)
+					{:else}
+						Opciones y variantes (opcional)
 					{/if}
 				</h2>
 
 				<!-- Pestañas / Barra de progreso visual -->
-				<div class="mt-3 grid grid-cols-3 gap-1.5">
+				<div class="mt-3 grid grid-cols-4 gap-1.5">
 					<button
 						type="button"
 						onclick={() => (newSalesStep = 1)}
@@ -209,6 +213,17 @@
 						<div class="h-1 w-full rounded-full {newSalesStep >= 3 ? 'bg-primary' : 'bg-muted'}"></div>
 						<span class="text-[11px] font-medium {newSalesStep === 3 ? 'text-primary font-semibold' : 'text-muted-foreground'}">
 							3. Escalas ({($form.pricingTiers ?? []).length})
+						</span>
+					</button>
+					<button
+						type="button"
+						disabled={!$form.name.trim()}
+						onclick={() => (newSalesStep = 4)}
+						class="flex flex-col gap-1 text-left cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+					>
+						<div class="h-1 w-full rounded-full {newSalesStep >= 4 ? 'bg-primary' : 'bg-muted'}"></div>
+						<span class="text-[11px] font-medium {newSalesStep === 4 ? 'text-primary font-semibold' : 'text-muted-foreground'}">
+							4. Opciones ({($form.optionGroups ?? []).length})
 						</span>
 					</button>
 				</div>
@@ -588,7 +603,7 @@
 									</div>
 								{/if}
 							</div>
-						{:else}
+						{:else if newSalesStep === 3}
 							<!-- PASO 3: Escalas de Precios por Cantidad -->
 							<div class="space-y-4">
 								<div class="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 text-xs">
@@ -694,6 +709,11 @@
 									</div>
 								{/if}
 							</div>
+						{:else if newSalesStep === 4}
+							<ProductOptionGroupsEditor
+								bind:optionGroups={$form.optionGroups}
+								{linkableItems}
+							/>
 						{/if}
 					</div>
 
@@ -735,11 +755,32 @@
 									<span>{$submitting ? 'Guardando...' : 'Guardar'}</span>
 								</Button>
 							</div>
-						{:else}
+						{:else if newSalesStep === 3}
 							<Button
 								type="button"
 								variant="outline"
 								onclick={() => (newSalesStep = 2)}
+							>
+								← Atrás
+							</Button>
+							<div class="flex items-center gap-2">
+								<Button
+									type="button"
+									variant="outline"
+									onclick={() => (newSalesStep = 4)}
+								>
+									Opciones →
+								</Button>
+								<Button type="submit" disabled={$submitting}>
+									<Check class="size-4" />
+									<span>{$submitting ? 'Guardando...' : 'Guardar'}</span>
+								</Button>
+							</div>
+						{:else}
+							<Button
+								type="button"
+								variant="outline"
+								onclick={() => (newSalesStep = 3)}
 							>
 								← Atrás
 							</Button>

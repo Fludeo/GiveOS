@@ -47,7 +47,8 @@ export async function createOrderAction({ request, locals, url }: RequestEvent) 
 			unitPrice: l.unitPrice,
 			notes: l.notes?.trim() || null,
 			fulfillmentType: l.fulfillmentType,
-			deliveryDate: lineDeliveryDate
+			deliveryDate: lineDeliveryDate,
+			configuration: l.configuration ?? null
 		};
 	});
 

@@ -37,6 +37,7 @@ function makeProduct(components: Array<{ item: Item; quantity: number }>): Sales
 		isActive: true,
 		isShortcut: false,
 		pricingTiers: [],
+		optionGroups: [],
 		estimatedRecipeCost: 500,
 		isCombo: components.length > 1,
 		createdAt: new Date('2026-03-15T00:00:00.000Z'),

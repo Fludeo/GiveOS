@@ -183,6 +183,13 @@
       "when": 1797744622973,
       "tag": "0025_medical_plazm",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797745763635,
+      "tag": "0026_regular_sister_grimm",
+      "breakpoints": true
     }
   ]
 }

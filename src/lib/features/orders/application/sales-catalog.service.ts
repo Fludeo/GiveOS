@@ -15,6 +15,10 @@ import {
 	type SalesProductWithItems,
 	type UpdateSalesProductInput
 } from '../domain/order.entity';
+import {
+	normalizeProductOptionGroups,
+	type ProductOptionGroup
+} from '../domain/product-options.entity';
 import type { IOrderRepository } from '../domain/order.repository';
 
 export class SalesCatalogService {
@@ -82,9 +86,12 @@ export class SalesCatalogService {
 				}
 			}
 
+			const optionGroups: ProductOptionGroup[] = normalizeProductOptionGroups(prod.optionGroups);
+
 			return {
 				...prod,
 				pricingTiers: parsedTiers,
+				optionGroups,
 				components,
 				estimatedRecipeCost,
 				isCombo:
@@ -185,7 +192,8 @@ export class SalesCatalogService {
 			directStock: normalizedDirectStock,
 			directCost: normalizedDirectCost,
 			components: normalizedComponents,
-			pricingTiers: this.normalizePricingTiers(input.pricingTiers)
+			pricingTiers: this.normalizePricingTiers(input.pricingTiers),
+			optionGroups: normalizeProductOptionGroups(input.optionGroups)
 		});
 	}
 
@@ -238,7 +246,11 @@ export class SalesCatalogService {
 			...(normalizedDirectCost !== undefined ? { directCost: normalizedDirectCost } : {}),
 			components: normalizedComponents,
 			pricingTiers:
-				input.pricingTiers !== undefined ? this.normalizePricingTiers(input.pricingTiers) : undefined
+				input.pricingTiers !== undefined ? this.normalizePricingTiers(input.pricingTiers) : undefined,
+			optionGroups:
+				input.optionGroups !== undefined
+					? normalizeProductOptionGroups(input.optionGroups)
+					: undefined
 		});
 		if (!updated) {
 			throw new Error('No se pudo actualizar el producto de venta.');

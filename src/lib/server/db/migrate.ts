@@ -157,6 +157,8 @@ export async function runMigrations() {
 						ALTER TABLE "sales_products" ADD COLUMN IF NOT EXISTS "direct_stock" double precision;
 						ALTER TABLE "sales_products" ADD COLUMN IF NOT EXISTS "direct_cost" double precision;
 						ALTER TABLE "sales_products" ADD COLUMN IF NOT EXISTS "default_fulfillment_mode" text NOT NULL DEFAULT 'stock';
+						ALTER TABLE "sales_products" ADD COLUMN IF NOT EXISTS "option_groups" jsonb DEFAULT '[]'::jsonb NOT NULL;
+						ALTER TABLE "order_items" ADD COLUMN IF NOT EXISTS "configuration" jsonb;
 						ALTER TABLE "agent_flows" ADD COLUMN IF NOT EXISTS "published_initial_state_id" text;
 						ALTER TABLE "agent_flows" ADD COLUMN IF NOT EXISTS "published_states" jsonb;
 						ALTER TABLE "agent_flows" ADD COLUMN IF NOT EXISTS "published_at" timestamp;
@@ -311,6 +313,12 @@ export async function runMigrations() {
 				`.catch(() => {});
 				await migrationClient`
 					ALTER TABLE IF EXISTS "sales_products" ADD COLUMN IF NOT EXISTS "default_fulfillment_mode" text NOT NULL DEFAULT 'stock';
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "sales_products" ADD COLUMN IF NOT EXISTS "option_groups" jsonb DEFAULT '[]'::jsonb NOT NULL;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "order_items" ADD COLUMN IF NOT EXISTS "configuration" jsonb;
 				`.catch(() => {});
 				await migrationClient`
 					ALTER TABLE IF EXISTS "agent_flows" ADD COLUMN IF NOT EXISTS "published_initial_state_id" text;

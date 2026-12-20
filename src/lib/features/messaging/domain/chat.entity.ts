@@ -2,6 +2,7 @@ import type {
 	NotificationTopicColor,
 	NotificationTopicPriority
 } from '#lib/features/notifications/domain/notification-topic.entity';
+import type { OrderItemConfiguration } from '#lib/features/orders/domain/product-options.entity';
 
 export type MessagingChannelId = 'whatsapp' | 'telegram' | 'instagram' | 'web' | (string & {});
 
@@ -58,6 +59,8 @@ export interface ChatOrderDraftItem {
 	quantity: number;
 	fulfillmentType?: 'preorder' | 'immediate';
 	notes?: string | null;
+	configuration?: OrderItemConfiguration | null;
+	missingOptions?: string[];
 }
 
 export interface ChatOrderDraftSummary {

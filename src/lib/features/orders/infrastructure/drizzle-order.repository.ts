@@ -14,6 +14,7 @@ import type {
 	SalesProductItemRow,
 	UpdateSalesProductInput
 } from '../domain/order.entity';
+import type { OrderItemConfiguration } from '../domain/product-options.entity';
 import type { IOrderRepository } from '../domain/order.repository';
 
 export class DrizzleOrderRepository implements IOrderRepository {
@@ -93,7 +94,8 @@ export class DrizzleOrderRepository implements IOrderRepository {
 						: typeof input.directCost === 'number' && Number.isFinite(input.directCost)
 							? Math.max(0, input.directCost)
 							: null,
-				pricingTiers: input.pricingTiers ? JSON.stringify(input.pricingTiers) : null
+				pricingTiers: input.pricingTiers ? JSON.stringify(input.pricingTiers) : null,
+				optionGroups: input.optionGroups ?? []
 			})
 			.returning();
 
@@ -147,6 +149,9 @@ export class DrizzleOrderRepository implements IOrderRepository {
 		}
 		if (input.pricingTiers !== undefined) {
 			updateData.pricingTiers = input.pricingTiers ? JSON.stringify(input.pricingTiers) : null;
+		}
+		if (input.optionGroups !== undefined) {
+			updateData.optionGroups = input.optionGroups ?? [];
 		}
 
 		let updated: SalesProduct | null = null;
@@ -272,6 +277,7 @@ export class DrizzleOrderRepository implements IOrderRepository {
 			status: OrderItemStatus;
 			deliveryDate?: Date | null;
 			notes: string | null;
+			configuration?: OrderItemConfiguration | null;
 		}>
 	): Promise<OrderWithItems> {
 		const [createdOrder] = await this.db
@@ -304,7 +310,8 @@ export class DrizzleOrderRepository implements IOrderRepository {
 					fulfillmentType: line.fulfillmentType,
 					status: line.status,
 					deliveryDate: line.deliveryDate ?? null,
-					notes: line.notes
+					notes: line.notes,
+					configuration: line.configuration ?? null
 				})
 				.returning();
 			createdItems.push(createdLine);

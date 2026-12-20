@@ -29,6 +29,7 @@ export async function updateSalesProductAction({ request, locals, url }: Request
 			name: form.data.name.trim(),
 			components: form.data.components,
 			pricingTiers: form.data.pricingTiers,
+			optionGroups: form.data.optionGroups,
 			salePrice: form.data.salePrice,
 			description: form.data.description?.trim() || null,
 			isActive: form.data.isActive,

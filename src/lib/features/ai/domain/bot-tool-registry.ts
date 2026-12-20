@@ -89,7 +89,26 @@ export const BOT_TOOL_REGISTRY = [
 							notes: {
 								type: 'string',
 								description:
-									'Personalización, variante o detalle específico de ESTE ítem (ej. color, talla, texto/grabado o preferencias particulares). Registra aquí los detalles propios de cada ítem en lugar de las notas generales del pedido.'
+									'Personalización o aclaración general de ESTE ítem.'
+							},
+							options: {
+								type: 'array',
+								description:
+									'Opciones, variantes o campos requeridos/opcionales del producto (ver campo "opciones" en get_catalog). Si un grupo es obligatorio, debes pedirle el dato al cliente y enviarlo aquí.',
+								items: {
+									type: 'object',
+									properties: {
+										group: {
+											type: 'string',
+											description: 'Nombre del grupo de opciones o campo (ej. "Tamaño", "Rellenos", "Dedicatoria")'
+										},
+										values: {
+											type: 'array',
+											description: 'Lista de opciones elegidas o el texto ingresado en un campo de entrada (ej. ["24 cm"] o ["Feliz cumple"])',
+											items: { type: 'string' }
+										}
+									}
+								}
 							}
 						}
 					}
