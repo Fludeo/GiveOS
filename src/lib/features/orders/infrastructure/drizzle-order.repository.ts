@@ -258,7 +258,9 @@ export class DrizzleOrderRepository implements IOrderRepository {
 		orderInput: {
 			businessId: string;
 			orderNumber: string;
+			customerId?: string | null;
 			customerName: string;
+			customerPhone?: string | null;
 			status: OrderStatus;
 			paymentStatus: PaymentStatus;
 			totalAmount: number;
@@ -285,7 +287,9 @@ export class DrizzleOrderRepository implements IOrderRepository {
 			.values({
 				businessId: orderInput.businessId,
 				orderNumber: orderInput.orderNumber,
+				customerId: orderInput.customerId ?? null,
 				customerName: orderInput.customerName,
+				customerPhone: orderInput.customerPhone ?? null,
 				status: orderInput.status,
 				paymentStatus: orderInput.paymentStatus,
 				totalAmount: orderInput.totalAmount,

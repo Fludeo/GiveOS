@@ -110,6 +110,30 @@
 		lifecycleTab === 'onEnter' ? (flowState.onEnter ?? []) : (flowState.onExit ?? [])
 	);
 
+	const definedFlowVariableKeys = $derived.by(() => {
+		const keys = new Set<string>();
+		for (const st of states) {
+			for (const act of [...(st.onEnter ?? []), ...(st.onExit ?? [])]) {
+				if (act.type !== 'set_variables' || !act.values) continue;
+				for (const k of Object.keys(act.values)) {
+					const clean = k.trim();
+					if (clean) keys.add(clean);
+				}
+			}
+		}
+		return Array.from(keys);
+	});
+
+	function appendTemplateVariable(actionId: string, varKey: string) {
+		const token = `{{${varKey}}}`;
+		updateLifecycleAction(actionId, (prev) => {
+			if (prev.type !== 'notify') return prev;
+			const current = prev.messageTemplate ?? '';
+			const needsSpace = current.length > 0 && !/\s$/.test(current);
+			return { ...prev, messageTemplate: `${current}${needsSpace ? ' ' : ''}${token}` };
+		});
+	}
+
 	function setHookActions(next: StateLifecycleAction[]) {
 		if (lifecycleTab === 'onEnter') {
 			flowState.onEnter = next;
@@ -775,9 +799,39 @@
 												? { ...prev, messageTemplate: e.currentTarget.value }
 												: prev
 										)}
-									placeholder={'Mensaje opcional (ej. {{customerName}} pidió presupuesto)'}
+									placeholder={'Mensaje opcional (ej. {{nombreCliente}} pidió presupuesto)'}
 									class="h-7 text-[11px]"
 								/>
+								<div class="space-y-1">
+									<div class="flex flex-wrap items-center gap-1">
+										<button
+											type="button"
+											onclick={() => appendTemplateVariable(act.id, 'nombreCliente')}
+											class="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted cursor-pointer"
+										>
+											+ Nombre del cliente
+										</button>
+										<button
+											type="button"
+											onclick={() => appendTemplateVariable(act.id, 'telefonoCliente')}
+											class="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted cursor-pointer"
+										>
+											+ Teléfono
+										</button>
+										{#each definedFlowVariableKeys as varKey (varKey)}
+											<button
+												type="button"
+												onclick={() => appendTemplateVariable(act.id, varKey)}
+												class="rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/20 cursor-pointer"
+											>
+												+ {varKey}
+											</button>
+										{/each}
+									</div>
+									<p class="text-[10px] text-muted-foreground">
+										Clic para insertar. También puedes usar variables que guarde la IA al cambiar de estado.
+									</p>
+								</div>
 							</div>
 						{:else if act.type === 'pause_bot'}
 							<div class="flex items-center gap-2">

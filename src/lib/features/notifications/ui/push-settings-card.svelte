@@ -13,15 +13,35 @@
 
 	let {
 		businessId,
-		topics = []
+		topics = undefined
 	}: {
 		businessId?: string | null;
 		topics?: NotificationTopic[];
 	} = $props();
 
+	let fetchedTopics = $state<NotificationTopic[]>([]);
+
 	$effect(() => {
 		void pushStore.init();
 	});
+
+	$effect(() => {
+		if (topics !== undefined || !businessId) return;
+		let cancelled = false;
+		fetch(`/api/notifications/topics?businessId=${encodeURIComponent(businessId)}`)
+			.then((res) => (res.ok ? res.json() : null))
+			.then((data) => {
+				if (!cancelled && data?.success && Array.isArray(data.topics)) {
+					fetchedTopics = data.topics;
+				}
+			})
+			.catch(() => {});
+		return () => {
+			cancelled = true;
+		};
+	});
+
+	const effectiveTopics = $derived((topics ?? fetchedTopics).filter((t) => t.enabled));
 </script>
 
 <div class="space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-2xs">
@@ -209,13 +229,13 @@
 				</button>
 			{/if}
 
-			{#if pushStore.notifyMessages && topics.filter((t) => t.enabled).length > 0}
+			{#if effectiveTopics.length > 0}
 				<div class="sm:col-span-2 space-y-2 border-t border-border/60 pt-3">
 					<p class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
 						Alertas personalizadas en este dispositivo
 					</p>
 					<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-						{#each topics.filter((t) => t.enabled) as topic (topic.id)}
+						{#each effectiveTopics as topic (topic.id)}
 							{@const topicActive = pushStore.topicPreferences[topic.id] !== false}
 							{@const colorStyle = NOTIFICATION_TOPIC_COLOR_STYLES[topic.color]}
 							<button

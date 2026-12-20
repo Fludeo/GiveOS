@@ -37,6 +37,9 @@ import type { IBusinessRepository } from '#lib/features/businesses/domain/busine
 import { BusinessService } from '#lib/features/businesses/application/business.service';
 import { DrizzleOrderRepository } from '#lib/features/orders/infrastructure/drizzle-order.repository';
 import type { IOrderRepository } from '#lib/features/orders/domain/order.repository';
+import { DrizzleCustomerRepository } from '#lib/features/customers/infrastructure/drizzle-customer.repository';
+import type { ICustomerRepository } from '#lib/features/customers/domain/customer.repository';
+import { CustomerService } from '#lib/features/customers/application/customer.service';
 import { SalesCatalogService } from '#lib/features/orders/application/sales-catalog.service';
 import { OrderForecastService } from '#lib/features/orders/application/order-forecast.service';
 import { OrderService } from '#lib/features/orders/application/order.service';
@@ -94,6 +97,7 @@ export interface AppContainerOverrides {
 	stockLossRepository?: IStockLossRepository;
 	recipeRepository?: IRecipeRepository;
 	businessRepository?: IBusinessRepository;
+	customerRepository?: ICustomerRepository;
 	orderRepository?: IOrderRepository;
 	draftRepository?: IDraftRepository;
 	agentFlowRepository?: IAgentFlowRepository;
@@ -212,6 +216,10 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		'businessRepository',
 		() => overrides.businessRepository ?? new DrizzleBusinessRepository(db())
 	);
+	const customerRepository = lazy<ICustomerRepository>(
+		'customerRepository',
+		() => overrides.customerRepository ?? new DrizzleCustomerRepository(db())
+	);
 	const orderRepository = lazy<IOrderRepository>(
 		'orderRepository',
 		() => overrides.orderRepository ?? new DrizzleOrderRepository(db())
@@ -268,6 +276,7 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 	);
 
 	const businessService = lazy('businessService', () => new BusinessService(businessRepository()));
+	const customerService = lazy('customerService', () => new CustomerService(customerRepository()));
 
 	const salesCatalogService = lazy(
 		'salesCatalogService',
@@ -301,7 +310,8 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 					eventBus: eventBus(),
 					invalidateExpiryCache: (businessId) => expiryCache().invalidate(businessId),
 					salesCatalogService: salesCatalogService(),
-					orderForecastService: orderForecastService()
+					orderForecastService: orderForecastService(),
+					customerService: customerService()
 				}
 			)
 	);
@@ -323,7 +333,8 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 				itemService(),
 				recipeService(),
 				orderService(),
-				agentFlowService()
+				agentFlowService(),
+				customerService()
 			)
 	);
 
@@ -394,6 +405,9 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		},
 		get businessService() {
 			return businessService();
+		},
+		get customerService() {
+			return customerService();
 		},
 		get salesCatalogService() {
 			return salesCatalogService();

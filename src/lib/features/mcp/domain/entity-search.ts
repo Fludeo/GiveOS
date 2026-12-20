@@ -1,4 +1,4 @@
-export type SearchableEntityType = 'item' | 'sales_product' | 'order';
+export type SearchableEntityType = 'item' | 'sales_product' | 'order' | 'customer';
 
 export type SearchConfidence = 'exact' | 'high' | 'ambiguous' | 'none';
 
@@ -79,6 +79,27 @@ export function scoreCandidate(rawQuery: string, candidate: SearchCandidate): nu
 		return 1;
 	}
 
+	// Coincidencia por teléfono cuando el candidato tiene phoneNormalized / phone
+	const candidatePhoneDigits = String(
+		candidate.meta?.phoneNormalized ?? candidate.meta?.phone ?? ''
+	).replace(/\D/g, '');
+	const queryDigits = qTrim.replace(/\D/g, '');
+	let phoneScore = 0;
+	if (candidatePhoneDigits && queryDigits.length >= 3) {
+		if (candidatePhoneDigits === queryDigits) {
+			phoneScore = 1;
+		} else if (candidatePhoneDigits.endsWith(queryDigits)) {
+			phoneScore = 0.95;
+		} else if (candidatePhoneDigits.includes(queryDigits)) {
+			phoneScore = 0.88;
+		}
+	}
+
+	const qTextOnly = qTrim.replace(/\d+/g, ' ').trim();
+	if (phoneScore > 0 && !qTextOnly) {
+		return phoneScore;
+	}
+
 	const q = normalizeSearchText(qTrim);
 	const name = normalizeSearchText(candidate.name);
 	const code = normalizeSearchText(candidate.code);
@@ -132,7 +153,21 @@ export function scoreCandidate(rawQuery: string, candidate: SearchCandidate): nu
 
 	// Similitud global de bigramas (captura typos en palabras pegadas)
 	const globalDice = diceSimilarity(q, name) * 0.85;
-	return Number(Math.max(tokenScore, globalDice).toFixed(3));
+	const textScore = Number(Math.max(tokenScore, globalDice).toFixed(3));
+
+	if (phoneScore > 0) {
+		// Si la consulta mezcla nombre y dígitos (ej. "Juan 3456"), combinar ambos
+		const qTextNorm = normalizeSearchText(qTextOnly);
+		if (qTextNorm) {
+			const nameOnlyScore = scoreCandidate(qTextNorm, candidate);
+			if (nameOnlyScore >= 0.45) {
+				return Number(Math.min(1, 0.55 * nameOnlyScore + 0.45 * phoneScore + 0.05).toFixed(3));
+			}
+		}
+		return phoneScore;
+	}
+
+	return textScore;
 }
 
 const MIN_MATCH_SCORE = 0.42;

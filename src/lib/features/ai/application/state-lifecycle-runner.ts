@@ -116,7 +116,9 @@ export async function runStateTransitionHooks(params: {
 	const templateVars: Record<string, string> = {
 		...nextVariables,
 		customerName: ctx.customerName?.trim() || ctx.customerPhone,
-		customerPhone: ctx.customerPhone
+		customerPhone: ctx.customerPhone,
+		nombreCliente: ctx.customerName?.trim() || ctx.customerPhone,
+		telefonoCliente: ctx.customerPhone
 	};
 
 	const executeSideEffectAction = async (

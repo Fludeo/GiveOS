@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { getServices } from '#lib/server/container';
 import { getDb } from '#lib/server/db';
 import { businesses } from '#lib/server/db/schema';
+import { getPhoneLastDigits } from '#lib/features/customers/domain/customer.entity';
 import { getAllDraftEntityJsonSchemas } from '#lib/features/drafts/domain/draft-schema-registry';
 import {
 	DRAFT_ACTIONS,
@@ -315,10 +316,10 @@ export class McpRegistryService {
 						'Lista de uno o varios nombres/códigos a buscar en una sola llamada (ej: ["torta choco", "harina", "azucar"])'
 					),
 				entityTypes: z
-					.array(z.enum(['item', 'sales_product', 'order']))
+					.array(z.enum(['item', 'sales_product', 'order', 'customer']))
 					.optional()
 					.describe(
-						'Tipos donde buscar: "sales_product" (catálogo de venta), "item" (insumos y recetas/elaboraciones), "order" (órdenes/clientes). Si se omite, busca en "sales_product" e "item".'
+						'Tipos donde buscar: "sales_product" (catálogo de venta), "item" (insumos y recetas/elaboraciones), "order" (órdenes), "customer" (clientes por nombre, código o cifras del teléfono). Si se omite, busca en "sales_product" e "item".'
 					),
 				limitPerQuery: z
 					.number()
@@ -329,7 +330,7 @@ export class McpRegistryService {
 					.describe('Cantidad máxima de coincidencias parecidas a devolver por cada término buscado')
 			}),
 			execute: async (ctx, args) => {
-				const { itemService, orderService } = getServices();
+				const { itemService, orderService, customerService } = getServices();
 				const queries: string[] = Array.isArray(args?.queries) ? args.queries : [];
 				const requestedTypes: SearchableEntityType[] =
 					Array.isArray(args?.entityTypes) && args.entityTypes.length > 0
@@ -339,12 +340,15 @@ export class McpRegistryService {
 
 				const candidates: SearchCandidate[] = [];
 
-				const [items, salesProducts, orders] = await Promise.all([
+				const [items, salesProducts, orders, customers] = await Promise.all([
 					requestedTypes.includes('item') ? itemService.listItems(ctx.businessId) : Promise.resolve([]),
 					requestedTypes.includes('sales_product')
 						? orderService.listSalesProducts(ctx.businessId)
 						: Promise.resolve([]),
-					requestedTypes.includes('order') ? orderService.listOrders(ctx.businessId) : Promise.resolve([])
+					requestedTypes.includes('order') ? orderService.listOrders(ctx.businessId) : Promise.resolve([]),
+					requestedTypes.includes('customer')
+						? customerService.listCustomers(ctx.businessId)
+						: Promise.resolve([])
 				]);
 
 				for (const item of items) {
@@ -389,6 +393,20 @@ export class McpRegistryService {
 					});
 				}
 
+				for (const cust of customers) {
+					candidates.push({
+						id: cust.id,
+						entityType: 'customer',
+						code: cust.code,
+						name: cust.name,
+						meta: {
+							phone: cust.phone,
+							phoneNormalized: cust.phoneNormalized,
+							phoneLast4: getPhoneLastDigits(cust.phone, 4)
+						}
+					});
+				}
+
 				const results = searchCandidatesBulk(queries, candidates, limitPerQuery);
 				return {
 					searchedTypes: requestedTypes,
@@ -402,7 +420,7 @@ export class McpRegistryService {
 				'Consulta los registros actuales en la base de datos del negocio (insumos, elaboraciones/recetas, productos de venta del catálogo u órdenes).',
 			schema: z.object({
 				category: z
-					.enum(['items', 'sales_products', 'orders', 'all'])
+					.enum(['items', 'sales_products', 'orders', 'customers', 'all'])
 					.default('all')
 					.describe('Categoría de datos existentes a consultar en el negocio actual'),
 				limit: z
@@ -414,7 +432,7 @@ export class McpRegistryService {
 					.describe('Máximo de registros por categoría (para buscar uno puntual usa search_entities)')
 			}),
 			execute: async (ctx, args) => {
-				const { itemService, orderService } = getServices();
+				const { itemService, orderService, customerService } = getServices();
 				const category = args?.category || 'all';
 				const limit = Math.min(50, Math.max(1, Number(args?.limit ?? 15)));
 				const result: Record<string, any> = {};
@@ -459,9 +477,22 @@ export class McpRegistryService {
 						id: o.id,
 						orderNumber: o.orderNumber,
 						customerName: o.customerName,
+						customerPhone: o.customerPhone ?? null,
 						status: o.status,
 						paymentStatus: o.paymentStatus,
 						totalAmount: o.totalAmount
+					}));
+				}
+
+				if (category === 'customers' || category === 'all') {
+					const customers = await customerService.listCustomers(ctx.businessId);
+					result.customersTotal = customers.length;
+					result.customers = customers.slice(0, limit).map((c) => ({
+						id: c.id,
+						code: c.code,
+						name: c.name,
+						phone: c.phone,
+						phoneLast4: getPhoneLastDigits(c.phone, 4)
 					}));
 				}
 

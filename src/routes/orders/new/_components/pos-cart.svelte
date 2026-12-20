@@ -10,12 +10,15 @@
 	import Zap from '@lucide/svelte/icons/zap';
 	import Check from '@lucide/svelte/icons/check';
 	import type { PaymentStatus } from '#lib/features/orders/domain/order.entity';
+	import CustomerPicker from '#lib/features/customers/ui/customer-picker.svelte';
 	import { formatCurrency, formatDateTime, type DraftOrderLine } from '../../_components/utils';
 
 	let {
 		activeBusinessId,
 		draftLines = $bindable(),
+		draftCustomerId = $bindable(null),
 		draftCustomerName = $bindable(),
+		draftCustomerPhone = $bindable(''),
 		draftPaymentStatus = $bindable(),
 		draftPaidAmount = $bindable(),
 		draftDeliveryDate = $bindable(),
@@ -35,7 +38,9 @@
 	}: {
 		activeBusinessId: string;
 		draftLines: DraftOrderLine[];
+		draftCustomerId?: string | null;
 		draftCustomerName: string;
+		draftCustomerPhone?: string;
 		draftPaymentStatus: PaymentStatus;
 		draftPaidAmount: number;
 		draftDeliveryDate: string;
@@ -106,7 +111,9 @@
 </script>
 
 <input type="hidden" name="businessId" value={activeBusinessId} />
+<input type="hidden" name="customerId" value={draftCustomerId ?? ''} />
 <input type="hidden" name="customerName" value={draftCustomerName} />
+<input type="hidden" name="customerPhone" value={draftCustomerPhone} />
 <input type="hidden" name="deliveryDate" value={draftDeliveryDate} />
 <input type="hidden" name="paymentStatus" value={draftPaymentStatus} />
 <input type="hidden" name="paidAmount" value={draftPaidAmount} />
@@ -303,16 +310,13 @@
 {/if}
 
 <!-- Datos del Cliente -->
-<div class="space-y-2 border-t border-border pt-4">
-	<div class="flex items-center justify-between">
-		<Label for="pos-customer" class="text-xs font-semibold">Cliente</Label>
-		<span class="text-[10px] text-muted-foreground">Opcional</span>
-	</div>
-	<Input
-		id="pos-customer"
-		bind:value={draftCustomerName}
-		placeholder="Cliente Mostrador o Nombre"
-		class="h-10 sm:h-9 text-base sm:text-sm"
+<div class="border-t border-border pt-4">
+	<CustomerPicker
+		businessId={activeBusinessId}
+		bind:customerId={draftCustomerId}
+		bind:customerName={draftCustomerName}
+		bind:customerPhone={draftCustomerPhone}
+		inputId="pos-customer"
 	/>
 </div>
 

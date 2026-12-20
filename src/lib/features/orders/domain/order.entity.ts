@@ -364,7 +364,9 @@ export interface Order {
 	id: string;
 	businessId: string;
 	orderNumber: string;
+	customerId?: string | null;
 	customerName: string;
+	customerPhone?: string | null;
 	status: OrderStatus;
 	paymentStatus: PaymentStatus;
 	totalAmount: number;
@@ -392,7 +394,9 @@ export interface CreateOrderLineInput {
 
 export interface CreateOrderInput {
 	businessId: string;
+	customerId?: string | null;
 	customerName?: string;
+	customerPhone?: string | null;
 	status?: OrderStatus;
 	paymentStatus?: PaymentStatus;
 	paidAmount?: number;

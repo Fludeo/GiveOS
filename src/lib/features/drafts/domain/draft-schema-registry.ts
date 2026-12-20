@@ -311,14 +311,28 @@ export const draftOrderLineSchema = z
 
 export const draftOrderCreateSchema = z
 	.object({
+		customerRef: z
+			.string()
+			.trim()
+			.optional()
+			.nullable()
+			.describe(
+				'Opcional: ID, código (CLI-001), nombre, teléfono o entryId en el borrador del cliente registrado a asociar. Si el usuario elige no asociar cliente, omitir y usar solo customerName'
+			),
 		customerName: z
 			.string()
 			.trim()
 			.optional()
 			.nullable()
 			.describe(
-				'Nombre del cliente. OBLIGATORIO si al menos una línea es por encargo ("preorder"); OPCIONAL si todas las líneas son venta directa ("immediate"), en cuyo caso se registra como "Cliente Mostrador" si se omite'
+				'Nombre del cliente. OBLIGATORIO si al menos una línea es por encargo ("preorder") y no se asoció customerRef; OPCIONAL si todas las líneas son venta directa ("immediate"), en cuyo caso se registra como "Cliente Mostrador" si se omite'
 			),
+		customerPhone: z
+			.string()
+			.trim()
+			.optional()
+			.nullable()
+			.describe('Teléfono de contacto del cliente (se completa automáticamente si se asocia customerRef)'),
 		lines: z
 			.array(draftOrderLineSchema, {
 				error: 'Falta agregar los productos que desea llevar o encargar el cliente'
@@ -355,13 +369,14 @@ export const draftOrderCreateSchema = z
 	.superRefine((val, ctx) => {
 		const hasPreorderLine = val.lines.some((line) => (line.fulfillmentType ?? 'preorder') === 'preorder');
 		const rawCustomer = val.customerName?.trim() ?? '';
+		const rawCustomerRef = val.customerRef?.trim() ?? '';
 		const rawDate = val.deliveryDate?.trim() ?? '';
 
-		if (hasPreorderLine && !rawCustomer) {
+		if (hasPreorderLine && !rawCustomer && !rawCustomerRef) {
 			ctx.addIssue({
 				code: 'custom',
 				path: ['customerName'],
-				message: 'Falta el nombre del cliente para el pedido por encargo.'
+				message: 'Falta el nombre o cliente asociado para el pedido por encargo.'
 			});
 		}
 
@@ -386,7 +401,9 @@ export const draftOrderCreateSchema = z
 
 export const draftOrderUpdateSchema = z
 	.object({
+		customerRef: z.string().trim().optional().nullable().describe('Cliente registrado asociado'),
 		customerName: z.string().min(1).optional().describe('Nombre actualizado del cliente'),
+		customerPhone: z.string().trim().optional().nullable().describe('Teléfono actualizado del cliente'),
 		lines: z.array(draftOrderLineSchema).min(1).optional().describe('Líneas actualizadas del pedido'),
 		deliveryDate: z
 			.string()
@@ -457,6 +474,32 @@ export const draftAgentFlowUpdateSchema = z
 	})
 	.describe('Esquema para actualizar un flujo existente del bot en el borrador');
 
+export const draftCustomerCreateSchema = z
+	.object({
+		name: z
+			.string({ error: 'Falta el nombre del cliente' })
+			.min(1, 'El nombre del cliente es obligatorio')
+			.describe('Nombre completo del cliente (ej: "María Gómez")'),
+		phone: z
+			.string({ error: 'Falta el teléfono de contacto del cliente' })
+			.trim()
+			.min(4, 'El teléfono debe tener al menos 4 dígitos')
+			.describe('Teléfono de contacto del cliente (para identificarlo rápido y evitar duplicados)'),
+		email: z.string().trim().optional().nullable().describe('Email opcional del cliente'),
+		notes: z.string().trim().optional().nullable().describe('Notas opcionales del cliente')
+	})
+	.describe('Esquema para registrar un Cliente en el negocio');
+
+export const draftCustomerUpdateSchema = z
+	.object({
+		name: z.string().min(1).optional().describe('Nuevo nombre del cliente'),
+		phone: z.string().trim().min(4).optional().describe('Nuevo teléfono de contacto'),
+		email: z.string().trim().optional().nullable().describe('Email actualizado'),
+		notes: z.string().trim().optional().nullable().describe('Notas actualizadas')
+	})
+	.refine((val) => Object.keys(val).length > 0, 'Debes indicar al menos un campo para actualizar')
+	.describe('Esquema para actualizar un Cliente existente');
+
 export const draftDeleteSchema = z
 	.object({
 		reason: z.string().optional().describe('Motivo opcional de eliminación')
@@ -476,6 +519,8 @@ export function getDraftZodSchema(entityType: DraftEntityType, action: DraftActi
 			return action === 'create' ? draftSalesProductCreateSchema : draftSalesProductUpdateSchema;
 		case 'order':
 			return action === 'create' ? draftOrderCreateSchema : draftOrderUpdateSchema;
+		case 'customer':
+			return action === 'create' ? draftCustomerCreateSchema : draftCustomerUpdateSchema;
 		case 'agent_flow':
 			return action === 'create' ? draftAgentFlowCreateSchema : draftAgentFlowUpdateSchema;
 	}
@@ -583,6 +628,10 @@ export function getAllDraftEntityJsonSchemas(): Record<
 		order: {
 			create: z.toJSONSchema(draftOrderCreateSchema) as Record<string, any>,
 			update: z.toJSONSchema(draftOrderUpdateSchema) as Record<string, any>
+		},
+		customer: {
+			create: z.toJSONSchema(draftCustomerCreateSchema) as Record<string, any>,
+			update: z.toJSONSchema(draftCustomerUpdateSchema) as Record<string, any>
 		},
 		agent_flow: {
 			create: z.toJSONSchema(draftAgentFlowCreateSchema) as Record<string, any>,

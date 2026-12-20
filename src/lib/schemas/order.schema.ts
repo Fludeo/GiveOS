@@ -39,10 +39,20 @@ export const createOrderLineSchema = z
 export const createOrderSchema = z
 	.object({
 		businessId: z.string().optional().describe('ID del negocio'),
+		customerId: z
+			.string()
+			.optional()
+			.nullable()
+			.describe('ID del cliente registrado asociado al pedido (opcional)'),
 		customerName: z
 			.string()
 			.default('Cliente Mostrador')
 			.describe('Nombre del cliente que realiza el pedido'),
+		customerPhone: z
+			.string()
+			.optional()
+			.nullable()
+			.describe('Teléfono de contacto del cliente (opcional)'),
 		paymentStatus: z
 			.enum(PAYMENT_STATUSES as unknown as [string, ...string[]])
 			.default('paid')

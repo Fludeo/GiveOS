@@ -40,6 +40,7 @@
 	import Boxes from '@lucide/svelte/icons/boxes';
 	import Bot from '@lucide/svelte/icons/bot';
 	import Bell from '@lucide/svelte/icons/bell';
+	import Users from '@lucide/svelte/icons/users';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { toast } from '#lib/components/ui/toast';
 	import { draftOrderStore } from '#lib/features/orders/ui/draft-order.svelte';
@@ -72,6 +73,7 @@
 			| 'dashboard'
 			| 'orders'
 			| 'products'
+			| 'customers'
 			| 'recipes'
 			| 'inventory'
 			| 'assistant'
@@ -291,7 +293,7 @@
 	});
 
 	$effect(() => {
-		if (currentSection === 'orders' || currentSection === 'products') {
+		if (currentSection === 'orders' || currentSection === 'products' || currentSection === 'customers') {
 			openGroupId = 'orders';
 		} else if (currentSection === 'inventory' || currentSection === 'recipes') {
 			openGroupId = 'inventory';
@@ -325,7 +327,10 @@
 			mobileLabel: 'Órdenes',
 			href: '/orders',
 			icon: DollarSign,
-			isActive: currentSection === 'orders' || currentSection === 'products',
+			isActive:
+				currentSection === 'orders' ||
+				currentSection === 'products' ||
+				currentSection === 'customers',
 			subItems: [
 				{
 					label: 'Órdenes',
@@ -340,6 +345,12 @@
 					href: '/products',
 					icon: Tag,
 					active: page.url.pathname.startsWith('/products')
+				},
+				{
+					label: 'Clientes',
+					href: '/customers',
+					icon: Users,
+					active: page.url.pathname.startsWith('/customers')
 				}
 			]
 		},
@@ -440,6 +451,13 @@
 			mobileLabel: 'Productos',
 			href: '/products',
 			icon: Tag
+		},
+		{
+			id: 'customers' as const,
+			label: 'Clientes',
+			mobileLabel: 'Clientes',
+			href: '/customers',
+			icon: Users
 		},
 		{
 			id: 'inventory' as const,

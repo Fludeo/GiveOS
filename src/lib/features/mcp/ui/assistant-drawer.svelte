@@ -444,6 +444,7 @@
 		recipe_line: 'Ingrediente',
 		sales_product: 'Producto',
 		order: 'Pedido / Venta',
+		customer: 'Cliente',
 		agent_flow: 'Flujo del Bot'
 	};
 
@@ -623,6 +624,7 @@
 									{@const orderLines = Array.isArray(orderData.lines) ? orderData.lines : []}
 									<div class="mt-1.5 border-t border-border/60 pt-2">
 										<OrderDraftCard
+											customerName={orderData.customerName ?? null}
 											customerPhone={orderData.customerPhone ?? null}
 											deliveryDate={orderData.deliveryDate ?? null}
 											fulfillmentType={orderData.fulfillmentType ?? null}
@@ -634,6 +636,15 @@
 												: null}
 											compact={true}
 										/>
+									</div>
+								{:else if entry.entityType === 'customer' && entry.data}
+									<div class="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
+										{#if entry.data.phone}
+											<p class="font-mono">Tel: {entry.data.phone}</p>
+										{/if}
+										{#if entry.data.email}
+											<p>Email: {entry.data.email}</p>
+										{/if}
 									</div>
 								{:else if entry.entityType === 'agent_flow' && Array.isArray(entry.data?.states)}
 									{@const flowStates = entry.data.states}

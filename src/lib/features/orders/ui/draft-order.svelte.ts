@@ -2,7 +2,9 @@ import type { DraftOrderLine, PaymentStatus } from '../domain/order.entity';
 
 export interface DraftOrderStorageData {
 	lines: DraftOrderLine[];
+	customerId: string | null;
 	customerName: string;
+	customerPhone: string;
 	paymentStatus: PaymentStatus;
 	paidAmount: number;
 	deliveryDate: string;
@@ -16,7 +18,9 @@ const STORAGE_PREFIX = 'giveos_draft_order_';
 class DraftOrderStore {
 	businessId = $state<string>('');
 	lines = $state<DraftOrderLine[]>([]);
+	customerId = $state<string | null>(null);
 	customerName = $state<string>('Cliente Mostrador');
+	customerPhone = $state<string>('');
 	paymentStatus = $state<PaymentStatus>('paid');
 	paidAmount = $state<number>(0);
 	deliveryDate = $state<string>('');
@@ -70,7 +74,9 @@ class DraftOrderStore {
 			if (raw) {
 				const data = JSON.parse(raw) as Partial<DraftOrderStorageData>;
 				this.lines = Array.isArray(data.lines) ? data.lines : [];
+				this.customerId = data.customerId ?? null;
 				this.customerName = data.customerName ?? 'Cliente Mostrador';
+				this.customerPhone = data.customerPhone ?? '';
 				this.paymentStatus = data.paymentStatus ?? 'paid';
 				this.paidAmount = typeof data.paidAmount === 'number' ? data.paidAmount : 0;
 				this.deliveryDate = data.deliveryDate ?? '';
@@ -93,7 +99,9 @@ class DraftOrderStore {
 			} else {
 				const payload: DraftOrderStorageData = {
 					lines: this.lines,
+					customerId: this.customerId,
 					customerName: this.customerName,
+					customerPhone: this.customerPhone,
 					paymentStatus: this.paymentStatus,
 					paidAmount: this.paidAmount,
 					deliveryDate: this.deliveryDate,
@@ -117,7 +125,9 @@ class DraftOrderStore {
 
 	updateFromTerminal(data: {
 		lines: DraftOrderLine[];
+		customerId?: string | null;
 		customerName: string;
+		customerPhone?: string;
 		paymentStatus: PaymentStatus;
 		paidAmount: number;
 		deliveryDate: string;
@@ -126,7 +136,9 @@ class DraftOrderStore {
 		createAsUnconfirmed: boolean;
 	}) {
 		this.lines = data.lines;
+		this.customerId = data.customerId ?? null;
 		this.customerName = data.customerName;
+		this.customerPhone = data.customerPhone ?? '';
 		this.paymentStatus = data.paymentStatus;
 		this.paidAmount = data.paidAmount;
 		this.deliveryDate = data.deliveryDate;
@@ -155,7 +167,9 @@ class DraftOrderStore {
 
 	private resetInMemory() {
 		this.lines = [];
+		this.customerId = null;
 		this.customerName = 'Cliente Mostrador';
+		this.customerPhone = '';
 		this.paymentStatus = 'paid';
 		this.paidAmount = 0;
 		this.deliveryDate = '';

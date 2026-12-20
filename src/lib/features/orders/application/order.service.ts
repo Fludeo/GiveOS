@@ -48,6 +48,7 @@ import {
 	type UpdateSalesProductInput
 } from '../domain/order.entity';
 import type { IOrderRepository } from '../domain/order.repository';
+import type { CustomerService } from '#lib/features/customers/application/customer.service';
 import { SalesCatalogService } from './sales-catalog.service';
 import { OrderForecastService } from './order-forecast.service';
 import {
@@ -61,6 +62,7 @@ export class OrderService {
 	private readonly invalidateExpiryCache: (businessId: string) => void;
 	private readonly catalogService: SalesCatalogService;
 	private readonly forecastService: OrderForecastService;
+	private readonly customerService?: CustomerService;
 
 	constructor(
 		private readonly orderRepo: IOrderRepository,
@@ -75,10 +77,12 @@ export class OrderService {
 			invalidateExpiryCache?: (businessId: string) => void;
 			salesCatalogService?: SalesCatalogService;
 			orderForecastService?: OrderForecastService;
+			customerService?: CustomerService;
 		}
 	) {
 		this.txRunner = options?.runInTransaction ?? runInTransaction;
 		this.eventBus = options?.eventBus;
+		this.customerService = options?.customerService;
 		this.invalidateExpiryCache = options?.invalidateExpiryCache ?? invalidateBusinessExpiryCache;
 		this.catalogService =
 			options?.salesCatalogService ??
@@ -309,11 +313,37 @@ export class OrderService {
 			.sort((a, b) => a.getTime() - b.getTime());
 		const effectiveDeliveryDate = sortedLineDates[0] ?? fallbackOrderDeliveryDate ?? null;
 
+		let resolvedCustomerId: string | null = input.customerId?.trim() || null;
+		let resolvedCustomerName = input.customerName?.trim() || 'Cliente Mostrador';
+		let resolvedCustomerPhone = input.customerPhone?.trim() || null;
+
+		if (resolvedCustomerId && this.customerService) {
+			const linkedCustomer = await this.customerService.getCustomerById(
+				resolvedCustomerId,
+				input.businessId
+			);
+			if (!linkedCustomer) {
+				resolvedCustomerId = null;
+			} else {
+				if (
+					!input.customerName?.trim() ||
+					input.customerName.trim().toLowerCase() === 'cliente mostrador'
+				) {
+					resolvedCustomerName = linkedCustomer.name;
+				}
+				if (!resolvedCustomerPhone && linkedCustomer.phone) {
+					resolvedCustomerPhone = linkedCustomer.phone;
+				}
+			}
+		}
+
 		const createdOrder = await this.orderRepo.createOrderWithItems(
 			{
 				businessId: input.businessId,
 				orderNumber,
-				customerName: input.customerName?.trim() || 'Cliente Mostrador',
+				customerId: resolvedCustomerId,
+				customerPhone: resolvedCustomerPhone,
+				customerName: resolvedCustomerName,
 				status: initialStatus,
 				paymentStatus,
 				totalAmount: Number(totalAmount.toFixed(2)),

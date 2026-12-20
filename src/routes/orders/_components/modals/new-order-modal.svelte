@@ -31,6 +31,7 @@
 	import CreditCard from '@lucide/svelte/icons/credit-card';
 	import Star from '@lucide/svelte/icons/star';
 	import Tag from '@lucide/svelte/icons/tag';
+	import CustomerPicker from '#lib/features/customers/ui/customer-picker.svelte';
 	import {
 		formatCurrency,
 		formatDateTime,
@@ -72,7 +73,9 @@
 		resetForm: true,
 		onSubmit: () => {
 			$form.businessId = businessId;
+			$form.customerId = draftCustomerId;
 			$form.customerName = draftCustomerName;
+			$form.customerPhone = draftCustomerPhone || null;
 			$form.paymentStatus = draftPaymentStatus;
 			$form.paidAmount = draftPaidAmount;
 			$form.deliveryDate = draftDeliveryDate || null;
@@ -107,7 +110,9 @@
 	let itemConfigDeliveryDate = $state('');
 	let itemConfigNotes = $state('');
 
+	let draftCustomerId = $state<string | null>(null);
 	let draftCustomerName = $state('Cliente Mostrador');
+	let draftCustomerPhone = $state('');
 	let draftPaymentStatus = $state<PaymentStatus>('paid');
 	let draftPaidAmount = $state(0);
 	let draftDeliveryDate = $state('');
@@ -1428,18 +1433,13 @@
 							</div>
 
 							<!-- Datos del Cliente -->
-							<div class="rounded-xl border border-border bg-card p-4 space-y-3">
-								<div class="flex items-center justify-between">
-									<Label for="chk-customer" class="text-xs font-semibold"
-										>Cliente</Label
-									>
-									<span class="text-[11px] text-muted-foreground">Opcional</span>
-								</div>
-								<Input
-									id="chk-customer"
-									bind:value={draftCustomerName}
-									placeholder="Ej. María Gómez o Cliente Mostrador"
-									class="h-10 text-sm"
+							<div class="rounded-xl border border-border bg-card p-4">
+								<CustomerPicker
+									{businessId}
+									bind:customerId={draftCustomerId}
+									bind:customerName={draftCustomerName}
+									bind:customerPhone={draftCustomerPhone}
+									inputId="chk-customer"
 								/>
 							</div>
 

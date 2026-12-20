@@ -46,6 +46,10 @@ function sanitizeSchemaForGemini(schema: any): any {
 		const cleaned: Record<string, any> = {};
 		for (const [key, value] of Object.entries(schema)) {
 			if (UNSUPPORTED_GEMINI_SCHEMA_KEYS.has(key)) continue;
+			if (key === 'const') {
+				cleaned.enum = [String(value)];
+				continue;
+			}
 			cleaned[key] = sanitizeSchemaForGemini(value);
 		}
 		return cleaned;

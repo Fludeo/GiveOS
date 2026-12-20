@@ -109,6 +109,7 @@
 				const matchHeader =
 					order.orderNumber.toLowerCase().includes(q) ||
 					order.customerName.toLowerCase().includes(q) ||
+					(order.customerPhone?.toLowerCase().includes(q) ?? false) ||
 					(order.notes?.toLowerCase().includes(q) ?? false);
 				const matchItems = order.items.some((i) => i.productName.toLowerCase().includes(q));
 				return matchHeader || matchItems;
@@ -281,6 +282,11 @@
 												{order.orderNumber}
 											</span>
 											<span class="font-semibold text-foreground">{order.customerName}</span>
+											{#if order.customerPhone}
+												<span class="font-mono text-[11px] text-muted-foreground">
+													· {order.customerPhone}
+												</span>
+											{/if}
 										</div>
 										{#if order.notes}
 											<p class="mt-0.5 max-w-xs truncate text-xs text-muted-foreground">
@@ -497,6 +503,11 @@
 											{order.customerName}
 										</h3>
 									</div>
+									{#if order.customerPhone}
+										<p class="mt-0.5 font-mono text-[11px] text-muted-foreground">
+											{order.customerPhone}
+										</p>
+									{/if}
 									<p class="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
 										{#if order.deliveryDate}
 											<Calendar class="size-3.5 text-primary shrink-0" />

@@ -57,7 +57,9 @@
 	let shortcutOverrides = $state<Record<string, boolean>>({});
 
 	let draftLines = $state<DraftOrderLine[]>([]);
+	let draftCustomerId = $state<string | null>(null);
 	let draftCustomerName = $state('Cliente Mostrador');
+	let draftCustomerPhone = $state('');
 	let draftPaymentStatus = $state<PaymentStatus>('paid');
 	let draftPaidAmount = $state(0);
 	let draftDeliveryDate = $state('');
@@ -74,7 +76,9 @@
 				draftOrderStore.init(bizId);
 				if (!isLoadedFromStorage) {
 					draftLines = [...draftOrderStore.lines];
+					draftCustomerId = draftOrderStore.customerId;
 					draftCustomerName = draftOrderStore.customerName;
+					draftCustomerPhone = draftOrderStore.customerPhone;
 					draftPaymentStatus = draftOrderStore.paymentStatus;
 					draftPaidAmount = draftOrderStore.paidAmount;
 					draftDeliveryDate = draftOrderStore.deliveryDate;
@@ -90,7 +94,9 @@
 	$effect(() => {
 		if (isLoadedFromStorage && data.activeBusiness?.id) {
 			const lines = draftLines;
+			const customerId = draftCustomerId;
 			const customerName = draftCustomerName;
+			const customerPhone = draftCustomerPhone;
 			const paymentStatus = draftPaymentStatus;
 			const paidAmount = draftPaidAmount;
 			const deliveryDate = draftDeliveryDate;
@@ -101,7 +107,9 @@
 			untrack(() => {
 				draftOrderStore.updateFromTerminal({
 					lines,
+					customerId,
 					customerName,
+					customerPhone,
 					paymentStatus,
 					paidAmount,
 					deliveryDate,
@@ -116,7 +124,9 @@
 	// Sincronizar el estado del terminal con el form de superforms
 	$effect(() => {
 		$form.businessId = data.activeBusiness.id;
+		$form.customerId = draftCustomerId;
 		$form.customerName = draftCustomerName;
+		$form.customerPhone = draftCustomerPhone || null;
 		$form.paymentStatus = draftPaymentStatus;
 		$form.paidAmount = draftPaidAmount;
 		$form.deliveryDate = draftDeliveryDate || null;
@@ -566,7 +576,9 @@
 					<PosCart
 						activeBusinessId={data.activeBusiness.id}
 						bind:draftLines
+						bind:draftCustomerId
 						bind:draftCustomerName
+						bind:draftCustomerPhone
 						bind:draftPaymentStatus
 						bind:draftPaidAmount
 						bind:draftDeliveryDate
@@ -680,7 +692,9 @@
 							<PosCart
 								activeBusinessId={data.activeBusiness.id}
 								bind:draftLines
+								bind:draftCustomerId
 								bind:draftCustomerName
+								bind:draftCustomerPhone
 								bind:draftPaymentStatus
 								bind:draftPaidAmount
 								bind:draftDeliveryDate

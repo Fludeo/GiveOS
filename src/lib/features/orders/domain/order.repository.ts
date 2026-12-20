@@ -34,7 +34,9 @@ export interface IOrderRepository {
 		orderInput: {
 			businessId: string;
 			orderNumber: string;
+			customerId?: string | null;
 			customerName: string;
+			customerPhone?: string | null;
 			status: OrderStatus;
 			paymentStatus: PaymentStatus;
 			totalAmount: number;
@@ -59,6 +61,9 @@ export interface IOrderRepository {
 		id: string,
 		businessId: string,
 		input: {
+			customerId?: string | null;
+			customerName?: string;
+			customerPhone?: string | null;
 			status?: OrderStatus;
 			paymentStatus?: PaymentStatus;
 			paidAmount?: number;

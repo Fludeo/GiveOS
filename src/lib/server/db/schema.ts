@@ -271,6 +271,41 @@ export type OrderItemFulfillmentType = (typeof ORDER_ITEM_FULFILLMENT_TYPES)[num
 export const ORDER_ITEM_STATUSES = ['pending_delivery', 'ready', 'delivered', 'cancelled'] as const;
 export type OrderItemStatus = (typeof ORDER_ITEM_STATUSES)[number];
 
+// ==========================================
+// Domain Schema: Customers (Scoped to Business)
+// ==========================================
+
+export const customers = pgTable(
+	'customers',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => uuidv7()),
+		businessId: text('business_id')
+			.notNull()
+			.references(() => businesses.id, { onDelete: 'cascade' }),
+		code: text('code').notNull(),
+		name: text('name').notNull(),
+		phone: text('phone').notNull().default(''),
+		phoneNormalized: text('phone_normalized').notNull().default(''),
+		email: text('email'),
+		notes: text('notes'),
+		userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
+		metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
+		createdAt: timestamp('created_at', { mode: 'date' })
+			.notNull()
+			.$defaultFn(() => new Date()),
+		updatedAt: timestamp('updated_at', { mode: 'date' })
+			.notNull()
+			.$defaultFn(() => new Date())
+	},
+	(table) => [
+		uniqueIndex('customers_business_code_unique').on(table.businessId, table.code),
+		index('customers_business_idx').on(table.businessId),
+		index('customers_business_phone_norm_idx').on(table.businessId, table.phoneNormalized)
+	]
+);
+
 export const orders = pgTable(
 	'orders',
 	{
@@ -281,7 +316,9 @@ export const orders = pgTable(
 			.notNull()
 			.references(() => businesses.id, { onDelete: 'cascade' }),
 		orderNumber: text('order_number').notNull(),
+		customerId: text('customer_id').references(() => customers.id, { onDelete: 'set null' }),
 		customerName: text('customer_name').notNull().default('Cliente Mostrador'),
+		customerPhone: text('customer_phone'),
 		status: text('status').$type<OrderStatus>().notNull().default('pending'),
 		paymentStatus: text('payment_status').$type<PaymentStatus>().notNull().default('pending'),
 		totalAmount: doublePrecision('total_amount').notNull().default(0),

@@ -846,6 +846,7 @@
 									{@const orderData = entry.data}
 									<div class="mt-2.5 border-t border-border/60 pt-2.5">
 										<OrderDraftCard
+											customerName={orderData.customerName ?? null}
 											customerPhone={orderData.customerPhone ?? null}
 											deliveryDate={orderData.deliveryDate ?? null}
 											fulfillmentType={orderData.fulfillmentType ?? null}

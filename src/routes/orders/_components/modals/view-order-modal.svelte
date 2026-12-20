@@ -16,6 +16,7 @@
 	import Store from '@lucide/svelte/icons/store';
 	import Factory from '@lucide/svelte/icons/factory';
 	import DollarSign from '@lucide/svelte/icons/dollar-sign';
+	import Phone from '@lucide/svelte/icons/phone';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import X from '@lucide/svelte/icons/x';
 	import { formatCurrency, formatDateTime } from '../utils';
@@ -104,9 +105,20 @@
 							]}
 						</Badge>
 					</div>
-					<h2 class="text-xl font-bold text-foreground">
-						{order.customerName}
-					</h2>
+					<div class="flex flex-wrap items-center gap-2">
+						<h2 class="text-xl font-bold text-foreground">
+							{order.customerName}
+						</h2>
+						{#if order.customerId}
+							<Badge variant="secondary" class="text-[10px]">Cliente registrado</Badge>
+						{/if}
+					</div>
+					{#if order.customerPhone}
+						<div class="flex items-center gap-1.5 text-xs font-mono text-muted-foreground">
+							<Phone class="size-3.5" />
+							<span>{order.customerPhone}</span>
+						</div>
+					{/if}
 					<div class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
 						<span>Creada: {formatDateTime(order.createdAt)}</span>
 						{#if order.deliveryDate}

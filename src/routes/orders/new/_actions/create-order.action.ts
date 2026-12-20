@@ -18,7 +18,9 @@ export async function createOrderAction({ request, locals, url }: RequestEvent) 
 	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
 
 	const { orderService } = getServices();
+	const customerId = form.data.customerId?.trim() || null;
 	const customerName = form.data.customerName?.trim() || 'Cliente Mostrador';
+	const customerPhone = form.data.customerPhone?.trim() || null;
 	const paymentStatus = form.data.paymentStatus;
 	const paidAmount = form.data.paidAmount;
 	const notes = form.data.notes?.trim() || null;
@@ -55,7 +57,9 @@ export async function createOrderAction({ request, locals, url }: RequestEvent) 
 	try {
 		const created = await orderService.createOrder({
 			businessId: activeBusiness.id,
+			customerId,
 			customerName,
+			customerPhone,
 			paymentStatus: paymentStatus as any,
 			paidAmount: Number.isFinite(paidAmount) && paidAmount >= 0 ? paidAmount : 0,
 			deliveryDate,

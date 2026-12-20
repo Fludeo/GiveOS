@@ -1,4 +1,10 @@
 import type { AgentFlowService } from '#lib/features/ai/application/agent-flow.service';
+import type { CustomerService } from '#lib/features/customers/application/customer.service';
+import {
+	getPhoneLastDigits,
+	normalizeCustomerPhone,
+	type Customer
+} from '#lib/features/customers/domain/customer.entity';
 import { autoLayoutStates, normalizeStates } from '#lib/features/ai/domain/agent-flow-validation';
 import type { ItemService } from '#lib/features/items/application/item.service';
 import type { Item, UnitOfMeasure } from '#lib/features/items/domain/item.entity';
@@ -44,6 +50,9 @@ export interface CommitDraftResult {
 	updatedSalesProducts: Array<{ id: string; code: string; name: string }>;
 	deletedSalesProductIds: string[];
 	createdOrders: Array<{ id: string; orderNumber: string; customerName: string; totalAmount: number }>;
+	createdCustomers: Array<{ id: string; code: string; name: string; phone: string }>;
+	updatedCustomers: Array<{ id: string; code: string; name: string; phone: string }>;
+	deletedCustomerIds: string[];
 	createdFlows: Array<{ id: string; name: string }>;
 	updatedFlows: Array<{ id: string; name: string }>;
 }
@@ -64,7 +73,8 @@ export class DraftService {
 		private readonly itemService: ItemService,
 		private readonly recipeService: RecipeService,
 		private readonly orderService: OrderService,
-		private readonly agentFlowService?: AgentFlowService
+		private readonly agentFlowService?: AgentFlowService,
+		private readonly customerService?: CustomerService
 	) {}
 
 	private buildSummary(draft: Draft): DraftSummaryStatus {
@@ -251,14 +261,24 @@ export class DraftService {
 				(e.entityType === 'sales_product' && (e.action === 'update' || e.action === 'delete')) ||
 				(e.entityType === 'order' && Array.isArray(e.data?.lines) && e.data.lines.length > 0)
 		);
+		const needsCustomers =
+			Boolean(this.customerService) &&
+			entries.some(
+				(e) =>
+					(e.entityType === 'customer' && (e.action === 'update' || e.action === 'delete')) ||
+					(e.entityType === 'order' && Boolean(String(e.data?.customerRef ?? '').trim()))
+			);
 
-		if (!needsItems && !needsProducts) {
+		if (!needsItems && !needsProducts && !needsCustomers) {
 			return entries;
 		}
 
-		const [dbItems, dbProducts] = await Promise.all([
+		const [dbItems, dbProducts, dbCustomers] = await Promise.all([
 			needsItems ? this.itemService.listItems(businessId) : Promise.resolve([]),
-			needsProducts ? this.orderService.listSalesProducts(businessId) : Promise.resolve([])
+			needsProducts ? this.orderService.listSalesProducts(businessId) : Promise.resolve([]),
+			needsCustomers && this.customerService
+				? this.customerService.listCustomers(businessId)
+				: Promise.resolve([])
 		]);
 
 		// Construir candidatos (DB + creaciones dentro del mismo borrador)
@@ -302,6 +322,39 @@ export class DraftService {
 						entityType: 'sales_product',
 						code: e.entryId,
 						name: String(e.data.name)
+					});
+				}
+			}
+		}
+
+		const customerCandidates: SearchCandidate[] = dbCustomers.map((c) => ({
+			id: c.id,
+			entityType: 'customer',
+			code: c.code,
+			name: c.name,
+			meta: {
+				phone: c.phone,
+				phoneNormalized: c.phoneNormalized,
+				phoneLast4: getPhoneLastDigits(c.phone, 4)
+			}
+		}));
+		const draftCustomerKeys = new Set<string>();
+		for (const e of entries) {
+			if (e.entityType === 'customer' && e.action === 'create') {
+				draftCustomerKeys.add(normalizeSearchText(e.entryId));
+				if (e.data?.name) {
+					draftCustomerKeys.add(normalizeSearchText(String(e.data.name)));
+					const phone = String(e.data.phone ?? '');
+					customerCandidates.push({
+						id: e.entryId,
+						entityType: 'customer',
+						code: e.entryId,
+						name: String(e.data.name),
+						meta: {
+							phone,
+							phoneNormalized: normalizeCustomerPhone(phone),
+							phoneLast4: getPhoneLastDigits(phone, 4)
+						}
 					});
 				}
 			}
@@ -377,6 +430,44 @@ export class DraftService {
 							dbProdCandidatesOnly
 						)
 					});
+				} else if (entry.entityType === 'customer' && needsCustomers) {
+					const dbCustCandidatesOnly = customerCandidates.filter((c) =>
+						dbCustomers.some((cust) => cust.id === c.id)
+					);
+					if (!matchesExact(entry.targetId, dbCustCandidatesOnly, new Set(), false)) {
+						issues.push({
+							field: 'targetId',
+							message: buildNotFoundMessage(
+								entry.targetId,
+								'el cliente',
+								dbCustCandidatesOnly
+							)
+						});
+					}
+				}
+			}
+
+			if (entry.entityType === 'order' && needsCustomers && entry.data?.customerRef) {
+				const ref = String(entry.data.customerRef).trim();
+				const matchedByIdCodeName = matchesExact(ref, customerCandidates, draftCustomerKeys, true);
+				if (!matchedByIdCodeName) {
+					const [searchRes] = searchCandidatesBulk([ref], customerCandidates, 4);
+					if (!searchRes || searchRes.confidence === 'none') {
+						issues.push({
+							field: 'customerRef',
+							message: `No encontré al cliente "${ref}". Podés crearlo en el borrador o dejar solo el nombre sin asociar.`
+						});
+					} else if (searchRes.confidence === 'ambiguous') {
+						const opts = searchRes.matches
+							.map((m) =>
+								m.meta?.phoneLast4 ? `"${m.name}" (tel. ...${m.meta.phoneLast4})` : `"${m.name}" (${m.code})`
+							)
+							.join(', ');
+						issues.push({
+							field: 'customerRef',
+							message: `Hay varios clientes parecidos para "${ref}": ${opts}. Indicá las últimas cifras del teléfono o el código exacto.`
+						});
+					}
 				}
 			}
 
@@ -547,9 +638,10 @@ export class DraftService {
 		const entries = summary.draft.payload.entries;
 
 		// Cargar estado actual del negocio para resolver referencias por ID, código o nombre
-		const [existingItems, existingSalesProducts] = await Promise.all([
+		const [existingItems, existingSalesProducts, existingCustomers] = await Promise.all([
 			this.itemService.listItems(businessId),
-			this.orderService.listSalesProducts(businessId)
+			this.orderService.listSalesProducts(businessId),
+			this.customerService ? this.customerService.listCustomers(businessId) : Promise.resolve([])
 		]);
 
 		const itemRefMap = new Map<string, Item>();
@@ -619,8 +711,135 @@ export class DraftService {
 			updatedSalesProducts: [],
 			deletedSalesProductIds: [],
 			createdOrders: [],
+			createdCustomers: [],
+			updatedCustomers: [],
+			deletedCustomerIds: [],
 			createdFlows: [],
 			updatedFlows: []
+		};
+
+		const customerRefMap = new Map<string, Customer>();
+		const registerCustomerRef = (customer: Customer, alias?: string) => {
+			customerRefMap.set(customer.id.toLowerCase(), customer);
+			customerRefMap.set(customer.code.toLowerCase(), customer);
+			customerRefMap.set(customer.name.trim().toLowerCase(), customer);
+			customerRefMap.set(slugifyEntryId(customer.name), customer);
+			if (customer.phoneNormalized) {
+				customerRefMap.set(customer.phoneNormalized, customer);
+			}
+			if (alias) {
+				customerRefMap.set(alias.trim().toLowerCase(), customer);
+			}
+		};
+		for (const cust of existingCustomers) {
+			registerCustomerRef(cust);
+		}
+
+		// 0. Crear, actualizar y eliminar Clientes (customer) antes de crear órdenes
+		const customerEntries = entries.filter((e) => e.entityType === 'customer');
+		if (customerEntries.length > 0 && this.customerService) {
+			for (const entry of customerEntries) {
+				if (entry.action === 'create') {
+					const d = entry.data;
+					const phoneNorm = normalizeCustomerPhone(d.phone);
+					const existingByPhone =
+						phoneNorm.length >= 4
+							? existingCustomers.find((c) => c.phoneNormalized === phoneNorm)
+							: undefined;
+					if (existingByPhone) {
+						const updated = await this.customerService.updateCustomer(
+							existingByPhone.id,
+							businessId,
+							{
+								name: d.name,
+								phone: d.phone,
+								email: d.email ?? existingByPhone.email,
+								notes: d.notes ?? existingByPhone.notes
+							}
+						);
+						if (updated) {
+							registerCustomerRef(updated, entry.entryId);
+							result.updatedCustomers.push({
+								id: updated.id,
+								code: updated.code,
+								name: updated.name,
+								phone: updated.phone
+							});
+						}
+					} else {
+						const created = await this.customerService.createCustomer({
+							businessId,
+							name: d.name,
+							phone: d.phone,
+							email: d.email ?? null,
+							notes: d.notes ?? null
+						});
+						registerCustomerRef(created, entry.entryId);
+						result.createdCustomers.push({
+							id: created.id,
+							code: created.code,
+							name: created.name,
+							phone: created.phone
+						});
+					}
+				} else if (entry.action === 'update' && entry.targetId) {
+					const target = customerRefMap.get(entry.targetId.trim().toLowerCase());
+					if (!target) {
+						throw new Error(`No se encontró el cliente "${entry.targetId}" para actualizar.`);
+					}
+					const updated = await this.customerService.updateCustomer(target.id, businessId, {
+						name: entry.data?.name,
+						phone: entry.data?.phone,
+						email: entry.data?.email,
+						notes: entry.data?.notes
+					});
+					if (updated) {
+						registerCustomerRef(updated, entry.entryId);
+						result.updatedCustomers.push({
+							id: updated.id,
+							code: updated.code,
+							name: updated.name,
+							phone: updated.phone
+						});
+					}
+				} else if (entry.action === 'delete' && entry.targetId) {
+					const target = customerRefMap.get(entry.targetId.trim().toLowerCase());
+					if (target) {
+						const ok = await this.customerService.deleteCustomer(target.id, businessId);
+						if (ok) {
+							result.deletedCustomerIds.push(target.id);
+						}
+					}
+				}
+			}
+		}
+
+		const resolveCustomerForOrder = (ref: string): Customer | null => {
+			const trimmed = ref.trim();
+			if (!trimmed) return null;
+			const direct =
+				customerRefMap.get(trimmed.toLowerCase()) ??
+				customerRefMap.get(slugifyEntryId(trimmed)) ??
+				customerRefMap.get(normalizeCustomerPhone(trimmed));
+			if (direct) return direct;
+
+			const allCustomers = Array.from(new Set(customerRefMap.values()));
+			const candidates: SearchCandidate[] = allCustomers.map((c) => ({
+				id: c.id,
+				entityType: 'customer',
+				code: c.code,
+				name: c.name,
+				meta: {
+					phone: c.phone,
+					phoneNormalized: c.phoneNormalized,
+					phoneLast4: getPhoneLastDigits(c.phone, 4)
+				}
+			}));
+			const [res] = searchCandidatesBulk([trimmed], candidates, 2);
+			if (res && (res.confidence === 'exact' || res.confidence === 'high') && res.matches[0]) {
+				return customerRefMap.get(res.matches[0].code.toLowerCase()) ?? null;
+			}
+			return null;
 		};
 
 		// 1. Crear y actualizar Ítems (primero raw_material y luego prepared para permitir referencias en cadena)
@@ -944,9 +1163,31 @@ export class DraftService {
 				}
 			}
 
+			let resolvedCustomerId: string | null = null;
+			let resolvedCustomerName: string = d.customerName?.trim() || 'Cliente Mostrador';
+			let resolvedCustomerPhone: string | null = d.customerPhone?.trim() || null;
+
+			if (d.customerRef && String(d.customerRef).trim()) {
+				const matchedCustomer = resolveCustomerForOrder(String(d.customerRef));
+				if (matchedCustomer) {
+					resolvedCustomerId = matchedCustomer.id;
+					if (
+						!d.customerName?.trim() ||
+						d.customerName.trim().toLowerCase() === 'cliente mostrador'
+					) {
+						resolvedCustomerName = matchedCustomer.name;
+					}
+					if (!resolvedCustomerPhone && matchedCustomer.phone) {
+						resolvedCustomerPhone = matchedCustomer.phone;
+					}
+				}
+			}
+
 			const createdOrder = await this.orderService.createOrder({
 				businessId,
-				customerName: d.customerName?.trim() || 'Cliente Mostrador',
+				customerId: resolvedCustomerId,
+				customerName: resolvedCustomerName,
+				customerPhone: resolvedCustomerPhone,
 				paymentStatus: d.paymentStatus ?? 'pending',
 				paidAmount: Number(d.paidAmount ?? 0),
 				deliveryDate: parsedDeliveryDate,
