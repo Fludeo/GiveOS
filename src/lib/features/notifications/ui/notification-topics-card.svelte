@@ -5,10 +5,12 @@
 	import Save from '@lucide/svelte/icons/save';
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import WandSparkles from '@lucide/svelte/icons/wand-sparkles';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { toast } from '#lib/components/ui/toast';
 	import {
+		DEFAULT_NOTIFICATION_TOPICS,
 		NOTIFICATION_TOPIC_COLORS,
 		NOTIFICATION_TOPIC_COLOR_STYLES,
 		slugifyTopicName,
@@ -88,6 +90,18 @@
 	function updateTopicField(topicId: string, patch: Partial<NotificationTopic>) {
 		topics = topics.map((t) => (t.id === topicId ? { ...t, ...patch } : t));
 	}
+
+	const missingDefaults = $derived(
+		DEFAULT_NOTIFICATION_TOPICS.filter(
+			(preset) => !topics.some((t) => t.id === preset.id || t.slug === preset.slug)
+		)
+	);
+
+	function handleLoadDefaultExamples() {
+		if (missingDefaults.length === 0) return;
+		const next = [...topics, ...missingDefaults.map((t) => ({ ...t }))];
+		void persistTopics(next, 'Se agregaron las categorías de ejemplo por defecto.');
+	}
 </script>
 
 <div class="space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-2xs">
@@ -104,24 +118,57 @@
 			</div>
 		</div>
 
-		<Button
-			type="button"
-			size="sm"
-			variant="outline"
-			disabled={isSaving}
-			onclick={() => persistTopics(topics, 'Cambios guardados correctamente.')}
-			class="h-8 gap-1.5 text-xs cursor-pointer"
-		>
-			{#if isSaving}
-				<LoaderCircle class="size-3.5 animate-spin" />
-			{:else}
-				<Save class="size-3.5" />
+		<div class="flex flex-wrap items-center gap-2">
+			{#if missingDefaults.length > 0}
+				<Button
+					type="button"
+					size="sm"
+					variant="outline"
+					disabled={isSaving}
+					onclick={handleLoadDefaultExamples}
+					class="h-8 gap-1.5 text-xs cursor-pointer"
+				>
+					<WandSparkles class="size-3.5 text-indigo-500" />
+					<span>Cargar ejemplos</span>
+				</Button>
 			{/if}
-			<span>Guardar cambios</span>
-		</Button>
+			<Button
+				type="button"
+				size="sm"
+				variant="outline"
+				disabled={isSaving}
+				onclick={() => persistTopics(topics, 'Cambios guardados correctamente.')}
+				class="h-8 gap-1.5 text-xs cursor-pointer"
+			>
+				{#if isSaving}
+					<LoaderCircle class="size-3.5 animate-spin" />
+				{:else}
+					<Save class="size-3.5" />
+				{/if}
+				<span>Guardar cambios</span>
+			</Button>
+		</div>
 	</div>
 
 	<div class="space-y-2.5">
+		{#if topics.length === 0}
+			<div class="rounded-xl border border-dashed border-border bg-muted/20 p-5 text-center space-y-2">
+				<p class="text-xs text-muted-foreground">
+					No tienes alertas personalizadas configuradas. Crea una abajo o carga los ejemplos iniciales.
+				</p>
+				<Button
+					type="button"
+					size="sm"
+					variant="outline"
+					disabled={isSaving}
+					onclick={handleLoadDefaultExamples}
+					class="h-8 gap-1.5 text-xs cursor-pointer"
+				>
+					<WandSparkles class="size-3.5 text-indigo-500" />
+					<span>Cargar ejemplos por defecto</span>
+				</Button>
+			</div>
+		{/if}
 		{#each topics as topic (topic.id)}
 			{@const colorStyle = NOTIFICATION_TOPIC_COLOR_STYLES[topic.color]}
 			<div class="rounded-xl border border-border bg-background/70 p-3 space-y-2.5">

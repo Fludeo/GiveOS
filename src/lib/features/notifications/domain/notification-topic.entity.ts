@@ -156,11 +156,10 @@ export function getEffectiveNotificationTopics(
 	settings?: { notificationTopics?: NotificationTopic[] } | null
 ): NotificationTopic[] {
 	const list = settings?.notificationTopics;
-	if (Array.isArray(list) && list.length > 0) {
-		const normalized = list
+	if (Array.isArray(list)) {
+		return list
 			.map((item) => normalizeNotificationTopic(item))
 			.filter((t): t is NotificationTopic => t !== null);
-		if (normalized.length > 0) return normalized;
 	}
 	return DEFAULT_NOTIFICATION_TOPICS.map((t) => ({ ...t }));
 }

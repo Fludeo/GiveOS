@@ -591,31 +591,54 @@
 					allowImages: st.allowImages,
 					allowAudio: st.allowAudio,
 					allowVideo: st.allowVideo,
-					lifecycleBadges: [...(st.onEnter ?? []), ...(st.onExit ?? [])]
-						.filter((a) => a.enabled !== false)
-						.map((a) => {
+					lifecycleBadges: [
+						...(st.onEnter ?? []).map((a) => ({ action: a, phase: 'Al entrar' as const })),
+						...(st.onExit ?? []).map((a) => ({ action: a, phase: 'Al salir' as const }))
+					]
+						.filter(({ action }) => action.enabled !== false)
+						.map(({ action: a, phase }) => {
 							if (a.type === 'notify') {
 								const t = notificationTopics.find((top) => top.id === a.topicId);
 								return {
-									label: t?.name ?? a.topicId,
+									label: `Notificar: ${t?.name ?? a.topicId}`,
 									color: (t?.color ?? 'indigo') as NotificationTopicColor,
-									icon: 'bell' as const
+									icon: 'bell' as const,
+									phase
 								};
 							}
 							if (a.type === 'pause_bot') {
 								return {
-									label: a.mode === 'minutes' ? `${a.durationMinutes ?? 30}m` : 'Fin del día',
+									label:
+										a.mode === 'minutes'
+											? `Pausar (${a.durationMinutes ?? 30}m)`
+											: 'Pausar (Fin del día)',
 									color: 'indigo' as const,
-									icon: 'pause' as const
+									icon: 'pause' as const,
+									phase
 								};
 							}
 							if (a.type === 'resume_bot') {
-								return { label: 'Reanudar', color: 'emerald' as const, icon: 'play' as const };
+								return {
+									label: 'Reanudar bot',
+									color: 'emerald' as const,
+									icon: 'play' as const,
+									phase
+								};
 							}
 							if (a.type === 'set_variables') {
-								return { label: 'Variables', color: 'sky' as const, icon: 'var' as const };
+								return {
+									label: 'Definir variables',
+									color: 'sky' as const,
+									icon: 'var' as const,
+									phase
+								};
 							}
-							return { label: 'Descartar', color: 'rose' as const, icon: 'trash' as const };
+							return {
+								label: 'Descartar borrador',
+								color: 'rose' as const,
+								icon: 'trash' as const,
+								phase
+							};
 						}),
 					outgoingHandleIds: outHandleIds,
 					direction: layoutDirection
