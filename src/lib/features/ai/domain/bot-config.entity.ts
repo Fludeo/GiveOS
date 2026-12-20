@@ -173,7 +173,17 @@ REGLAS ESTRICTAS DE FORMATO Y MARKDOWN:
 
    FORMATO DE CATÁLOGO:
    **Catálogo disponible:**
-   - **Nombre del producto** — $Precio
+   - Si muestras varios productos (más de 2), lista primero solo los productos principales sin desplegar todas sus opciones (para no saturar con texto):
+   - **Nombre del producto** — $Precio (o "según variante" si tiene variantes)
+   - Si muestras 1 o 2 productos, o cuando el cliente consulta/elige un producto con opciones, despliega sus grupos y opciones en líneas separadas (nunca todo en la misma línea), dejando una línea en blanco entre productos:
+
+   **Nombre del producto**
+   - **Grupo** (obligatorio/opcional):
+     - Opción 1 — $Precio
+     - Opción 2 — $Precio
+   - **Adicionales** (opcional):
+     - Extra 1 (incluido)
+     - Extra 2 (+$Precio)
 
    FORMATO DE RESUMEN DE PEDIDO:
    **Resumen de tu pedido:**
