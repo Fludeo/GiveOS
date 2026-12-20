@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import {
 		AGENT_FLOW_TOOLS,
 		AGENT_FLOW_TOOL_LABELS,
@@ -33,6 +34,8 @@
 	import Bell from '@lucide/svelte/icons/bell';
 	import Play from '@lucide/svelte/icons/play';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import Pencil from '@lucide/svelte/icons/pencil';
+	import Check from '@lucide/svelte/icons/check';
 	import type { TransitionBlock } from './flow-canvas.types';
 
 	interface Props {
@@ -88,6 +91,20 @@
 	let quickTopicColor = $state<NotificationTopicColor>('indigo');
 	let isCreatingTopic = $state(false);
 	let showAddActionMenu = $state(false);
+	let isEditingName = $state(false);
+	let nameInputRef = $state<HTMLInputElement | null>(null);
+
+	$effect(() => {
+		void flowState.id;
+		isEditingName = false;
+	});
+
+	async function startEditingName() {
+		isEditingName = true;
+		await tick();
+		nameInputRef?.focus();
+		nameInputRef?.select();
+	}
 
 	const activeHookActions = $derived(
 		lifecycleTab === 'onEnter' ? (flowState.onEnter ?? []) : (flowState.onExit ?? [])
@@ -188,74 +205,128 @@
 	);
 </script>
 
-<div class="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
-	<div class="flex items-center gap-2 min-w-0">
-		<h4 class="text-sm font-bold text-foreground truncate">{flowState.name || 'Estado'}</h4>
-		{#if initialStateId === flowState.id}
-			<Badge variant="outline" class="text-[10px] border-primary/40 bg-primary/10 text-primary shrink-0">
-				Inicio
-			</Badge>
-		{/if}
-	</div>
-	<div class="flex items-center gap-1 shrink-0">
-		{#if initialStateId !== flowState.id}
-			<Button
-				type="button"
-				size="sm"
-				variant="outline"
-				class="h-7 px-2 text-[11px] gap-1 cursor-pointer"
-				onclick={() => onSetInitialState(flowState.id)}
-				title="Marcar como estado inicial"
-			>
-				<Star class="size-3" />
-				<span>Inicio</span>
-			</Button>
-		{/if}
-		{#if states.length > 1}
+<div class="border-b border-border px-4 py-2.5 space-y-2">
+	<div class="flex items-center justify-between gap-2">
+		<div class="flex items-center gap-1.5 min-w-0 flex-1">
+			{#if isEditingName}
+				<div class="flex items-center gap-1 flex-1 min-w-0">
+					<Input
+						bind:ref={nameInputRef}
+						bind:value={flowState.name}
+						onkeydown={(e) => {
+							if (e.key === 'Enter' || e.key === 'Escape') {
+								e.preventDefault();
+								isEditingName = false;
+							}
+						}}
+						onblur={() => (isEditingName = false)}
+						class="h-7 text-xs font-bold"
+						placeholder="Nombre del estado"
+					/>
+					<Button
+						type="button"
+						size="icon"
+						variant="ghost"
+						class="size-7 shrink-0 text-emerald-600 hover:bg-emerald-500/10 cursor-pointer"
+						onmousedown={(e) => {
+							e.preventDefault();
+							isEditingName = false;
+						}}
+						title="Listo"
+					>
+						<Check class="size-3.5" />
+					</Button>
+				</div>
+			{:else}
+				<button
+					type="button"
+					onclick={startEditingName}
+					class="group inline-flex items-center gap-1.5 min-w-0 text-left rounded-md px-1 -mx-1 py-0.5 hover:bg-muted/60 transition-colors cursor-pointer"
+					title="Editar nombre del estado"
+				>
+					<h4 class="text-sm font-bold text-foreground truncate">
+						{flowState.name || 'Estado'}
+					</h4>
+					<Pencil class="size-3 shrink-0 text-muted-foreground group-hover:text-foreground transition-colors" />
+				</button>
+				{#if initialStateId === flowState.id}
+					<Badge variant="outline" class="text-[10px] border-primary/40 bg-primary/10 text-primary shrink-0">
+						Inicio
+					</Badge>
+				{/if}
+			{/if}
+		</div>
+		<div class="flex items-center gap-1 shrink-0">
+			{#if initialStateId !== flowState.id}
+				<Button
+					type="button"
+					size="sm"
+					variant="outline"
+					class="h-7 px-2 text-[11px] gap-1 cursor-pointer"
+					onclick={() => onSetInitialState(flowState.id)}
+					title="Marcar como estado inicial"
+				>
+					<Star class="size-3" />
+					<span>Inicio</span>
+				</Button>
+			{/if}
+			{#if states.length > 1}
+				<Button
+					type="button"
+					size="icon"
+					variant="ghost"
+					class="size-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+					onclick={() => onRemoveState(flowState.id)}
+					title="Eliminar estado"
+				>
+					<Trash2 class="size-3.5" />
+				</Button>
+			{/if}
 			<Button
 				type="button"
 				size="icon"
 				variant="ghost"
-				class="size-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
-				onclick={() => onRemoveState(flowState.id)}
-				title="Eliminar estado"
+				class="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
+				onclick={onClose}
 			>
-				<Trash2 class="size-3.5" />
+				<X class="size-4" />
 			</Button>
-		{/if}
-		<Button
-			type="button"
-			size="icon"
-			variant="ghost"
-			class="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
-			onclick={onClose}
-		>
-			<X class="size-4" />
-		</Button>
-	</div>
-</div>
-
-<div class="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
-	<div class="flex items-center justify-between gap-2 rounded-xl border p-2.5 {flowState.enabled
-		? 'border-emerald-500/30 bg-emerald-500/5'
-		: 'border-dashed border-muted-foreground/50 bg-muted/30'}">
-		<div class="min-w-0">
-			<span class="block text-xs font-semibold text-foreground">
-				{flowState.enabled ? 'Estado activo' : 'Estado deshabilitado'}
-			</span>
-			<span class="block text-[10px] text-muted-foreground">
-				{flowState.enabled
-					? 'Visible para el bot y validado en el grafo.'
-					: 'Nunca se envía como prompt ni se ejecuta en runtime.'}
-			</span>
 		</div>
+	</div>
+
+	<div class="flex items-center gap-2">
+		<div class="inline-flex flex-1 rounded-lg border border-border bg-muted/30 p-0.5 gap-0.5">
+			<button
+				type="button"
+				onclick={() => (flowState.mode = 'ai')}
+				class="flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {flowState.mode !== 'static'
+					? 'bg-primary text-primary-foreground shadow-2xs'
+					: 'text-muted-foreground hover:text-foreground'}"
+			>
+				IA
+			</button>
+			<button
+				type="button"
+				onclick={() => (flowState.mode = 'static')}
+				class="flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {flowState.mode === 'static'
+					? 'bg-emerald-600 text-white shadow-2xs'
+					: 'text-muted-foreground hover:text-foreground'}"
+			>
+				Estático
+			</button>
+		</div>
+
 		<button
 			type="button"
 			disabled={!canToggleEnabled}
 			onclick={() => {
 				if (canToggleEnabled) onToggleEnabled(flowState.id);
 			}}
-			title={!canToggleEnabled ? toggleDisabledReason : undefined}
+			title={!canToggleEnabled
+				? toggleDisabledReason
+				: flowState.enabled
+					? 'Estado activo: clic para deshabilitar'
+					: 'Estado deshabilitado: clic para activar'}
 			class="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors {!canToggleEnabled
 				? 'border-border bg-muted text-muted-foreground opacity-50 cursor-not-allowed'
 				: flowState.enabled
@@ -266,17 +337,14 @@
 			<span>{flowState.enabled ? 'Activo' : 'Inactivo'}</span>
 		</button>
 	</div>
+</div>
 
+<div class="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
 	{#if !canToggleEnabled && toggleDisabledReason}
 		<p class="text-[11px] text-muted-foreground px-1">
 			{toggleDisabledReason}
 		</p>
 	{/if}
-
-	<div class="space-y-1">
-		<Label class="text-xs font-semibold">Nombre del estado</Label>
-		<Input bind:value={flowState.name} class="h-8 text-xs font-semibold" />
-	</div>
 
 	<!-- Reinicio al principio por inactividad -->
 	<div class="space-y-2.5 rounded-xl border border-border bg-muted/15 p-3">
@@ -423,30 +491,6 @@
 			>
 				<Video class="size-3.5 shrink-0" />
 				<span>Video</span>
-			</button>
-		</div>
-	</div>
-
-	<div class="space-y-1.5">
-		<Label class="text-xs font-semibold">Tipo de estado</Label>
-		<div class="inline-flex w-full rounded-lg border border-border bg-background p-0.5 gap-0.5">
-			<button
-				type="button"
-				onclick={() => (flowState.mode = 'ai')}
-				class="flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {flowState.mode !== 'static'
-					? 'bg-primary text-primary-foreground'
-					: 'text-muted-foreground hover:text-foreground'}"
-			>
-				IA
-			</button>
-			<button
-				type="button"
-				onclick={() => (flowState.mode = 'static')}
-				class="flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {flowState.mode === 'static'
-					? 'bg-emerald-600 text-white'
-					: 'text-muted-foreground hover:text-foreground'}"
-			>
-				Estático
 			</button>
 		</div>
 	</div>
