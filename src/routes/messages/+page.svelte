@@ -95,7 +95,7 @@
 	>({});
 	let nowMs = $state(Date.now());
 	let pauseMenuOpen = $state(false);
-	let conversationFilter = $state<'all' | 'paused' | 'drafts' | 'orders'>('all');
+	let conversationFilter = $state<'all' | 'alerts' | 'paused' | 'drafts' | 'orders'>('all');
 	let isTogglingBotControl = $state(false);
 	let isResettingFlowState = $state(false);
 	let isAdvancingFlow = $state<string | null>(null);
@@ -560,6 +560,12 @@
 		return formatRelativeDistance(iso, '');
 	}
 
+	const alertsCount = $derived(
+		conversations.filter((c) => {
+			const alert = getConversationTopicAlert(c.phone);
+			return Boolean(alert && !alert.acknowledged);
+		}).length
+	);
 	const pausedCount = $derived(
 		conversations.filter((c) => isConversationBotPaused(c.phone)).length
 	);
@@ -570,7 +576,12 @@
 	// Filtrar conversaciones por filtro rápido y término de búsqueda
 	const filteredConversations = $derived.by<Conversation[]>(() => {
 		let list = conversations;
-		if (conversationFilter === 'paused') {
+		if (conversationFilter === 'alerts') {
+			list = list.filter((c) => {
+				const alert = getConversationTopicAlert(c.phone);
+				return Boolean(alert && !alert.acknowledged);
+			});
+		} else if (conversationFilter === 'paused') {
 			list = list.filter((c) => isConversationBotPaused(c.phone));
 		} else if (conversationFilter === 'drafts') {
 			list = list.filter((c) => !!getConversationDraft(c.phone));
@@ -1143,8 +1154,8 @@
 		}
 	}
 
-	async function handleAcknowledgeAlert() {
-		if (!activeConversation || !activeAlert || activeAlert.acknowledged || isAcknowledgingAlert) return;
+	async function handleAcknowledgeAlert(nextAcknowledged = true) {
+		if (!activeConversation || !activeAlert || isAcknowledgingAlert) return;
 		const targetPhone = activeConversation.phone;
 		isAcknowledgingAlert = true;
 		try {
@@ -1154,7 +1165,8 @@
 				body: JSON.stringify({
 					businessId: data.activeBusiness.id,
 					contactId: targetPhone,
-					channel: 'whatsapp'
+					channel: 'whatsapp',
+					acknowledged: nextAcknowledged
 				})
 			});
 			const result = await res.json();
@@ -1164,7 +1176,9 @@
 					if (phonesMatch(k, targetPhone)) {
 						next[k] = {
 							...next[k],
-							acknowledgedAt: result.acknowledgedAt ?? new Date().toISOString()
+							acknowledgedAt: nextAcknowledged
+								? (result.acknowledgedAt ?? new Date().toISOString())
+								: null
 						};
 					}
 				}
@@ -1559,7 +1573,7 @@
 							</div>
 						</div>
 					{/if}
-					{#if pausedCount > 0 || draftsCount > 0 || unconfirmedCount > 0}
+					{#if alertsCount > 0 || pausedCount > 0 || draftsCount > 0}
 						<div class="flex items-center gap-1 flex-wrap pt-1">
 							<button
 								type="button"
@@ -1570,6 +1584,18 @@
 							>
 								Todos
 							</button>
+							{#if alertsCount > 0}
+								<button
+									type="button"
+									onclick={() => (conversationFilter = conversationFilter === 'alerts' ? 'all' : 'alerts')}
+									class="px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1 {conversationFilter === 'alerts'
+										? 'bg-rose-600 text-white'
+										: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 hover:bg-rose-500/25'}"
+								>
+									<CircleAlert class="size-2.5" />
+									<span>Alertas ({alertsCount})</span>
+								</button>
+							{/if}
 							{#if pausedCount > 0}
 								<button
 									type="button"
@@ -1592,18 +1618,6 @@
 								>
 									<FilePenLine class="size-2.5" />
 									<span>Borradores ({draftsCount})</span>
-								</button>
-							{/if}
-							{#if unconfirmedCount > 0}
-								<button
-									type="button"
-									onclick={() => (conversationFilter = conversationFilter === 'orders' ? 'all' : 'orders')}
-									class="px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1 {conversationFilter === 'orders'
-										? 'bg-amber-600 text-white'
-										: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25'}"
-								>
-									<ReceiptText class="size-2.5" />
-									<span>Por confirmar ({unconfirmedCount})</span>
 								</button>
 							{/if}
 						</div>
@@ -1690,27 +1704,7 @@
 										</span>
 									</div>
 
-									{#if attention}
-										<div class="flex items-center gap-1">
-											{#if attention.hasProofSubmitted}
-												<Badge
-													variant="outline"
-													class="border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300 gap-1 text-[9.5px] py-0 px-1.5 font-bold animate-pulse"
-												>
-													<ReceiptText class="size-2.5 text-amber-600" />
-													<span>Comprobante enviado</span>
-												</Badge>
-											{:else}
-												<Badge
-													variant="outline"
-													class="border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400 gap-1 text-[9.5px] py-0 px-1.5 font-medium"
-												>
-													<Clock class="size-2.5 text-amber-600" />
-													<span>Por confirmar (${attention.order.totalAmount.toLocaleString('es-AR')})</span>
-												</Badge>
-											{/if}
-										</div>
-									{:else if convAlert}
+									{#if convAlert}
 										{@const alertStyle = NOTIFICATION_TOPIC_COLOR_STYLES[convAlert.topic.color]}
 										<div class="flex items-center gap-1">
 											{#if convAlert.acknowledged}
@@ -1822,18 +1816,21 @@
 								{#if activeAlert}
 									{@const activeAlertStyle = NOTIFICATION_TOPIC_COLOR_STYLES[activeAlert.topic.color]}
 									{#if activeAlert.acknowledged}
-										<span
-											class="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
-											title="Última alerta (atendida)"
+										<button
+											type="button"
+											disabled={isAcknowledgingAlert}
+											onclick={() => handleAcknowledgeAlert(false)}
+											class="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer disabled:opacity-50"
+											title="Atendida · Clic para marcar nuevamente como sin atender"
 										>
 											<Check class="size-2.5" />
 											<span class="truncate max-w-[100px]">{activeAlert.topic.name}</span>
-										</span>
+										</button>
 									{:else}
 										<button
 											type="button"
 											disabled={isAcknowledgingAlert}
-											onclick={handleAcknowledgeAlert}
+											onclick={() => handleAcknowledgeAlert(true)}
 											class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-opacity hover:opacity-80 cursor-pointer disabled:opacity-50 {activeAlertStyle.badge}"
 											title="Clic para marcar como atendida"
 										>
@@ -1904,41 +1901,6 @@
 								</Button>
 							</div>
 						</div>
-
-						<!-- Banner aviso rápido de pedido por confirmar (único acceso rápido sobre el chat) -->
-						{#if activeUnconfirmedOrder && !showOrderPanel}
-							<div
-								class="bg-amber-500/10 border-b border-amber-500/20 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"
-							>
-								<div class="flex items-center gap-2 text-amber-800 dark:text-amber-200 min-w-0">
-									<ReceiptText class="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-									<span class="truncate">
-										Pedido <strong>#{activeUnconfirmedOrder.orderNumber}</strong> ·
-										<strong>${activeUnconfirmedOrder.totalAmount.toLocaleString('es-AR')}</strong>
-									</span>
-								</div>
-								<div class="flex items-center gap-1.5 shrink-0">
-									<Button
-										type="button"
-										size="sm"
-										variant="outline"
-										class="h-8 sm:h-7 px-2.5 text-xs text-amber-800 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/15 cursor-pointer"
-										onclick={() => (showOrderPanel = true)}
-									>
-										<span>Ver detalle</span>
-									</Button>
-									<Button
-										type="button"
-										size="sm"
-										class="h-8 sm:h-7 px-3 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 cursor-pointer shadow-xs"
-										onclick={() => openConfirmOrderModal(activeUnconfirmedOrder)}
-									>
-										<Check class="size-3.5" />
-										<span>Confirmar</span>
-									</Button>
-								</div>
-							</div>
-						{/if}
 
 						<!-- Área de Mensajes del Chat con Scroll (flex-1 min-h-0 overflow-y-auto) -->
 						<div
@@ -2223,10 +2185,6 @@
 								);
 							}
 							if (order) {
-								unconfirmedOrders = [
-									order,
-									...unconfirmedOrders.filter((o: any) => o.id !== order.id)
-								];
 								allChatOrders = [
 									order,
 									...allChatOrders.filter((o: any) => o.id !== order.id)

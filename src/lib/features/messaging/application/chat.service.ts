@@ -720,7 +720,8 @@ export class ChatService {
 	async acknowledgeSessionAlert(
 		businessId: string,
 		contactId: string,
-		channel: MessagingChannelId = 'whatsapp'
+		channel: MessagingChannelId = 'whatsapp',
+		acknowledged: boolean = true
 	): Promise<{ topicId: string | null; alertAt: string | null; acknowledgedAt: string | null }> {
 		const db = getDb();
 		const now = new Date();
@@ -736,12 +737,13 @@ export class ChatService {
 			return { topicId: null, alertAt: null, acknowledgedAt: null };
 		}
 
-		const acknowledgedAtIso = now.toISOString();
+		const nextAcknowledgedAt = acknowledged ? now : null;
+		const acknowledgedAtIso = nextAcknowledgedAt ? nextAcknowledgedAt.toISOString() : null;
 		for (const session of matching) {
 			await db
 				.update(chatSessions)
 				.set({
-					lastAlertAcknowledgedAt: now,
+					lastAlertAcknowledgedAt: nextAcknowledgedAt,
 					updatedAt: now
 				})
 				.where(eq(chatSessions.id, session.id));

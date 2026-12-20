@@ -8,7 +8,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	const body = await request.json().catch(() => ({}));
-	const { businessId, contactId, channel = 'whatsapp' } = body;
+	const { businessId, contactId, channel = 'whatsapp', acknowledged = true } = body;
 
 	if (!businessId || !contactId) {
 		return json({ error: 'businessId y contactId son requeridos' }, { status: 400 });
@@ -22,7 +22,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			: String(contactId).trim();
 
 	const { chatService } = getServices();
-	const result = await chatService.acknowledgeSessionAlert(businessId, cleanContact, channel);
+	const result = await chatService.acknowledgeSessionAlert(
+		businessId,
+		cleanContact,
+		channel,
+		acknowledged !== false
+	);
 
 	return json({ success: true, ...result });
 };
