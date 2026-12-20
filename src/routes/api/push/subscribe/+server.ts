@@ -20,6 +20,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		keys?: { p256dh?: string; auth?: string };
 		notifyOrders?: boolean;
 		notifyMessages?: boolean;
+		notifyOnlyPausedMessages?: boolean;
+		topicPreferences?: Record<string, boolean>;
 	};
 	try {
 		body = await request.json();
@@ -39,12 +41,16 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		},
 		userAgent: request.headers.get('user-agent') ?? '',
 		notifyOrders: body.notifyOrders,
-		notifyMessages: body.notifyMessages
+		notifyMessages: body.notifyMessages,
+		notifyOnlyPausedMessages: body.notifyOnlyPausedMessages,
+		topicPreferences: body.topicPreferences
 	});
 
 	return json({
 		ok: true,
 		notifyOrders: saved.notifyOrders,
-		notifyMessages: saved.notifyMessages
+		notifyMessages: saved.notifyMessages,
+		notifyOnlyPausedMessages: saved.notifyOnlyPausedMessages,
+		topicPreferences: saved.topicPreferences
 	});
 };

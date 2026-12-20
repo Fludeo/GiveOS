@@ -37,6 +37,48 @@ import {
 	normalizeStates,
 	validateFlowGraph
 } from '#lib/features/ai/domain/agent-flow-validation';
+import {
+	NOTIFICATION_TOPIC_COLORS,
+	getEffectiveNotificationTopics,
+	normalizeNotificationTopic,
+	slugifyTopicName
+} from '#lib/features/notifications/domain/notification-topic.entity';
+
+const stateLifecycleActionSchema = z.discriminatedUnion('type', [
+	z.object({
+		id: z.string().optional(),
+		type: z.literal('notify'),
+		topicId: z.string().min(1).describe('ID de la categoría de notificación (ver get_flow_building_blocks).'),
+		messageTemplate: z
+			.string()
+			.optional()
+			.describe('Plantilla opcional con variables: {{customerName}}, {{customerPhone}} o variables del flujo.'),
+		enabled: z.boolean().optional()
+	}),
+	z.object({
+		id: z.string().optional(),
+		type: z.literal('pause_bot'),
+		mode: z.enum(['minutes', 'end_of_day']).describe('"minutes" o "end_of_day" (23:59 del negocio).'),
+		durationMinutes: z.number().int().min(1).max(240).optional().describe('Solo si mode es "minutes".'),
+		enabled: z.boolean().optional()
+	}),
+	z.object({
+		id: z.string().optional(),
+		type: z.literal('resume_bot'),
+		enabled: z.boolean().optional()
+	}),
+	z.object({
+		id: z.string().optional(),
+		type: z.literal('set_variables'),
+		values: z.record(z.string(), z.string()).describe('Mapa clave-valor de variables a guardar en el chat.'),
+		enabled: z.boolean().optional()
+	}),
+	z.object({
+		id: z.string().optional(),
+		type: z.literal('discard_draft'),
+		enabled: z.boolean().optional()
+	})
+]);
 
 const flowStateInputSchema = z.object({
 	id: z
@@ -87,6 +129,14 @@ const flowStateInputSchema = z.object({
 		.array(z.enum(AGENT_FLOW_TOOLS as unknown as [AgentFlowToolId, ...AgentFlowToolId[]]))
 		.default([])
 		.describe('Herramientas que el bot puede usar en este estado.'),
+	onEnter: z
+		.array(stateLifecycleActionSchema)
+		.optional()
+		.describe('Acciones deterministas ejecutadas al entrar al estado (notificar, pausar/reanudar bot, variables, descartar borrador).'),
+	onExit: z
+		.array(stateLifecycleActionSchema)
+		.optional()
+		.describe('Acciones deterministas ejecutadas al salir del estado.'),
 	transitions: z
 		.array(
 			z.object({
@@ -145,16 +195,24 @@ function summarizeFlow(flow: AgentFlow) {
 
 async function buildFlowValidationContext(businessId: string, excludeFlowId?: string) {
 	const { orderService, agentFlowService } = getServices();
-	const [products, flows] = await Promise.all([
+	const db = getDb();
+	const [products, flows, biz] = await Promise.all([
 		orderService.listSalesProducts(businessId),
-		agentFlowService.listFlows(businessId)
+		agentFlowService.listFlows(businessId),
+		db.query.businesses.findFirst({
+			where: eq(businesses.id, businessId),
+			columns: { settings: true }
+		})
 	]);
+	const notificationTopics = getEffectiveNotificationTopics(biz?.settings);
 	return {
 		activeProducts: products.filter((p) => p.isActive),
 		flows,
+		notificationTopics,
 		ctx: {
 			activeProductIds: new Set(products.filter((p) => p.isActive).map((p) => p.id)),
-			otherFlowIds: new Set(flows.filter((f) => f.id !== excludeFlowId).map((f) => f.id))
+			otherFlowIds: new Set(flows.filter((f) => f.id !== excludeFlowId).map((f) => f.id)),
+			notificationTopics
 		}
 	};
 }
@@ -578,10 +636,25 @@ export class McpRegistryService {
 					.describe('Si es true, incluye un flujo de ejemplo completo (usa muchos tokens; solo si lo necesitas)')
 			}),
 			execute: async (ctx, args) => {
-				const { activeProducts, flows } = await buildFlowValidationContext(ctx.businessId);
+				const { activeProducts, flows, notificationTopics } = await buildFlowValidationContext(ctx.businessId);
 				const example = args?.includeExample ? createDefaultSalesFlowTemplate() : undefined;
 				return {
 					tools: describeBotToolsForAssistant(),
+					notificationTopics: notificationTopics.map((t) => ({
+						id: t.id,
+						name: t.name,
+						color: t.color,
+						priority: t.priority,
+						allowAiTrigger: Boolean(t.allowAiTrigger),
+						enabled: t.enabled
+					})),
+					lifecycleActionTypes: {
+						notify: 'Dispara una notificación custom (topicId, messageTemplate con {{customerName}}, {{customerPhone}} o variables del flujo).',
+						pause_bot: 'Pausa el bot en el chat (mode: "minutes" con durationMinutes, o "end_of_day" hasta 23:59).',
+						resume_bot: 'Reanuda el bot automático en el chat.',
+						set_variables: 'Guarda variables clave-valor en la sesión.',
+						discard_draft: 'Descarta el borrador de pedido activo sin pausar el bot.'
+					},
 					catalogModes: {
 						all: 'El bot ve todos los productos activos.',
 						selected: 'El bot solo ve los productos de allowedProductIds.',
@@ -599,9 +672,97 @@ export class McpRegistryService {
 						'Mantené 1 objetivo claro por estado (idealmente 4–6 estados) y condiciones (when) mutuamente excluyentes dentro de un mismo estado.',
 						'Principio de mínimo privilegio: asigná cada herramienta en allowedTools solo al estado donde corresponde y usá catalogMode "none" cuando el estado no necesite ver productos.',
 						'Bloques sin IA (0 tokens): usá estados mode "static" (con staticMessage) y transiciones mode "deterministic" (con patterns) para menús de opciones, confirmaciones simples o derivaciones rápidas.',
+						'Acciones automáticas (onEnter / onExit): usá onEnter para notificaciones garantizadas (notify) o pausas del bot (pause_bot con "minutes" o "end_of_day") al entrar a un estado, incluso en estados static. Si necesitás una categoría nueva, creala con upsert_notification_topic.',
 						'create_flow y update_flow guardan el flujo en el borrador activo; al confirmarse con commit_draft queda inactivo hasta publish_flow.'
 					],
 					...(example ? { exampleFlow: example } : {})
+				};
+			}
+		},
+		{
+			name: 'upsert_notification_topic',
+			description:
+				'Crea o actualiza una categoría de notificación personalizada del negocio para usarla en onEnter/onExit o con la herramienta send_custom_notification.',
+			schema: z.object({
+				id: z.string().optional().describe('ID existente si deseas actualizar una categoría.'),
+				name: z.string().min(1).describe('Nombre visible de la categoría (ej. "Mayoristas", "Presupuesto personalizado").'),
+				color: z
+					.enum(NOTIFICATION_TOPIC_COLORS)
+					.default('indigo')
+					.describe('Color semántico de la categoría.'),
+				priority: z
+					.enum(['normal', 'high'])
+					.default('normal')
+					.describe('"high" reproduce alerta sonora en el panel además de Web Push.'),
+				description: z
+					.string()
+					.optional()
+					.describe('Descripción corta usada por la IA si allowAiTrigger es true.'),
+				allowAiTrigger: z
+					.boolean()
+					.default(false)
+					.describe('Si es true, la IA puede disparar esta categoría libremente con send_custom_notification.'),
+				enabled: z.boolean().default(true)
+			}),
+			execute: async (ctx, args) => {
+				const parsed = parseOrThrow(
+					z.object({
+						id: z.string().optional(),
+						name: z.string().min(1),
+						color: z.enum(NOTIFICATION_TOPIC_COLORS).default('indigo'),
+						priority: z.enum(['normal', 'high']).default('normal'),
+						description: z.string().optional(),
+						allowAiTrigger: z.boolean().default(false),
+						enabled: z.boolean().default(true)
+					}),
+					args
+				);
+				const db = getDb();
+				const existingBiz = await db.query.businesses.findFirst({
+					where: eq(businesses.id, ctx.businessId)
+				});
+				if (!existingBiz) {
+					throw new Error('Negocio no encontrado.');
+				}
+				const currentTopics = getEffectiveNotificationTopics(existingBiz.settings);
+				const baseSlug = slugifyTopicName(parsed.name) || `topic-${Date.now()}`;
+				const targetId = parsed.id?.trim() || baseSlug;
+				const existingIdx = currentTopics.findIndex((t) => t.id === targetId);
+				let finalId = targetId;
+				if (existingIdx === -1 && currentTopics.some((t) => t.id === finalId)) {
+					let suffix = 2;
+					while (currentTopics.some((t) => t.id === `${baseSlug}-${suffix}`)) suffix++;
+					finalId = `${baseSlug}-${suffix}`;
+				}
+				const normalized = normalizeNotificationTopic({
+					id: finalId,
+					slug: baseSlug,
+					name: parsed.name,
+					color: parsed.color,
+					priority: parsed.priority,
+					description: parsed.description,
+					allowAiTrigger: parsed.allowAiTrigger,
+					enabled: parsed.enabled
+				});
+				if (!normalized) {
+					throw new Error('No se pudo normalizar la categoría.');
+				}
+				const nextTopics =
+					existingIdx >= 0
+						? currentTopics.map((t, idx) => (idx === existingIdx ? normalized : t))
+						: [...currentTopics, normalized];
+				await db
+					.update(businesses)
+					.set({
+						settings: {
+							...(existingBiz.settings || {}),
+							notificationTopics: nextTopics
+						}
+					})
+					.where(eq(businesses.id, ctx.businessId));
+				return {
+					topic: normalized,
+					topics: nextTopics
 				};
 			}
 		},

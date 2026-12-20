@@ -17,12 +17,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 	await resolveBusinessOrRedirect(locals.user.id, businessId);
 
-	const { whatsappProvider, whatsAppSessionManager, zernioWhatsAppAdapter } = getServices();
-	if (whatsappProvider === 'baileys' && whatsAppSessionManager) {
-		await whatsAppSessionManager.disconnect(businessId, isLogout);
-	} else {
-		await zernioWhatsAppAdapter.disconnect(businessId);
-	}
+	const { zernioWhatsAppAdapter } = getServices();
+	await zernioWhatsAppAdapter.disconnect(businessId);
 
 	return json({ success: true });
 };

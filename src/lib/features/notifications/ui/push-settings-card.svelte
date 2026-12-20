@@ -5,9 +5,19 @@
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import Smartphone from '@lucide/svelte/icons/smartphone';
 	import { Button } from '#lib/components/ui/button';
+	import {
+		NOTIFICATION_TOPIC_COLOR_STYLES,
+		type NotificationTopic
+	} from '../domain/notification-topic.entity';
 	import { pushStore } from './push-notifications.svelte';
 
-	let { businessId }: { businessId?: string | null } = $props();
+	let {
+		businessId,
+		topics = []
+	}: {
+		businessId?: string | null;
+		topics?: NotificationTopic[];
+	} = $props();
 
 	$effect(() => {
 		void pushStore.init();
@@ -170,6 +180,71 @@
 					></span>
 				</span>
 			</button>
+
+			{#if pushStore.notifyMessages}
+				<button
+					type="button"
+					role="switch"
+					aria-checked={pushStore.notifyOnlyPausedMessages}
+					onclick={() => pushStore.togglePreference('notifyOnlyPausedMessages')}
+					class="flex items-center justify-between gap-3 rounded-xl border border-border bg-background px-3.5 py-2.5 text-left transition-colors hover:bg-muted/30 cursor-pointer sm:col-span-2"
+				>
+					<div class="space-y-0.5">
+						<p class="text-xs font-semibold text-foreground">Solo chats pausados o atención humana</p>
+						<p class="text-[11px] text-muted-foreground">
+							Evita alertas mientras el bot responde solo; te notifica cuando un chat está pausado o pide ayuda humana
+						</p>
+					</div>
+					<span
+						class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors {pushStore.notifyOnlyPausedMessages
+							? 'bg-primary'
+							: 'bg-muted-foreground/30'}"
+					>
+						<span
+							class="inline-block size-3.5 transform rounded-full bg-background transition-transform {pushStore.notifyOnlyPausedMessages
+								? 'translate-x-4'
+								: 'translate-x-1'}"
+						></span>
+					</span>
+				</button>
+			{/if}
+
+			{#if pushStore.notifyMessages && topics.filter((t) => t.enabled).length > 0}
+				<div class="sm:col-span-2 space-y-2 border-t border-border/60 pt-3">
+					<p class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+						Alertas personalizadas en este dispositivo
+					</p>
+					<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+						{#each topics.filter((t) => t.enabled) as topic (topic.id)}
+							{@const topicActive = pushStore.topicPreferences[topic.id] !== false}
+							{@const colorStyle = NOTIFICATION_TOPIC_COLOR_STYLES[topic.color]}
+							<button
+								type="button"
+								role="switch"
+								aria-checked={topicActive}
+								onclick={() => pushStore.toggleTopicPreference(topic.id)}
+								class="flex items-center justify-between gap-2.5 rounded-xl border border-border bg-background px-3 py-2 text-left transition-colors hover:bg-muted/30 cursor-pointer"
+							>
+								<div class="flex items-center gap-2 min-w-0">
+									<span class="size-2.5 rounded-full shrink-0 {colorStyle.dot}"></span>
+									<span class="text-xs font-medium text-foreground truncate">{topic.name}</span>
+								</div>
+								<span
+									class="relative inline-flex h-4 w-8 shrink-0 items-center rounded-full transition-colors {topicActive
+										? 'bg-primary'
+										: 'bg-muted-foreground/30'}"
+								>
+									<span
+										class="inline-block size-3 transform rounded-full bg-background transition-transform {topicActive
+											? 'translate-x-4'
+											: 'translate-x-0.5'}"
+									></span>
+								</span>
+							</button>
+						{/each}
+					</div>
+				</div>
+			{/if}
 		</div>
 	{/if}
 </div>

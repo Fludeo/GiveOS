@@ -315,30 +315,6 @@ export const orderItems = pgTable('order_items', {
 });
 
 // ==========================================
-// Domain Schema: WhatsApp Integration Keys
-// ==========================================
-
-export const whatsappAuthKeys = pgTable(
-	'whatsapp_auth_keys',
-	{
-		id: text('id').primaryKey(), // `${businessId}:${key}`
-		businessId: text('business_id')
-			.notNull()
-			.references(() => businesses.id, { onDelete: 'cascade' }),
-		key: text('key').notNull(),
-		value: text('value').notNull(),
-		updatedAt: timestamp('updated_at', { mode: 'date' })
-			.notNull()
-			.$defaultFn(() => new Date())
-	},
-	(table) => [
-		index('whatsapp_auth_keys_business_idx').on(table.businessId),
-		uniqueIndex('whatsapp_auth_keys_business_key_idx').on(table.businessId, table.key)
-	]
-);
-
-
-// ==========================================
 // Domain Schema: Chat Sessions & Messages
 // ==========================================
 
@@ -361,6 +337,9 @@ export const chatSessions = pgTable(
 		unreadCount: integer('unread_count').notNull().default(0),
 		botPaused: boolean('bot_paused').notNull().default(false),
 		botPausedAt: timestamp('bot_paused_at', { mode: 'date' }),
+		botPausedUntil: timestamp('bot_paused_until', { mode: 'date' }),
+		lastAlertTopicId: text('last_alert_topic_id'),
+		lastAlertAt: timestamp('last_alert_at', { mode: 'date' }),
 		agentFlowState: jsonb('agent_flow_state').$type<ChatAgentFlowState | null>(),
 		createdAt: timestamp('created_at', { mode: 'date' })
 			.notNull()
@@ -465,6 +444,11 @@ export const pushSubscriptions = pgTable(
 		userAgent: text('user_agent').notNull().default(''),
 		notifyOrders: boolean('notify_orders').notNull().default(true),
 		notifyMessages: boolean('notify_messages').notNull().default(true),
+		notifyOnlyPausedMessages: boolean('notify_only_paused_messages').notNull().default(false),
+		topicPreferences: jsonb('topic_preferences')
+			.$type<Record<string, boolean>>()
+			.notNull()
+			.default({}),
 		createdAt: timestamp('created_at', { mode: 'date' })
 			.notNull()
 			.$defaultFn(() => new Date()),

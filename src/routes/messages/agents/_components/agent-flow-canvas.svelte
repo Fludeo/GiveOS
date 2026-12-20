@@ -41,23 +41,33 @@
 	import FlowTransitionInspector from './flow-transition-inspector.svelte';
 	import FlowStateInspector from './flow-state-inspector.svelte';
 	import type { SelectedWire, TransitionBlock } from './flow-canvas.types';
+	import type {
+		NotificationTopic,
+		NotificationTopicColor
+	} from '#lib/features/notifications/domain/notification-topic.entity';
 
 	interface Props {
 		flowId: string;
+		businessId?: string;
 		states: AgentFlowState[];
 		initialStateId: string;
 		otherFlows: Array<{ id: string; name: string }>;
 		salesProducts: Array<{ id: string; name: string; isActive?: boolean }>;
+		notificationTopics?: NotificationTopic[];
+		onTopicCreated?: (topic: NotificationTopic) => void;
 		onAddState: () => string | void;
 		onRemoveState: (stateId: string) => void;
 	}
 
 	let {
 		flowId,
+		businessId = '',
 		states = $bindable(),
 		initialStateId = $bindable(),
 		otherFlows,
 		salesProducts,
+		notificationTopics = [],
+		onTopicCreated,
 		onAddState,
 		onRemoveState
 	}: Props = $props();
@@ -92,7 +102,8 @@
 	const graphValidation = $derived.by(() => {
 		return validateFlowGraph(states, initialStateId, {
 			activeProductIds: new Set(activeProducts.map((p) => p.id)),
-			otherFlowIds: new Set(otherFlows.map((f) => f.id))
+			otherFlowIds: new Set(otherFlows.map((f) => f.id)),
+			notificationTopics
 		});
 	});
 
@@ -580,6 +591,32 @@
 					allowImages: st.allowImages,
 					allowAudio: st.allowAudio,
 					allowVideo: st.allowVideo,
+					lifecycleBadges: [...(st.onEnter ?? []), ...(st.onExit ?? [])]
+						.filter((a) => a.enabled !== false)
+						.map((a) => {
+							if (a.type === 'notify') {
+								const t = notificationTopics.find((top) => top.id === a.topicId);
+								return {
+									label: t?.name ?? a.topicId,
+									color: (t?.color ?? 'indigo') as NotificationTopicColor,
+									icon: 'bell' as const
+								};
+							}
+							if (a.type === 'pause_bot') {
+								return {
+									label: a.mode === 'minutes' ? `${a.durationMinutes ?? 30}m` : 'Fin del día',
+									color: 'indigo' as const,
+									icon: 'pause' as const
+								};
+							}
+							if (a.type === 'resume_bot') {
+								return { label: 'Reanudar', color: 'emerald' as const, icon: 'play' as const };
+							}
+							if (a.type === 'set_variables') {
+								return { label: 'Variables', color: 'sky' as const, icon: 'var' as const };
+							}
+							return { label: 'Descartar', color: 'rose' as const, icon: 'trash' as const };
+						}),
 					outgoingHandleIds: outHandleIds,
 					direction: layoutDirection
 				}
@@ -1270,6 +1307,7 @@
 						initialStateId
 					)}
 					<FlowStateInspector
+						{businessId}
 						state={selectedState}
 						stateIdx={selectedStateIndex}
 						{states}
@@ -1279,6 +1317,8 @@
 						{outgoingBlocks}
 						{otherFlows}
 						{salesProducts}
+						{notificationTopics}
+						{onTopicCreated}
 						onSetInitialState={(id) => (initialStateId = id)}
 						onRemoveState={handleRemoveStateAndCleanup}
 						onClose={closeInspector}

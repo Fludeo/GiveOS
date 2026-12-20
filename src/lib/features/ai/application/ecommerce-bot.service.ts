@@ -31,6 +31,7 @@ import {
 	getSafeGuardRefusal,
 	sanitizeBotOutput
 } from '../domain/prompt-guard.utils';
+import { getEffectiveNotificationTopics } from '#lib/features/notifications/domain/notification-topic.entity';
 import type { AgentFlowState, ChatAgentFlowState } from '../domain/agent-flow.entity';
 import {
 	buildBotDraftSummaryFromRecord,
@@ -97,6 +98,7 @@ export interface BotProcessFlowTrace {
 	stateId: string;
 	stateName: string;
 	variables: Record<string, string>;
+	lifecycleLogs?: string[];
 	transitionedTo?: {
 		flowId: string;
 		flowName: string;
@@ -329,6 +331,9 @@ export class EcommerceBotService {
 
 		const paymentInstructions = botConfig?.paymentInstructions?.trim() || '';
 		const customRules = botConfig?.customRules?.trim() || '';
+		const aiNotificationTopics = getEffectiveNotificationTopics(business?.settings).filter(
+			(t) => t.enabled && t.allowAiTrigger
+		);
 		const systemPrompt = input.customSystemPrompt?.trim() || GLOBAL_BOT_SYSTEM_PROMPT;
 		const businessContextBlock = buildBusinessContextBlock({
 			name: businessName,
@@ -338,7 +343,8 @@ export class EcommerceBotService {
 			paymentInstructions,
 			toneLevel,
 			useEmojis,
-			customRules
+			customRules,
+			aiNotificationTopics
 		});
 
 		const tz = business?.settings?.timezone || DEFAULT_BUSINESS_TIMEZONE;
@@ -373,21 +379,26 @@ export class EcommerceBotService {
 		// 2. Resolver flujo activo y motor determinista pre-LLM (0 tokens)
 		const flowSetup = await resolveBotFlowForTurn({
 			businessId: input.businessId,
+			businessSettings: business?.settings,
 			activeChannel,
 			customerPhone: input.customerPhone,
+			customerName: input.customerName,
 			now,
 			isSandbox,
 			sandboxFlowState: currentSandboxFlowState,
 			sandboxFlowOverride: input.sandbox?.flowOverride,
 			sandboxInitialFlowId: input.sandbox?.initialFlowId,
 			agentFlowService,
-			chatService
+			chatService,
+			db,
+			eventBus: this.deps?.eventBus
 		});
 
 		const allFlows = flowSetup.allFlows;
 		let resolvedFlow = flowSetup.resolvedFlow;
 		const sessionChatId = flowSetup.sessionChatId;
 		currentSandboxFlowState = flowSetup.sandboxFlowState;
+		let turnLifecycleLogs: string[] = [...flowSetup.lifecycleLogs];
 
 		if (resolvedFlow) {
 			// Guard de adjuntos permitidos por estado (0 tokens si el estado bloquea imágenes, audios o videos)
@@ -460,8 +471,10 @@ export class EcommerceBotService {
 
 			const detOutcome = await evaluateDeterministicFlowTurn({
 				businessId: input.businessId,
+				businessSettings: business?.settings,
 				activeChannel,
 				customerPhone: input.customerPhone,
+				customerName: input.customerName,
 				messageText: input.messageText,
 				now,
 				isSandbox,
@@ -470,10 +483,14 @@ export class EcommerceBotService {
 				resolvedFlow,
 				sandboxFlowState: currentSandboxFlowState,
 				agentFlowService,
-				chatService
+				chatService,
+				db,
+				eventBus: this.deps?.eventBus,
+				initialLifecycleLogs: turnLifecycleLogs
 			});
 			resolvedFlow = detOutcome.resolvedFlow;
 			currentSandboxFlowState = detOutcome.sandboxFlowState;
+			turnLifecycleLogs = detOutcome.lifecycleLogs;
 
 			if (detOutcome.shortCircuitReply) {
 				return {
@@ -564,7 +581,8 @@ export class EcommerceBotService {
 					flowName: resolvedFlow.flow.name,
 					stateId: resolvedFlow.state.id,
 					stateName: resolvedFlow.state.name,
-					variables: { ...resolvedFlow.variables }
+					variables: { ...resolvedFlow.variables },
+					...(turnLifecycleLogs.length > 0 ? { lifecycleLogs: turnLifecycleLogs } : {})
 				}
 			: undefined;
 
@@ -626,11 +644,18 @@ export class EcommerceBotService {
 			currentSandboxFlowState = execRes.sandboxFlowState;
 			currentSandboxDraft = execRes.sandboxDraft;
 			if (execRes.orderCreated) orderCreated = execRes.orderCreated;
+			if (execRes.lifecycleLogs && execRes.lifecycleLogs.length > 0) {
+				turnLifecycleLogs = [...turnLifecycleLogs, ...execRes.lifecycleLogs];
+				if (flowTrace) {
+					flowTrace = { ...flowTrace, lifecycleLogs: turnLifecycleLogs };
+				}
+			}
 			if (execRes.flowTransitionedTo) {
 				if (flowTrace) {
 					flowTrace = {
 						...flowTrace,
 						variables: execRes.flowTransitionedTo.variables,
+						...(turnLifecycleLogs.length > 0 ? { lifecycleLogs: turnLifecycleLogs } : {}),
 						transitionedTo: {
 							flowId: execRes.flowTransitionedTo.flowId,
 							flowName: execRes.flowTransitionedTo.flowName,

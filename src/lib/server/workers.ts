@@ -6,6 +6,7 @@ import {
 import type { ZernioOutboundMessageJob } from '#lib/features/integrations/zernio/application/zernio-whatsapp.adapter';
 import type { BotDebouncedReplyJob } from '#lib/features/messaging/application/chat.service';
 import type {
+	CustomTopicNotificationInput,
 	IncomingMessageNotificationInput,
 	UnconfirmedOrderNotificationInput
 } from '#lib/features/notifications/domain/push-notification.port';
@@ -13,7 +14,8 @@ import { getServices } from './container';
 
 export type WebPushNotificationJob =
 	| { kind: 'unconfirmed_order'; payload: UnconfirmedOrderNotificationInput }
-	| { kind: 'incoming_message'; payload: IncomingMessageNotificationInput };
+	| { kind: 'incoming_message'; payload: IncomingMessageNotificationInput }
+	| { kind: 'custom_notification'; payload: CustomTopicNotificationInput };
 
 /**
  * Resuelve el límite de envíos por minuto hacia Zernio desde `ZERNIO_RATE_LIMIT_RPM`.
@@ -109,6 +111,8 @@ export async function startBackgroundWorkers(customQueue?: IJobQueue): Promise<v
 					await services.pushNotificationService.notifyUnconfirmedOrder(job.data.payload);
 				} else if (job.data.kind === 'incoming_message') {
 					await services.pushNotificationService.notifyIncomingMessage(job.data.payload);
+				} else if (job.data.kind === 'custom_notification') {
+					await services.pushNotificationService.notifyCustomTopic(job.data.payload);
 				}
 			},
 			{

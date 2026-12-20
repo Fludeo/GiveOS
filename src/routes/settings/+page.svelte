@@ -44,9 +44,16 @@
 	import McpKeySettingsCard from '#lib/features/mcp/ui/mcp-key-settings-card.svelte';
 	import SlugField, { type SlugCheckStatus } from '#lib/features/businesses/ui/slug-field.svelte';
 	import PushSettingsCard from '#lib/features/notifications/ui/push-settings-card.svelte';
+	import NotificationTopicsCard from '#lib/features/notifications/ui/notification-topics-card.svelte';
+	import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
 	import { buildStorefrontUrl, PUBLIC_ROOT_DOMAIN } from '#lib/utils/tenant-host';
 
 	let { data, form: actionForm }: PageProps = $props();
+	// svelte-ignore state_referenced_locally
+	let notificationTopics = $state<NotificationTopic[]>(data.notificationTopics ?? []);
+	$effect(() => {
+		notificationTopics = data.notificationTopics ?? [];
+	});
 
 	let slugStatus = $state<SlugCheckStatus>('idle');
 
@@ -292,7 +299,6 @@
 				<WhatsAppSettingsPanel
 					businessId={data.activeBusiness.id}
 					business={data.activeBusiness}
-					provider={data.whatsappProvider}
 					zernioConfigured={data.zernioConfigured}
 					allowSandbox={data.allowSandbox}
 					isLocalDev={data.isLocalDev}
@@ -301,7 +307,6 @@
 					initialStatus={data.initialWhatsAppSession?.status}
 					initialPhone={data.initialWhatsAppSession?.phone}
 					initialPushName={data.initialWhatsAppSession?.pushName}
-					initialQr={data.initialWhatsAppSession?.qr}
 					initialBotSettings={data.botSettings}
 				/>
 				<McpKeySettingsCard
@@ -682,7 +687,12 @@
 				</div>
 			{/if}
 
-			<PushSettingsCard businessId={data.activeBusiness.id} />
+			<NotificationTopicsCard
+				businessId={data.activeBusiness.id}
+				bind:topics={notificationTopics}
+			/>
+
+			<PushSettingsCard businessId={data.activeBusiness.id} topics={notificationTopics} />
 
 			<!-- Apariencia / Tema Claro y Oscuro -->
 			<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-2xs">

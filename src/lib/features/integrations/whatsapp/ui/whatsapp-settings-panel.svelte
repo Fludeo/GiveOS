@@ -37,7 +37,6 @@
 			openingHours?: string | null;
 			currencySymbol?: string | null;
 		};
-		provider?: 'zernio' | 'baileys';
 		zernioConfigured?: boolean;
 		allowSandbox?: boolean;
 		isLocalDev?: boolean;
@@ -46,14 +45,12 @@
 		initialStatus?: WhatsAppSessionStatus;
 		initialPhone?: string | null;
 		initialPushName?: string | null;
-		initialQr?: string | null;
 		initialBotSettings?: Partial<BotSettingsConfig>;
 	}
 
 	let {
 		businessId,
 		business,
-		provider = 'zernio',
 		zernioConfigured = false,
 		allowSandbox = false,
 		isLocalDev = false,
@@ -62,7 +59,6 @@
 		initialStatus = 'disconnected',
 		initialPhone = null,
 		initialPushName = null,
-		initialQr = null,
 		initialBotSettings
 	}: Props = $props();
 
@@ -77,11 +73,8 @@
 	let status = $state<WhatsAppSessionStatus>('disconnected');
 	let phone = $state<string | null>(null);
 	let pushName = $state<string | null>(null);
-	let qrCodeData = $state<string | null>(null);
 
-	let showQrModal = $state(false);
 	let showDisconnectModal = $state(false);
-	let isConnecting = $state(false);
 	let isDisconnecting = $state(false);
 
 	// Configuración simplificada del bot: únicamente enabled + systemPrompt
@@ -133,7 +126,6 @@
 		if (initialStatus) status = initialStatus;
 		if (initialPhone) phone = initialPhone;
 		if (initialPushName) pushName = initialPushName;
-		if (initialQr) qrCodeData = initialQr;
 		if (initialBotSettings) {
 			if (typeof initialBotSettings.enabled === 'boolean') botEnabled = initialBotSettings.enabled;
 			systemPrompt = initialBotSettings.systemPrompt?.trim() || defaultSystemPrompt;
@@ -175,9 +167,6 @@
 				phone = payload.phone ?? null;
 				pushName = payload.pushName ?? null;
 				if (payload.status === 'connected') {
-					qrCodeData = null;
-					showQrModal = false;
-					isConnecting = false;
 					if (!wasConnected) {
 						toast.success('WhatsApp Conectado', `Sesión iniciada con éxito (+${phone || ''}).`);
 					}
@@ -185,42 +174,10 @@
 			} catch (_) {}
 		});
 
-		es.addEventListener('whatsapp:qr', (e) => {
-			try {
-				const payload = JSON.parse(e.data);
-				qrCodeData = payload.qr;
-				status = 'scanning_qr';
-				isConnecting = false;
-			} catch (_) {}
-		});
-
 		return () => {
 			es.close();
 		};
 	});
-
-	async function handleStartConnect(forceNew = false) {
-		isConnecting = true;
-		qrCodeData = null;
-		showQrModal = true;
-		try {
-			const res = await fetch('/api/integrations/whatsapp/connect', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ businessId, forceNew })
-			});
-			const result = await res.json();
-			if (result.qr) {
-				qrCodeData = result.qr;
-				status = 'scanning_qr';
-			}
-		} catch (e) {
-			console.error(e);
-			toast.error('Error al conectar', 'No se pudo generar la sesión de WhatsApp.');
-		} finally {
-			isConnecting = false;
-		}
-	}
 
 	async function handleDisconnect(isLogout = false) {
 		isDisconnecting = true;
@@ -233,10 +190,8 @@
 			status = 'disconnected';
 			phone = null;
 			pushName = null;
-			qrCodeData = null;
-			showQrModal = false;
 			showDisconnectModal = false;
-			toast.info('Sesión cerrada', isLogout ? 'Se eliminaron las credenciales.' : 'Socket desconectado.');
+			toast.info('Sesión cerrada', 'WhatsApp Business fue desvinculado.');
 		} catch (e) {
 			console.error(e);
 			toast.error('Error al desconectar', 'Hubo un problema al cerrar la sesión.');
@@ -486,22 +441,6 @@
 							<LogOut class="size-3.5" />
 							<span>Desvincular</span>
 						</Button>
-					{:else if provider === 'baileys'}
-						<Button
-							type="button"
-							size="sm"
-							class="text-xs h-9 sm:h-8 flex-1 sm:flex-initial bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 shadow-xs cursor-pointer"
-							disabled={isConnecting}
-							onclick={() => handleStartConnect(false)}
-						>
-							{#if isConnecting}
-								<RefreshCw class="size-3.5 animate-spin" />
-								<span>Generando QR...</span>
-							{:else}
-								<QrCode class="size-3.5" />
-								<span>{status === 'scanning_qr' ? 'Ver Código QR' : 'Conectar WhatsApp'}</span>
-							{/if}
-						</Button>
 					{/if}
 				</div>
 			</div>
@@ -523,24 +462,8 @@
 							</p>
 						</div>
 					</div>
-
-					{#if provider === 'baileys'}
-						<div class="flex items-center gap-2">
-							<Button
-								type="button"
-								size="sm"
-								variant="outline"
-								class="text-xs h-8 gap-1.5"
-								onclick={() => handleDisconnect(false)}
-								disabled={isDisconnecting}
-							>
-								<RefreshCw class="size-3.5 {isDisconnecting ? 'animate-spin' : ''}" />
-								<span>Reiniciar Socket</span>
-							</Button>
-						</div>
-					{/if}
 				</div>
-			{:else if provider === 'zernio'}
+			{:else}
 				<div class="space-y-4">
 					{#if !zernioConfigured}
 						<div class="p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300">
@@ -656,75 +579,10 @@
 						</div>
 					{/if}
 				</div>
-			{:else}
-				<div class="p-4 rounded-xl border border-border bg-muted/30">
-					<div class="space-y-1">
-						<p class="text-xs font-semibold text-foreground">¿Cómo funciona la conexión?</p>
-						<p class="text-xs text-muted-foreground leading-relaxed">
-							GiveOS utiliza Baileys para crear una sesión idéntica a WhatsApp Web. Solo debes pulsar en el botón superior
-							<strong>"Conectar WhatsApp"</strong>, abrir WhatsApp en tu celular, ir a <em>Dispositivos vinculados</em> y escanear el código QR.
-						</p>
-					</div>
-				</div>
 			{/if}
 		</CardContent>
 	</Card>
 </div>
-
-<!-- MODAL CÓDIGO QR -->
-{#if showQrModal && status !== 'connected'}
-	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px] p-4 animate-in fade-in duration-200">
-		<div class="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-2xl space-y-3">
-			<div class="flex items-center justify-between border-b border-border pb-3">
-				<div class="flex items-center gap-2">
-					<Smartphone class="size-5 text-emerald-600" />
-					<h3 class="font-bold text-sm">Vincular WhatsApp</h3>
-				</div>
-				<button
-					type="button"
-					class="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-					onclick={() => (showQrModal = false)}
-				>
-					<X class="size-4" />
-				</button>
-			</div>
-
-			<div class="flex flex-col items-center justify-center p-4 bg-white rounded-xl border border-border min-h-[220px]">
-				{#if qrCodeData}
-					<img src={qrCodeData} alt="Código QR de WhatsApp" class="size-52 rounded-lg" />
-				{:else}
-					<div class="flex flex-col items-center justify-center gap-3 text-muted-foreground py-8">
-						<RefreshCw class="size-8 animate-spin text-emerald-600" />
-						<p class="text-xs font-medium text-foreground">Generando código QR seguro...</p>
-					</div>
-				{/if}
-			</div>
-
-			<div class="space-y-1.5 text-xs text-muted-foreground">
-				<p class="font-semibold text-foreground">Pasos para vincular:</p>
-				<ol class="list-decimal pl-4 space-y-1 text-[11px]">
-					<li>Abre WhatsApp en tu teléfono.</li>
-					<li>Toca <strong>Ajustes</strong> o <strong>Menú (⋮)</strong> &gt; <strong>Dispositivos vinculados</strong>.</li>
-					<li>Toca en <strong>Vincular un dispositivo</strong> y apunta tu cámara al código QR.</li>
-				</ol>
-			</div>
-
-			<div class="pt-2 border-t border-border flex flex-col items-center gap-1.5">
-				<button
-					type="button"
-					class="text-[11px] text-destructive hover:underline text-center cursor-pointer flex items-center justify-center gap-1 w-full py-1"
-					onclick={() => {
-						showQrModal = false;
-						showDisconnectModal = true;
-					}}
-				>
-					<LogOut class="size-3" />
-					<span>¿No carga el QR? Desvincular sesión anterior y empezar de cero</span>
-				</button>
-			</div>
-		</div>
-	</div>
-{/if}
 
 <!-- MODAL CONFIRMAR DESCONEXIÓN -->
 {#if showDisconnectModal}
@@ -736,11 +594,7 @@
 			</div>
 
 			<p class="text-xs text-muted-foreground leading-relaxed">
-				{#if provider === 'baileys'}
-					Esta acción cerrará la sesión y <strong>eliminará por completo las credenciales guardadas</strong> de la base de datos, permitiéndote vincular un dispositivo nuevo desde cero.
-				{:else}
-					Esta acción desconectará tu número de WhatsApp Business de este negocio y detendrá la recepción automática de mensajes hasta que vuelvas a vincularlo.
-				{/if}
+				Esta acción desconectará tu número de WhatsApp Business de este negocio y detendrá la recepción automática de mensajes hasta que vuelvas a vincularlo.
 			</p>
 
 			<div class="flex items-center justify-end gap-2 pt-2">

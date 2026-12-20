@@ -5,6 +5,7 @@ import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import type { AgentFlowState } from '#lib/features/ai/domain/agent-flow.entity';
 import { normalizeStates, validateFlowGraph } from '#lib/features/ai/domain/agent-flow-validation';
 import { getDefaultAiProviderType } from '#lib/features/ai/application/ai-provider-factory';
+import { getEffectiveNotificationTopics } from '#lib/features/notifications/domain/notification-topic.entity';
 
 export const load: PageServerLoad = async ({ url, locals }) => {
 	if (!locals.user) {
@@ -30,7 +31,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		flows,
 		salesProducts,
 		defaultAiProvider: getDefaultAiProviderType(),
-		botSettings: activeBusiness.settings?.integrations?.bot ?? null
+		botSettings: activeBusiness.settings?.integrations?.bot ?? null,
+		notificationTopics: getEffectiveNotificationTopics(activeBusiness.settings)
 	};
 };
 

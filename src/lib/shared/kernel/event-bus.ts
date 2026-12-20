@@ -11,6 +11,17 @@ export interface AppDomainEvents {
 		customerPhone: string;
 		senderName?: string | null;
 		text: string;
+		isBotPaused?: boolean;
+		isHumanAttention?: boolean;
+	};
+	'messaging.custom_notification': {
+		businessId: string;
+		customerPhone: string;
+		senderName?: string | null;
+		topicId: string;
+		topicName: string;
+		priority: 'normal' | 'high';
+		message: string;
 	};
 }
 

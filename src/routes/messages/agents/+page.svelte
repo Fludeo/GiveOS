@@ -15,9 +15,11 @@
 	import {
 		BOT_RESPONSE_DELAY_MIN_SECONDS,
 		normalizeBotResponseDelaySeconds,
+		normalizeManualReplyPauseMinutes,
 		normalizeMaxAudioDurationSeconds,
 		type BotToneLevel
 	} from '#lib/features/ai/domain/bot-config.entity';
+	import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import AgentTestDrawer from './_components/agent-test-drawer.svelte';
 	import AgentFlowCanvas from './_components/agent-flow-canvas.svelte';
@@ -125,7 +127,15 @@
 	let maxAudioDurationSeconds = $state(
 		normalizeMaxAudioDurationSeconds(data.botSettings?.maxAudioDurationSeconds)
 	);
+	// svelte-ignore state_referenced_locally
+	let manualReplyPauseMinutes = $state(
+		normalizeManualReplyPauseMinutes(data.botSettings?.manualReplyPauseMinutes)
+	);
+	// svelte-ignore state_referenced_locally
+	let pauseOnHumanAttention = $state(data.botSettings?.pauseOnHumanAttention === true);
 	let isSavingPersonality = $state(false);
+	// svelte-ignore state_referenced_locally
+	let notificationTopics = $state<NotificationTopic[]>(data.notificationTopics ?? []);
 
 	const TONE_LABELS: Record<BotToneLevel, string> = {
 		1: 'Muy amigable y cercano',
@@ -152,7 +162,9 @@
 					allowAudio,
 					allowImages,
 					allowVideos,
-					maxAudioDurationSeconds
+					maxAudioDurationSeconds,
+					manualReplyPauseMinutes,
+					pauseOnHumanAttention
 				})
 			});
 			const result = await res.json();
@@ -744,6 +756,44 @@
 					</div>
 				</div>
 
+				<!-- Pausa automática y derivación a atención humana -->
+				<div class="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3.5">
+					<div class="space-y-1.5">
+						<div class="flex items-center justify-between gap-2">
+							<Label class="text-xs font-semibold">Pausa automática al responder a mano</Label>
+							<span class="font-mono text-xs font-bold text-foreground">
+								{manualReplyPauseMinutes === 0 ? 'Desactivada' : `${manualReplyPauseMinutes} min`}
+							</span>
+						</div>
+						<div class="flex flex-wrap gap-1.5">
+							{#each [0, 15, 30, 60, 120] as mins}
+								<button
+									type="button"
+									onclick={() => (manualReplyPauseMinutes = mins)}
+									class="rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer {manualReplyPauseMinutes === mins
+										? 'border-primary bg-primary/15 text-primary font-semibold'
+										: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+								>
+									{mins === 0 ? 'Desactivada' : `${mins} min`}
+								</button>
+							{/each}
+						</div>
+						<p class="text-[11px] text-muted-foreground">
+							Cuando envías un mensaje manual en un chat, el bot se pausa temporalmente para no interrumpir y se reanuda solo.
+						</p>
+					</div>
+
+					<label class="flex items-start gap-2.5 border-t border-border/60 pt-2.5 text-xs cursor-pointer">
+						<input type="checkbox" bind:checked={pauseOnHumanAttention} class="mt-0.5 size-4 accent-primary" />
+						<div class="space-y-0.5">
+							<span class="block font-semibold text-foreground">Pausar bot automáticamente al derivar a atención humana</span>
+							<span class="block text-[11px] text-muted-foreground">
+								Si está desactivado, el bot solo te notifica y sigue contestando hasta que vos intervengas o pauses el chat.
+							</span>
+						</div>
+					</label>
+				</div>
+
 				<!-- Adjuntos permitidos y duración máxima de audio -->
 				<div class="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3.5">
 					<span class="block text-xs font-semibold text-foreground">Adjuntos permitidos</span>
@@ -967,10 +1017,15 @@
 
 							<AgentFlowCanvas
 								flowId={selectedFlow.id}
+								businessId={data.activeBusiness.id}
 								bind:states={draftStates}
 								bind:initialStateId={draftInitialStateId}
 								otherFlows={data.flows.filter((f) => f.id !== selectedFlow.id)}
 								salesProducts={data.salesProducts}
+								{notificationTopics}
+								onTopicCreated={(created) => {
+									notificationTopics = [...notificationTopics, created];
+								}}
 								onAddState={addState}
 								onRemoveState={removeState}
 							/>

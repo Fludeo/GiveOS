@@ -10,6 +10,15 @@
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import AlertCircle from '@lucide/svelte/icons/alert-circle';
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
+	import Bell from '@lucide/svelte/icons/bell';
+	import Hand from '@lucide/svelte/icons/hand';
+	import Play from '@lucide/svelte/icons/play';
+	import Variable from '@lucide/svelte/icons/variable';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import {
+		NOTIFICATION_TOPIC_COLOR_STYLES,
+		type NotificationTopicColor
+	} from '#lib/features/notifications/domain/notification-topic.entity';
 	import {
 		AGENT_FLOW_TOOL_LABELS,
 		type AgentFlowCatalogMode,
@@ -42,6 +51,11 @@
 		allowImages?: boolean;
 		allowAudio?: boolean;
 		allowVideo?: boolean;
+		lifecycleBadges?: Array<{
+			label: string;
+			color: NotificationTopicColor;
+			icon: 'bell' | 'pause' | 'play' | 'var' | 'trash';
+		}>;
 		outgoingHandleIds: string[];
 		direction?: 'TB' | 'LR' | 'BT' | 'RL';
 	}
@@ -67,6 +81,7 @@
 					? Position.Top
 					: Position.Bottom
 	);
+
 
 	const isStatic = $derived(data.mode === 'static');
 	const isDisabled = $derived(data.enabled === false);
@@ -178,6 +193,24 @@
 				<span class="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0 text-[9px] leading-4 font-medium text-emerald-700 dark:text-emerald-300">
 					Estático
 				</span>
+				{#each data.lifecycleBadges ?? [] as lb, i (`static-lb-${i}`)}
+					<span
+						class="inline-flex items-center gap-0.5 rounded border px-1 py-0 text-[9px] leading-4 font-medium {NOTIFICATION_TOPIC_COLOR_STYLES[lb.color].badge}"
+					>
+						{#if lb.icon === 'bell'}
+							<Bell class="size-2.5" />
+						{:else if lb.icon === 'pause'}
+							<Hand class="size-2.5" />
+						{:else if lb.icon === 'play'}
+							<Play class="size-2.5" />
+						{:else if lb.icon === 'var'}
+							<Variable class="size-2.5" />
+						{:else}
+							<Trash2 class="size-2.5" />
+						{/if}
+						<span>{lb.label}</span>
+					</span>
+				{/each}
 			</div>
 		{:else}
 			<p class="text-[11px] leading-snug text-muted-foreground line-clamp-2">
@@ -255,6 +288,24 @@
 						{/if}
 					</div>
 				</div>
+				{#each data.lifecycleBadges ?? [] as lb, i (`ai-lb-${i}`)}
+					<span
+						class="inline-flex items-center gap-0.5 rounded border px-1 py-0 text-[9px] leading-4 font-medium {NOTIFICATION_TOPIC_COLOR_STYLES[lb.color].badge}"
+					>
+						{#if lb.icon === 'bell'}
+							<Bell class="size-2.5" />
+						{:else if lb.icon === 'pause'}
+							<Hand class="size-2.5" />
+						{:else if lb.icon === 'play'}
+							<Play class="size-2.5" />
+						{:else if lb.icon === 'var'}
+							<Variable class="size-2.5" />
+						{:else}
+							<Trash2 class="size-2.5" />
+						{/if}
+						<span>{lb.label}</span>
+					</span>
+				{/each}
 			</div>
 		{/if}
 	</div>

@@ -1,4 +1,6 @@
 import type { AiTool } from '../domain/ai-provider.interface';
+import type { AppDb } from '#lib/server/db/index';
+import type { DomainEventBus } from '#lib/shared/kernel';
 import {
 	getActiveStateTransitions,
 	getPublishedFlowView,
@@ -13,18 +15,22 @@ import { matchDeterministicTransition } from '../domain/agent-flow-validation';
 import type { AgentFlowService } from './agent-flow.service';
 import type { ChatService } from '#lib/features/messaging/application/chat.service';
 import type { MessagingChannelId } from '#lib/features/messaging/domain/chat.entity';
+import { runStateTransitionHooks } from './state-lifecycle-runner';
 
 export interface FlowTurnSetupResult {
 	allFlows: AgentFlow[];
 	resolvedFlow: ResolvedFlowTurn | null;
 	sessionChatId: string | null;
 	sandboxFlowState: ChatAgentFlowState | null;
+	lifecycleLogs: string[];
 }
 
 export async function resolveBotFlowForTurn(params: {
 	businessId: string;
+	businessSettings?: any;
 	activeChannel: MessagingChannelId;
 	customerPhone: string;
+	customerName?: string;
 	now: Date;
 	isSandbox: boolean;
 	sandboxFlowState: ChatAgentFlowState | null;
@@ -37,11 +43,14 @@ export async function resolveBotFlowForTurn(params: {
 	sandboxInitialFlowId?: string | null;
 	agentFlowService: AgentFlowService;
 	chatService: ChatService;
+	db?: AppDb;
+	eventBus?: DomainEventBus;
 }): Promise<FlowTurnSetupResult> {
 	let allFlows: AgentFlow[] = [];
 	let resolvedFlow: ResolvedFlowTurn | null = null;
 	let sessionChatId: string | null = null;
 	let currentSandboxFlowState = params.sandboxFlowState;
+	const lifecycleLogs: string[] = [];
 
 	try {
 		const rawFlows = await params.agentFlowService.listFlows(params.businessId);
@@ -80,6 +89,30 @@ export async function resolveBotFlowForTurn(params: {
 					params.now.getTime()
 				);
 				if (resolvedFlow) {
+					if (resolvedFlow.wasReset && params.db) {
+						const hookRes = await runStateTransitionHooks({
+							fromState: null,
+							toState: resolvedFlow.state,
+							variables: resolvedFlow.variables,
+							ctx: {
+								businessId: params.businessId,
+								businessSettings: params.businessSettings,
+								channel: params.activeChannel,
+								customerPhone: params.customerPhone,
+								customerName: params.customerName,
+								sessionChatId: null,
+								isSandbox: true,
+								now: params.now,
+								db: params.db,
+								chatService: params.chatService,
+								eventBus: params.eventBus
+							},
+							persistState: async (nextVars) => {
+								resolvedFlow = { ...resolvedFlow!, variables: nextVars };
+							}
+						});
+						lifecycleLogs.push(...hookRes.sandboxLogs);
+					}
 					currentSandboxFlowState = {
 						activeFlowId: resolvedFlow.flow.id,
 						currentStateId: resolvedFlow.state.id,
@@ -101,33 +134,60 @@ export async function resolveBotFlowForTurn(params: {
 				);
 				if (resolvedFlow && sessionChatId) {
 					const turnTimestamp = params.now.toISOString();
-					await params.agentFlowService.saveSessionFlowState(
-						params.businessId,
-						params.activeChannel,
-						params.customerPhone,
-						{
-							activeFlowId: resolvedFlow.flow.id,
-							currentStateId: resolvedFlow.state.id,
-							variables: resolvedFlow.variables,
-							updatedAt: turnTimestamp
-						}
-					);
-					if (resolvedFlow.wasReset) {
-						params.chatService.broadcast(params.businessId, {
-							type: 'whatsapp:flow_state_updated',
-							businessId: params.businessId,
-							channel: params.activeChannel,
-							phone: params.customerPhone,
-							flowState: {
-								phone: params.customerPhone,
-								channel: params.activeChannel,
-								flowId: resolvedFlow.flow.id,
-								flowName: resolvedFlow.flow.name,
-								stateId: resolvedFlow.state.id,
-								stateName: resolvedFlow.state.name,
+					const persistInitial = async (nextVars: Record<string, string>) => {
+						await params.agentFlowService.saveSessionFlowState(
+							params.businessId,
+							params.activeChannel,
+							params.customerPhone,
+							{
+								activeFlowId: resolvedFlow!.flow.id,
+								currentStateId: resolvedFlow!.state.id,
+								variables: nextVars,
 								updatedAt: turnTimestamp
 							}
+						);
+						if (resolvedFlow!.wasReset) {
+							params.chatService.broadcast(params.businessId, {
+								type: 'whatsapp:flow_state_updated',
+								businessId: params.businessId,
+								channel: params.activeChannel,
+								phone: params.customerPhone,
+								flowState: {
+									phone: params.customerPhone,
+									channel: params.activeChannel,
+									flowId: resolvedFlow!.flow.id,
+									flowName: resolvedFlow!.flow.name,
+									stateId: resolvedFlow!.state.id,
+									stateName: resolvedFlow!.state.name,
+									updatedAt: turnTimestamp
+								}
+							});
+						}
+					};
+
+					if (resolvedFlow.wasReset && params.db) {
+						const hookRes = await runStateTransitionHooks({
+							fromState: null,
+							toState: resolvedFlow.state,
+							variables: resolvedFlow.variables,
+							ctx: {
+								businessId: params.businessId,
+								businessSettings: params.businessSettings,
+								channel: params.activeChannel,
+								customerPhone: params.customerPhone,
+								customerName: params.customerName,
+								sessionChatId,
+								isSandbox: false,
+								now: params.now,
+								db: params.db,
+								chatService: params.chatService,
+								eventBus: params.eventBus
+							},
+							persistState: persistInitial
 						});
+						resolvedFlow = { ...resolvedFlow, variables: hookRes.variables };
+					} else {
+						await persistInitial(resolvedFlow.variables);
 					}
 				}
 			}
@@ -140,14 +200,17 @@ export async function resolveBotFlowForTurn(params: {
 		allFlows,
 		resolvedFlow,
 		sessionChatId,
-		sandboxFlowState: currentSandboxFlowState
+		sandboxFlowState: currentSandboxFlowState,
+		lifecycleLogs
 	};
 }
 
 export async function evaluateDeterministicFlowTurn(params: {
 	businessId: string;
+	businessSettings?: any;
 	activeChannel: MessagingChannelId;
 	customerPhone: string;
+	customerName?: string;
 	messageText: string;
 	now: Date;
 	isSandbox: boolean;
@@ -157,9 +220,13 @@ export async function evaluateDeterministicFlowTurn(params: {
 	sandboxFlowState: ChatAgentFlowState | null;
 	agentFlowService: AgentFlowService;
 	chatService: ChatService;
+	db?: AppDb;
+	eventBus?: DomainEventBus;
+	initialLifecycleLogs?: string[];
 }): Promise<{
 	resolvedFlow: ResolvedFlowTurn;
 	sandboxFlowState: ChatAgentFlowState | null;
+	lifecycleLogs: string[];
 	shortCircuitReply?: {
 		replyText: string;
 		flowTrace: {
@@ -168,6 +235,7 @@ export async function evaluateDeterministicFlowTurn(params: {
 			stateId: string;
 			stateName: string;
 			variables: Record<string, string>;
+			lifecycleLogs?: string[];
 			transitionedTo?: {
 				flowId: string;
 				flowName: string;
@@ -179,6 +247,7 @@ export async function evaluateDeterministicFlowTurn(params: {
 }> {
 	let resolvedFlow = params.resolvedFlow;
 	let currentSandboxFlowState = params.sandboxFlowState;
+	const lifecycleLogs: string[] = [...(params.initialLifecycleLogs ?? [])];
 	const prevFlow = resolvedFlow.flow;
 	const prevState = resolvedFlow.state;
 	const activePrevTransitions = getActiveStateTransitions(prevFlow, prevState, params.allFlows);
@@ -193,41 +262,71 @@ export async function evaluateDeterministicFlowTurn(params: {
 			matchedDet.targetId
 		);
 		if (check.valid) {
-			const nextFlowState: ChatAgentFlowState = {
-				activeFlowId: check.nextFlow.id,
-				currentStateId: check.nextState.id,
-				variables: resolvedFlow.variables,
-				updatedAt: params.now.toISOString()
-			};
-			if (params.isSandbox) {
-				currentSandboxFlowState = nextFlowState;
-			} else if (params.sessionChatId) {
-				await params.agentFlowService.saveSessionFlowState(
-					params.businessId,
-					params.activeChannel,
-					params.customerPhone,
-					nextFlowState
-				);
-				params.chatService.broadcast(params.businessId, {
-					type: 'whatsapp:flow_state_updated',
-					businessId: params.businessId,
-					channel: params.activeChannel,
-					phone: params.customerPhone,
-					flowState: {
-						phone: params.customerPhone,
+			const persistDetTransition = async (nextVars: Record<string, string>) => {
+				const nextFlowState: ChatAgentFlowState = {
+					activeFlowId: check.nextFlow.id,
+					currentStateId: check.nextState.id,
+					variables: nextVars,
+					updatedAt: params.now.toISOString()
+				};
+				if (params.isSandbox) {
+					currentSandboxFlowState = nextFlowState;
+				} else if (params.sessionChatId) {
+					await params.agentFlowService.saveSessionFlowState(
+						params.businessId,
+						params.activeChannel,
+						params.customerPhone,
+						nextFlowState
+					);
+					params.chatService.broadcast(params.businessId, {
+						type: 'whatsapp:flow_state_updated',
+						businessId: params.businessId,
 						channel: params.activeChannel,
-						flowId: check.nextFlow.id,
-						flowName: check.nextFlow.name,
-						stateId: check.nextState.id,
-						stateName: check.nextState.name,
-						updatedAt: nextFlowState.updatedAt
-					}
+						phone: params.customerPhone,
+						flowState: {
+							phone: params.customerPhone,
+							channel: params.activeChannel,
+							flowId: check.nextFlow.id,
+							flowName: check.nextFlow.name,
+							stateId: check.nextState.id,
+							stateName: check.nextState.name,
+							updatedAt: nextFlowState.updatedAt
+						}
+					});
+				}
+			};
+
+			let nextVars = resolvedFlow.variables;
+			if (params.db) {
+				const hookRes = await runStateTransitionHooks({
+					fromState: prevState,
+					toState: check.nextState,
+					variables: resolvedFlow.variables,
+					ctx: {
+						businessId: params.businessId,
+						businessSettings: params.businessSettings,
+						channel: params.activeChannel,
+						customerPhone: params.customerPhone,
+						customerName: params.customerName,
+						sessionChatId: params.sessionChatId,
+						isSandbox: params.isSandbox,
+						now: params.now,
+						db: params.db,
+						chatService: params.chatService,
+						eventBus: params.eventBus
+					},
+					persistState: persistDetTransition
 				});
+				nextVars = hookRes.variables;
+				lifecycleLogs.push(...hookRes.sandboxLogs);
+			} else {
+				await persistDetTransition(nextVars);
 			}
+
 			resolvedFlow = {
 				flow: check.nextFlow,
 				state: check.nextState,
-				variables: resolvedFlow.variables,
+				variables: nextVars,
 				wasReset: false
 			};
 
@@ -235,6 +334,7 @@ export async function evaluateDeterministicFlowTurn(params: {
 				return {
 					resolvedFlow,
 					sandboxFlowState: currentSandboxFlowState,
+					lifecycleLogs,
 					shortCircuitReply: {
 						replyText: check.nextState.staticMessage.trim(),
 						flowTrace: {
@@ -243,6 +343,7 @@ export async function evaluateDeterministicFlowTurn(params: {
 							stateId: prevState.id,
 							stateName: prevState.name,
 							variables: resolvedFlow.variables,
+							...(lifecycleLogs.length > 0 ? { lifecycleLogs } : {}),
 							transitionedTo: {
 								flowId: check.nextFlow.id,
 								flowName: check.nextFlow.name,
@@ -264,6 +365,7 @@ export async function evaluateDeterministicFlowTurn(params: {
 				return {
 					resolvedFlow,
 					sandboxFlowState: currentSandboxFlowState,
+					lifecycleLogs,
 					shortCircuitReply: {
 						replyText: staticReply,
 						flowTrace: {
@@ -271,7 +373,8 @@ export async function evaluateDeterministicFlowTurn(params: {
 							flowName: prevFlow.name,
 							stateId: prevState.id,
 							stateName: prevState.name,
-							variables: resolvedFlow.variables
+							variables: resolvedFlow.variables,
+							...(lifecycleLogs.length > 0 ? { lifecycleLogs } : {})
 						}
 					}
 				};
@@ -281,7 +384,8 @@ export async function evaluateDeterministicFlowTurn(params: {
 
 	return {
 		resolvedFlow,
-		sandboxFlowState: currentSandboxFlowState
+		sandboxFlowState: currentSandboxFlowState,
+		lifecycleLogs
 	};
 }
 

@@ -1,3 +1,5 @@
+import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
+
 export type BotCatalogMode = 'all' | 'selected';
 export type BotAiProviderOverride = 'ollama' | 'gemini';
 export type BotToneLevel = 1 | 2 | 3 | 4;
@@ -63,6 +65,17 @@ export const BOT_MAX_AUDIO_DURATION_MIN_SECONDS = 5;
 export const BOT_MAX_AUDIO_DURATION_MAX_SECONDS = 300;
 export const BOT_MAX_AUDIO_DURATION_DEFAULT_SECONDS = 30;
 
+export const BOT_MANUAL_PAUSE_MIN_MINUTES = 0;
+export const BOT_MANUAL_PAUSE_MAX_MINUTES = 240;
+export const BOT_MANUAL_PAUSE_DEFAULT_MINUTES = 30;
+
+export function normalizeManualReplyPauseMinutes(value: unknown): number {
+	const parsed = typeof value === 'number' ? value : Number(value);
+	if (!Number.isFinite(parsed)) return BOT_MANUAL_PAUSE_DEFAULT_MINUTES;
+	const rounded = Math.round(parsed);
+	return Math.min(BOT_MANUAL_PAUSE_MAX_MINUTES, Math.max(BOT_MANUAL_PAUSE_MIN_MINUTES, rounded));
+}
+
 export function normalizeBotResponseDelaySeconds(value: unknown): number {
 	const parsed = typeof value === 'number' ? value : Number(value);
 	if (!Number.isFinite(parsed)) return BOT_RESPONSE_DELAY_DEFAULT_SECONDS;
@@ -127,6 +140,10 @@ export interface BotSettingsConfig {
 	allowVideos?: boolean;
 	/** Mensaje automático cuando el cliente envía un video y allowVideos es false */
 	rejectVideoMessage?: string;
+	/** Minutos de pausa automática del bot cuando un humano responde manualmente (0 = desactivada, default 30) */
+	manualReplyPauseMinutes?: number;
+	/** Si true, request_human_attention pausa automáticamente el bot; si false (default), solo notifica */
+	pauseOnHumanAttention?: boolean;
 	updatedAt?: string;
 }
 
@@ -190,6 +207,7 @@ export function buildBusinessContextBlock(params: {
 	toneLevel?: BotToneLevel;
 	useEmojis?: boolean;
 	customRules?: string | null;
+	aiNotificationTopics?: NotificationTopic[];
 }): string {
 	const businessName = params.name?.trim() || 'Nuestro negocio';
 	const businessDesc = params.description?.trim() || 'Comercio y atención al cliente.';
@@ -218,6 +236,15 @@ export function buildBusinessContextBlock(params: {
 	if (customRules) {
 		lines.push(`- Reglas adicionales del negocio: ${customRules}`);
 	}
+	if (params.aiNotificationTopics && params.aiNotificationTopics.length > 0) {
+		const topicsDesc = params.aiNotificationTopics
+			.map(
+				(t) =>
+					`topic_id="${t.id}" (${t.name}${t.description ? `: ${t.description}` : ''})`
+			)
+			.join(' | ');
+		lines.push(`- Alertas personalizadas habilitadas para IA (send_custom_notification): ${topicsDesc}`);
+	}
 
 	return lines.join('\n');
 }
@@ -231,6 +258,7 @@ export function buildBotSystemPrompt(business: {
 	toneLevel?: BotToneLevel;
 	useEmojis?: boolean;
 	customRules?: string | null;
+	aiNotificationTopics?: NotificationTopic[];
 }): string {
 	return `${GLOBAL_BOT_SYSTEM_PROMPT}\n\n${buildBusinessContextBlock(business)}`;
 }
@@ -260,5 +288,7 @@ export const DEFAULT_BOT_CONFIG: BotSettingsConfig = {
 		'Por el momento no podemos recibir imágenes por este medio. Por favor escribinos tu consulta por texto.',
 	allowVideos: false,
 	rejectVideoMessage:
-		'Por el momento no podemos recibir videos por este medio. Por favor escribinos tu consulta por texto.'
+		'Por el momento no podemos recibir videos por este medio. Por favor escribinos tu consulta por texto.',
+	manualReplyPauseMinutes: BOT_MANUAL_PAUSE_DEFAULT_MINUTES,
+	pauseOnHumanAttention: false
 };

@@ -1,3 +1,8 @@
+import type {
+	NotificationTopicColor,
+	NotificationTopicPriority
+} from '#lib/features/notifications/domain/notification-topic.entity';
+
 export type MessagingChannelId = 'whatsapp' | 'telegram' | 'instagram' | 'web' | (string & {});
 
 export type ChannelSessionStatus = 'disconnected' | 'connecting' | 'scanning_qr' | 'connected';
@@ -113,11 +118,6 @@ export type RealtimeChatEvent =
 			phone: string;
 	  }
 	| {
-			type: 'whatsapp:qr';
-			businessId: string;
-			qr: string;
-	  }
-	| {
 			type: 'whatsapp:status';
 			businessId: string;
 			status: ChannelSessionStatus;
@@ -138,6 +138,7 @@ export type RealtimeChatEvent =
 			phone: string;
 			botPaused: boolean;
 			botPausedAt?: string | null;
+			botPausedUntil?: string | null;
 	  }
 	| {
 			type: 'whatsapp:flow_state_updated';
@@ -154,6 +155,18 @@ export type RealtimeChatEvent =
 			senderName?: string;
 			reason: string;
 			botPaused: boolean;
+	  }
+	| {
+			type: 'whatsapp:custom_notification';
+			businessId: string;
+			channel?: MessagingChannelId;
+			phone: string;
+			senderName?: string;
+			topicId: string;
+			topicName: string;
+			topicColor: NotificationTopicColor;
+			priority: NotificationTopicPriority;
+			message: string;
 	  }
 	| {
 			type: 'whatsapp:order_resolved';

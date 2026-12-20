@@ -176,6 +176,13 @@
       "when": 1797447547557,
       "tag": "0024_brief_nicolaos",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797744622973,
+      "tag": "0025_medical_plazm",
+      "breakpoints": true
     }
   ]
 }

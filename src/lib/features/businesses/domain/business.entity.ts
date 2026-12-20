@@ -1,3 +1,5 @@
+import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
+
 export const BUSINESS_ROLES = ['owner', 'admin', 'member'] as const;
 export type BusinessRole = (typeof BUSINESS_ROLES)[number];
 
@@ -22,9 +24,11 @@ export interface BusinessSettings {
 	currencySymbol?: string;
 	/** Zona horaria IANA del negocio (ej. "America/Argentina/Buenos_Aires") */
 	timezone?: string;
+	/** Categorías de notificación custom del negocio */
+	notificationTopics?: NotificationTopic[];
 	integrations?: {
 		whatsapp?: {
-			provider?: 'zernio' | 'baileys';
+			provider?: 'zernio';
 			status: 'connected' | 'disconnected';
 			phone?: string | null;
 			pushName?: string | null;
@@ -55,6 +59,8 @@ export interface BusinessSettings {
 			maxAudioDurationSeconds?: number;
 			allowImages?: boolean;
 			allowVideos?: boolean;
+			manualReplyPauseMinutes?: number;
+			pauseOnHumanAttention?: boolean;
 			updatedAt?: string;
 		};
 		mcp?: {

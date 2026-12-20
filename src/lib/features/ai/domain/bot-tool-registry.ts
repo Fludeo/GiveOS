@@ -134,7 +134,7 @@ export const BOT_TOOL_REGISTRY = [
 		id: 'request_human_attention',
 		label: 'Derivar a atención humana',
 		description:
-			'Deriva la conversación a un encargado humano y pausa las respuestas automáticas del bot en este chat. Úsala cuando el cliente pida hablar con una persona, tenga un reclamo, requiera una cotización especial o necesite asistencia humana.',
+			'Notifica a un encargado humano que este chat requiere asistencia personal. Úsala cuando el cliente pida hablar con una persona, tenga un reclamo, requiera una cotización especial o necesite asistencia humana.',
 		parameters: {
 			type: 'object',
 			properties: {
@@ -146,13 +146,35 @@ export const BOT_TOOL_REGISTRY = [
 				pause_bot: {
 					type: 'boolean',
 					description:
-						'Si es true (por defecto), pausa el bot automático en este chat hasta que el humano lo reactive'
+						'Opcional. Solo aplica si el negocio tiene activada la pausa automática al derivar.'
 				}
 			},
 			required: ['reason']
 		},
 		resultInstruction:
-			'Infórmale brevemente y con amabilidad al cliente que ya derivaste la consulta a un encargado humano, quien le responderá por este mismo chat a la brevedad.'
+			'Infórmale brevemente y con amabilidad al cliente que ya avisaste a un encargado humano, quien se pondrá en contacto por este mismo chat a la brevedad. Si botPaused es false, puedes seguir ayudándolo con consultas generales mientras tanto.'
+	}),
+	defineBotTool({
+		id: 'send_custom_notification',
+		label: 'Enviar alerta personalizada',
+		description:
+			'Envía una notificación interna al equipo del negocio usando una de las categorías habilitadas en [CONTEXTO DEL NEGOCIO] (sin cambiar de estado). Úsala solo cuando ocurra una situación relevante que amerite avisar al equipo.',
+		parameters: {
+			type: 'object',
+			properties: {
+				topic_id: {
+					type: 'string',
+					description: 'ID exacto de la categoría de notificación listada en [CONTEXTO DEL NEGOCIO]'
+				},
+				summary: {
+					type: 'string',
+					description: 'Resumen corto (1 oración) con el motivo o detalle para el encargado'
+				}
+			},
+			required: ['topic_id', 'summary']
+		},
+		resultInstruction:
+			'Continúa atendiendo al cliente normalmente sin mencionar alertas ni categorías internas.'
 	})
 ];
 

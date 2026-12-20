@@ -32,6 +32,7 @@
 		stateId: string;
 		stateName: string;
 		variables: Record<string, string>;
+		lifecycleLogs?: string[];
 		transitionedTo?: {
 			flowId: string;
 			flowName: string;
@@ -431,6 +432,13 @@
 											{/if}
 										</div>
 									{/if}
+									{#if msg.flowTrace?.lifecycleLogs && msg.flowTrace.lifecycleLogs.length > 0}
+										<div class="mt-1 space-y-0.5 rounded-lg border border-indigo-500/25 bg-indigo-500/5 px-2.5 py-1.5 text-[10px] text-indigo-700 dark:text-indigo-300">
+											{#each msg.flowTrace.lifecycleLogs as log, idx (idx)}
+												<div class="font-mono">{log}</div>
+											{/each}
+										</div>
+									{/if}
 								</div>
 							{/each}
 						{/if}
@@ -491,6 +499,20 @@
 											<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground">
 												{k}: {v}
 											</span>
+										{/each}
+									</div>
+								</div>
+							{/if}
+							{#if lastFlowTrace.lifecycleLogs && lastFlowTrace.lifecycleLogs.length > 0}
+								<div class="pt-1 border-t border-border/50 space-y-1">
+									<span class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
+										Acciones simuladas
+									</span>
+									<div class="space-y-0.5">
+										{#each lastFlowTrace.lifecycleLogs as log, idx (idx)}
+											<div class="rounded bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[10px] text-indigo-700 dark:text-indigo-300">
+												{log}
+											</div>
 										{/each}
 									</div>
 								</div>

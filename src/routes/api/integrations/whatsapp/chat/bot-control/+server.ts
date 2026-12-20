@@ -8,7 +8,14 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	const body = await request.json().catch(() => ({}));
-	const { businessId, contactId, paused, channel = 'whatsapp' } = body;
+	const {
+		businessId,
+		contactId,
+		paused,
+		channel = 'whatsapp',
+		mode,
+		durationMinutes
+	} = body;
 
 	if (!businessId || !contactId || typeof paused !== 'boolean') {
 		return json({ error: 'businessId, contactId y paused (boolean) son requeridos' }, { status: 400 });
@@ -17,7 +24,15 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	await resolveBusinessOrRedirect(locals.user.id, businessId);
 
 	const { chatService } = getServices();
-	const result = await chatService.setSessionBotPaused(businessId, contactId, paused, channel);
+	const pauseMode = mode === 'minutes' || mode === 'end_of_day' ? mode : undefined;
+	const parsedDuration =
+		typeof durationMinutes === 'number' && Number.isFinite(durationMinutes)
+			? durationMinutes
+			: undefined;
+	const result = await chatService.setSessionBotPaused(businessId, contactId, paused, channel, {
+		mode: pauseMode,
+		durationMinutes: parsedDuration
+	});
 
 	return json({
 		success: true,

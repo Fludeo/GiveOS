@@ -1,7 +1,7 @@
 import type { RequestHandler } from './$types';
 import { and, count, eq, isNotNull, isNull } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
-import { orders, chatSessions } from '#lib/server/db/schema';
+import { orders } from '#lib/server/db/schema';
 import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import type { RealtimeEvent } from '#lib/features/integrations/whatsapp/domain/whatsapp.entity';
@@ -23,12 +23,8 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 		return new Response('Acceso no autorizado al negocio', { status: 403 });
 	}
 
-	const { whatsappProvider, zernioWhatsAppAdapter, whatsAppSessionManager, chatService } =
-		getServices();
-	const sessionInfo =
-		whatsappProvider === 'baileys' && whatsAppSessionManager
-			? whatsAppSessionManager.getSessionInfo(businessId)
-			: await zernioWhatsAppAdapter.getSessionInfoAsync(businessId);
+	const { zernioWhatsAppAdapter, chatService } = getServices();
+	const sessionInfo = await zernioWhatsAppAdapter.getSessionInfoAsync(businessId);
 
 	// Contar chats que requieren atención humana (pedidos unconfirmed + sesiones pausadas) deduplicados por teléfono,
 	// separados de pedidos del negocio sin chat para no duplicar badges en el sidebar
@@ -44,10 +40,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 					isNotNull(orders.transactionId)
 				)
 			),
-		db
-			.select({ phone: chatSessions.customerPhone })
-			.from(chatSessions)
-			.where(and(eq(chatSessions.businessId, businessId), eq(chatSessions.botPaused, true))),
+		chatService.getPausedSessions(businessId),
 		db
 			.select({ total: count() })
 			.from(orders)
@@ -99,24 +92,10 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 				businessCount: initialBusinessUnconfirmedCount
 			});
 
-			if (sessionInfo.qr) {
-				sendEvent({
-					type: 'whatsapp:qr',
-					businessId,
-					qr: sessionInfo.qr
-				});
-			}
-
 			// 2. Suscribirse a eventos en tiempo real (agnóstico al canal)
-			if (whatsappProvider === 'baileys' && whatsAppSessionManager) {
-				unsubscribe = whatsAppSessionManager.subscribe(businessId, (event) => {
-					sendEvent(event);
-				});
-			} else {
-				unsubscribe = chatService.subscribe(businessId, (event) => {
-					sendEvent(event);
-				});
-			}
+			unsubscribe = chatService.subscribe(businessId, (event) => {
+				sendEvent(event);
+			});
 
 			// 3. Keep-alive cada 25 segundos para mantener el canal abierto
 			keepAliveTimer = setInterval(() => {

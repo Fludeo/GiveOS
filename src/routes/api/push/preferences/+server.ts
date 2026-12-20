@@ -7,7 +7,13 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
 		return json({ error: 'No autorizado' }, { status: 401 });
 	}
 
-	let body: { endpoint?: string; notifyOrders?: boolean; notifyMessages?: boolean };
+	let body: {
+		endpoint?: string;
+		notifyOrders?: boolean;
+		notifyMessages?: boolean;
+		notifyOnlyPausedMessages?: boolean;
+		topicPreferences?: Record<string, boolean>;
+	};
 	try {
 		body = await request.json();
 	} catch {
@@ -21,7 +27,9 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
 	const pushService = getPushNotificationService();
 	const updated = await pushService.updatePreferences(locals.user.id, body.endpoint, {
 		notifyOrders: body.notifyOrders,
-		notifyMessages: body.notifyMessages
+		notifyMessages: body.notifyMessages,
+		notifyOnlyPausedMessages: body.notifyOnlyPausedMessages,
+		topicPreferences: body.topicPreferences
 	});
 
 	if (!updated) {
@@ -31,6 +39,8 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
 	return json({
 		ok: true,
 		notifyOrders: updated.notifyOrders,
-		notifyMessages: updated.notifyMessages
+		notifyMessages: updated.notifyMessages,
+		notifyOnlyPausedMessages: updated.notifyOnlyPausedMessages,
+		topicPreferences: updated.topicPreferences
 	});
 };

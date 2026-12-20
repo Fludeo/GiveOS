@@ -5,7 +5,6 @@ vi.mock('$app/env', () => ({
 }));
 
 vi.mock('$app/env/private', () => ({
-	WHATSAPP_PROVIDER: 'zernio',
 	VAPID_PRIVATE_KEY: '',
 	VAPID_PUBLIC_KEY: '',
 	VAPID_SUBJECT: ''
@@ -13,10 +12,6 @@ vi.mock('$app/env/private', () => ({
 
 vi.mock('$app/server', () => ({
 	getRequestEvent: vi.fn()
-}));
-
-vi.mock('#lib/features/integrations/whatsapp/application/whatsapp-session-manager', () => ({
-	getWhatsAppSessionManager: vi.fn(() => ({ channelId: 'whatsapp' }))
 }));
 
 vi.mock('#lib/features/integrations/zernio/application/zernio-whatsapp.adapter', () => ({

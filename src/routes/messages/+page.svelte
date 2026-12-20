@@ -32,6 +32,8 @@
 	import FilePenLine from '@lucide/svelte/icons/file-pen-line';
 	import Hand from '@lucide/svelte/icons/hand';
 	import Play from '@lucide/svelte/icons/play';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import { Popover, PopoverTrigger, PopoverContent } from '#lib/components/ui/popover';
 	import { Switch } from '#lib/components/ui/switch';
 	import { toast } from '#lib/components/ui/toast';
 	import { renderSimpleMarkdown } from '#lib/utils/simple-markdown';
@@ -45,6 +47,10 @@
 		ChatOrderDraftSummary
 	} from '#lib/features/messaging/domain/chat.entity';
 	import { DEFAULT_BOT_PROMPT } from '#lib/features/ai/domain/bot-prompt.constants';
+	import {
+		NOTIFICATION_TOPIC_COLOR_STYLES,
+		type NotificationTopic
+	} from '#lib/features/notifications/domain/notification-topic.entity';
 	import {
 		phonesMatch,
 		type WhatsAppMessage,
@@ -80,7 +86,12 @@
 	let allChatOrders = $state<any[]>([]);
 	let activeOrderDrafts = $state<ChatOrderDraftSummary[]>([]);
 	let sessionFlowStates = $state<ChatFlowStateSummary[]>([]);
-	let pausedSessionsMap = $state<Record<string, string | null>>({});
+	let pausedSessionsMap = $state<
+		Record<string, { pausedAt: string | null; pausedUntil: string | null }>
+	>({});
+	let sessionAlertsMap = $state<Record<string, { topicId: string; alertAt: string | null }>>({});
+	let nowMs = $state(Date.now());
+	let pauseMenuOpen = $state(false);
 	let conversationFilter = $state<'all' | 'paused' | 'drafts' | 'orders'>('all');
 	let isTogglingBotControl = $state(false);
 	let isResettingFlowState = $state(false);
@@ -154,11 +165,21 @@
 			sessionFlowStates = data.sessionFlowStates;
 		}
 		if (data.pausedSessions) {
-			const map: Record<string, string | null> = {};
+			const map: Record<string, { pausedAt: string | null; pausedUntil: string | null }> = {};
 			for (const ps of data.pausedSessions) {
-				map[ps.phone] = ps.botPausedAt;
+				map[ps.phone] = {
+					pausedAt: ps.botPausedAt ?? null,
+					pausedUntil: (ps as any).botPausedUntil ?? null
+				};
 			}
 			pausedSessionsMap = map;
+		}
+		if (data.sessionAlerts) {
+			const alertMap: Record<string, { topicId: string; alertAt: string | null }> = {};
+			for (const sa of data.sessionAlerts) {
+				alertMap[sa.phone] = { topicId: sa.topicId, alertAt: sa.alertAt };
+			}
+			sessionAlertsMap = alertMap;
 		}
 		if (data.initialChatParam && data.initialChatParam !== lastAppliedChatParam) {
 			const target = data.initialChatParam;
@@ -176,6 +197,15 @@
 		}, 700);
 
 		return () => clearTimeout(timer);
+	});
+
+	// Tick cada 30s para expirar pausas temporales automáticamente en UI
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		const id = setInterval(() => {
+			nowMs = Date.now();
+		}, 30_000);
+		return () => clearInterval(id);
 	});
 
 	// Conectar a EventSource SSE para eventos en tiempo real
@@ -302,13 +332,29 @@
 				if (!phoneKey) return;
 				const next = { ...pausedSessionsMap };
 				if (payload.botPaused) {
-					next[phoneKey] = payload.botPausedAt || new Date().toISOString();
+					next[phoneKey] = {
+						pausedAt: payload.botPausedAt || new Date().toISOString(),
+						pausedUntil: payload.botPausedUntil ?? null
+					};
 				} else {
 					for (const k of Object.keys(next)) {
 						if (phonesMatch(k, phoneKey)) delete next[k];
 					}
 				}
 				pausedSessionsMap = next;
+			} catch (_) {}
+		});
+
+		es.addEventListener('whatsapp:custom_notification', (e) => {
+			try {
+				const payload = JSON.parse(e.data);
+				const phoneKey = String(payload.phone || '');
+				const topicId = String(payload.topicId || '');
+				if (!phoneKey || !topicId) return;
+				sessionAlertsMap = {
+					...sessionAlertsMap,
+					[phoneKey]: { topicId, alertAt: new Date().toISOString() }
+				};
 			} catch (_) {}
 		});
 
@@ -421,17 +467,65 @@
 		return list;
 	});
 
+	function getConversationPauseEntry(
+		phone: string
+	): { pausedAt: string | null; pausedUntil: string | null } | null {
+		const matchedKey = Object.keys(pausedSessionsMap).find((k) => phonesMatch(k, phone));
+		if (!matchedKey) return null;
+		const entry = pausedSessionsMap[matchedKey];
+		if (!entry) return null;
+		if (entry.pausedUntil) {
+			const untilMs = new Date(entry.pausedUntil).getTime();
+			if (!Number.isNaN(untilMs) && untilMs <= nowMs) {
+				return null;
+			}
+		}
+		return entry;
+	}
+
 	function isConversationBotPaused(phone: string): boolean {
-		return Object.keys(pausedSessionsMap).some((k) => phonesMatch(k, phone));
+		return Boolean(getConversationPauseEntry(phone));
 	}
 
 	function getConversationPausedAt(phone: string): string | null {
-		const matchedKey = Object.keys(pausedSessionsMap).find((k) => phonesMatch(k, phone));
-		return matchedKey ? pausedSessionsMap[matchedKey] : null;
+		return getConversationPauseEntry(phone)?.pausedAt ?? null;
+	}
+
+	function getConversationPausedUntil(phone: string): string | null {
+		return getConversationPauseEntry(phone)?.pausedUntil ?? null;
+	}
+
+	function formatPauseUntilLabel(pausedUntil?: string | null, pausedAt?: string | null): string {
+		if (!pausedUntil) {
+			return formatElapsedSince(pausedAt);
+		}
+		const until = new Date(pausedUntil);
+		if (Number.isNaN(until.getTime())) {
+			return formatElapsedSince(pausedAt);
+		}
+		const diffMins = Math.max(1, Math.ceil((until.getTime() - nowMs) / 60_000));
+		const hhmm = until.toLocaleTimeString('es-AR', {
+			hour: '2-digit',
+			minute: '2-digit',
+			hour12: false
+		});
+		if (diffMins <= 180) {
+			return `hasta ${hhmm} (${diffMins}m)`;
+		}
+		return `hasta hoy ${hhmm}`;
 	}
 
 	function getConversationDraft(phone: string): ChatOrderDraftSummary | null {
 		return activeOrderDrafts.find((d) => phonesMatch(d.phone, phone)) ?? null;
+	}
+
+	function getConversationTopicAlert(phone: string): NotificationTopic | null {
+		const matchedKey = Object.keys(sessionAlertsMap).find((k) => phonesMatch(k, phone));
+		if (!matchedKey) return null;
+		const topicId = sessionAlertsMap[matchedKey]?.topicId;
+		if (!topicId) return null;
+		const topics = (data.notificationTopics ?? []) as NotificationTopic[];
+		return topics.find((t) => t.id === topicId) ?? null;
 	}
 
 	function formatElapsedSince(iso?: string | null): string {
@@ -551,10 +645,19 @@
 				: null)
 	);
 
-	async function handleToggleBotControl() {
+	const manualPauseQuickMinutes = $derived(
+		data.botSettings?.manualReplyPauseMinutes && data.botSettings.manualReplyPauseMinutes > 0
+			? data.botSettings.manualReplyPauseMinutes
+			: 30
+	);
+
+	async function setActiveChatBotPause(
+		paused: boolean,
+		options?: { mode?: 'minutes' | 'end_of_day'; durationMinutes?: number }
+	) {
 		if (!activeConversation || isTogglingBotControl) return;
-		const nextPaused = !isActiveChatBotPaused;
 		isTogglingBotControl = true;
+		pauseMenuOpen = false;
 		try {
 			const res = await fetch('/api/integrations/whatsapp/chat/bot-control', {
 				method: 'POST',
@@ -563,7 +666,9 @@
 					businessId: data.activeBusiness.id,
 					contactId: activeConversation.phone,
 					channel: activeConversation.channel || 'whatsapp',
-					paused: nextPaused
+					paused,
+					mode: options?.mode,
+					durationMinutes: options?.durationMinutes
 				})
 			});
 			const result = await res.json();
@@ -571,11 +676,15 @@
 				throw new Error(result.error || 'No se pudo cambiar el control del bot');
 			}
 			const nextMap = { ...pausedSessionsMap };
-			if (nextPaused) {
-				nextMap[activeConversation.phone] = result.botPausedAt || new Date().toISOString();
+			if (paused) {
+				nextMap[activeConversation.phone] = {
+					pausedAt: result.botPausedAt || new Date().toISOString(),
+					pausedUntil: result.botPausedUntil ?? null
+				};
+				const label = formatPauseUntilLabel(result.botPausedUntil, result.botPausedAt);
 				toast.info(
-					'Control humano activado',
-					`El bot quedó pausado en el chat de ${activeConversation.contactName}.`
+					'Bot pausado',
+					`El bot quedó pausado ${label} en el chat de ${activeConversation.contactName}.`
 				);
 			} else {
 				for (const k of Object.keys(nextMap)) {
@@ -1017,30 +1126,75 @@
 			<!-- Acciones del chat activo afuera arriba a la derecha: Tomar control + Ver pedido/borrador -->
 			{#if activeConversation}
 				<div class="flex items-center gap-1.5 {mobileView === 'list' ? 'hidden md:flex' : 'flex'}">
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						disabled={isTogglingBotControl}
-						onclick={handleToggleBotControl}
-						class="h-8 text-xs gap-1.5 px-2.5 font-semibold cursor-pointer {isActiveChatBotPaused
-							? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/25'
-							: 'border-border text-muted-foreground hover:text-foreground'}"
-						title={isActiveChatBotPaused
-							? 'El bot está pausado en este chat. Haz clic para reanudarlo.'
-							: 'Pausar el bot solo en esta conversación y responder manualmente.'}
-					>
-						{#if isActiveChatBotPaused}
+					{#if isActiveChatBotPaused}
+						{@const activePausedUntil = getConversationPausedUntil(activeConversation.phone)}
+						{@const activePausedAt = getConversationPausedAt(activeConversation.phone)}
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							disabled={isTogglingBotControl}
+							onclick={() => setActiveChatBotPause(false)}
+							class="h-8 text-xs gap-1.5 px-2.5 font-semibold cursor-pointer bg-indigo-500/15 border-indigo-500/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/25"
+							title="El bot está pausado ({formatPauseUntilLabel(activePausedUntil, activePausedAt)}). Haz clic para reanudarlo ahora."
+						>
 							<Play class="size-3.5 shrink-0" />
 							<span class="hidden sm:inline">
-								Reanudar ({formatElapsedSince(getConversationPausedAt(activeConversation.phone))})
+								Reanudar ({formatPauseUntilLabel(activePausedUntil, activePausedAt)})
 							</span>
 							<span class="sm:hidden">Reanudar</span>
-						{:else}
-							<Hand class="size-3.5 shrink-0" />
-							<span>Tomar control</span>
-						{/if}
-					</Button>
+						</Button>
+					{:else}
+						<Popover bind:open={pauseMenuOpen}>
+							<PopoverTrigger>
+								{#snippet child({ props })}
+									<Button
+										{...props}
+										type="button"
+										variant="outline"
+										size="sm"
+										disabled={isTogglingBotControl}
+										class="h-8 text-xs gap-1.5 px-2.5 font-semibold cursor-pointer border-border text-muted-foreground hover:text-foreground"
+										title="Pausar el bot en esta conversación"
+									>
+										<Hand class="size-3.5 shrink-0" />
+										<span>Pausar bot</span>
+										<ChevronDown class="size-3 opacity-70" />
+									</Button>
+								{/snippet}
+							</PopoverTrigger>
+							<PopoverContent class="w-56 p-1.5" align="end">
+								<button
+									type="button"
+									onclick={() =>
+										setActiveChatBotPause(true, {
+											mode: 'minutes',
+											durationMinutes: manualPauseQuickMinutes
+										})}
+									class="w-full text-left rounded-md px-2.5 py-2 hover:bg-muted transition-colors cursor-pointer"
+								>
+									<div class="text-xs font-semibold text-foreground">
+										Pausar {manualPauseQuickMinutes} min
+									</div>
+									<div class="text-[11px] text-muted-foreground">
+										Se reanuda automáticamente
+									</div>
+								</button>
+								<button
+									type="button"
+									onclick={() => setActiveChatBotPause(true, { mode: 'end_of_day' })}
+									class="w-full text-left rounded-md px-2.5 py-2 hover:bg-muted transition-colors cursor-pointer"
+								>
+									<div class="text-xs font-semibold text-foreground">
+										Pausar hasta fin del día
+									</div>
+									<div class="text-[11px] text-muted-foreground">
+										Se reanuda hoy a las 23:59
+									</div>
+								</button>
+							</PopoverContent>
+						</Popover>
+					{/if}
 
 					{#if activeUnconfirmedOrder}
 						<Button
@@ -1329,6 +1483,8 @@
 							{@const convDraft = getConversationDraft(conv.phone)}
 							{@const convBotPaused = isConversationBotPaused(conv.phone)}
 							{@const convPausedAt = getConversationPausedAt(conv.phone)}
+							{@const convPausedUntil = getConversationPausedUntil(conv.phone)}
+							{@const convAlertTopic = getConversationTopicAlert(conv.phone)}
 							<button
 								type="button"
 								onclick={() => {
@@ -1369,7 +1525,7 @@
 									{:else if convBotPaused}
 										<span
 											class="absolute -bottom-1 -right-1 flex size-3.5 items-center justify-center rounded-full bg-indigo-600 text-white shadow-xs"
-											title="Bot pausado · Control humano ({formatElapsedSince(convPausedAt)})"
+											title="Bot pausado · {formatPauseUntilLabel(convPausedUntil, convPausedAt)}"
 										>
 											<Hand class="size-2" />
 										</span>
@@ -1414,6 +1570,16 @@
 													<span>Por confirmar (${attention.order.totalAmount.toLocaleString('es-AR')})</span>
 												</Badge>
 											{/if}
+										</div>
+									{:else if convAlertTopic}
+										{@const alertStyle = NOTIFICATION_TOPIC_COLOR_STYLES[convAlertTopic.color]}
+										<div class="flex items-center gap-1">
+											<span
+												class="inline-flex items-center gap-1 rounded-full border px-1.5 py-0 text-[9.5px] font-medium {alertStyle.badge}"
+											>
+												<span class="size-1.5 rounded-full {alertStyle.dot}"></span>
+												<span>{convAlertTopic.name}</span>
+											</span>
 										</div>
 									{/if}
 

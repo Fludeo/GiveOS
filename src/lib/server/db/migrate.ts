@@ -41,16 +41,6 @@ export async function runMigrations() {
 
 				await existingClient
 					.exec(`
-						CREATE TABLE IF NOT EXISTS "whatsapp_auth_keys" (
-							"id" text PRIMARY KEY NOT NULL,
-							"business_id" text NOT NULL REFERENCES "businesses"("id") ON DELETE CASCADE,
-							"key" text NOT NULL,
-							"value" text NOT NULL,
-							"updated_at" timestamp DEFAULT now() NOT NULL
-						);
-						CREATE INDEX IF NOT EXISTS "whatsapp_auth_keys_business_idx" ON "whatsapp_auth_keys" ("business_id");
-						CREATE UNIQUE INDEX IF NOT EXISTS "whatsapp_auth_keys_business_key_idx" ON "whatsapp_auth_keys" ("business_id", "key");
-
 						CREATE TABLE IF NOT EXISTS "chat_sessions" (
 							"id" text PRIMARY KEY NOT NULL,
 							"business_id" text NOT NULL REFERENCES "businesses"("id") ON DELETE CASCADE,
@@ -155,6 +145,13 @@ export async function runMigrations() {
 						);
 						CREATE INDEX IF NOT EXISTS "agent_flows_business_idx" ON "agent_flows" ("business_id");
 						ALTER TABLE "chat_sessions" ADD COLUMN IF NOT EXISTS "agent_flow_state" jsonb;
+						ALTER TABLE "chat_sessions" ADD COLUMN IF NOT EXISTS "bot_paused" boolean DEFAULT false NOT NULL;
+						ALTER TABLE "chat_sessions" ADD COLUMN IF NOT EXISTS "bot_paused_at" timestamp;
+						ALTER TABLE "chat_sessions" ADD COLUMN IF NOT EXISTS "bot_paused_until" timestamp;
+						ALTER TABLE "chat_sessions" ADD COLUMN IF NOT EXISTS "last_alert_topic_id" text;
+						ALTER TABLE "chat_sessions" ADD COLUMN IF NOT EXISTS "last_alert_at" timestamp;
+						ALTER TABLE "push_subscriptions" ADD COLUMN IF NOT EXISTS "notify_only_paused_messages" boolean DEFAULT false NOT NULL;
+						ALTER TABLE "push_subscriptions" ADD COLUMN IF NOT EXISTS "topic_preferences" jsonb DEFAULT '{}'::jsonb NOT NULL;
 						ALTER TABLE "drafts" ADD COLUMN IF NOT EXISTS "chat_session_id" text REFERENCES "chat_sessions"("id") ON DELETE SET NULL;
 						CREATE INDEX IF NOT EXISTS "drafts_chat_session_idx" ON "drafts" ("chat_session_id");
 						ALTER TABLE "sales_products" ADD COLUMN IF NOT EXISTS "direct_stock" double precision;
@@ -278,6 +275,27 @@ export async function runMigrations() {
 				`.catch(() => {});
 				await migrationClient`
 					ALTER TABLE IF EXISTS "chat_sessions" ADD COLUMN IF NOT EXISTS "agent_flow_state" jsonb;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "chat_sessions" ADD COLUMN IF NOT EXISTS "bot_paused" boolean DEFAULT false NOT NULL;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "chat_sessions" ADD COLUMN IF NOT EXISTS "bot_paused_at" timestamp;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "chat_sessions" ADD COLUMN IF NOT EXISTS "bot_paused_until" timestamp;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "chat_sessions" ADD COLUMN IF NOT EXISTS "last_alert_topic_id" text;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "chat_sessions" ADD COLUMN IF NOT EXISTS "last_alert_at" timestamp;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "push_subscriptions" ADD COLUMN IF NOT EXISTS "notify_only_paused_messages" boolean DEFAULT false NOT NULL;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "push_subscriptions" ADD COLUMN IF NOT EXISTS "topic_preferences" jsonb DEFAULT '{}'::jsonb NOT NULL;
 				`.catch(() => {});
 				await migrationClient`
 					ALTER TABLE IF EXISTS "drafts" ADD COLUMN IF NOT EXISTS "chat_session_id" text REFERENCES "chat_sessions"("id") ON DELETE SET NULL;

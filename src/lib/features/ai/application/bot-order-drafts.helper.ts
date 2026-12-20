@@ -233,6 +233,7 @@ export async function discardBotOrderDraft(
 		draftId?: string | null;
 		channel?: MessagingChannelId;
 		customerPhone: string;
+		pauseBot?: boolean;
 	}
 ): Promise<void> {
 	const db = deps.getDb();
@@ -266,7 +267,11 @@ export async function discardBotOrderDraft(
 		draft: null
 	});
 
-	await chatService.setSessionBotPaused(params.businessId, params.customerPhone, true, channel);
+	if (params.pauseBot !== false) {
+		await chatService.setSessionBotPaused(params.businessId, params.customerPhone, true, channel, {
+			mode: 'end_of_day'
+		});
+	}
 }
 
 export async function finalizeBotDraftOnPaymentProof(
@@ -357,7 +362,9 @@ export async function finalizeBotDraftOnPaymentProof(
 		draft: null
 	});
 
-	await chatService.setSessionBotPaused(params.businessId, params.customerPhone, true, channel);
+	await chatService.setSessionBotPaused(params.businessId, params.customerPhone, true, channel, {
+		mode: 'end_of_day'
+	});
 
 	const business = await db.query.businesses.findFirst({
 		where: eq(businesses.id, params.businessId)

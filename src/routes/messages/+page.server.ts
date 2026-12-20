@@ -4,9 +4,10 @@ import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import { getServices } from '#lib/server/container';
 import { getPublishedFlowView, resolveDefaultFlow } from '#lib/features/ai/domain/agent-flow.entity';
 import { getDb } from '#lib/server/db/index';
-import { orders, orderItems } from '#lib/server/db/schema';
+import { orders, orderItems, chatSessions } from '#lib/server/db/schema';
 import { eq, and, desc, isNotNull } from 'drizzle-orm';
 import { DEFAULT_BOT_CONFIG, type BotSettingsConfig } from '#lib/features/ai/domain/bot-config.entity';
+import { getEffectiveNotificationTopics } from '#lib/features/notifications/domain/notification-topic.entity';
 import { getEcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
 
 export const load: PageServerLoad = async ({ url, locals }) => {
@@ -21,19 +22,12 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	);
 
 	const {
-		whatsappProvider,
 		zernioWhatsAppAdapter,
-		whatsAppSessionManager,
 		chatService,
 		orderService,
 		agentFlowService
 	} = getServices();
-	const initialWhatsAppSession =
-		whatsappProvider === 'baileys' && whatsAppSessionManager
-			? typeof whatsAppSessionManager.getSessionInfoAsync === 'function'
-				? await whatsAppSessionManager.getSessionInfoAsync(activeBusiness.id)
-				: whatsAppSessionManager.getSessionInfo(activeBusiness.id)
-			: await zernioWhatsAppAdapter.getSessionInfoAsync(activeBusiness.id);
+	const initialWhatsAppSession = await zernioWhatsAppAdapter.getSessionInfoAsync(activeBusiness.id);
 
 	// Determinar si el negocio tiene credenciales guardadas en DB o configuración activa
 	const hasConfiguredSession = !!(
@@ -47,13 +41,6 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const dbMessages = await chatService.getConversationsWithMessages(activeBusiness.id);
 	if (dbMessages.length > 0) {
 		initialWhatsAppSession.messages = dbMessages;
-		if (
-			whatsappProvider === 'baileys' &&
-			whatsAppSessionManager &&
-			typeof whatsAppSessionManager.syncHolderMessages === 'function'
-		) {
-			whatsAppSessionManager.syncHolderMessages(activeBusiness.id, dbMessages);
-		}
 	}
 
 	// Cargar TODOS los pedidos asociados a chats (en cualquier estado: unconfirmed, pending, completed, cancelled)
@@ -87,13 +74,24 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 
 	// Cargar drafts de pedidos activos, sesiones con bot pausado y catálogo activo para edición de drafts
 	const botService = getEcommerceBotService();
-	const [activeOrderDrafts, pausedSessions, allCatalogProducts, sessionFlowStates, allAgentFlows] =
+	const [activeOrderDrafts, pausedSessions, allCatalogProducts, sessionFlowStates, allAgentFlows, alertSessions] =
 		await Promise.all([
 			botService.listActiveOrderDrafts(activeBusiness.id),
 			chatService.getPausedSessions(activeBusiness.id),
 			orderService.listSalesProducts(activeBusiness.id),
 			agentFlowService.listSessionFlowStates(activeBusiness.id),
-			agentFlowService.listFlows(activeBusiness.id)
+			agentFlowService.listFlows(activeBusiness.id),
+			db.query.chatSessions.findMany({
+				where: and(
+					eq(chatSessions.businessId, activeBusiness.id),
+					isNotNull(chatSessions.lastAlertTopicId)
+				),
+				columns: {
+					customerPhone: true,
+					lastAlertTopicId: true,
+					lastAlertAt: true
+				}
+			})
 		]);
 
 	const publishedActiveFlows = allAgentFlows
@@ -118,6 +116,14 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 				}
 			: null;
 
+	const sessionAlerts = alertSessions
+		.filter((s) => Boolean(s.lastAlertTopicId))
+		.map((s) => ({
+			phone: s.customerPhone,
+			topicId: s.lastAlertTopicId!,
+			alertAt: s.lastAlertAt ? s.lastAlertAt.toISOString() : null
+		}));
+
 	const catalogProducts = allCatalogProducts
 		.filter((p) => p.isActive)
 		.map((p) => ({
@@ -139,6 +145,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		pausedSessions,
 		sessionFlowStates,
 		defaultFlowInitialState,
+		sessionAlerts,
+		notificationTopics: getEffectiveNotificationTopics(activeBusiness.settings),
 		catalogProducts,
 		initialChatParam: url.searchParams.get('chat') || '',
 		botSettings

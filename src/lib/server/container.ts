@@ -1,5 +1,4 @@
 import { dev } from '$app/env';
-import { WHATSAPP_PROVIDER } from '$app/env/private';
 import { getDb, runInTransaction, type AppDb } from './db';
 import {
 	createDomainEventBus,
@@ -57,10 +56,6 @@ import { EcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.
 import { McpRegistryService } from '#lib/features/mcp/application/mcp-registry.service';
 import { AssistantChatService } from '#lib/features/mcp/application/assistant-chat.service';
 import {
-	getWhatsAppSessionManager,
-	type WhatsAppSessionManager
-} from '#lib/features/integrations/whatsapp/application/whatsapp-session-manager';
-import {
 	getZernioWhatsAppAdapter,
 	type ZernioWhatsAppAdapter
 } from '#lib/features/integrations/zernio/application/zernio-whatsapp.adapter';
@@ -72,7 +67,6 @@ import {
 import { getPushNotificationService } from '#lib/features/notifications/application/push-notification.service';
 import type { INotificationPort } from '#lib/features/notifications/domain/push-notification.port';
 
-export type ActiveWhatsAppProvider = 'zernio' | 'baileys';
 export type AppEnvironment = 'development' | 'staging' | 'production';
 
 /**
@@ -85,12 +79,6 @@ export function getAppEnvironment(): AppEnvironment {
 	const branch = (process.env.COOLIFY_BRANCH || '').trim().toLowerCase();
 	if (nodeEnv === 'staging' || branch === 'staging') return 'staging';
 	return 'production';
-}
-
-export function getActiveWhatsAppProvider(): ActiveWhatsAppProvider {
-	const raw = (WHATSAPP_PROVIDER || process.env.WHATSAPP_PROVIDER || '').trim().toLowerCase();
-	if (raw === 'baileys') return 'baileys';
-	return 'zernio';
 }
 
 export interface AppContainerOverrides {
@@ -111,10 +99,8 @@ export interface AppContainerOverrides {
 	agentFlowRepository?: IAgentFlowRepository;
 	aiUsageRepository?: IAiUsageRepository;
 	agentFlowService?: AgentFlowService;
-	whatsappProvider?: ActiveWhatsAppProvider;
 	webChatAdapter?: WebChatAdapter;
 	zernioWhatsAppAdapter?: ZernioWhatsAppAdapter;
-	whatsAppSessionManager?: WhatsAppSessionManager | null;
 	chatService?: ChatService;
 }
 
@@ -144,7 +130,9 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 				notifyUnconfirmedOrder:
 					overrides.pushNotificationService.notifyUnconfirmedOrder ?? (async () => {}),
 				notifyIncomingMessage:
-					overrides.pushNotificationService.notifyIncomingMessage ?? (async () => {})
+					overrides.pushNotificationService.notifyIncomingMessage ?? (async () => {}),
+				notifyCustomTopic:
+					overrides.pushNotificationService.notifyCustomTopic ?? (async () => {})
 			};
 		}
 		return getPushNotificationService();
@@ -173,6 +161,23 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 				return;
 			}
 			await pushNotificationService().notifyIncomingMessage(payload);
+		});
+		bus.on('messaging.custom_notification', async (payload) => {
+			if (!overrides.pushNotificationService && jobQueue().isStarted()) {
+				await jobQueue().enqueue(
+					JOB_QUEUES.NOTIFICATIONS_WEB_PUSH,
+					{ kind: 'custom_notification', payload },
+					{
+						groupId: payload.businessId,
+						priority: payload.priority === 'high' ? 9 : 6,
+						retryLimit: 3,
+						retryDelaySeconds: 5,
+						retryBackoff: true
+					}
+				);
+				return;
+			}
+			await pushNotificationService().notifyCustomTopic(payload);
 		});
 		return bus;
 	});
@@ -322,10 +327,6 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 			)
 	);
 
-	const whatsappProvider = lazy<ActiveWhatsAppProvider>(
-		'whatsappProvider',
-		() => overrides.whatsappProvider ?? getActiveWhatsAppProvider()
-	);
 	const webChatAdapter = lazy(
 		'webChatAdapter',
 		() => overrides.webChatAdapter ?? getWebChatAdapter()
@@ -337,15 +338,6 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		}
 		return adapter;
 	});
-	const whatsAppSessionManager = lazy(
-		'whatsAppSessionManager',
-		() =>
-			overrides.whatsAppSessionManager !== undefined
-				? overrides.whatsAppSessionManager
-				: whatsappProvider() === 'baileys'
-					? getWhatsAppSessionManager()
-					: null
-	);
 
 	let chatService!: Lazy<ChatService>;
 	const ecommerceBotService: Lazy<EcommerceBotService> = lazy(
@@ -371,14 +363,7 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 			jobQueue: jobQueue()
 		});
 		svc.registerChannelAdapter(webChatAdapter());
-		if (whatsappProvider() === 'zernio') {
-			svc.registerChannelAdapter(zernioWhatsAppAdapter());
-		} else {
-			const manager = whatsAppSessionManager();
-			if (manager) {
-				svc.registerChannelAdapter(manager);
-			}
-		}
+		svc.registerChannelAdapter(zernioWhatsAppAdapter());
 		return svc;
 	});
 
@@ -443,14 +428,8 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		get assistantChatService() {
 			return assistantChatService();
 		},
-		get whatsappProvider() {
-			return whatsappProvider();
-		},
 		get zernioWhatsAppAdapter() {
 			return zernioWhatsAppAdapter();
-		},
-		get whatsAppSessionManager() {
-			return whatsAppSessionManager();
 		},
 		get webChatAdapter() {
 			return webChatAdapter();

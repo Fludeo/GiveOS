@@ -2,9 +2,90 @@ import {
 	isTransitionEnabled,
 	type AgentFlowEndResetMode,
 	type AgentFlowState,
-	type AgentFlowToolId
+	type AgentFlowToolId,
+	type StateLifecycleAction
 } from './agent-flow.entity';
 import { AGENT_FLOW_TOOLS } from './bot-tool-registry';
+import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
+
+function normalizeLifecycleActions(rawActions: unknown, prefix: string): StateLifecycleAction[] | undefined {
+	if (!Array.isArray(rawActions) || rawActions.length === 0) return undefined;
+	const result: StateLifecycleAction[] = [];
+	rawActions.forEach((raw: any, idx: number) => {
+		if (!raw || typeof raw !== 'object') return;
+		const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `${prefix}_${idx + 1}`;
+		const enabled = raw.enabled === false ? false : undefined;
+		switch (raw.type) {
+			case 'notify': {
+				const topicId = typeof raw.topicId === 'string' ? raw.topicId.trim() : '';
+				if (!topicId) return;
+				const messageTemplate =
+					typeof raw.messageTemplate === 'string' && raw.messageTemplate.trim()
+						? raw.messageTemplate.trim()
+						: undefined;
+				result.push({
+					id,
+					type: 'notify',
+					topicId,
+					...(messageTemplate ? { messageTemplate } : {}),
+					...(enabled === false ? { enabled: false } : {})
+				});
+				break;
+			}
+			case 'pause_bot': {
+				const mode = raw.mode === 'minutes' ? 'minutes' : 'end_of_day';
+				const rawMins = Number(raw.durationMinutes);
+				const durationMinutes =
+					mode === 'minutes'
+						? Number.isFinite(rawMins) && rawMins >= 1
+							? Math.round(rawMins)
+							: 30
+						: undefined;
+				result.push({
+					id,
+					type: 'pause_bot',
+					mode,
+					...(durationMinutes !== undefined ? { durationMinutes } : {}),
+					...(enabled === false ? { enabled: false } : {})
+				});
+				break;
+			}
+			case 'resume_bot':
+				result.push({
+					id,
+					type: 'resume_bot',
+					...(enabled === false ? { enabled: false } : {})
+				});
+				break;
+			case 'set_variables': {
+				const values: Record<string, string> = {};
+				if (raw.values && typeof raw.values === 'object') {
+					for (const [k, v] of Object.entries(raw.values)) {
+						const cleanKey = k.trim();
+						if (cleanKey && v !== undefined && v !== null) {
+							values[cleanKey] = String(v);
+						}
+					}
+				}
+				result.push({
+					id,
+					type: 'set_variables',
+					values,
+					...(enabled === false ? { enabled: false } : {})
+				});
+				break;
+			}
+			case 'discard_draft':
+				result.push({
+					id,
+					type: 'discard_draft',
+					...(enabled === false ? { enabled: false } : {})
+				});
+				break;
+		}
+	});
+	return result.length > 0 ? result : undefined;
+}
 
 /**
  * Normaliza estados provenientes de fuentes no confiables (formularios, MCP, IA).
@@ -65,6 +146,8 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 			const allowImages = s.allowImages === false ? false : true;
 			const allowAudio = s.allowAudio === false ? false : true;
 			const allowVideo = s.allowVideo === false ? false : true;
+			const onEnter = normalizeLifecycleActions(s.onEnter, `enter_${idx}`);
+			const onExit = normalizeLifecycleActions(s.onExit, `exit_${idx}`);
 			const transitions = Array.isArray(s.transitions)
 				? s.transitions
 						.filter((t: any) => t && typeof t === 'object' && t.targetId)
@@ -130,6 +213,8 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 				...(allowImages ? {} : { allowImages: false }),
 				...(allowAudio ? {} : { allowAudio: false }),
 				...(allowVideo ? {} : { allowVideo: false }),
+				...(onEnter ? { onEnter } : {}),
+				...(onExit ? { onExit } : {}),
 				transitions,
 				...(position ? { position } : {})
 			};
@@ -193,6 +278,8 @@ export interface FlowValidationContext {
 	activeProductIds: Set<string>;
 	/** Ids de otros flujos a los que se puede transicionar. */
 	otherFlowIds: Set<string>;
+	/** Categorías de notificación del negocio (opcional). */
+	notificationTopics?: NotificationTopic[];
 }
 
 export type FlowGraphIssueCode =
@@ -216,7 +303,9 @@ export type FlowGraphIssueCode =
 	| 'no_end_or_exit'
 	| 'cannot_reach_end'
 	| 'end_state_with_outgoing'
-	| 'invalid_end_reset_minutes';
+	| 'invalid_end_reset_minutes'
+	| 'invalid_lifecycle_topic'
+	| 'conflicting_lifecycle_pause';
 
 export interface FlowGraphIssue {
 	severity: 'error' | 'warning';
@@ -409,6 +498,38 @@ export function validateFlowGraph(
 				stateId: s.id
 			});
 		}
+
+		const validateHookList = (actions: StateLifecycleAction[] | undefined, hookName: string) => {
+			if (!actions || actions.length === 0) return;
+			const enabledActions = actions.filter((a) => a.enabled !== false);
+			const hasPause = enabledActions.some((a) => a.type === 'pause_bot');
+			const hasResume = enabledActions.some((a) => a.type === 'resume_bot');
+			if (hasPause && hasResume) {
+				pushIssue({
+					severity: 'warning',
+					code: 'conflicting_lifecycle_pause',
+					message: `${label} (${hookName}): mezcla "Pausar bot" y "Reanudar bot" en el mismo evento.`,
+					stateId: s.id
+				});
+			}
+			if (ctx.notificationTopics) {
+				for (const act of enabledActions) {
+					if (act.type === 'notify') {
+						const topic = ctx.notificationTopics.find((t) => t.id === act.topicId);
+						if (!topic || !topic.enabled) {
+							pushIssue({
+								severity: 'warning',
+								code: 'invalid_lifecycle_topic',
+								message: `${label} (${hookName}): referencia una categoría de notificación inexistente o deshabilitada ("${act.topicId}").`,
+								stateId: s.id
+							});
+						}
+					}
+				}
+			}
+		};
+		validateHookList(s.onEnter, 'Al entrar');
+		validateHookList(s.onExit, 'Al salir');
 
 		const activeTransitions = s.transitions.filter((t) => isTransitionEnabled(t));
 

@@ -8,6 +8,7 @@ import { ENABLE_CHAT_TEST } from '$app/env/private';
 import { getDefaultAiProviderType } from '#lib/features/ai/application/ai-provider-factory';
 import { isZernioConfigured } from '#lib/features/integrations/zernio/infrastructure/zernio-client';
 import { DEFAULT_BOT_CONFIG, type BotSettingsConfig } from '#lib/features/ai/domain/bot-config.entity';
+import { getEffectiveNotificationTopics } from '#lib/features/notifications/domain/notification-topic.entity';
 import { getBusinessMcpKeyStatus } from '#lib/features/mcp/application/mcp-tenant-auth';
 import { updateBusinessSchema } from '#lib/schemas/business.schema';
 import * as settingsActions from './_actions';
@@ -23,14 +24,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		requestedBusinessId
 	);
 
-	const { whatsappProvider, zernioWhatsAppAdapter, whatsAppSessionManager, orderService } =
-		getServices();
-	const initialWhatsAppSession =
-		whatsappProvider === 'baileys' && whatsAppSessionManager
-			? typeof whatsAppSessionManager.getSessionInfoAsync === 'function'
-				? await whatsAppSessionManager.getSessionInfoAsync(activeBusiness.id)
-				: whatsAppSessionManager.getSessionInfo(activeBusiness.id)
-			: await zernioWhatsAppAdapter.getSessionInfoAsync(activeBusiness.id);
+	const { zernioWhatsAppAdapter, orderService } = getServices();
+	const initialWhatsAppSession = await zernioWhatsAppAdapter.getSessionInfoAsync(activeBusiness.id);
 
 	const [allProducts, mcpKeyStatus] = await Promise.all([
 		orderService.listSalesProducts(activeBusiness.id),
@@ -70,7 +65,6 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		mcpKeyStatus,
 		businesses: memberships.map((m) => ({ ...m.business, role: m.role })),
 		initialWhatsAppSession,
-		whatsappProvider,
 		zernioConfigured: isZernioConfigured(),
 		allowSandbox:
 			process.env.NODE_ENV !== 'production' ||
@@ -79,6 +73,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		defaultAiProvider: getDefaultAiProviderType(),
 		botCatalogProducts,
 		botSettings,
+		notificationTopics: getEffectiveNotificationTopics(activeBusiness.settings),
 		form
 	};
 };

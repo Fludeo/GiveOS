@@ -24,6 +24,25 @@ export interface AgentFlowTransition {
 export type AgentFlowCatalogMode = 'all' | 'selected' | 'none';
 export type AgentFlowStateMode = 'ai' | 'static';
 
+export type StateLifecycleAction =
+	| {
+			id: string;
+			type: 'notify';
+			topicId: string;
+			messageTemplate?: string;
+			enabled?: boolean;
+	  }
+	| {
+			id: string;
+			type: 'pause_bot';
+			mode: 'minutes' | 'end_of_day';
+			durationMinutes?: number;
+			enabled?: boolean;
+	  }
+	| { id: string; type: 'resume_bot'; enabled?: boolean }
+	| { id: string; type: 'set_variables'; values: Record<string, string>; enabled?: boolean }
+	| { id: string; type: 'discard_draft'; enabled?: boolean };
+
 export interface AgentFlowState {
 	id: string;
 	name: string;
@@ -44,6 +63,10 @@ export interface AgentFlowState {
 	allowAudio?: boolean;
 	/** Permite recibir videos en este estado. Default: true. */
 	allowVideo?: boolean;
+	/** Acciones deterministas ejecutadas al entrar al estado. */
+	onEnter?: StateLifecycleAction[];
+	/** Acciones deterministas ejecutadas al salir del estado. */
+	onExit?: StateLifecycleAction[];
 	transitions: AgentFlowTransition[];
 	position?: { x: number; y: number };
 }

@@ -10,7 +10,15 @@ import {
 	getEcommerceBotService,
 	isPaymentProofMessage
 } from '#lib/features/ai/application/ecommerce-bot.service';
-import { normalizeBotResponseDelaySeconds } from '#lib/features/ai/domain/bot-config.entity';
+import {
+	normalizeBotResponseDelaySeconds,
+	normalizeManualReplyPauseMinutes
+} from '#lib/features/ai/domain/bot-config.entity';
+import {
+	isBotPauseActive,
+	resolveBotPauseUntil,
+	type BotPauseMode
+} from '../domain/bot-pause.utils';
 import { sliceHistoryByBlocks } from '#lib/features/ai/domain/prompt-cache.utils';
 import {
 	contactsMatch,
@@ -93,17 +101,26 @@ export class ChatService {
 			!event.message.fromMe &&
 			!event.message.isBot
 		) {
-			const payload = {
-				businessId,
-				customerPhone: event.message.from,
-				senderName: event.message.senderName,
-				text: event.message.text
-			};
-			if (this.eventBus) {
-				void this.eventBus.emit('messaging.incoming_message', payload);
-			} else {
-				void getPushNotificationService().notifyIncomingMessage(payload);
-			}
+			const msgChannel = event.channel || event.message.channel || 'whatsapp';
+			const customerPhone = event.message.from;
+			const senderName = event.message.senderName;
+			const text = event.message.text;
+			void this.isSessionBotPaused(businessId, customerPhone, msgChannel)
+				.catch(() => false)
+				.then((isBotPaused) => {
+					const payload = {
+						businessId,
+						customerPhone,
+						senderName,
+						text,
+						isBotPaused
+					};
+					if (this.eventBus) {
+						void this.eventBus.emit('messaging.incoming_message', payload);
+					} else {
+						void getPushNotificationService().notifyIncomingMessage(payload);
+					}
+				});
 		}
 
 		const set = this.listenersByBusiness.get(businessId);
@@ -203,14 +220,7 @@ export class ChatService {
 				if (!botConfig?.enabled) return;
 
 				// Verificar si un humano tomó control (pausó el bot) en esta conversación puntual
-				const chatSession = await db.query.chatSessions.findFirst({
-					where: and(
-						eq(chatSessions.businessId, businessId),
-						eq(chatSessions.customerPhone, cleanContact),
-						eq(chatSessions.channel, channel)
-					)
-				});
-				if (chatSession?.botPaused) {
+				if (await this.isSessionPauseActiveOrExpire(businessId, cleanContact, channel)) {
 					console.log(
 						`[ChatService] Bot pausado por control humano en ${channel} (${cleanContact}). Omitiendo respuesta automática.`
 					);
@@ -225,7 +235,7 @@ export class ChatService {
 				const delaySeconds = normalizeBotResponseDelaySeconds(botConfig.responseDelaySeconds);
 				const delayMs = delaySeconds * 1000;
 
-				// Si hay cola durable activa (pg-boss / InMemoryJobQueue) y no hay callbacks en memoria de Baileys,
+				// Si hay cola durable activa (pg-boss / InMemoryJobQueue) y no hay callbacks en memoria,
 				// delegamos el debounce a la cola para que sobreviva a reinicios y respete fairness por negocio.
 				const canUseDurableQueue =
 					this.jobQueue?.isStarted() &&
@@ -311,14 +321,7 @@ export class ChatService {
 		const botConfig = biz?.settings?.integrations?.bot;
 		if (!botConfig?.enabled) return;
 
-		const chatSession = await db.query.chatSessions.findFirst({
-			where: and(
-				eq(chatSessions.businessId, businessId),
-				eq(chatSessions.customerPhone, cleanContact),
-				eq(chatSessions.channel, channel)
-			)
-		});
-		if (chatSession?.botPaused) {
+		if (await this.isSessionPauseActiveOrExpire(businessId, cleanContact, channel)) {
 			console.log(
 				`[ChatService] Bot pausado por control humano en ${channel} (${cleanContact}). Abortando job de debounce.`
 			);
@@ -559,7 +562,58 @@ export class ChatService {
 		if (!adapter) {
 			throw new Error(`No hay un adaptador registrado para el canal "${channel}".`);
 		}
-		return adapter.sendMessage(businessId, toContact, text, isBot);
+		const sent = await adapter.sendMessage(businessId, toContact, text, isBot);
+
+		if (!isBot) {
+			await this.applyManualReplyAutoPause(businessId, toContact, channel).catch((err) => {
+				console.warn('[ChatService] No se pudo aplicar auto-pausa por respuesta manual:', err);
+			});
+		}
+
+		return sent;
+	}
+
+	private async applyManualReplyAutoPause(
+		businessId: string,
+		contactId: string,
+		channel: MessagingChannelId
+	): Promise<void> {
+		const db = getDb();
+		const biz = await db.query.businesses.findFirst({
+			where: eq(businesses.id, businessId)
+		});
+		const botConfig = biz?.settings?.integrations?.bot;
+		const pauseMinutes = normalizeManualReplyPauseMinutes(botConfig?.manualReplyPauseMinutes);
+		if (pauseMinutes <= 0) return;
+
+		const cleanContact =
+			channel === 'whatsapp' ? contactId.replace(/\D/g, '') || contactId : contactId.trim();
+		const now = new Date();
+		const candidateUntil = resolveBotPauseUntil('minutes', {
+			durationMinutes: pauseMinutes,
+			now
+		});
+
+		const existing = await db.query.chatSessions.findFirst({
+			where: and(
+				eq(chatSessions.businessId, businessId),
+				eq(chatSessions.channel, channel),
+				eq(chatSessions.customerPhone, cleanContact)
+			),
+			columns: { botPaused: true, botPausedUntil: true }
+		});
+
+		if (
+			existing?.botPaused &&
+			existing.botPausedUntil &&
+			existing.botPausedUntil.getTime() > candidateUntil.getTime()
+		) {
+			return;
+		}
+
+		await this.setSessionBotPaused(businessId, cleanContact, true, channel, {
+			pausedUntil: candidateUntil
+		});
 	}
 
 	async getConversationsWithMessages(
@@ -608,12 +662,59 @@ export class ChatService {
 		await this.chatRepository.updateContactName(businessId, contactId, newName, channel);
 	}
 
+	private async isSessionPauseActiveOrExpire(
+		businessId: string,
+		cleanContact: string,
+		channel: MessagingChannelId = 'whatsapp'
+	): Promise<boolean> {
+		const db = getDb();
+		const row = await db.query.chatSessions.findFirst({
+			where: and(
+				eq(chatSessions.businessId, businessId),
+				eq(chatSessions.channel, channel),
+				eq(chatSessions.customerPhone, cleanContact)
+			),
+			columns: { id: true, botPaused: true, botPausedUntil: true }
+		});
+
+		const state = isBotPauseActive(row);
+		if (state.expired && row) {
+			await db
+				.update(chatSessions)
+				.set({
+					botPaused: false,
+					botPausedAt: null,
+					botPausedUntil: null,
+					updatedAt: new Date()
+				})
+				.where(eq(chatSessions.id, row.id));
+
+			this.broadcast(businessId, {
+				type: 'whatsapp:bot_pause_changed',
+				businessId,
+				channel,
+				phone: cleanContact,
+				botPaused: false,
+				botPausedAt: null,
+				botPausedUntil: null
+			});
+			return false;
+		}
+
+		return state.active;
+	}
+
 	async setSessionBotPaused(
 		businessId: string,
 		contactId: string,
 		paused: boolean,
-		channel: MessagingChannelId = 'whatsapp'
-	): Promise<{ botPaused: boolean; botPausedAt: string | null }> {
+		channel: MessagingChannelId = 'whatsapp',
+		options?: {
+			mode?: BotPauseMode;
+			durationMinutes?: number;
+			pausedUntil?: Date | null;
+		}
+	): Promise<{ botPaused: boolean; botPausedAt: string | null; botPausedUntil: string | null }> {
 		const db = getDb();
 		const cleanContact =
 			channel === 'whatsapp' ? contactId.replace(/\D/g, '') || contactId : contactId.trim();
@@ -631,27 +732,53 @@ export class ChatService {
 			channel
 		);
 
-		const pausedAt = paused ? new Date() : null;
+		const now = new Date();
+		const pausedAt = paused ? now : null;
+		let pausedUntil: Date | null = null;
+		if (paused) {
+			if (options?.pausedUntil) {
+				pausedUntil = options.pausedUntil;
+			} else {
+				const mode: BotPauseMode = options?.mode ?? 'end_of_day';
+				let timeZone: string | null | undefined;
+				if (mode === 'end_of_day') {
+					const biz = await db.query.businesses.findFirst({
+						where: eq(businesses.id, businessId),
+						columns: { settings: true }
+					});
+					timeZone = biz?.settings?.timezone;
+				}
+				pausedUntil = resolveBotPauseUntil(mode, {
+					durationMinutes: options?.durationMinutes,
+					now,
+					timeZone
+				});
+			}
+		}
+
 		await db
 			.update(chatSessions)
 			.set({
 				botPaused: paused,
 				botPausedAt: pausedAt,
-				updatedAt: new Date()
+				botPausedUntil: pausedUntil,
+				updatedAt: now
 			})
 			.where(eq(chatSessions.id, sessionId));
 
 		const pausedAtIso = pausedAt ? pausedAt.toISOString() : null;
+		const pausedUntilIso = pausedUntil ? pausedUntil.toISOString() : null;
 		this.broadcast(businessId, {
 			type: 'whatsapp:bot_pause_changed',
 			businessId,
 			channel,
 			phone: cleanContact,
 			botPaused: paused,
-			botPausedAt: pausedAtIso
+			botPausedAt: pausedAtIso,
+			botPausedUntil: pausedUntilIso
 		});
 
-		return { botPaused: paused, botPausedAt: pausedAtIso };
+		return { botPaused: paused, botPausedAt: pausedAtIso, botPausedUntil: pausedUntilIso };
 	}
 
 	async isSessionBotPaused(
@@ -659,33 +786,52 @@ export class ChatService {
 		contactId: string,
 		channel: MessagingChannelId = 'whatsapp'
 	): Promise<boolean> {
-		const db = getDb();
 		const cleanContact =
 			channel === 'whatsapp' ? contactId.replace(/\D/g, '') || contactId : contactId.trim();
-
-		const row = await db.query.chatSessions.findFirst({
-			where: and(
-				eq(chatSessions.businessId, businessId),
-				eq(chatSessions.channel, channel),
-				eq(chatSessions.customerPhone, cleanContact)
-			),
-			columns: { botPaused: true }
-		});
-		return Boolean(row?.botPaused);
+		return this.isSessionPauseActiveOrExpire(businessId, cleanContact, channel);
 	}
 
 	async getPausedSessions(
 		businessId: string
-	): Promise<Array<{ phone: string; channel: string; botPausedAt: string | null }>> {
+	): Promise<Array<{ phone: string; channel: string; botPausedAt: string | null; botPausedUntil: string | null }>> {
 		const db = getDb();
+		const now = new Date();
 		const rows = await db.query.chatSessions.findMany({
 			where: and(eq(chatSessions.businessId, businessId), eq(chatSessions.botPaused, true))
 		});
-		return rows.map((r) => ({
-			phone: r.customerPhone,
-			channel: r.channel,
-			botPausedAt: r.botPausedAt ? r.botPausedAt.toISOString() : null
-		}));
+
+		const activeRows: Array<{
+			phone: string;
+			channel: string;
+			botPausedAt: string | null;
+			botPausedUntil: string | null;
+		}> = [];
+
+		for (const r of rows) {
+			const state = isBotPauseActive(r, now);
+			if (state.expired) {
+				await db
+					.update(chatSessions)
+					.set({
+						botPaused: false,
+						botPausedAt: null,
+						botPausedUntil: null,
+						updatedAt: now
+					})
+					.where(eq(chatSessions.id, r.id));
+				continue;
+			}
+			if (state.active) {
+				activeRows.push({
+					phone: r.customerPhone,
+					channel: r.channel,
+					botPausedAt: r.botPausedAt ? r.botPausedAt.toISOString() : null,
+					botPausedUntil: r.botPausedUntil ? r.botPausedUntil.toISOString() : null
+				});
+			}
+		}
+
+		return activeRows;
 	}
 
 	async clearChatHistory(

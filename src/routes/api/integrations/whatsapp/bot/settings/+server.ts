@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import {
 	GLOBAL_BOT_SYSTEM_PROMPT,
 	normalizeBotResponseDelaySeconds,
+	normalizeManualReplyPauseMinutes,
 	normalizeMaxAudioDurationSeconds,
 	type BotToneLevel
 } from '#lib/features/ai/domain/bot-config.entity';
@@ -31,7 +32,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		allowAudio,
 		allowImages,
 		allowVideos,
-		maxAudioDurationSeconds
+		maxAudioDurationSeconds,
+		manualReplyPauseMinutes,
+		pauseOnHumanAttention
 	} = body;
 
 	if (!businessId) {
@@ -96,6 +99,16 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			? normalizeMaxAudioDurationSeconds(maxAudioDurationSeconds)
 			: normalizeMaxAudioDurationSeconds(existingBot.maxAudioDurationSeconds);
 
+	const nextManualReplyPauseMinutes =
+		manualReplyPauseMinutes !== undefined && manualReplyPauseMinutes !== null
+			? normalizeManualReplyPauseMinutes(manualReplyPauseMinutes)
+			: normalizeManualReplyPauseMinutes(existingBot.manualReplyPauseMinutes);
+
+	const nextPauseOnHumanAttention =
+		typeof pauseOnHumanAttention === 'boolean'
+			? pauseOnHumanAttention
+			: (existingBot.pauseOnHumanAttention ?? false);
+
 	const updatedBot = {
 		enabled: typeof enabled === 'boolean' ? enabled : (existingBot.enabled ?? false),
 		systemPrompt:
@@ -119,6 +132,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		maxAudioDurationSeconds: nextMaxAudioDurationSeconds,
 		allowImages: nextAllowImages,
 		allowVideos: nextAllowVideos,
+		manualReplyPauseMinutes: nextManualReplyPauseMinutes,
+		pauseOnHumanAttention: nextPauseOnHumanAttention,
 		...(nextAiProvider ? { aiProvider: nextAiProvider } : {}),
 		updatedAt: new Date().toISOString()
 	};

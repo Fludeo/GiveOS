@@ -16,9 +16,6 @@ export const variables = defineEnvVars({
 	OLLAMA_MODEL: {
 		schema: (value) => value ?? ''
 	},
-	WHATSAPP_PROVIDER: {
-		schema: (value) => value ?? ''
-	},
 	ZERNIO_API_KEY: {
 		schema: (value) => value ?? ''
 	},

@@ -1,0 +1,253 @@
+import { eq } from 'drizzle-orm';
+import type { AppDb } from '#lib/server/db/index';
+import { chatSessions } from '#lib/server/db/schema';
+import type { DomainEventBus } from '#lib/shared/kernel';
+import type { ChatService } from '#lib/features/messaging/application/chat.service';
+import type { MessagingChannelId } from '#lib/features/messaging/domain/chat.entity';
+import { getPushNotificationService } from '#lib/features/notifications/application/push-notification.service';
+import {
+	getEffectiveNotificationTopics,
+	type NotificationTopic
+} from '#lib/features/notifications/domain/notification-topic.entity';
+import type { AgentFlowState, StateLifecycleAction } from '../domain/agent-flow.entity';
+import { discardBotOrderDraft } from './bot-order-drafts.helper';
+
+export interface StateLifecycleRunnerContext {
+	businessId: string;
+	businessSettings?: any;
+	channel: MessagingChannelId;
+	customerPhone: string;
+	customerName?: string;
+	sessionChatId: string | null;
+	isSandbox: boolean;
+	now: Date;
+	db: AppDb;
+	chatService: ChatService;
+	eventBus?: DomainEventBus;
+}
+
+export function interpolateLifecycleTemplate(
+	template: string,
+	vars: Record<string, string>
+): string {
+	return template.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_match, key: string) => {
+		return vars[key] ?? '';
+	});
+}
+
+export async function dispatchCustomTopicNotification(params: {
+	businessId: string;
+	channel: MessagingChannelId;
+	customerPhone: string;
+	customerName?: string;
+	sessionChatId?: string | null;
+	topic: NotificationTopic;
+	message: string;
+	now?: Date;
+	db: AppDb;
+	chatService: ChatService;
+	eventBus?: DomainEventBus;
+}): Promise<void> {
+	const now = params.now ?? new Date();
+	const senderName = params.customerName?.trim() || params.customerPhone;
+	const cleanMessage = params.message.trim() || params.topic.name;
+
+	if (params.sessionChatId) {
+		await params.db
+			.update(chatSessions)
+			.set({
+				lastAlertTopicId: params.topic.id,
+				lastAlertAt: now,
+				updatedAt: now
+			})
+			.where(eq(chatSessions.id, params.sessionChatId))
+			.catch((err) => {
+				console.warn('[StateLifecycle] No se pudo guardar lastAlertTopicId:', err);
+			});
+	}
+
+	params.chatService.broadcast(params.businessId, {
+		type: 'whatsapp:custom_notification',
+		businessId: params.businessId,
+		channel: params.channel,
+		phone: params.customerPhone,
+		senderName,
+		topicId: params.topic.id,
+		topicName: params.topic.name,
+		topicColor: params.topic.color,
+		priority: params.topic.priority,
+		message: cleanMessage
+	});
+
+	const pushPayload = {
+		businessId: params.businessId,
+		customerPhone: params.customerPhone,
+		senderName,
+		topicId: params.topic.id,
+		topicName: params.topic.name,
+		priority: params.topic.priority,
+		message: cleanMessage
+	};
+
+	if (params.eventBus) {
+		void params.eventBus.emit('messaging.custom_notification', pushPayload);
+	} else {
+		void getPushNotificationService().notifyCustomTopic(pushPayload);
+	}
+}
+
+export async function runStateTransitionHooks(params: {
+	fromState: AgentFlowState | null;
+	toState: AgentFlowState;
+	variables: Record<string, string>;
+	ctx: StateLifecycleRunnerContext;
+	persistState: (nextVariables: Record<string, string>) => Promise<void>;
+}): Promise<{ variables: Record<string, string>; sandboxLogs: string[] }> {
+	const { fromState, toState, ctx } = params;
+
+	if (fromState && fromState.id === toState.id) {
+		return { variables: { ...params.variables }, sandboxLogs: [] };
+	}
+
+	const nextVariables: Record<string, string> = { ...params.variables };
+	const sandboxLogs: string[] = [];
+	const topics = getEffectiveNotificationTopics(ctx.businessSettings);
+
+	const templateVars: Record<string, string> = {
+		...nextVariables,
+		customerName: ctx.customerName?.trim() || ctx.customerPhone,
+		customerPhone: ctx.customerPhone
+	};
+
+	const executeSideEffectAction = async (
+		hookLabel: 'onExit' | 'onEnter',
+		action: StateLifecycleAction
+	) => {
+		if (action.enabled === false) return;
+
+		if (action.type === 'notify') {
+			const topic = topics.find((t) => t.id === action.topicId);
+			if (!topic || !topic.enabled) return;
+
+			const mergedTemplateVars = { ...templateVars, ...nextVariables };
+			const rawTemplate =
+				action.messageTemplate?.trim() ||
+				`Estado "${toState.name}" activado por {{customerName}}`;
+			const rendered = interpolateLifecycleTemplate(rawTemplate, mergedTemplateVars).trim();
+
+			if (ctx.isSandbox) {
+				sandboxLogs.push(`[${hookLabel}] Notificar (${topic.name}): ${rendered}`);
+				return;
+			}
+
+			await dispatchCustomTopicNotification({
+				businessId: ctx.businessId,
+				channel: ctx.channel,
+				customerPhone: ctx.customerPhone,
+				customerName: ctx.customerName,
+				sessionChatId: ctx.sessionChatId,
+				topic,
+				message: rendered,
+				now: ctx.now,
+				db: ctx.db,
+				chatService: ctx.chatService,
+				eventBus: ctx.eventBus
+			});
+			return;
+		}
+
+		if (action.type === 'pause_bot') {
+			const mode = action.mode === 'minutes' ? 'minutes' : 'end_of_day';
+			if (ctx.isSandbox) {
+				const detail = mode === 'minutes' ? `${action.durationMinutes ?? 30} min` : 'fin del día';
+				sandboxLogs.push(`[${hookLabel}] Pausar bot (${detail})`);
+				return;
+			}
+			await ctx.chatService.setSessionBotPaused(
+				ctx.businessId,
+				ctx.customerPhone,
+				true,
+				ctx.channel,
+				{
+					mode,
+					durationMinutes: action.durationMinutes
+				}
+			);
+			return;
+		}
+
+		if (action.type === 'resume_bot') {
+			if (ctx.isSandbox) {
+				sandboxLogs.push(`[${hookLabel}] Reanudar bot`);
+				return;
+			}
+			await ctx.chatService.setSessionBotPaused(
+				ctx.businessId,
+				ctx.customerPhone,
+				false,
+				ctx.channel
+			);
+			return;
+		}
+
+		if (action.type === 'discard_draft') {
+			if (ctx.isSandbox) {
+				sandboxLogs.push(`[${hookLabel}] Descartar borrador de pedido`);
+				return;
+			}
+			await discardBotOrderDraft(
+				{
+					getDb: () => ctx.db,
+					getChatService: () => ctx.chatService
+				},
+				{
+					businessId: ctx.businessId,
+					channel: ctx.channel,
+					customerPhone: ctx.customerPhone,
+					pauseBot: false
+				}
+			);
+		}
+	};
+
+	const onExitActions = (fromState?.onExit ?? []).filter((a) => a.enabled !== false);
+	const onEnterActions = (toState.onEnter ?? []).filter((a) => a.enabled !== false);
+
+	// 1. Ejecutar fromState.onExit (mutando variables primero si aplica)
+	for (const act of onExitActions) {
+		if (act.type === 'set_variables') {
+			for (const [k, v] of Object.entries(act.values)) {
+				nextVariables[k] = v;
+			}
+			if (ctx.isSandbox) {
+				sandboxLogs.push(`[onExit] Variables: ${JSON.stringify(act.values)}`);
+			}
+		} else {
+			await executeSideEffectAction('onExit', act);
+		}
+	}
+
+	// 2. Aplicar set_variables de toState.onEnter antes de persistir y notificar
+	for (const act of onEnterActions) {
+		if (act.type === 'set_variables') {
+			for (const [k, v] of Object.entries(act.values)) {
+				nextVariables[k] = v;
+			}
+			if (ctx.isSandbox) {
+				sandboxLogs.push(`[onEnter] Variables: ${JSON.stringify(act.values)}`);
+			}
+		}
+	}
+
+	// 3. Persistir el nuevo estado + variables actualizadas
+	await params.persistState(nextVariables);
+
+	// 4. Ejecutar acciones con efectos secundarios de toState.onEnter
+	for (const act of onEnterActions) {
+		if (act.type !== 'set_variables') {
+			await executeSideEffectAction('onEnter', act);
+		}
+	}
+
+	return { variables: nextVariables, sandboxLogs };
+}

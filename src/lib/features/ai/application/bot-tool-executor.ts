@@ -17,6 +17,17 @@ import type {
 } from '#lib/features/messaging/domain/chat.entity';
 import { getPushNotificationService } from '#lib/features/notifications/application/push-notification.service';
 import {
+	DEFAULT_NOTIFICATION_TOPICS,
+	getEffectiveNotificationTopics
+} from '#lib/features/notifications/domain/notification-topic.entity';
+import {
+	dispatchCustomTopicNotification,
+	runStateTransitionHooks
+} from './state-lifecycle-runner';
+
+const customNotificationCooldownMap = new Map<string, number>();
+const CUSTOM_NOTIFICATION_COOLDOWN_MS = 5 * 60_000;
+import {
 	getActiveStateTransitions,
 	validateFlowTransition,
 	type AgentFlow,
@@ -83,6 +94,7 @@ export interface BotToolExecutionResult {
 		stateName: string;
 		variables: Record<string, string>;
 	};
+	lifecycleLogs?: string[];
 	orderCreated?: {
 		orderId: string;
 		orderNumber: string;
@@ -98,6 +110,7 @@ export async function executeBotToolCall(
 	let currentSandboxFlowState = ctx.sandboxFlowState;
 	let currentSandboxDraft = ctx.sandboxDraft;
 	let flowTransitionedTo: BotToolExecutionResult['flowTransitionedTo'] = undefined;
+	let lifecycleLogs: string[] = [];
 	let orderCreated: BotToolExecutionResult['orderCreated'] = undefined;
 	let toolResultContent = '';
 
@@ -165,43 +178,70 @@ export async function executeBotToolCall(
 				}
 			}
 
-			const nextFlowStatePayload: ChatAgentFlowState = {
-				activeFlowId: check.nextFlow.id,
-				currentStateId: check.nextState.id,
-				variables: mergedVars,
-				updatedAt: ctx.now.toISOString()
+			const persistAiTransition = async (finalVars: Record<string, string>) => {
+				const nextFlowStatePayload: ChatAgentFlowState = {
+					activeFlowId: check.nextFlow.id,
+					currentStateId: check.nextState.id,
+					variables: finalVars,
+					updatedAt: ctx.now.toISOString()
+				};
+
+				if (ctx.isSandbox) {
+					currentSandboxFlowState = nextFlowStatePayload;
+				} else {
+					await ctx.agentFlowService.saveSessionFlowState(
+						ctx.businessId,
+						ctx.channel,
+						ctx.customerPhone,
+						nextFlowStatePayload
+					);
+					ctx.chatService.broadcast(ctx.businessId, {
+						type: 'whatsapp:flow_state_updated',
+						businessId: ctx.businessId,
+						channel: ctx.channel,
+						phone: ctx.customerPhone,
+						flowState: {
+							phone: ctx.customerPhone,
+							channel: ctx.channel,
+							flowId: check.nextFlow.id,
+							flowName: check.nextFlow.name,
+							stateId: check.nextState.id,
+							stateName: check.nextState.name,
+							updatedAt: nextFlowStatePayload.updatedAt
+						}
+					});
+				}
 			};
 
-			if (ctx.isSandbox) {
-				currentSandboxFlowState = nextFlowStatePayload;
-			} else {
-				await ctx.agentFlowService.saveSessionFlowState(
-					ctx.businessId,
-					ctx.channel,
-					ctx.customerPhone,
-					nextFlowStatePayload
-				);
-				ctx.chatService.broadcast(ctx.businessId, {
-					type: 'whatsapp:flow_state_updated',
+			const hookRes = await runStateTransitionHooks({
+				fromState: resolvedFlow.state,
+				toState: check.nextState,
+				variables: mergedVars,
+				ctx: {
 					businessId: ctx.businessId,
+					businessSettings: ctx.business?.settings,
 					channel: ctx.channel,
-					phone: ctx.customerPhone,
-					flowState: {
-						phone: ctx.customerPhone,
-						channel: ctx.channel,
-						flowId: check.nextFlow.id,
-						flowName: check.nextFlow.name,
-						stateId: check.nextState.id,
-						stateName: check.nextState.name,
-						updatedAt: nextFlowStatePayload.updatedAt
-					}
-				});
+					customerPhone: ctx.customerPhone,
+					customerName: ctx.customerName,
+					sessionChatId: ctx.sessionChatId,
+					isSandbox: ctx.isSandbox,
+					now: ctx.now,
+					db: ctx.db,
+					chatService: ctx.chatService,
+					eventBus: ctx.eventBus
+				},
+				persistState: persistAiTransition
+			});
+
+			const finalVars = hookRes.variables;
+			if (hookRes.sandboxLogs.length > 0) {
+				lifecycleLogs = [...lifecycleLogs, ...hookRes.sandboxLogs];
 			}
 
 			resolvedFlow = {
 				flow: check.nextFlow,
 				state: check.nextState,
-				variables: mergedVars,
+				variables: finalVars,
 				wasReset: false
 			};
 
@@ -210,7 +250,7 @@ export async function executeBotToolCall(
 				flowName: check.nextFlow.name,
 				stateId: check.nextState.id,
 				stateName: check.nextState.name,
-				variables: mergedVars
+				variables: finalVars
 			};
 
 			toolResultContent = JSON.stringify({
@@ -219,7 +259,7 @@ export async function executeBotToolCall(
 				nuevoEstado: check.nextState.name,
 				nuevoObjetivo: check.nextState.objective,
 				transicionesPermitidas: formatFlowTransitionsList(resolvedFlow, ctx.allFlows),
-				variables: mergedVars
+				variables: finalVars
 			});
 		}
 	} else if (toolCall.name === 'get_catalog') {
@@ -607,7 +647,9 @@ export async function executeBotToolCall(
 		try {
 			const args = toolCall.arguments || {};
 			const reason = String(args.reason || 'Solicitud de atención humana').trim();
-			const pauseBot = args.pause_bot !== false;
+			const shouldAutoPause =
+				ctx.business?.settings?.integrations?.bot?.pauseOnHumanAttention === true;
+			const pauseBot = shouldAutoPause && args.pause_bot !== false;
 
 			if (ctx.isSandbox) {
 				toolResultContent = JSON.stringify({
@@ -623,9 +665,29 @@ export async function executeBotToolCall(
 						ctx.businessId,
 						ctx.customerPhone,
 						true,
-						ctx.channel
+						ctx.channel,
+						{ mode: 'end_of_day' }
 					);
 				}
+				const humanTopic =
+					getEffectiveNotificationTopics(ctx.business?.settings).find(
+						(t) => t.id === 'human_attention'
+					) ?? DEFAULT_NOTIFICATION_TOPICS[0];
+
+				await dispatchCustomTopicNotification({
+					businessId: ctx.businessId,
+					channel: ctx.channel,
+					customerPhone: ctx.customerPhone,
+					customerName: ctx.customerName,
+					sessionChatId: ctx.sessionChatId,
+					topic: humanTopic,
+					message: reason,
+					now: ctx.now,
+					db: ctx.db,
+					chatService: ctx.chatService,
+					eventBus: ctx.eventBus
+				});
+
 				ctx.chatService.broadcast(ctx.businessId, {
 					type: 'whatsapp:human_attention_requested',
 					businessId: ctx.businessId,
@@ -639,7 +701,9 @@ export async function executeBotToolCall(
 					businessId: ctx.businessId,
 					customerPhone: ctx.customerPhone,
 					senderName: ctx.customerName || ctx.customerPhone,
-					text: `[Atención humana requerida] ${reason}`
+					text: `[Atención humana requerida] ${reason}`,
+					isHumanAttention: true,
+					isBotPaused: pauseBot
 				};
 				if (ctx.eventBus) {
 					void ctx.eventBus.emit('messaging.incoming_message', notifPayload);
@@ -658,6 +722,66 @@ export async function executeBotToolCall(
 				error: err.message
 			});
 		}
+	} else if (toolCall.name === 'send_custom_notification') {
+		try {
+			const args = toolCall.arguments || {};
+			const topicId = String(args.topic_id || '').trim();
+			const summary = String(args.summary || '').trim();
+			const topics = getEffectiveNotificationTopics(ctx.business?.settings);
+			const topic = topics.find((t) => t.id === topicId && t.enabled && t.allowAiTrigger);
+
+			if (!topic) {
+				toolResultContent = JSON.stringify({
+					exito: false,
+					error: `La categoría "${topicId}" no existe o no está habilitada para disparo por IA.`
+				});
+			} else if (ctx.isSandbox) {
+				const msg = summary || topic.name;
+				lifecycleLogs.push(`[Tool] Notificar (${topic.name}): ${msg}`);
+				toolResultContent = JSON.stringify({
+					exito: true,
+					simulado: true,
+					topicId: topic.id,
+					topicName: topic.name
+				});
+			} else {
+				const cooldownKey = `${ctx.businessId}:${ctx.channel}:${ctx.customerPhone}:${topic.id}`;
+				const lastSent = customNotificationCooldownMap.get(cooldownKey) ?? 0;
+				const nowMs = ctx.now.getTime();
+				if (nowMs - lastSent < CUSTOM_NOTIFICATION_COOLDOWN_MS) {
+					toolResultContent = JSON.stringify({
+						exito: true,
+						deduplicated: true,
+						mensaje: 'Ya se envió una alerta reciente de esta categoría en este chat.'
+					});
+				} else {
+					customNotificationCooldownMap.set(cooldownKey, nowMs);
+					await dispatchCustomTopicNotification({
+						businessId: ctx.businessId,
+						channel: ctx.channel,
+						customerPhone: ctx.customerPhone,
+						customerName: ctx.customerName,
+						sessionChatId: ctx.sessionChatId,
+						topic,
+						message: summary || topic.name,
+						now: ctx.now,
+						db: ctx.db,
+						chatService: ctx.chatService,
+						eventBus: ctx.eventBus
+					});
+					toolResultContent = JSON.stringify({
+						exito: true,
+						topicId: topic.id,
+						topicName: topic.name
+					});
+				}
+			}
+		} catch (err: any) {
+			toolResultContent = JSON.stringify({
+				exito: false,
+				error: err.message
+			});
+		}
 	}
 
 	return {
@@ -666,6 +790,7 @@ export async function executeBotToolCall(
 		sandboxFlowState: currentSandboxFlowState,
 		sandboxDraft: currentSandboxDraft,
 		flowTransitionedTo,
+		...(lifecycleLogs.length > 0 ? { lifecycleLogs } : {}),
 		orderCreated
 	};
 }
