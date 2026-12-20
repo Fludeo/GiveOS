@@ -160,6 +160,68 @@ function formatDeliveryDate(value: unknown): string {
 	}).format(parsed);
 }
 
+export interface DraftLineDisplayInfo {
+	productName: string;
+	quantity: number;
+	unitPrice: number | null;
+	fulfillmentLabel: string | null;
+	optionsSummary: string | null;
+	notes: string | null;
+	missingOptions: string[];
+}
+
+export function resolveDraftLineProductName(line: any): string {
+	const candidates = [
+		line?.productName,
+		line?.productRef,
+		line?.name,
+		line?.title,
+		line?.salesProductId
+	];
+	for (const c of candidates) {
+		if (typeof c === 'string' && c.trim().length > 0) {
+			return c.trim();
+		}
+	}
+	return 'Producto';
+}
+
+export function extractDraftLineDisplay(line: any): DraftLineDisplayInfo {
+	const productName = resolveDraftLineProductName(line);
+	const qtyNum = Number(line?.quantity);
+	const quantity = Number.isFinite(qtyNum) && qtyNum > 0 ? qtyNum : 1;
+	const priceNum = Number(line?.unitPrice);
+	const unitPrice =
+		line?.unitPrice !== undefined && line?.unitPrice !== null && Number.isFinite(priceNum)
+			? priceNum
+			: null;
+	const fulfillmentLabel = line?.fulfillmentType
+		? FULFILLMENT_LABELS[line.fulfillmentType] || String(line.fulfillmentType)
+		: null;
+	const optionsSummary =
+		typeof line?.configuration?.summaryText === 'string' &&
+		line.configuration.summaryText.trim().length > 0
+			? line.configuration.summaryText.trim()
+			: null;
+	const rawNotes =
+		typeof line?.notes === 'string' && line.notes.trim().length > 0 ? line.notes.trim() : null;
+	const notes =
+		rawNotes && optionsSummary && rawNotes === optionsSummary ? null : rawNotes;
+	const missingOptions = Array.isArray(line?.missingOptions)
+		? line.missingOptions.map((m: unknown) => String(m)).filter(Boolean)
+		: [];
+
+	return {
+		productName,
+		quantity,
+		unitPrice,
+		fulfillmentLabel,
+		optionsSummary,
+		notes,
+		missingOptions
+	};
+}
+
 export interface FormattedDraftField {
 	key: string;
 	label: string;
@@ -190,19 +252,18 @@ export function formatDraftEntryFields(
 				label,
 				kind: 'list',
 				items: value.map((line: any) => {
-					const qty = line.quantity ?? 1;
-					const product = line.productRef || 'Producto';
-					const fulfillment = line.fulfillmentType
-						? FULFILLMENT_LABELS[line.fulfillmentType] || line.fulfillmentType
-						: null;
+					const d = extractDraftLineDisplay(line);
 					const price =
-						line.unitPrice !== undefined && line.unitPrice !== null
-							? ` · ${formatMoney(line.unitPrice, currencySymbol)} c/u`
-							: '';
-					const primary = `${qty}× ${product}${price}${fulfillment ? ` (${fulfillment})` : ''}`;
+						d.unitPrice !== null ? ` · ${formatMoney(d.unitPrice, currencySymbol)} c/u` : '';
+					const primary = `${d.quantity}× ${d.productName}${price}${d.fulfillmentLabel ? ` (${d.fulfillmentLabel})` : ''}`;
+					const secondaryParts = [
+						d.optionsSummary,
+						d.notes,
+						d.missingOptions.length > 0 ? `Falta: ${d.missingOptions.join(', ')}` : null
+					].filter(Boolean);
 					return {
 						primary,
-						secondary: line.notes ? String(line.notes) : undefined
+						secondary: secondaryParts.length > 0 ? secondaryParts.join(' · ') : undefined
 					};
 				})
 			});

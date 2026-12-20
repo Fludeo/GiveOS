@@ -59,17 +59,26 @@ export function buildBotDraftSummaryFromRecord(
 	const items: ChatOrderDraftItem[] = Array.isArray(data.lines)
 		? data.lines.map((l: any) => ({
 				salesProductId: String(l.salesProductId || ''),
-				productName: String(l.productName || 'Producto'),
+				productName: String(l.productName || l.productRef || l.name || 'Producto'),
 				unitPrice: Number(l.unitPrice) || 0,
 				quantity: Number(l.quantity) || 1,
 				fulfillmentType: l.fulfillmentType === 'immediate' ? 'immediate' : 'preorder',
-				notes: typeof l.notes === 'string' && l.notes.trim() ? l.notes.trim() : null
+				notes: typeof l.notes === 'string' && l.notes.trim() ? l.notes.trim() : null,
+				configuration: l.configuration ?? null,
+				...(Array.isArray(l.missingOptions) && l.missingOptions.length > 0
+					? { missingOptions: l.missingOptions.map(String) }
+					: {})
 			}))
 		: [];
 
 	const estimatedTotal = items.reduce((acc, l) => acc + l.unitPrice * l.quantity, 0);
 	const missingFields: string[] = [];
 	if (items.length === 0) missingFields.push('productos y cantidades');
+	for (const item of items) {
+		if (Array.isArray(item.missingOptions) && item.missingOptions.length > 0) {
+			missingFields.push(`${item.productName}: elegir ${item.missingOptions.join(', ')}`);
+		}
+	}
 	if (!data.deliveryDate) missingFields.push('fecha y horario de entrega/retiro');
 	if (!data.customerName) missingFields.push('nombre completo del cliente');
 
@@ -192,7 +201,20 @@ export async function updateBotOrderDraft(
 			typeof params.deliveryDate === 'string' ? params.deliveryDate : prevData.deliveryDate || '',
 		notes: typeof params.notes === 'string' ? params.notes : prevData.notes || '',
 		lines: Array.isArray(params.items)
-			? params.items.filter((i) => i.salesProductId && i.quantity > 0)
+			? params.items
+					.filter((i) => i.salesProductId && i.quantity > 0)
+					.map((i) => ({
+						salesProductId: i.salesProductId,
+						productName: i.productName || 'Producto',
+						unitPrice: Number(i.unitPrice) || 0,
+						quantity: Number(i.quantity) || 1,
+						fulfillmentType: i.fulfillmentType === 'immediate' ? 'immediate' : 'preorder',
+						notes: typeof i.notes === 'string' && i.notes.trim() ? i.notes.trim() : null,
+						configuration: i.configuration ?? null,
+						...(Array.isArray(i.missingOptions) && i.missingOptions.length > 0
+							? { missingOptions: i.missingOptions }
+							: {})
+					}))
 			: Array.isArray(prevData.lines)
 				? prevData.lines
 				: []
@@ -320,6 +342,16 @@ export async function finalizeBotDraftOnPaymentProof(
 		return {
 			fromDraft: false,
 			replyText: `¡Muchas gracias ${name}! ✨ Recibimos tu aviso de pago. Un encargado del negocio está verificando la transferencia en la cuenta para confirmar tu pedido a la brevedad.`
+		};
+	}
+
+	const missingOptionEntries = draftLines
+		.filter((l: any) => Array.isArray(l.missingOptions) && l.missingOptions.length > 0)
+		.map((l: any) => `${l.productName || 'Producto'}: ${l.missingOptions.join(', ')}`);
+	if (missingOptionEntries.length > 0) {
+		return {
+			fromDraft: false,
+			replyText: `Antes de confirmar tu pedido, necesito que completes las opciones obligatorias pendientes (${missingOptionEntries.join(' · ')}). ¿Cuál elegís?`
 		};
 	}
 

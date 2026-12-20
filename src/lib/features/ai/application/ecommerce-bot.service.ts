@@ -743,6 +743,24 @@ function buildToolPromptInstruction(
 	resolvedFlow: { state: { objective: string } } | null
 ): string {
 	const registryInstruction = getBotToolDefinition(toolName)?.resultInstruction;
+	if (toolName === 'get_catalog') {
+		let hasOptions = false;
+		try {
+			const parsedCatalog = JSON.parse(toolResultContent);
+			if (Array.isArray(parsedCatalog)) {
+				hasOptions = parsedCatalog.some(
+					(p: any) => Array.isArray(p?.opciones) && p.opciones.length > 0
+				);
+			}
+		} catch {}
+		const stateReminder = resolvedFlow
+			? ` Respeta siempre el objetivo del estado actual ("${resolvedFlow.state.objective}") y no inventes productos o variantes fuera del resultado devuelto.`
+			: '';
+		const optionsReminder = hasOptions
+			? ' IMPORTANTE: Los productos con campo "opciones" tienen variantes o campos configurables; cuando el cliente consulte o pida uno de ellos, infórmale las opciones disponibles y pídele obligatoriamente todas las marcadas con obligatorio: true antes de avanzar o cerrar el pedido.'
+			: '';
+		return `[Resultado del sistema para get_catalog]:\n${toolResultContent}\n\nInstrucción: ${registryInstruction || 'Responde usando exclusivamente los productos reales devueltos.'}${optionsReminder}${stateReminder}`;
+	}
 	if (registryInstruction) {
 		const stateReminder = resolvedFlow
 			? ` Respeta siempre el objetivo del estado actual ("${resolvedFlow.state.objective}") y no inventes productos o variantes fuera del resultado devuelto.`

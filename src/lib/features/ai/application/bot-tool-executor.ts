@@ -176,6 +176,45 @@ export async function executeBotToolCall(
 				error: check.reason
 			});
 		} else {
+			let blockedByMissingOptions: string[] = [];
+			const leavingOrderState =
+				(resolvedFlow.state.allowedTools ?? []).includes('upsert_order_draft') &&
+				!(check.nextState.allowedTools ?? []).includes('upsert_order_draft');
+			const isHandoffOrReset =
+				(check.nextState.onEnter ?? []).some(
+					(a) => a.enabled !== false && (a.type === 'pause_bot' || a.type === 'discard_draft')
+				) ||
+				/human|atenci[oó]n|cancel|inicio|saludo|descart/i.test(
+					`${check.nextState.id} ${check.nextState.name}`
+				);
+
+			if (leavingOrderState && !isHandoffOrReset) {
+				let draftLines: any[] = [];
+				if (ctx.isSandbox) {
+					draftLines = currentSandboxDraft?.items ?? [];
+				} else {
+					const sessionId = getBotDraftSessionId(ctx.channel, ctx.customerPhone);
+					const activeSummary = await ctx.draftService.getOrCreateActiveDraft(
+						ctx.businessId,
+						sessionId,
+						`Pedido ${ctx.channel.toUpperCase()} ${ctx.customerPhone}`
+					);
+					const orderEntry = activeSummary.draft.payload.entries.find(
+						(e) => e.entityType === 'order'
+					);
+					draftLines = Array.isArray(orderEntry?.data?.lines) ? orderEntry.data.lines : [];
+				}
+				blockedByMissingOptions = draftLines
+					.filter((l: any) => Array.isArray(l?.missingOptions) && l.missingOptions.length > 0)
+					.map((l: any) => `${l.productName || 'Producto'}: elegir ${l.missingOptions.join(', ')}`);
+			}
+
+			if (blockedByMissingOptions.length > 0) {
+				toolResultContent = JSON.stringify({
+					exito: false,
+					error: `No se puede avanzar todavía porque faltan opciones obligatorias en el borrador: ${blockedByMissingOptions.join('; ')}. Pregúntale al cliente y actualiza el borrador con upsert_order_draft.`
+				});
+			} else {
 			const mergedVars: Record<string, string> = { ...resolvedFlow.variables };
 			for (const [k, v] of Object.entries(incomingVars)) {
 				if (v !== undefined && v !== null) {
@@ -266,6 +305,7 @@ export async function executeBotToolCall(
 				transicionesPermitidas: formatFlowTransitionsList(resolvedFlow, ctx.allFlows),
 				variables: finalVars
 			});
+			}
 		}
 	} else if (toolCall.name === 'get_catalog') {
 		if (resolvedFlow?.state.catalogMode === 'none') {

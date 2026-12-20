@@ -67,7 +67,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 			if (!finalized.orderCreated) {
 				return json(
-					{ error: 'El borrador no tiene productos válidos para convertir en pedido.' },
+					{
+						error:
+							finalized.replyText ||
+							'El borrador no tiene productos válidos para convertir en pedido.'
+					},
 					{ status: 400 }
 				);
 			}

@@ -17,6 +17,7 @@
 		getDraftFieldLabel,
 		getOptionalDraftHints
 	} from '#lib/features/drafts/domain/draft-display';
+	import OrderDraftCard from '#lib/features/drafts/ui/order-draft-card.svelte';
 	import { renderSimpleMarkdown } from '#lib/utils/simple-markdown';
 	import type { McpKeyStatus } from '#lib/features/mcp/application/mcp-tenant-auth';
 	import Bot from '@lucide/svelte/icons/bot';
@@ -841,7 +842,23 @@
 								</div>
 
 								<!-- Datos cargados hasta el momento en formato legible -->
-								{#if formattedFields.length > 0}
+								{#if entry.entityType === 'order' && entry.data}
+									{@const orderData = entry.data}
+									<div class="mt-2.5 border-t border-border/60 pt-2.5">
+										<OrderDraftCard
+											customerPhone={orderData.customerPhone ?? null}
+											deliveryDate={orderData.deliveryDate ?? null}
+											fulfillmentType={orderData.fulfillmentType ?? null}
+											paymentStatus={orderData.paymentStatus ?? null}
+											notes={orderData.notes ?? null}
+											items={Array.isArray(orderData.lines) ? orderData.lines : []}
+											estimatedTotal={typeof orderData.totalAmount === 'number'
+												? orderData.totalAmount
+												: null}
+											currencySymbol={data.activeBusiness.settings?.currencySymbol || '$'}
+										/>
+									</div>
+								{:else if formattedFields.length > 0}
 									<div class="mt-2.5 space-y-2">
 										{#each formattedFields.filter((f) => f.kind === 'list') as field (field.key)}
 											<div class="rounded-lg border border-border/70 bg-background/80 p-2 text-xs">

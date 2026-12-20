@@ -9,6 +9,7 @@
 	import VoiceHoldButton from '#lib/components/ui/voice-hold-button.svelte';
 	import { renderSimpleMarkdown } from '#lib/utils/simple-markdown';
 	import type { DraftSummaryStatus } from '#lib/features/drafts/domain/draft.entity';
+	import OrderDraftCard from '#lib/features/drafts/ui/order-draft-card.svelte';
 	import { resolveAssistantSection } from '#lib/features/mcp/domain/assistant-sections';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import X from '@lucide/svelte/icons/x';
@@ -620,78 +621,19 @@
 								{#if entry.entityType === 'order' && entry.data}
 									{@const orderData = entry.data}
 									{@const orderLines = Array.isArray(orderData.lines) ? orderData.lines : []}
-									{@const computedTotal =
-										typeof orderData.totalAmount === 'number'
-											? orderData.totalAmount
-											: orderLines.reduce(
-													(acc: number, l: any) =>
-														acc + (Number(l.quantity) || 1) * (Number(l.unitPrice) || 0),
-													0
-												)}
-									<div class="mt-1.5 space-y-1.5 border-t border-border/60 pt-1.5 text-[11px]">
-										<div class="flex flex-wrap items-center gap-1">
-											{#if orderData.fulfillmentType}
-												<Badge variant="secondary" class="h-4 px-1.5 text-[9px]">
-													{orderData.fulfillmentType === 'immediate' ? 'Mostrador' : 'Encargo'}
-												</Badge>
-											{/if}
-											{#if orderData.paymentStatus}
-												<Badge variant="outline" class="h-4 px-1.5 text-[9px]">
-													{orderData.paymentStatus === 'paid'
-														? 'Pagado'
-														: orderData.paymentStatus === 'partial'
-															? 'Señado'
-															: 'Pendiente de pago'}
-												</Badge>
-											{/if}
-										</div>
-
-										{#if orderData.deliveryDate}
-											<div class="flex items-center justify-between gap-2 text-muted-foreground">
-												<span>Entrega:</span>
-												<span class="font-medium text-foreground">{orderData.deliveryDate}</span>
-											</div>
-										{/if}
-										{#if orderData.customerPhone}
-											<div class="flex items-center justify-between gap-2 text-muted-foreground">
-												<span>Teléfono:</span>
-												<span class="font-medium text-foreground">{orderData.customerPhone}</span>
-											</div>
-										{/if}
-
-										{#if orderLines.length > 0}
-											<div class="space-y-1 rounded-md bg-muted/40 p-1.5">
-												{#each orderLines as line, idx (`${entry.entryId}-line-${idx}`)}
-													<div class="flex items-start justify-between gap-2">
-														<div class="min-w-0">
-															<span class="font-medium text-foreground">
-																{line.quantity ?? 1}× {line.productName || line.name || line.salesProductId || 'Producto'}
-															</span>
-															{#if line.notes}
-																<p class="text-[10px] text-muted-foreground italic">{line.notes}</p>
-															{/if}
-														</div>
-														{#if typeof line.unitPrice === 'number' && line.unitPrice > 0}
-															<span class="shrink-0 font-mono text-[10px] text-foreground">
-																${((Number(line.quantity) || 1) * line.unitPrice).toLocaleString('es-AR')}
-															</span>
-														{/if}
-													</div>
-												{/each}
-												{#if computedTotal > 0}
-													<div class="flex items-center justify-between border-t border-border/50 pt-1 text-[11px] font-semibold text-foreground">
-														<span>Total</span>
-														<span class="font-mono">${computedTotal.toLocaleString('es-AR')}</span>
-													</div>
-												{/if}
-											</div>
-										{/if}
-
-										{#if orderData.notes}
-											<p class="rounded-md bg-muted/30 px-2 py-1 text-[10px] text-muted-foreground leading-snug">
-												<span class="font-medium text-foreground">Notas:</span> {orderData.notes}
-											</p>
-										{/if}
+									<div class="mt-1.5 border-t border-border/60 pt-2">
+										<OrderDraftCard
+											customerPhone={orderData.customerPhone ?? null}
+											deliveryDate={orderData.deliveryDate ?? null}
+											fulfillmentType={orderData.fulfillmentType ?? null}
+											paymentStatus={orderData.paymentStatus ?? null}
+											notes={orderData.notes ?? null}
+											items={orderLines}
+											estimatedTotal={typeof orderData.totalAmount === 'number'
+												? orderData.totalAmount
+												: null}
+											compact={true}
+										/>
 									</div>
 								{:else if entry.entityType === 'agent_flow' && Array.isArray(entry.data?.states)}
 									{@const flowStates = entry.data.states}

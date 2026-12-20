@@ -2,6 +2,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Badge } from '#lib/components/ui/badge';
 	import OrderDraftEditorPanel from '#lib/features/drafts/ui/order-draft-editor-panel.svelte';
+	import { extractDraftLineDisplay } from '#lib/features/drafts/domain/draft-display';
 	import type { ChatOrderDraftSummary } from '#lib/features/messaging/domain/chat.entity';
 	import { formatSmartDateTime } from '#lib/utils/format-date';
 	import Calendar from '@lucide/svelte/icons/calendar';
@@ -136,10 +137,19 @@
 							{#if activeUnconfirmedOrder.items && activeUnconfirmedOrder.items.length > 0}
 								<div class="divide-y divide-border/40">
 									{#each activeUnconfirmedOrder.items as item}
+										{@const lineDisplay = extractDraftLineDisplay(item)}
 										<div class="py-2 flex items-start justify-between gap-2 text-xs">
-											<div class="min-w-0 flex-1">
-												<span class="font-semibold text-foreground block truncate">{item.productName}</span>
-												<span class="text-[10px] text-muted-foreground">Cant: {item.quantity} × ${item.unitPrice.toLocaleString('es-AR')}</span>
+											<div class="min-w-0 flex-1 space-y-0.5">
+												<span class="font-semibold text-foreground block truncate">{lineDisplay.productName}</span>
+												<span class="text-[10px] text-muted-foreground block">
+													Cant: {lineDisplay.quantity} × ${(lineDisplay.unitPrice ?? item.unitPrice).toLocaleString('es-AR')}
+												</span>
+												{#if lineDisplay.optionsSummary}
+													<p class="text-[10px] text-primary/90 leading-snug">{lineDisplay.optionsSummary}</p>
+												{/if}
+												{#if lineDisplay.notes}
+													<p class="text-[10px] text-muted-foreground italic leading-snug">Nota: {lineDisplay.notes}</p>
+												{/if}
 											</div>
 											<span class="font-bold text-foreground shrink-0">
 												${(item.quantity * item.unitPrice).toLocaleString('es-AR')}

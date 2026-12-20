@@ -17,6 +17,7 @@
 		ChatAgentFlowState
 	} from '#lib/features/ai/domain/agent-flow.entity';
 	import { renderSimpleMarkdown } from '#lib/utils/simple-markdown';
+	import OrderDraftCard from '#lib/features/drafts/ui/order-draft-card.svelte';
 
 	interface TokenUsage {
 		inputTokens: number;
@@ -548,73 +549,15 @@
 								Sin borrador activo todavía. Se irá completando cuando el agente llame a <code class="font-mono">upsert_order_draft</code>.
 							</div>
 						{:else}
-							<div class="space-y-2 text-[11px]">
-								<div class="flex items-center justify-between gap-2">
-									<span class="text-muted-foreground">Cliente:</span>
-									<span class="font-semibold text-foreground">{liveDraft.customerName || '—'}</span>
-								</div>
-								<div class="flex items-center justify-between gap-2">
-									<span class="text-muted-foreground">Entrega:</span>
-									<span class="font-mono text-foreground">{liveDraft.deliveryDate || '—'}</span>
-								</div>
-
-								<div class="pt-2 border-t border-border/60 space-y-1.5">
-									<span class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
-										Ítems ({liveDraft.items.length})
-									</span>
-									{#if liveDraft.items.length === 0}
-										<p class="text-muted-foreground italic">Sin productos aún</p>
-									{:else}
-										<div class="space-y-1">
-											{#each liveDraft.items as item, idx (idx)}
-												<div class="rounded-md bg-muted/40 px-2 py-1.5 space-y-0.5">
-													<div class="flex items-center justify-between gap-2">
-														<span class="font-medium text-foreground truncate">
-															{item.quantity}× {item.productName}
-														</span>
-														<span class="font-mono font-semibold text-foreground shrink-0">
-															${new Intl.NumberFormat('es-AR').format(item.unitPrice * item.quantity)}
-														</span>
-													</div>
-													{#if item.notes}
-														<p class="text-[10px] text-muted-foreground leading-snug">
-															{item.notes}
-														</p>
-													{/if}
-												</div>
-											{/each}
-										</div>
-									{/if}
-								</div>
-
-								{#if liveDraft.notes}
-									<div class="pt-1 text-muted-foreground">
-										<span class="font-semibold text-foreground">Notas:</span> {liveDraft.notes}
-									</div>
-								{/if}
-
-								<div class="pt-2 border-t border-border/60 flex items-center justify-between">
-									<span class="font-semibold text-foreground">Total estimado</span>
-									<span class="font-mono text-sm font-bold text-primary">
-										${new Intl.NumberFormat('es-AR').format(liveDraft.estimatedTotal)}
-									</span>
-								</div>
-
-								{#if liveDraft.missingFields.length > 0}
-									<div class="pt-1 space-y-1">
-										<span class="text-[10px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400 block">
-											Faltan completar:
-										</span>
-										<div class="flex flex-wrap gap-1">
-											{#each liveDraft.missingFields as field (field)}
-												<span class="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
-													{field}
-												</span>
-											{/each}
-										</div>
-									</div>
-								{/if}
-							</div>
+							<OrderDraftCard
+								customerName={liveDraft.customerName || null}
+								deliveryDate={liveDraft.deliveryDate || null}
+								notes={liveDraft.notes || null}
+								items={liveDraft.items}
+								estimatedTotal={liveDraft.estimatedTotal}
+								missingFields={liveDraft.missingFields}
+								compact={true}
+							/>
 						{/if}
 					</div>
 				</div>
