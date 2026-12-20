@@ -1,1 +1,1 @@
-ALTER TABLE "chat_sessions" ADD COLUMN "last_alert_acknowledged_at" timestamp;
+ALTER TABLE "chat_sessions" ADD COLUMN IF NOT EXISTS "last_alert_acknowledged_at" timestamp;
