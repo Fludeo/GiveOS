@@ -39,7 +39,7 @@ export const BOT_TOOL_REGISTRY = [
 		parameters: emptyParams,
 		progressText: 'Consultando el catálogo de productos disponibles...',
 		resultInstruction:
-			'Presenta amablemente estos productos al cliente de forma clara y con sus precios, o continúa con la siguiente herramienta si el cliente ya indicó su pedido.'
+			'Presenta amablemente estos productos al cliente de forma clara y ordenada, o continúa con la siguiente herramienta si el cliente ya indicó su pedido. Cuando un producto tenga "opciones", presenta SIEMPRE todos sus grupos y opciones en el orden devuelto, aclarando qué es obligatorio u opcional (y mínimos/máximos si aplican). Si un grupo es de variantes (modo_precio "reemplaza_precio_base"), muestra TODOS los precios disponibles de cada variante sin resumir ni omitir ninguno; en adicionales indica si están incluidos o cuánto suman. Acepta las respuestas del cliente en lenguaje natural sin exigirle que copie el texto exacto de la opción.'
 	}),
 	defineBotTool({
 		id: 'get_business_info',
@@ -94,7 +94,7 @@ export const BOT_TOOL_REGISTRY = [
 							options: {
 								type: 'array',
 								description:
-									'Opciones, variantes o campos requeridos/opcionales del producto (ver campo "opciones" en get_catalog). Si un grupo es obligatorio, debes pedirle el dato al cliente y enviarlo aquí.',
+									'Opciones, variantes o campos requeridos/opcionales del producto (ver campo "opciones" en get_catalog). Si un grupo es obligatorio, debes pedirle el dato al cliente y enviarlo aquí. Interpreta la respuesta natural del cliente y envía aquí el nombre exacto del grupo y de cada opción según get_catalog.',
 								items: {
 									type: 'object',
 									properties: {

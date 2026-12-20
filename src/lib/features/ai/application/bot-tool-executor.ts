@@ -403,11 +403,20 @@ export async function executeBotToolCall(
 					};
 				});
 
+				const hasOverrideVariant = enabledOptionGroups.some(
+					(g) =>
+						g.type === 'single_select' &&
+						g.priceMode === 'override' &&
+						g.options.some((o) => o.isActive !== false)
+				);
+
 				return {
 					codigo: p.code,
 					nombre: p.name,
 					descripcion: p.description,
-					precio: `${ctx.currency}${p.salePrice}`,
+					precio: hasOverrideVariant
+						? 'Según variante (mostrar todos los precios de las variantes)'
+						: `${ctx.currency}${p.salePrice}`,
 					stock_inmediato: stockInmediato,
 					disponibilidad_inmediata: disponibilidadInmediata,
 					...(opciones.length > 0 ? { opciones } : {})
