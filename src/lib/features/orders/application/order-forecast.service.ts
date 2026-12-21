@@ -1,4 +1,7 @@
 import {
+	applyLotSizing,
+	canItemBeBought,
+	canItemBeMade,
 	computeBatchExpiresAt,
 	convertQuantity,
 	getActiveUsableStock,
@@ -6,6 +9,7 @@ import {
 	getShelfLifeValue,
 	getUsableStockAtDate,
 	isImmediateShelfLife,
+	isPhantomItem,
 	isRecipeDivisible,
 	roundStockQty,
 	type Item
@@ -423,7 +427,9 @@ export class OrderForecastService {
 							comp.baseUnit
 						);
 
-						if (comp.type === 'prepared') {
+						const compLines = recipeSummaries[comp.id]?.nodes ?? [];
+						const isMadeSub = canItemBeMade(comp) && compLines.length > 0;
+						if (isMadeSub) {
 							initialSubAssemblyDemands.push({
 								itemId: comp.id,
 								reqQty: reqInBase,
@@ -584,9 +590,11 @@ export class OrderForecastService {
 						childComp.baseUnit
 					);
 
-					if (childComp.type === 'raw_material') {
+				const childNodes = recipeSummaries[childComp.id]?.nodes ?? [];
+					const isChildSub = canItemBeMade(childComp) && childNodes.length > 0;
+					if (!isChildSub) {
 						pushRawDemand(childComp.id, childReqInBase, deliveryDate);
-					} else if (childComp.type === 'prepared') {
+					} else {
 						subAssemblyQueue.push({
 							itemId: childComp.id,
 							reqQty: childReqInBase,
@@ -638,7 +646,7 @@ export class OrderForecastService {
 				itemId: subItem.id,
 				code: subItem.code,
 				name: subItem.name,
-				type: subItem.type,
+				replenishmentMode: subItem.replenishmentMode,
 				baseUnit: subItem.baseUnit,
 				currentStock: usableStock,
 				minStock: isImmediate ? 0 : subItem.minStock,
@@ -698,7 +706,7 @@ export class OrderForecastService {
 				itemId: rawItem.id,
 				code: rawItem.code,
 				name: rawItem.name,
-				type: rawItem.type,
+				replenishmentMode: rawItem.replenishmentMode,
 				baseUnit: rawItem.baseUnit,
 				currentStock: usableRawStock,
 				minStock: rawItem.minStock,
@@ -820,7 +828,7 @@ export class OrderForecastService {
 
 		const atpMap: Record<string, RawMaterialAtpInfo> = {};
 		for (const item of allItems) {
-			if (item.type !== 'raw_material') continue;
+			if (!canItemBeBought(item)) continue;
 			const activeStock = getActiveUsableStock(item, now);
 			const fromRecipes = rawForecastById.get(item.id)?.requiredQuantity ?? 0;
 			const fromDirectSales = directProductDemandById.get(item.id)?.totalOrderedQty ?? 0;
@@ -880,9 +888,14 @@ export class OrderForecastService {
 
 			const shelfStock = getProductAvailableStock(product, now);
 			const hasImmediateComponent = product.components.some(
-				(c) => c.item?.type === 'prepared' && isImmediateShelfLife(c.item)
+				(c) =>
+					c.item &&
+					canItemBeMade(c.item) &&
+					(isImmediateShelfLife(c.item) || isPhantomItem(c.item))
 			);
-			const hasPreparedComponent = product.components.some((c) => c.item?.type === 'prepared');
+			const hasPreparedComponent = product.components.some(
+				(c) => c.item && canItemBeMade(c.item) && (linesByParent.get(c.item.id)?.length ?? 0) > 0
+			);
 
 			let maxProducibleNow = 0;
 			if (hasPreparedComponent) {

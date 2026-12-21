@@ -3,15 +3,20 @@
 	import type { SuperValidated, Infer } from 'sveltekit-superforms';
 	import type { UpdateItemSchema } from '#lib/schemas/item.schema';
 	import {
+		LOT_SIZING_MODES,
+		LOT_SIZING_MODE_LABELS,
+		REPLENISHMENT_MODES,
+		REPLENISHMENT_MODE_LABELS,
 		UNITS_OF_MEASURE,
 		UNIT_LABELS,
+		getLotSizingMode,
 		getShelfLifePolicy,
 		getShelfLifeValue,
 		isImmediateShelfLife,
-		isRecipeDivisible,
+		isPhantomItem,
 		type Item
 	} from '#lib/features/items/domain/item.entity';
-	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
+	import ReplenishmentModeBadge from '#lib/features/items/ui/replenishment-mode-badge.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
@@ -46,7 +51,7 @@
 			$form.id = item.id;
 			$form.businessId = businessId;
 			$form.name = item.name;
-			$form.type = item.type;
+			$form.replenishmentMode = item.replenishmentMode;
 			$form.baseUnit = item.baseUnit;
 			$form.referenceCost = item.referenceCost;
 			$form.purchaseQuantity = item.purchaseQuantity;
@@ -54,8 +59,11 @@
 			$form.minStock = item.minStock;
 			$form.prepTimeMinutes = item.prepTimeMinutes ?? 0;
 			$form.passiveTimeMinutes = item.passiveTimeMinutes ?? 0;
-			$form.isPrepTimeScalable =
-				item.type === 'prepared' ? isRecipeDivisible(item) : (item.isPrepTimeScalable ?? false);
+			$form.lotSizingMode = getLotSizingMode(item);
+			$form.batchStep = item.recipeConfig?.batchStep ?? null;
+			$form.minBatchQuantity = item.recipeConfig?.minBatchQuantity ?? null;
+			$form.isPhantom = isPhantomItem(item);
+			$form.isPrepTimeScalable = getLotSizingMode(item) === 'exact';
 			$form.shelfLifePolicy = getShelfLifePolicy(item);
 			$form.shelfLifeValue = getShelfLifeValue(item);
 			$form.notes = item.notes ?? '';
@@ -82,7 +90,7 @@
 						<span class="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-tight bg-muted text-muted-foreground">
 							{item.code}
 						</span>
-						<ItemTypeBadge type={item.type} short={true} />
+						<ReplenishmentModeBadge mode={item.replenishmentMode} short={true} />
 					</div>
 					<h2 class="text-xl font-bold text-foreground">
 						Ajustar Ítem: {item.name}
@@ -112,7 +120,23 @@
 			>
 				<input type="hidden" name="businessId" value={$form.businessId} />
 				<input type="hidden" name="id" value={$form.id} />
-				<input type="hidden" name="type" value={$form.type} />
+				<div class="space-y-1.5">
+					<Label for="adjust-item-mode" class="font-semibold text-foreground">¿Cómo se obtiene?</Label>
+					<select
+						id="adjust-item-mode"
+						name="replenishmentMode"
+						bind:value={$form.replenishmentMode}
+						class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs"
+					>
+						{#each REPLENISHMENT_MODES as m}
+							<option value={m}>{REPLENISHMENT_MODE_LABELS[m]}</option>
+						{/each}
+					</select>
+				</div>
+				<input type="hidden" name="lotSizingMode" value={$form.lotSizingMode ?? 'batch_multiple'} />
+				<input type="hidden" name="batchStep" value={$form.batchStep ?? ''} />
+				<input type="hidden" name="minBatchQuantity" value={$form.minBatchQuantity ?? ''} />
+				<input type="hidden" name="isPhantom" value={$form.isPhantom ? 'true' : ''} />
 				<input type="hidden" name="referenceCost" value={$form.referenceCost} />
 				<input type="hidden" name="purchaseQuantity" value={$form.purchaseQuantity} />
 				<input type="hidden" name="yieldQuantity" value={$form.yieldQuantity} />
@@ -164,7 +188,7 @@
 								<span>¡Atención al modificar la unidad!</span>
 							</div>
 							<p class="leading-relaxed">
-								Si se ajusta la unidad, se tienen que volver a ajustar todas las elaboraciones que usen este insumo y se tiene que hacer el re-stock para recalcular los costos y proporciones correspondientes.
+								Si se ajusta la unidad, se tienen que volver a ajustar todas las elaboraciones que usen este artículo y se tiene que hacer el re-stock para recalcular los costos y proporciones correspondientes.
 							</p>
 						</div>
 					{/if}

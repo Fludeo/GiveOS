@@ -1,1 +1,1 @@
-ALTER TABLE "items" ADD COLUMN "passive_time_minutes" integer DEFAULT 0 NOT NULL;
+ALTER TABLE "items" ADD COLUMN IF NOT EXISTS "passive_time_minutes" integer DEFAULT 0 NOT NULL;

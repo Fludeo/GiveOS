@@ -3,13 +3,13 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 import { createItemSchema } from './item.schema';
 
 describe('createItemSchema with zod4 adapter', () => {
-	it('builds jsonSchema and validates raw_material payload without shelfLifeValue', async () => {
+	it('builds jsonSchema and validates buy payload without shelfLifeValue', async () => {
 		const adapter = zod4(createItemSchema);
 		expect(adapter.jsonSchema).toBeDefined();
 
 		const res = await adapter.validate({
 			businessId: 'biz-1',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'g',
 			name: 'Harina 0000',
 			shelfLifePolicy: 'none',
@@ -20,18 +20,18 @@ describe('createItemSchema with zod4 adapter', () => {
 		expect(res.success).toBe(true);
 		if (res.success) {
 			expect(res.data.name).toBe('Harina 0000');
-			expect(res.data.type).toBe('raw_material');
+			expect(res.data.replenishmentMode).toBe('buy');
 			expect(res.data.shelfLifePolicy).toBe('none');
 			expect(res.data.shelfLifeValue).toBeNull();
 		}
 	});
 
-	it('validates raw_material payload when shelfLifeValue is empty string or null', async () => {
+	it('validates buy payload when shelfLifeValue is empty string or null', async () => {
 		const adapter = zod4(createItemSchema);
 
 		const resEmpty = await adapter.validate({
 			businessId: 'biz-1',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'g',
 			name: 'Azucar',
 			shelfLifePolicy: 'none',
@@ -45,12 +45,12 @@ describe('createItemSchema with zod4 adapter', () => {
 		}
 	});
 
-	it('validates prepared payload with hours shelfLife', async () => {
+	it('validates make payload with hours shelfLife', async () => {
 		const adapter = zod4(createItemSchema);
 
 		const res = await adapter.validate({
 			businessId: 'biz-1',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			name: 'Bizcochuelo',
 			shelfLifePolicy: 'hours',
@@ -70,7 +70,7 @@ describe('createItemSchema with zod4 adapter', () => {
 
 		const res = await adapter.validate({
 			businessId: 'biz-1',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'g',
 			shelfLifePolicy: 'none',
 			minStock: 0

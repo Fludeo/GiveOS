@@ -1,15 +1,108 @@
 import {
+	applyLotSizing,
+	canItemBeMade,
 	convertQuantity,
 	getActiveUsableStock,
 	getShelfLifePolicy,
 	getShelfLifeValue,
 	isImmediateShelfLife,
+	isPhantomItem,
 	isRecipeDivisible,
 	roundStockQty,
 	type Item,
 	type ShelfLifePolicy,
 	type UnitOfMeasure
 } from '#lib/features/items/domain/item.entity';
+
+export const MAX_RECIPE_TREE_DEPTH = 10;
+
+/**
+ * Calcula la profundidad máxima de ancestros que llegan hasta `itemId`
+ * (0 si ningún ítem contiene a `itemId`).
+ */
+export function getMaxAncestorDepth(
+	itemId: string,
+	allLines: Array<{ parentItemId: string; componentItemId: string }>
+): number {
+	const parentsMap = new Map<string, string[]>();
+	for (const line of allLines) {
+		const list = parentsMap.get(line.componentItemId) ?? [];
+		list.push(line.parentItemId);
+		parentsMap.set(line.componentItemId, list);
+	}
+
+	const memo = new Map<string, number>();
+	const visiting = new Set<string>();
+
+	const dfs = (curr: string): number => {
+		if (memo.has(curr)) return memo.get(curr)!;
+		if (visiting.has(curr)) return 0;
+		visiting.add(curr);
+		let max = 0;
+		for (const parentId of parentsMap.get(curr) ?? []) {
+			const d = 1 + dfs(parentId);
+			if (d > max) max = d;
+		}
+		visiting.delete(curr);
+		memo.set(curr, max);
+		return max;
+	};
+
+	return dfs(itemId);
+}
+
+/**
+ * Calcula la profundidad máxima de descendientes que cuelgan de `itemId`
+ * (0 si `itemId` no tiene líneas de receta).
+ */
+export function getMaxDescendantDepth(
+	itemId: string,
+	allLines: Array<{ parentItemId: string; componentItemId: string }>
+): number {
+	const childrenMap = new Map<string, string[]>();
+	for (const line of allLines) {
+		const list = childrenMap.get(line.parentItemId) ?? [];
+		list.push(line.componentItemId);
+		childrenMap.set(line.parentItemId, list);
+	}
+
+	const memo = new Map<string, number>();
+	const visiting = new Set<string>();
+
+	const dfs = (curr: string): number => {
+		if (memo.has(curr)) return memo.get(curr)!;
+		if (visiting.has(curr)) return 0;
+		visiting.add(curr);
+		let max = 0;
+		for (const childId of childrenMap.get(curr) ?? []) {
+			const d = 1 + dfs(childId);
+			if (d > max) max = d;
+		}
+		visiting.delete(curr);
+		memo.set(curr, max);
+		return max;
+	};
+
+	return dfs(itemId);
+}
+
+/**
+ * Verifica si agregar la arista `parentItemId -> componentItemId` excedería `maxDepth` niveles.
+ */
+export function wouldExceedMaxRecipeDepth(
+	parentItemId: string,
+	componentItemId: string,
+	allLines: Array<{ parentItemId: string; componentItemId: string }>,
+	maxDepth: number = MAX_RECIPE_TREE_DEPTH
+): { exceeds: boolean; resultingDepth: number } {
+	const ancestorDepth = getMaxAncestorDepth(parentItemId, allLines);
+	const descendantDepth = getMaxDescendantDepth(componentItemId, allLines);
+	const resultingDepth = ancestorDepth + 1 + descendantDepth;
+	return {
+		exceeds: resultingDepth > maxDepth,
+		resultingDepth
+	};
+}
 
 export interface RecipeLine {
 	id: string;
@@ -134,11 +227,11 @@ function fmtQty(n: number): string {
 
 /**
  * Simula la explosión multinivel (BOM Backflushing) para fabricar `producedQty` de `rootItemId`:
- * 1. Consume primero el stock disponible de los sub-elaborados intermedios (salvo Make-to-Order).
- * 2. Por cualquier faltante de un sub-elaborado intermedio, lo auto-produce recursivamente:
- *    - Si el sub-elaborado es Tanda Fija (`!isRecipeDivisible`), redondea hacia arriba al múltiplo entero de `yieldQuantity` y deja el excedente como sobrante en stock.
- *    - Si el sub-elaborado es Divisible (`isRecipeDivisible`), produce exactamente la cantidad faltante.
- * 3. Acumula todos los insumos (`raw_material`) requeridos en todos los niveles y valida que su `currentStock` alcance; de lo contrario bloquea la producción.
+ * 1. Consume primero el stock disponible de los sub-ensambles intermedios (salvo 'immediate' o phantom).
+ * 2. Por cualquier faltante de un componente fabricable con receta, lo auto-produce recursivamente
+ *    aplicando su regla de loteo (`applyLotSizing`: 'batch_multiple' | 'exact' | 'min_plus_step').
+ *    Si el componente es `isPhantom`, propaga directamente sin stock ni redondeo.
+ * 3. Acumula todos los artículos de compra / sin receta requeridos en todos los niveles y valida que su stock alcance.
  */
 export function simulateMultiLevelProduction(input: {
 	rootItemId: string;
@@ -215,7 +308,11 @@ export function simulateMultiLevelProduction(input: {
 			);
 			if (reqInBase <= 0) continue;
 
-			if (comp.type === 'raw_material') {
+			const compLines = linesByParent.get(comp.id) ?? [];
+			const isSubAssembly =
+				canItemBeMade(comp) && (compLines.length > 0 || comp.replenishmentMode === 'make');
+
+			if (!isSubAssembly) {
 				rawRequiredMap.set(
 					comp.id,
 					Number(((rawRequiredMap.get(comp.id) ?? 0) + reqInBase).toFixed(6))
@@ -237,7 +334,8 @@ export function simulateMultiLevelProduction(input: {
 
 				stat.requiredQty = Number((stat.requiredQty + reqInBase).toFixed(6));
 
-				const isImmediate = isImmediateShelfLife(comp);
+				const isPhantom = isPhantomItem(comp);
+				const isImmediate = isImmediateShelfLife(comp) || isPhantom;
 				const avail = isImmediate ? 0 : Math.max(0, workingStock.get(comp.id) ?? 0);
 				const used = Math.min(avail, reqInBase);
 				const deficit = Number(Math.max(0, reqInBase - used).toFixed(6));
@@ -247,16 +345,11 @@ export function simulateMultiLevelProduction(input: {
 				}
 
 				if (deficit > 1e-6) {
-					const compLines = linesByParent.get(comp.id) ?? [];
 					if (compLines.length === 0) {
 						stat.missingRecipeError = true;
 						stat.deficitQty = Number((stat.deficitQty + deficit).toFixed(6));
 					} else {
-						const divisible = isRecipeDivisible(comp);
-						const compYield = comp.yieldQuantity > 0 ? comp.yieldQuantity : 1;
-						const autoProduce = divisible
-							? deficit
-							: Number((Math.ceil((deficit - 1e-9) / compYield) * compYield).toFixed(6));
+						const autoProduce = isPhantom ? deficit : applyLotSizing(deficit, comp);
 						const surplus = Number(Math.max(0, autoProduce - deficit).toFixed(6));
 
 						stat.deficitQty = Number((stat.deficitQty + deficit).toFixed(6));

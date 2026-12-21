@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
-	ITEM_TYPES,
+	LOT_SIZING_MODES,
+	REPLENISHMENT_MODES,
 	SHELF_LIFE_POLICIES,
 	UNITS_OF_MEASURE
 } from '#lib/features/items/domain/item.entity';
@@ -44,16 +45,60 @@ function validateShelfLife(
 	}
 }
 
+const optionalPositiveNumberField = z.preprocess(
+	(val) => {
+		if (val === '' || val === undefined || val === null) return null;
+		const num = Number(val);
+		return Number.isFinite(num) ? num : val;
+	},
+	z
+		.number({ error: 'Debe ser un número válido' })
+		.positive('Debe ser mayor a 0')
+		.nullable()
+		.default(null)
+);
+
+function validateLotSizing(
+	val: {
+		lotSizingMode?: string;
+		batchStep?: number | null;
+		minBatchQuantity?: number | null;
+	},
+	ctx: z.RefinementCtx
+) {
+	if (val.lotSizingMode === 'min_plus_step') {
+		if (
+			val.minBatchQuantity !== null &&
+			val.minBatchQuantity !== undefined &&
+			val.minBatchQuantity <= 0
+		) {
+			ctx.addIssue({
+				code: 'custom',
+				path: ['minBatchQuantity'],
+				message: 'La cantidad mínima debe ser mayor a 0.'
+			});
+		}
+	}
+	if (val.batchStep !== null && val.batchStep !== undefined && val.batchStep <= 0) {
+		ctx.addIssue({
+			code: 'custom',
+			path: ['batchStep'],
+			message: 'El paso de lote debe ser mayor a 0.'
+		});
+	}
+}
+
 export const createItemSchema = z
 	.object({
 		businessId: z.string().optional().describe('ID del negocio (se resuelve automáticamente en sesión)'),
 		name: z
 			.string()
-			.min(1, 'El nombre del ítem es requerido')
-			.describe('Nombre del insumo o elaboración (ej: Harina 0000, Bizcochuelo de Vainilla)'),
-		type: z
-			.enum(ITEM_TYPES as unknown as [string, ...string[]])
-			.describe('Tipo de ítem: "raw_material" para materia prima/insumo comprable, o "prepared" para elaboración con receta'),
+			.min(1, 'El nombre del artículo es requerido')
+			.describe('Nombre del artículo de inventario (ej: Harina 0000, Bizcochuelo de Vainilla)'),
+		replenishmentMode: z
+			.enum(REPLENISHMENT_MODES)
+			.default('buy')
+			.describe('Cómo se obtiene el artículo: "buy" (Compra), "make" (Producción) o "both" (Ambos)'),
 		baseUnit: z
 			.enum(UNITS_OF_MEASURE as unknown as [string, ...string[]])
 			.describe('Unidad de medida base del inventario: "g" (gramos), "kg" (kilogramos), "ml" (mililitros), "l" (litros), "unit" (unidades)'),
@@ -61,7 +106,7 @@ export const createItemSchema = z
 			.number()
 			.min(0, 'El costo no puede ser negativo')
 			.default(0)
-			.describe('Costo de compra de referencia para materias primas (correspondiente a purchaseQuantity)'),
+			.describe('Costo de compra de referencia (correspondiente a purchaseQuantity)'),
 		purchaseQuantity: z
 			.number()
 			.min(0.0001, 'La cantidad de compra debe ser mayor a 0')
@@ -71,7 +116,7 @@ export const createItemSchema = z
 			.number()
 			.min(0.0001, 'El rendimiento debe ser mayor a 0')
 			.default(1)
-			.describe('Rendimiento base cuando es una elaboración ("prepared"): cuántas unidades base rinde una tanda de la receta'),
+			.describe('Rendimiento base matemático de la receta (no bloquea cantidades menores)'),
 		currentStock: z
 			.number()
 			.min(0, 'El stock no puede ser negativo')
@@ -81,21 +126,35 @@ export const createItemSchema = z
 			.number()
 			.min(0, 'El stock mínimo no puede ser negativo')
 			.default(0)
-			.describe('Stock mínimo de alerta expresado en baseUnit'),
+			.describe('Stock mínimo de seguridad / vidriera expresado en baseUnit'),
 		prepTimeMinutes: z
 			.number()
 			.min(0)
 			.default(0)
-			.describe('Minutos de trabajo activo de preparación (para elaboraciones)'),
+			.describe('Minutos de trabajo activo de preparación'),
 		passiveTimeMinutes: z
 			.number()
 			.min(0)
 			.default(0)
-			.describe('Minutos de tiempo pasivo como horneado, reposo o frío (para elaboraciones)'),
+			.describe('Minutos de tiempo pasivo como horneado, reposo o frío'),
 		isPrepTimeScalable: z
 			.boolean()
 			.default(false)
-			.describe('Indica si el tiempo de preparación escala linealmente por cada unidad producida'),
+			.describe('Compatibilidad legacy: si el lote es divisible/exacto'),
+		lotSizingMode: z
+			.enum(LOT_SIZING_MODES)
+			.default('batch_multiple')
+			.describe('Regla de loteo: "batch_multiple" (múltiplo de tanda), "exact" (cantidad exacta), "min_plus_step" (mínimo + paso)'),
+		batchStep: optionalPositiveNumberField.describe(
+			'Paso de incremento del lote (si se omite, usa yieldQuantity)'
+		),
+		minBatchQuantity: optionalPositiveNumberField.describe(
+			'Cantidad mínima de lote (solo aplica a "min_plus_step")'
+		),
+		isPhantom: z
+			.boolean()
+			.default(false)
+			.describe('Si true, sub-receta al vuelo (fantasma): no se stockea ni genera orden de producción propia'),
 		shelfLifePolicy: shelfLifePolicyField,
 		shelfLifeValue: shelfLifeValueField,
 		notes: z
@@ -105,14 +164,15 @@ export const createItemSchema = z
 			.describe('Notas adicionales, marca sugerida o instrucciones de preparación')
 	})
 	.superRefine(validateShelfLife)
-	.describe('Esquema para crear un ítem de inventario (Insumo o Elaboración)');
+	.superRefine(validateLotSizing)
+	.describe('Esquema para crear un artículo de inventario');
 
 export const updateItemSchema = z
 	.object({
 		businessId: z.string().optional(),
-		id: z.string().min(1, 'El ID del ítem es requerido'),
-		name: z.string().min(1, 'El nombre del ítem es requerido'),
-		type: z.enum(ITEM_TYPES as unknown as [string, ...string[]]).optional(),
+		id: z.string().min(1, 'El ID del artículo es requerido'),
+		name: z.string().min(1, 'El nombre del artículo es requerido'),
+		replenishmentMode: z.enum(REPLENISHMENT_MODES).optional(),
 		baseUnit: z.enum(UNITS_OF_MEASURE as unknown as [string, ...string[]]).optional(),
 		referenceCost: z.number().min(0, 'El costo no puede ser negativo').default(0),
 		purchaseQuantity: z.number().min(0.0001, 'La cantidad de compra debe ser mayor a 0').default(1),
@@ -121,11 +181,16 @@ export const updateItemSchema = z
 		prepTimeMinutes: z.number().min(0).default(0),
 		passiveTimeMinutes: z.number().min(0).default(0),
 		isPrepTimeScalable: z.boolean().default(false),
+		lotSizingMode: z.enum(LOT_SIZING_MODES).optional(),
+		batchStep: optionalPositiveNumberField,
+		minBatchQuantity: optionalPositiveNumberField,
+		isPhantom: z.boolean().optional(),
 		shelfLifePolicy: shelfLifePolicyField,
 		shelfLifeValue: shelfLifeValueField,
 		notes: z.string().optional().nullable()
 	})
-	.superRefine(validateShelfLife);
+	.superRefine(validateShelfLife)
+	.superRefine(validateLotSizing);
 
 export type CreateItemSchema = typeof createItemSchema;
 export type UpdateItemSchema = typeof updateItemSchema;

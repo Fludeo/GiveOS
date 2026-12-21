@@ -225,6 +225,13 @@
       "when": 1797823910576,
       "tag": "0031_rapid_menace",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797890000000,
+      "tag": "0032_unified_items_and_production_orders",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { RecipeTreeNode } from '../domain/recipe.entity';
-	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
+	import ReplenishmentModeBadge from '#lib/features/items/ui/replenishment-mode-badge.svelte';
 	import { ActionMenu } from '#lib/components/ui/action-menu';
 	import { Button } from '#lib/components/ui/button';
 	import CornerDownRight from '@lucide/svelte/icons/corner-down-right';
@@ -64,7 +64,7 @@
 		</td>
 
 		<td class="px-4 py-4 align-middle">
-			<ItemTypeBadge type={current.component.type} short={true} />
+			<ReplenishmentModeBadge mode={current.component.replenishmentMode} short={true} />
 		</td>
 
 		<td class="px-4 py-4 text-right align-middle font-mono text-sm">
@@ -86,7 +86,7 @@
 		</td>
 
 		<td class="px-4 py-4 text-center align-middle font-mono text-xs">
-			{#if current.component.type === 'prepared' && ((current.component.prepTimeMinutes ?? 0) > 0 || (current.component.passiveTimeMinutes ?? 0) > 0)}
+			{#if current.component.replenishmentMode !== 'buy' && ((current.component.prepTimeMinutes ?? 0) > 0 || (current.component.passiveTimeMinutes ?? 0) > 0)}
 				<div class="inline-flex items-center gap-1.5 flex-wrap justify-center">
 					{#if (current.component.prepTimeMinutes ?? 0) > 0}
 						<span class="inline-flex items-center gap-1 rounded-full border border-secondary/30 bg-secondary/10 px-2 py-0.5 text-xs text-secondary font-semibold" title={current.component.isPrepTimeScalable ? "Tiempo activo: min / un" : "Tiempo activo: min / lote"}>
@@ -108,7 +108,7 @@
 
 		<td class="py-4 pr-5 pl-3 text-right align-middle">
 			<div class="flex items-center justify-end gap-1">
-				{#if current.children.length > 0 || current.component.type !== 'raw_material'}
+				{#if current.children.length > 0 || current.component.replenishmentMode === 'make'}
 					<Button
 						type="button"
 						variant="ghost"

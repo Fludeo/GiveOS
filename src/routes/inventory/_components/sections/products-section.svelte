@@ -6,7 +6,7 @@
 		type SalesProductWithItems
 	} from '#lib/features/orders/domain/order.entity';
 	import { hasVariantDirectStockTracking } from '#lib/features/orders/domain/product-options.entity';
-	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
+	import ReplenishmentModeBadge from '#lib/features/items/ui/replenishment-mode-badge.svelte';
 	import TablePagination from '#lib/components/ui/pagination/table-pagination.svelte';
 	import { ActionMenu, type ActionMenuItem } from '#lib/components/ui/action-menu';
 	import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '#lib/components/ui/card';
@@ -407,7 +407,7 @@
 																>
 																	{comp.item.name}
 																</button>
-																<ItemTypeBadge type={comp.item.type} short={true} />
+																<ReplenishmentModeBadge mode={comp.item.replenishmentMode} short={true} />
 																<span class="font-mono text-xs text-muted-foreground">
 																	× {comp.quantity} {comp.item.baseUnit} (Stock: {formatQuantity(comp.item.currentStock)} {comp.item.baseUnit === 'unit' ? 'un' : comp.item.baseUnit})
 																</span>

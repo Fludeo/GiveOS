@@ -19,11 +19,17 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 
 	const requestedBusinessId = url.searchParams.get('business');
 	const requestedTab = url.searchParams.get('tab');
+	if (requestedTab === 'forecast') {
+		const target = requestedBusinessId
+			? `/planning?business=${encodeURIComponent(requestedBusinessId)}`
+			: '/planning';
+		throw redirect(302, target);
+	}
 	const { businessesForShell, activeBusiness } = await resolveBusinessOrRedirect(
 		locals.user.id,
 		requestedBusinessId,
 		{
-			requiredSection: requestedTab === 'forecast' ? ['orders', 'inventory'] : 'orders',
+			requiredSection: 'orders',
 			isStaffAccount: locals.user.isStaffAccount
 		}
 	);
@@ -77,8 +83,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		rawMaterialAtpMap
 	);
 
-	const initialTab: 'orders' | 'forecast' | 'loop' =
-		requestedTab === 'forecast' || requestedTab === 'loop' ? requestedTab : 'orders';
+	const initialTab: 'orders' | 'loop' = requestedTab === 'loop' ? 'loop' : 'orders';
 
 	const newOrderForm = await superValidate(
 		{

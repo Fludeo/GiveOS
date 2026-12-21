@@ -7,12 +7,14 @@ import {
 	areUnitsCompatible,
 	calculateRecipeConsumption,
 	calculateRecipeOperationalSummary,
+	canItemBeMade,
 	computeBatchExpiresAt,
 	convertQuantity,
 	getDirectUnitCost,
 	getShelfLifePolicy,
 	getShelfLifeValue,
 	isImmediateShelfLife,
+	isPhantomItem,
 	reconcileStockWithBatches,
 	roundStockQty,
 	trimStockBatches,
@@ -29,7 +31,9 @@ import {
 import type { IBusinessRepository } from '#lib/features/businesses/domain/business.repository';
 import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/shared/kernel/timezone';
 import {
+	MAX_RECIPE_TREE_DEPTH,
 	simulateMultiLevelProduction,
+	wouldExceedMaxRecipeDepth,
 	type RecipeLine,
 	type RecipeTree,
 	type RecipeTreeNode,
@@ -70,8 +74,14 @@ export class RecipeService {
 			this.itemRepo.findById(input.componentItemId, businessId)
 		]);
 
-		if (!parent) throw new Error('El ítem padre no existe en este negocio.');
-		if (!component) throw new Error('El ingrediente o componente seleccionado no existe en este negocio.');
+		if (!parent) throw new Error('El artículo padre no existe en este negocio.');
+		if (!component) throw new Error('El componente seleccionado no existe en este negocio.');
+
+		if (!canItemBeMade(parent)) {
+			throw new Error(
+				`El artículo "${parent.name}" está configurado solo para Compra. Cambialo a "Producción" o "Ambos" para definir su receta.`
+			);
+		}
 
 		if (!areUnitsCompatible(input.unit, component.baseUnit)) {
 			throw new Error(
@@ -83,6 +93,18 @@ export class RecipeService {
 		if (this.wouldCreateCycle(input.parentItemId, input.componentItemId, allLines)) {
 			throw new Error(
 				'No se puede agregar este componente porque generaría una referencia circular en la Estructura de Recetas.'
+			);
+		}
+
+		const depthCheck = wouldExceedMaxRecipeDepth(
+			input.parentItemId,
+			input.componentItemId,
+			allLines,
+			MAX_RECIPE_TREE_DEPTH
+		);
+		if (depthCheck.exceeds) {
+			throw new Error(
+				`No se puede agregar este componente porque el árbol de recetas superaría la profundidad máxima permitida (${MAX_RECIPE_TREE_DEPTH} niveles; resultado: ${depthCheck.resultingDepth}).`
 			);
 		}
 
@@ -172,7 +194,7 @@ export class RecipeService {
 					const subRecipeTotalCost = subIngredientCost + subOpSummary.operationalTotalCost;
 					const yieldQty = component.yieldQuantity > 0 ? component.yieldQuantity : 1;
 					componentUnitCost = subRecipeTotalCost / yieldQty;
-				} else if (component.type === 'prepared' && component.recipeConfig?.operationalCosts?.length) {
+				} else if (canItemBeMade(component) && component.recipeConfig?.operationalCosts?.length) {
 					const subOpSummary = calculateRecipeOperationalSummary(
 						component.recipeConfig,
 						component.prepTimeMinutes,
@@ -333,8 +355,8 @@ export class RecipeService {
 
 	/**
 	 * Produce `producedQty` (en la unidad base del ítem padre) con explosión multinivel (BOM Backflushing):
-	 * 1. Valida que la receta tenga ingredientes y que todos los insumos base (`raw_material`) alcancen; de lo contrario bloquea con error.
-	 * 2. Para cada sub-elaborado intermedio (`prepared`), consume primero su stock disponible y, si falta, auto-produce la cantidad necesaria
+	 * 1. Valida que la receta tenga ingredientes y que todos los artículos requeridos alcancen; de lo contrario bloquea con error.
+	 * 2. Para cada sub-ensamble intermedio (`make`/`both`), consume primero su stock disponible y, si falta, auto-produce la cantidad necesaria
 	 *    (respetando `yieldQuantity` en Tanda Fija y dejando el excedente en stock, o exacto si es Divisible).
 	 * 3. Descuenta todos los insumos base consumidos y suma `+producedQty` al ítem padre.
 	 */
@@ -502,7 +524,7 @@ export class RecipeService {
 						itemId: comp.id,
 						itemCodeSnapshot: comp.code,
 						itemNameSnapshot: comp.name,
-						itemTypeSnapshot: comp.type,
+						itemReplenishmentModeSnapshot: comp.replenishmentMode,
 						baseUnitSnapshot: comp.baseUnit,
 						batchId: null,
 						batchAllocations: [],
@@ -835,7 +857,8 @@ export class RecipeService {
 						currentYield
 					);
 
-					const isImmediate = comp.type === 'prepared' && isImmediateShelfLife(comp);
+					const isImmediate =
+						canItemBeMade(comp) && (isImmediateShelfLife(comp) || isPhantomItem(comp));
 					if (isImmediate) {
 						queue.push({ itemId: comp.id, qtyNeeded: requiredInCompBase });
 					} else {

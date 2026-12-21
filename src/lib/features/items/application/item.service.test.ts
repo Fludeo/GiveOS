@@ -45,7 +45,7 @@ describe('ItemService.discardStock (PGlite integration)', () => {
 		return biz;
 	}
 
-	it('decrements raw_material stock transactionally, recalculates referenceCost, and persists stock_losses', async () => {
+	it('decrements buy item stock transactionally, recalculates referenceCost, and persists stock_losses', async () => {
 		const biz = await seedBusiness('Panadería Raw Test');
 		const itemRepo = new DrizzleItemRepository(db);
 		const lossRepo = new DrizzleStockLossRepository(db);
@@ -54,7 +54,7 @@ describe('ItemService.discardStock (PGlite integration)', () => {
 		const flour = await itemService.createItem({
 			businessId: biz.id,
 			name: 'Harina 0000',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'g',
 			referenceCost: 1000,
 			purchaseQuantity: 1000
@@ -106,7 +106,7 @@ describe('ItemService.discardStock (PGlite integration)', () => {
 		const cake = await itemService.createItem({
 			businessId: biz.id,
 			name: 'Torta de Frutilla',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			referenceCost: 42,
 			purchaseQuantity: 1
@@ -142,7 +142,7 @@ describe('ItemService.discardStock (PGlite integration)', () => {
 		const cream = await itemService.createItem({
 			businessId: biz.id,
 			name: 'Crema Chantilly',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'ml',
 			referenceCost: 500,
 			purchaseQuantity: 100
@@ -229,7 +229,7 @@ describe('ItemService.discardStock (PGlite integration)', () => {
 		const sugar = await itemService.createItem({
 			businessId: biz.id,
 			name: 'Azúcar',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'g',
 			referenceCost: 1000,
 			purchaseQuantity: 1000
@@ -239,7 +239,7 @@ describe('ItemService.discardStock (PGlite integration)', () => {
 		const meringue = await itemService.createItem({
 			businessId: biz.id,
 			name: 'Merengue',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			referenceCost: 0,
 			purchaseQuantity: 1,
@@ -283,7 +283,7 @@ describe('ItemService.discardStock (PGlite integration)', () => {
 		const butter = await itemService.createItem({
 			businessId: biz.id,
 			name: 'Manteca',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'g',
 			referenceCost: 1000,
 			purchaseQuantity: 100
@@ -338,7 +338,7 @@ describe('ItemService.discardStock (PGlite integration)', () => {
 		});
 	});
 
-	it('stamps optional expiresAt on raw_material batches using business timezone (YYYY-MM-DD -> 23:59:59.999)', async () => {
+	it('stamps optional expiresAt on purchased batches using business timezone (YYYY-MM-DD -> 23:59:59.999)', async () => {
 		const [biz] = await db
 			.insert(schema.businesses)
 			.values({
@@ -354,7 +354,7 @@ describe('ItemService.discardStock (PGlite integration)', () => {
 		const cream = await itemService.createItem({
 			businessId: biz.id,
 			name: 'Crema de Leche',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'ml',
 			referenceCost: 1500,
 			purchaseQuantity: 1000
@@ -401,7 +401,7 @@ describe('ItemService.discardStock (PGlite integration)', () => {
 		const chantilly = await itemService.createItem({
 			businessId: biz.id,
 			name: 'Chantilly Fresca',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'unit',
 			referenceCost: 100,
 			purchaseQuantity: 1
@@ -484,5 +484,45 @@ describe('ItemService.discardStock (PGlite integration)', () => {
 		const metrics = await itemService.getLossMetricsByPeriod(biz.id, 'UTC', reopenNow);
 		expect(metrics.monthlyLossesByPeriod['2026-03']).toBe(600); // 400 manual + 200 auto_expiry
 		expect(metrics.monthlyLossesByPeriod['2026-04']).toBeUndefined();
+	});
+
+	it('rejects changing baseUnit to an incompatible unit when referenced by recipe_lines, and allows compatible units', async () => {
+		const biz = await seedBusiness('Unit Guard Bakery');
+		const itemRepo = new DrizzleItemRepository(db);
+		const lossRepo = new DrizzleStockLossRepository(db);
+
+		const sugar = await itemRepo.create({
+			businessId: biz.id,
+			code: 'ART-SUG',
+			name: 'Azúcar',
+			replenishmentMode: 'buy',
+			baseUnit: 'g',
+			referenceCost: 1000,
+			purchaseQuantity: 1000
+		});
+
+		const itemService = new ItemService(itemRepo, lossRepo, undefined, undefined, {
+			findRecipeLinesByBusiness: async () => [
+				{
+					id: 'rl-guard-1',
+					businessId: biz.id,
+					parentItemId: 'parent-1',
+					componentItemId: sugar.id,
+					quantity: 200,
+					unit: 'g',
+					createdAt: new Date(),
+					updatedAt: new Date()
+				}
+			]
+		});
+
+		// Incompatible unit ('g' -> 'ml') must throw
+		await expect(
+			itemService.updateItem(sugar.id, biz.id, { baseUnit: 'ml' })
+		).rejects.toThrow(/incompatible|receta/i);
+
+		// Compatible unit ('g' -> 'kg') must succeed
+		const updated = await itemService.updateItem(sugar.id, biz.id, { baseUnit: 'kg' });
+		expect(updated.baseUnit).toBe('kg');
 	});
 });

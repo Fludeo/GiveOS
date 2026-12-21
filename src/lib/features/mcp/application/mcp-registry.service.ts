@@ -395,7 +395,7 @@ export class McpRegistryService {
 						code: item.code,
 						name: item.name,
 						meta: {
-							itemType: item.type,
+							replenishmentMode: item.replenishmentMode,
 							baseUnit: item.baseUnit,
 							currentStock: item.currentStock
 						}
@@ -506,7 +506,7 @@ export class McpRegistryService {
 						id: i.id,
 						code: i.code,
 						name: i.name,
-						type: i.type,
+						replenishmentMode: i.replenishmentMode,
 						baseUnit: i.baseUnit,
 						referenceCost: i.referenceCost,
 						purchaseQuantity: i.purchaseQuantity,

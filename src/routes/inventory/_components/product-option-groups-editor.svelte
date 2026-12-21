@@ -663,7 +663,7 @@
 														onclick={() => addStockComponent(gi, ci)}
 													>
 														<Plus class="mr-1 size-3" />
-														Vincular insumo
+														Vincular artículo
 													</Button>
 												{:else}
 													<span class="text-[11px] text-muted-foreground">

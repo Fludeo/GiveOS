@@ -5,12 +5,12 @@
 	import type { AddRecipeLineSchema } from '#lib/schemas/recipe-line.schema';
 	import {
 		areUnitsCompatible,
-		ITEM_TYPE_LABELS,
+		REPLENISHMENT_MODE_LABELS,
 		UNITS_OF_MEASURE,
 		type Item,
 		type UnitOfMeasure
 	} from '#lib/features/items/domain/item.entity';
-	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
+	import ReplenishmentModeBadge from '#lib/features/items/ui/replenishment-mode-badge.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
@@ -106,7 +106,7 @@
 						<span class="rounded bg-muted px-2 py-0.5 font-mono text-xs font-semibold">
 							{parentItem.code}
 						</span>
-						<ItemTypeBadge type={parentItem.type} short={true} />
+						<ReplenishmentModeBadge mode={parentItem.replenishmentMode} short={true} />
 					</div>
 					<h2 id="add-recipe-modal-title" class="text-lg font-bold text-foreground">
 						Añadir a {parentItem.name}
@@ -154,7 +154,7 @@
 						>
 							{#each availableComponents as candidate (candidate.id)}
 								<option value={candidate.id}>
-									[{candidate.code}] {candidate.name} ({ITEM_TYPE_LABELS[candidate.type]})
+									[{candidate.code}] {candidate.name} ({REPLENISHMENT_MODE_LABELS[candidate.replenishmentMode]})
 								</option>
 							{/each}
 						</select>

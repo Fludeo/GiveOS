@@ -6,7 +6,7 @@ import {
 	isRecipeDivisible,
 	type CreateItemInput,
 	type Item,
-	type ItemType,
+	type ReplenishmentMode,
 	type UpdateItemInput
 } from '../domain/item.entity';
 import type { IItemRepository } from '../domain/item.repository';
@@ -36,17 +36,19 @@ export class DrizzleItemRepository implements IItemRepository {
 
 	async findAllByBusiness(
 		businessId: string,
-		filter?: { type?: ItemType; search?: string }
+		filter?: { replenishmentMode?: ReplenishmentMode; search?: string }
 	): Promise<Item[]> {
 		const rows = await this.db
 			.select()
 			.from(schema.items)
 			.where(eq(schema.items.businessId, businessId))
-			.orderBy(asc(schema.items.type), asc(schema.items.code));
+			.orderBy(asc(schema.items.replenishmentMode), asc(schema.items.code));
 
 		return rows
 			.filter((row) => {
-				if (filter?.type && row.type !== filter.type) return false;
+				if (filter?.replenishmentMode && row.replenishmentMode !== filter.replenishmentMode) {
+					return false;
+				}
 				if (filter?.search) {
 					const q = filter.search.toLowerCase().trim();
 					if (
@@ -102,7 +104,7 @@ export class DrizzleItemRepository implements IItemRepository {
 				businessId: input.businessId,
 				code: input.code.trim().toUpperCase(),
 				name: input.name.trim(),
-				type: input.type,
+				replenishmentMode: input.replenishmentMode ?? 'buy',
 				baseUnit: input.baseUnit,
 				referenceCost: input.referenceCost,
 				purchaseQuantity: input.purchaseQuantity > 0 ? input.purchaseQuantity : 1,
@@ -122,7 +124,9 @@ export class DrizzleItemRepository implements IItemRepository {
 		const updateData: Partial<typeof schema.items.$inferInsert> = {};
 		if (input.code !== undefined) updateData.code = input.code.trim().toUpperCase();
 		if (input.name !== undefined) updateData.name = input.name.trim();
-		if (input.type !== undefined) updateData.type = input.type;
+		if (input.replenishmentMode !== undefined) {
+			updateData.replenishmentMode = input.replenishmentMode;
+		}
 		if (input.baseUnit !== undefined) updateData.baseUnit = input.baseUnit;
 		if (input.referenceCost !== undefined) updateData.referenceCost = input.referenceCost;
 		if (input.purchaseQuantity !== undefined) {

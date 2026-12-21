@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { replaceState } from '$app/navigation';
 	import type { PageData } from './$types';
-	import type { Item, ItemType } from '#lib/features/items/domain/item.entity';
+	import type { Item, ReplenishmentMode } from '#lib/features/items/domain/item.entity';
 	import type { StockLoss } from '#lib/features/items/domain/stock-loss.entity';
 	import {
 		generateNextSalesProductCode,
@@ -86,12 +86,12 @@
 	// ESTADO Y CONTROLADORES DE MODALES
 	// =========================================================================
 
-	// 1. Alta de nuevo ítem
+	// 1. Alta de nuevo artículo
 	let showNewItemModal = $state(false);
-	let newItemInitialType = $state<ItemType>('raw_material');
+	let newItemInitialMode = $state<ReplenishmentMode>('buy');
 
-	function openNewItemModal(type: ItemType = 'raw_material') {
-		newItemInitialType = type;
+	function openNewItemModal(mode: ReplenishmentMode = 'buy') {
+		newItemInitialMode = mode;
 		showNewItemModal = true;
 	}
 
@@ -157,9 +157,13 @@
 	let selectedItemId = $state<string | null>(null);
 
 	const selectedRoot = $derived(
-		(selectedItemId ? data.items.find((i) => i.id === selectedItemId && i.type === 'prepared') : null) ??
-			(data.selectedRecipeTree?.rootItem?.type === 'prepared' ? data.selectedRecipeTree.rootItem : null) ??
-			data.items.find((i) => i.type === 'prepared') ??
+		(selectedItemId
+			? data.items.find((i) => i.id === selectedItemId && i.replenishmentMode !== 'buy')
+			: null) ??
+			(data.selectedRecipeTree?.rootItem?.replenishmentMode !== 'buy'
+				? data.selectedRecipeTree?.rootItem
+				: null) ??
+			data.items.find((i) => i.replenishmentMode !== 'buy') ??
 			null
 	);
 
@@ -212,7 +216,7 @@
 	businesses={data.businesses}
 	currentSection="inventory"
 	title="Inventario"
-	description="Stock de insumos, recetas y productos de venta"
+	description="Artículos, recetas, costos operativos y mermas"
 >
 	<!-- Barra de Pestañas Unificada (solo visible en mobile/tablet; en desktop se usa el directorio del sidebar) -->
 	<div class="sticky top-2 z-20 grid grid-cols-4 gap-1 rounded-2xl border border-border bg-card/95 p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5 lg:hidden">
@@ -285,7 +289,8 @@
 			restockItemId={data.restockItemId}
 			{monthlyLossSummary}
 			{rawMaterialAtpMap}
-			onOpenNewItem={() => openNewItemModal('raw_material')}
+			canCreateProductionOrder={data.canAccessProduction}
+			onOpenNewItem={() => openNewItemModal('buy')}
 			onOpenAddStock={openAddStockModal}
 			onOpenDiscard={openDiscardStockModal}
 			onOpenAdjust={openAdjustModal}
@@ -299,7 +304,7 @@
 			recipeSummaries={data.recipeSummaries}
 			businessId={data.activeBusiness.id}
 			bind:selectedItemId
-			onOpenNewPrepared={() => openNewItemModal('prepared')}
+			onOpenNewPrepared={() => openNewItemModal('make')}
 			onEditItem={() => (showEditRecipeItemModal = true)}
 			onEditCosts={() => (showEditRecipeCostsModal = true)}
 			onAddLine={() => (showAddRecipeLineModal = true)}
@@ -330,7 +335,7 @@
 		formData={data.createItemForm}
 		businessId={data.activeBusiness.id}
 		existingCodes={existingItemCodes}
-		initialType={newItemInitialType}
+		initialMode={newItemInitialMode}
 		onClose={() => {}}
 		onSuccess={(createdId) => {
 			if (createdId && currentTab === 'recipes') {
@@ -445,7 +450,7 @@
 		recipeSummaries={data.recipeSummaries}
 		nextCode={nextSalesProductCode}
 		onClose={() => {}}
-		onOpenNewItem={() => openNewItemModal('raw_material')}
+		onOpenNewItem={() => openNewItemModal('buy')}
 	/>
 
 	<EditSalesProductModal

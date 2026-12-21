@@ -1,8 +1,10 @@
 import { runInTransaction } from '#lib/server/db/index';
 import type { DomainEventBus, TransactionRunner } from '#lib/shared/kernel';
 import {
+	applyLotSizing,
 	applyStockConsumption,
 	applyStockRestoration,
+	canItemBeMade,
 	computeBatchExpiresAt,
 	convertQuantity,
 	getActiveUsableStock,
@@ -11,7 +13,7 @@ import {
 	getShelfLifeValue,
 	isBatchExpiredOrClosed,
 	isImmediateShelfLife,
-	isRecipeDivisible,
+	isPhantomItem,
 	reconcileStockWithBatches,
 	roundStockQty,
 	type Item,
@@ -451,6 +453,8 @@ export class OrderService {
 			businessId
 		);
 		const lockedMap = new Map<string, Item>(lockedComponents.map((i) => [i.id, i]));
+		const allRecipeLinesForFulfill = await this.recipeService.getAllRecipeLines(businessId);
+		const fulfillLinesByParent = buildLinesByParentMap(allRecipeLinesForFulfill);
 		let totalActualCost = 0;
 
 		for (const comp of productComponents) {
@@ -460,7 +464,9 @@ export class OrderService {
 			const targetItem = lockedMap.get(comp.itemId) ?? (await this.itemRepo.findById(comp.itemId, businessId));
 			if (!targetItem) continue;
 
-			const isImmediate = targetItem.type === 'prepared' && isImmediateShelfLife(targetItem);
+			const targetHasRecipe = (fulfillLinesByParent.get(targetItem.id)?.length ?? 0) > 0;
+			const targetIsMade = canItemBeMade(targetItem) && (targetHasRecipe || targetItem.replenishmentMode === 'make');
+			const isImmediate = targetIsMade && (isImmediateShelfLife(targetItem) || isPhantomItem(targetItem));
 
 			let fromStockQty = 0;
 			if (useDisplayStock && !isImmediate) {
@@ -510,12 +516,10 @@ export class OrderService {
 			}
 
 			if (toProduceQty > 0) {
-				if (targetItem.type === 'prepared') {
-					const divisible = isRecipeDivisible(targetItem);
-					const targetYield = targetItem.yieldQuantity > 0 ? targetItem.yieldQuantity : 1;
-					const batchQtyToProduce = divisible
+				if (targetIsMade) {
+					const batchQtyToProduce = isPhantomItem(targetItem)
 						? toProduceQty
-						: Number((Math.ceil((toProduceQty - 1e-9) / targetYield) * targetYield).toFixed(4));
+						: applyLotSizing(toProduceQty, targetItem);
 					const surplusQty = roundStockQty(Math.max(0, batchQtyToProduce - toProduceQty));
 
 					const { parent: afterProduce, addedBatch } = await this.recipeService.produceItemBatch(
@@ -553,7 +557,7 @@ export class OrderService {
 								itemId: targetItem.id,
 								itemCodeSnapshot: targetItem.code,
 								itemNameSnapshot: targetItem.name,
-								itemTypeSnapshot: targetItem.type,
+								itemReplenishmentModeSnapshot: targetItem.replenishmentMode,
 								baseUnitSnapshot: targetItem.baseUnit,
 								batchId: null,
 								batchAllocations: [],
@@ -829,7 +833,9 @@ export class OrderService {
 			const targetItem = await this.itemRepo.findById(itemId, businessId);
 			if (!targetItem) continue;
 
-			const isImmediate = targetItem.type === 'prepared' && isImmediateShelfLife(targetItem);
+			const targetHasRecipe = (linesByParent.get(targetItem.id)?.length ?? 0) > 0;
+			const targetIsMade = canItemBeMade(targetItem) && (targetHasRecipe || targetItem.replenishmentMode === 'make');
+			const isImmediate = targetIsMade && (isImmediateShelfLife(targetItem) || isPhantomItem(targetItem));
 
 			let fromStockQty = 0;
 			if (useDisplayStock && !isImmediate) {
@@ -879,12 +885,10 @@ export class OrderService {
 			}
 
 			if (toProduceQty > 0) {
-				if (targetItem.type === 'prepared') {
-					const divisible = isRecipeDivisible(targetItem);
-					const targetYield = targetItem.yieldQuantity > 0 ? targetItem.yieldQuantity : 1;
-					const batchQtyToProduce = divisible
+				if (targetIsMade) {
+					const batchQtyToProduce = isPhantomItem(targetItem)
 						? toProduceQty
-						: Number((Math.ceil((toProduceQty - 1e-9) / targetYield) * targetYield).toFixed(4));
+						: applyLotSizing(toProduceQty, targetItem);
 					const surplusQty = roundStockQty(Math.max(0, batchQtyToProduce - toProduceQty));
 
 					const { parent: afterProduce, addedBatch } = await this.recipeService.produceItemBatch(
@@ -922,7 +926,7 @@ export class OrderService {
 								itemId: targetItem.id,
 								itemCodeSnapshot: targetItem.code,
 								itemNameSnapshot: targetItem.name,
-								itemTypeSnapshot: targetItem.type,
+								itemReplenishmentModeSnapshot: targetItem.replenishmentMode,
 								baseUnitSnapshot: targetItem.baseUnit,
 								batchId: null,
 								batchAllocations: [],
@@ -1328,7 +1332,7 @@ export class OrderService {
 							itemId: null,
 							itemCodeSnapshot: order.orderNumber,
 							itemNameSnapshot: line.productName,
-							itemTypeSnapshot: 'prepared',
+							itemReplenishmentModeSnapshot: 'make',
 							baseUnitSnapshot: 'unit',
 							batchId: null,
 							batchAllocations: [
@@ -1362,8 +1366,8 @@ export class OrderService {
 
 							if (totalLossCost <= 0 && targetItem) {
 								const estimatedUnitCost =
-									targetItem.type === 'prepared'
-										? ((await getRecipeSummaries())[targetItem.id]?.estimatedUnitCost ?? 0)
+									canItemBeMade(targetItem)
+										? ((await getRecipeSummaries())[targetItem.id]?.estimatedUnitCost ?? getDirectUnitCost(targetItem))
 										: getDirectUnitCost(targetItem);
 								unitCost = Math.round(Math.max(0, estimatedUnitCost) * 10000) / 10000;
 								totalLossCost = Math.round(lossQty * unitCost * 100) / 100;
@@ -1374,7 +1378,7 @@ export class OrderService {
 								itemId: targetItem?.id ?? null,
 								itemCodeSnapshot: targetItem?.code ?? order.orderNumber,
 								itemNameSnapshot: targetItem?.name ?? line.productName,
-								itemTypeSnapshot: targetItem?.type ?? 'prepared',
+								itemReplenishmentModeSnapshot: targetItem?.replenishmentMode ?? 'make',
 								baseUnitSnapshot: targetItem?.baseUnit ?? 'unit',
 								batchId: null,
 								batchAllocations: [
@@ -1411,8 +1415,8 @@ export class OrderService {
 								lockedItemsMap.get(comp.itemId) ??
 								(await this.itemRepo.findById(comp.itemId, businessId));
 							const estimatedUnitCost = targetItem
-								? targetItem.type === 'prepared'
-									? (summaries[targetItem.id]?.estimatedUnitCost ?? 0)
+								? canItemBeMade(targetItem)
+									? (summaries[targetItem.id]?.estimatedUnitCost ?? getDirectUnitCost(targetItem))
 									: getDirectUnitCost(targetItem)
 								: 0;
 							resolvedEntries.push({
@@ -1450,7 +1454,7 @@ export class OrderService {
 								itemId: entry.targetItem?.id ?? null,
 								itemCodeSnapshot: entry.targetItem?.code ?? order.orderNumber,
 								itemNameSnapshot: entry.targetItem?.name ?? line.productName,
-								itemTypeSnapshot: entry.targetItem?.type ?? 'prepared',
+								itemReplenishmentModeSnapshot: entry.targetItem?.replenishmentMode ?? 'make',
 								baseUnitSnapshot: entry.targetItem?.baseUnit ?? 'unit',
 								batchId: null,
 								batchAllocations: [
@@ -1516,7 +1520,7 @@ export class OrderService {
 
 					// Los ítems de uso inmediato ('immediate') no llevan stock físico de mostrador:
 					// reponerlos en `currentStock` crearía stock fantasma que nunca se consume.
-					if (targetItem.type === 'prepared' && isImmediateShelfLife(targetItem)) continue;
+					if (canItemBeMade(targetItem) && (isImmediateShelfLife(targetItem) || isPhantomItem(targetItem))) continue;
 
 					const prevBatches = targetItem.batches ?? [];
 					let newBatches = prevBatches;

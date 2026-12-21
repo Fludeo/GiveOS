@@ -93,7 +93,7 @@
 		itemId: string;
 		itemName: string;
 		itemCode: string;
-		itemType: 'raw_material' | 'prepared';
+		replenishmentMode: 'buy' | 'make' | 'both';
 		baseUnit: string;
 		perUnitQty: number;
 		requiredTotalQty: number;
@@ -147,11 +147,11 @@
 							if (comp.quantity <= 0 || !comp.item) continue;
 							const compItem = comp.item;
 							const compImmediate =
-								compItem.type === 'prepared' && isImmediateShelfLife(compItem);
+								compItem.replenishmentMode !== 'buy' && isImmediateShelfLife(compItem);
 							const compShelfPolicy: ShelfLifePolicy =
-								compItem.type === 'prepared' ? getShelfLifePolicy(compItem) : 'none';
+								compItem.replenishmentMode !== 'buy' ? getShelfLifePolicy(compItem) : 'none';
 							const compShelfValue: number | null =
-								compItem.type === 'prepared' ? getShelfLifeValue(compItem) : null;
+								compItem.replenishmentMode !== 'buy' ? getShelfLifeValue(compItem) : null;
 							const usableStock = compImmediate ? 0 : getActiveUsableStock(compItem, now);
 							const coverableProductUnits = compImmediate
 								? 0
@@ -165,7 +165,7 @@
 								itemId: compItem.id,
 								itemName: compItem.name,
 								itemCode: compItem.code,
-								itemType: compItem.type,
+								replenishmentMode: compItem.replenishmentMode,
 								baseUnit: compItem.baseUnit,
 								perUnitQty: comp.quantity,
 								requiredTotalQty: Number((line.quantity * comp.quantity).toFixed(4)),
@@ -175,7 +175,7 @@
 								shelfLifePolicy: compShelfPolicy,
 								shelfLifeValue: compShelfValue,
 								recipeStep:
-									compItem.type === 'prepared'
+									compItem.replenishmentMode !== 'buy'
 										? Math.max(1, Number(rawYield.toFixed(2)))
 										: 1
 							});
@@ -201,7 +201,7 @@
 						shelfLifePolicy = only.shelfLifePolicy;
 						shelfLifeValue = only.shelfLifeValue;
 						componentMultiplier = only.perUnitQty || 1;
-						if (only.itemType === 'prepared') {
+						if (only.replenishmentMode !== 'buy') {
 							itemId = only.itemId;
 							recipeStep = Math.max(
 								1,
@@ -283,7 +283,7 @@
 
 	function getCompProducedQty(salesProductId: string, comp: ComponentBreakdown): number {
 		const minQty = getCompMinKitchenQty(comp);
-		if (comp.isImmediate || comp.itemType !== 'prepared') return minQty;
+		if (comp.isImmediate || comp.replenishmentMode === 'buy') return minQty;
 		const key = getCompKey(salesProductId, comp.itemId);
 		const custom = customProducedByComponent[key];
 		if (custom === undefined || Number.isNaN(custom) || custom < minQty) {
@@ -319,7 +319,7 @@
 		for (const prod of consolidatedProducts) {
 			if (prod.isCombo) {
 				for (const comp of prod.components) {
-					if (comp.itemType !== 'prepared' || comp.isImmediate) continue;
+					if (comp.replenishmentMode === 'buy' || comp.isImmediate) continue;
 					const minQty = getCompMinKitchenQty(comp);
 					const actual = getCompProducedQty(prod.salesProductId, comp);
 					const diff = Number((actual - minQty).toFixed(4));
@@ -689,7 +689,7 @@
 															</div>
 														</div>
 
-														{#if comp.itemType === 'prepared' && !comp.isImmediate}
+														{#if comp.replenishmentMode !== 'buy' && !comp.isImmediate}
 															<div class="flex items-center gap-1.5 shrink-0">
 																<span class="text-[10px] text-muted-foreground hidden sm:inline">Producir:</span>
 																<div class="inline-flex items-center rounded-lg border border-border bg-background">

@@ -4,6 +4,7 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 import type { Actions, PageServerLoad } from './$types';
 import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { canAccessSection } from '#lib/features/businesses/domain/permissions';
 import { addRecipeLineSchema } from '#lib/schemas/recipe-line.schema';
 import { saveRecipeOperationalCostsSchema } from '#lib/schemas/recipe-operational-costs.schema';
 import { createItemSchema, updateItemSchema } from '#lib/schemas/item.schema';
@@ -24,8 +25,14 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			: '/products';
 		throw redirect(302, target);
 	}
+	if (url.searchParams.get('tab') === 'production') {
+		const target = requestedBusinessId
+			? `/production?business=${encodeURIComponent(requestedBusinessId)}`
+			: '/production';
+		throw redirect(302, target);
+	}
 
-	const { businessesForShell, activeBusiness } = await resolveBusinessOrRedirect(
+	const { businessesForShell, activeBusiness, activeMembership } = await resolveBusinessOrRedirect(
 		locals.user.id,
 		requestedBusinessId,
 		{ requiredSection: 'inventory', isStaffAccount: locals.user.isStaffAccount }
@@ -37,20 +44,26 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const now = new Date();
 	await itemService.reconcileBusinessExpiredStock(activeBusiness.id, now);
 
-	const [items, recipeSummaries, salesProducts, stockLosses, lossMetrics, rawMaterialAtpMap] =
-		await Promise.all([
-			itemService.listItems(activeBusiness.id),
-			recipeService.getAllRecipeSummaries(activeBusiness.id),
-			orderService.listSalesProducts(activeBusiness.id),
-			itemService.listStockLosses(activeBusiness.id, { limit: 200 }),
-			itemService.getLossMetricsByPeriod(activeBusiness.id, timeZone),
-			orderService.getRawMaterialAtpMap(activeBusiness.id, now)
-		]);
+	const [
+		items,
+		recipeSummaries,
+		salesProducts,
+		stockLosses,
+		lossMetrics,
+		rawMaterialAtpMap
+	] = await Promise.all([
+		itemService.listItems(activeBusiness.id),
+		recipeService.getAllRecipeSummaries(activeBusiness.id),
+		orderService.listSalesProducts(activeBusiness.id),
+		itemService.listStockLosses(activeBusiness.id, { limit: 200 }),
+		itemService.getLossMetricsByPeriod(activeBusiness.id, timeZone),
+		orderService.getRawMaterialAtpMap(activeBusiness.id, now)
+	]);
 
 	const selectedParam = url.searchParams.get('item');
 	const defaultItem =
 		items.find((i) => i.id === selectedParam) ??
-		items.find((i) => i.type === 'prepared') ??
+		items.find((i) => i.replenishmentMode === 'make' || i.replenishmentMode === 'both') ??
 		items[0] ??
 		null;
 
@@ -93,6 +106,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		salesProducts,
 		stockLosses,
 		rawMaterialAtpMap,
+		canAccessProduction: canAccessSection(activeMembership, 'production'),
 		monthlyLossSummary: lossMetrics.currentMonthSummary,
 		initialTab,
 		restockItemId: url.searchParams.get('restock'),

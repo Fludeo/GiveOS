@@ -101,3 +101,48 @@ variable "gemini_model" {
   description = "Modelo de Gemini a utilizar"
   default     = "gemini-2.5-flash"
 }
+
+variable "whatsapp_provider" {
+  type        = string
+  description = "Proveedor de WhatsApp en producción (zernio o baileys)"
+  default     = "zernio"
+}
+
+variable "zernio_api_key" {
+  type        = string
+  description = "API key de Zernio para producción"
+  sensitive   = true
+  default     = ""
+}
+
+variable "zernio_webhook_secret" {
+  type        = string
+  description = "Secret HMAC-SHA256 del webhook de Zernio en producción"
+  sensitive   = true
+  default     = ""
+}
+
+variable "enable_chat_test" {
+  type        = bool
+  description = "Habilitar /chat-test en producción"
+  default     = false
+}
+
+variable "vapid_public_key" {
+  type        = string
+  description = "Clave pública VAPID para Web Push en producción"
+  default     = ""
+}
+
+variable "vapid_private_key" {
+  type        = string
+  description = "Clave privada VAPID para Web Push en producción"
+  sensitive   = true
+  default     = ""
+}
+
+variable "vapid_subject" {
+  type        = string
+  description = "Contacto VAPID (mailto:...)"
+  default     = "mailto:hola@giveo.net"
+}

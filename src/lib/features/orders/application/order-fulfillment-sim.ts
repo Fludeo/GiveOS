@@ -1,7 +1,9 @@
 import {
+	applyLotSizing,
+	canItemBeMade,
 	getActiveUsableStock,
 	isImmediateShelfLife,
-	isRecipeDivisible,
+	isPhantomItem,
 	roundStockQty,
 	type Item
 } from '#lib/features/items/domain/item.entity';
@@ -126,13 +128,18 @@ export function simulateImmediateLinesFulfillment(
 			const totalItemQty = roundStockQty(quantity * comp.quantity);
 			if (totalItemQty <= 0) continue;
 
-			const isImmediate = targetItem.type === 'prepared' && isImmediateShelfLife(targetItem);
+			const compRecipeLines = linesByParent.get(targetItem.id) ?? [];
+			const isMadeItem =
+				canItemBeMade(targetItem) &&
+				(compRecipeLines.length > 0 || targetItem.replenishmentMode === 'make');
+			const isImmediate =
+				isMadeItem && (isImmediateShelfLife(targetItem) || isPhantomItem(targetItem));
 			const availStock = isImmediate ? 0 : Math.max(0, workingStock.get(targetItem.id) ?? 0);
 			const fromStockQty = Math.min(availStock, totalItemQty);
 
 			if (fromStockQty > 0) {
 				workingStock.set(targetItem.id, roundStockQty(Math.max(0, availStock - fromStockQty)));
-				if (targetItem.type === 'raw_material') {
+				if (!isMadeItem) {
 					rawConsumedMap.set(
 						targetItem.id,
 						roundStockQty((rawConsumedMap.get(targetItem.id) ?? 0) + fromStockQty)
@@ -143,7 +150,7 @@ export function simulateImmediateLinesFulfillment(
 			const toProduceQty = roundStockQty(totalItemQty - fromStockQty);
 			if (toProduceQty <= 0) continue;
 
-			if (targetItem.type !== 'prepared') {
+			if (!isMadeItem) {
 				return {
 					canFulfill: false,
 					error: `Stock insuficiente de "${targetItem.name}" para venta inmediata de "${product.name}". Disponible: ${availStock} ${targetItem.baseUnit}, solicitado: ${totalItemQty} ${targetItem.baseUnit}.`,
@@ -151,7 +158,6 @@ export function simulateImmediateLinesFulfillment(
 				};
 			}
 
-			const compRecipeLines = linesByParent.get(targetItem.id) ?? [];
 			if (compRecipeLines.length === 0) {
 				const availShelf = getProductAvailableStock(product, now);
 				return {
@@ -161,11 +167,9 @@ export function simulateImmediateLinesFulfillment(
 				};
 			}
 
-			const divisible = isRecipeDivisible(targetItem);
-			const targetYield = targetItem.yieldQuantity > 0 ? targetItem.yieldQuantity : 1;
-			const batchQtyToProduce = divisible
+			const batchQtyToProduce = isPhantomItem(targetItem)
 				? toProduceQty
-				: Number((Math.ceil((toProduceQty - 1e-9) / targetYield) * targetYield).toFixed(4));
+				: applyLotSizing(toProduceQty, targetItem);
 			const surplusQty = roundStockQty(Math.max(0, batchQtyToProduce - toProduceQty));
 
 			const sim = simulateMultiLevelProduction({

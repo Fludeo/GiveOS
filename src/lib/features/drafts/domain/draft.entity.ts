@@ -8,7 +8,7 @@ export const DRAFT_ACTIONS = ['create', 'update', 'delete'] as const;
 export type DraftAction = (typeof DRAFT_ACTIONS)[number];
 
 export const DRAFT_ENTITY_LABELS: Record<DraftEntityType, string> = {
-	item: 'Ítem de Inventario (Insumo / Elaboración)',
+	item: 'Artículo de Inventario',
 	recipe_line: 'Ingrediente de Receta',
 	sales_product: 'Producto de Venta (Catálogo)',
 	order: 'Pedido / Orden',

@@ -1,38 +1,49 @@
 import { v7 as uuidv7 } from 'uuid';
 import type { StockLossBatchAllocation, StockLossReason } from './stock-loss.entity';
 
-export const ITEM_TYPES = ['raw_material', 'prepared'] as const;
-export type ItemType = (typeof ITEM_TYPES)[number];
+export const REPLENISHMENT_MODES = ['buy', 'make', 'both'] as const;
+export type ReplenishmentMode = (typeof REPLENISHMENT_MODES)[number];
 
 export const UNITS_OF_MEASURE = ['g', 'kg', 'ml', 'l', 'unit'] as const;
 export type UnitOfMeasure = (typeof UNITS_OF_MEASURE)[number];
 
-export const ITEM_TYPE_LABELS: Record<ItemType, string> = {
-	raw_material: 'Insumo',
-	prepared: 'Elaboración'
+export const REPLENISHMENT_MODE_LABELS: Record<ReplenishmentMode, string> = {
+	buy: 'Compra',
+	make: 'Producción',
+	both: 'Ambos'
 };
 
-export const ITEM_TYPE_PREFIXES: Record<ItemType, string> = {
-	raw_material: 'INS',
-	prepared: 'ELB'
-};
-
-export const ITEM_TYPE_CONFIG = {
-	raw_material: {
-		label: 'Insumo',
-		shortLabel: 'Insumo',
-		prefix: 'INS',
+export const REPLENISHMENT_MODE_CONFIG = {
+	buy: {
+		label: 'Compra',
+		shortLabel: 'Compra',
+		prefix: 'ART',
 		badgeClass: 'border-tertiary/40 bg-tertiary/20 text-yellow-900 dark:text-yellow-300',
 		color: 'tertiary'
 	},
-	prepared: {
-		label: 'Elaboración',
-		shortLabel: 'Elaborado',
-		prefix: 'ELB',
+	make: {
+		label: 'Producción',
+		shortLabel: 'Producción',
+		prefix: 'ART',
 		badgeClass: 'border-secondary/30 bg-secondary/10 text-secondary dark:text-secondary-foreground',
 		color: 'secondary'
+	},
+	both: {
+		label: 'Compra / Producción',
+		shortLabel: 'Ambos',
+		prefix: 'ART',
+		badgeClass: 'border-primary/35 bg-primary/10 text-primary dark:text-primary',
+		color: 'primary'
 	}
 } as const;
+
+export function canItemBeBought(item: Pick<Item, 'replenishmentMode'>): boolean {
+	return item.replenishmentMode === 'buy' || item.replenishmentMode === 'both';
+}
+
+export function canItemBeMade(item: Pick<Item, 'replenishmentMode'>): boolean {
+	return item.replenishmentMode === 'make' || item.replenishmentMode === 'both';
+}
 
 export const UNIT_LABELS: Record<UnitOfMeasure, string> = {
 	g: 'Gramos (g)',
@@ -86,6 +97,15 @@ export interface RecipeOperationalCost {
 	notes?: string | null;
 }
 
+export const LOT_SIZING_MODES = ['batch_multiple', 'exact', 'min_plus_step'] as const;
+export type LotSizingMode = (typeof LOT_SIZING_MODES)[number];
+
+export const LOT_SIZING_MODE_LABELS: Record<LotSizingMode, string> = {
+	batch_multiple: 'Múltiplo de tanda',
+	exact: 'Cantidad exacta',
+	min_plus_step: 'Mínimo + paso'
+};
+
 export const RECIPE_BATCH_MODES = ['fixed_batch', 'divisible'] as const;
 export type RecipeBatchMode = (typeof RECIPE_BATCH_MODES)[number];
 
@@ -97,11 +117,19 @@ export interface ItemRecipeConfig {
 	yieldQuantity: number;
 	activeTimeMinutes: number;
 	passiveTimeMinutes?: number;
-	/** Modalidad física de producción: 'fixed_batch' (tanda fija entera) o 'divisible' (proporcional por unidad) */
+	/** Regla de loteo al planificar / producir: 'batch_multiple' | 'exact' | 'min_plus_step' */
+	lotSizingMode?: LotSizingMode;
+	/** Incremento de lote (si se omite o <= 0, usa yieldQuantity) */
+	batchStep?: number | null;
+	/** Cantidad mínima de producción (solo aplica a 'min_plus_step'; si se omite usa yieldQuantity) */
+	minBatchQuantity?: number | null;
+	/** Si true, sub-receta "al vuelo" (phantom): nunca se stockea ni genera orden de producción propia */
+	isPhantom?: boolean;
+	/** @deprecated Compatibilidad de lectura con JSONB antiguos */
 	batchMode?: RecipeBatchMode;
-	/** @deprecated Usar `batchMode` para divisibilidad del lote; mantenido por compatibilidad con registros antiguos */
+	/** @deprecated Compatibilidad de lectura con JSONB antiguos */
 	isScalable?: boolean;
-	/** Política de vida útil / conservación de la elaboración */
+	/** Política de vida útil / conservación */
 	shelfLifePolicy?: ShelfLifePolicy;
 	/** Valor numérico positivo de vida útil (horas para 'hours', días para 'days'; null en el resto) */
 	shelfLifeValue?: number | null;
@@ -114,7 +142,7 @@ export interface Item {
 	businessId: string;
 	code: string;
 	name: string;
-	type: ItemType;
+	replenishmentMode: ReplenishmentMode;
 	baseUnit: UnitOfMeasure;
 	referenceCost: number;
 	purchaseQuantity: number;
@@ -132,10 +160,10 @@ export interface Item {
 
 export interface CreateItemInput {
 	businessId: string;
-	/** Si no se provee, se autogenera secuencialmente según el tipo (INS-001, ELB-001) */
+	/** Si no se provee, se autogenera secuencialmente (ART-001, ART-002...) */
 	code?: string;
 	name: string;
-	type: ItemType;
+	replenishmentMode?: ReplenishmentMode;
 	baseUnit: UnitOfMeasure;
 	referenceCost: number;
 	purchaseQuantity: number;
@@ -153,7 +181,7 @@ export interface CreateItemInput {
 export interface UpdateItemInput {
 	code?: string;
 	name?: string;
-	type?: ItemType;
+	replenishmentMode?: ReplenishmentMode;
 	baseUnit?: UnitOfMeasure;
 	referenceCost?: number;
 	purchaseQuantity?: number;
@@ -169,12 +197,12 @@ export interface UpdateItemInput {
 }
 
 /**
- * Calcula el próximo código correlativo libre para el tipo de ítem dado (ej. MP-001 -> MP-002).
+ * Calcula el próximo código correlativo libre neutro para un artículo (ej. ART-001 -> ART-002).
+ * Reconoce prefijos históricos (INS, ELB, MP, SUB, PRD, ITM) para evitar colisiones numéricas.
  */
-export function generateNextItemCode(type: ItemType, existingCodes: string[]): string {
-	const prefix = ITEM_TYPE_PREFIXES[type];
-	const prefixesToMatch = type === 'raw_material' ? [prefix, 'MP'] : [prefix, 'SUB', 'PRD'];
-	const pattern = new RegExp(`^(?:${prefixesToMatch.join('|')})-(\\d+)$`, 'i');
+export function generateNextItemCode(existingCodes: string[]): string {
+	const prefix = 'ART';
+	const pattern = /^(?:ART|ITM|INS|ELB|MP|SUB|PRD)-(\d+)$/i;
 	let maxNumber = 0;
 
 	for (const code of existingCodes) {
@@ -306,7 +334,7 @@ export function getActiveUsableStock(
 	item: Pick<Item, 'currentStock' | 'batches' | 'recipeConfig'>,
 	now: Date = new Date()
 ): number {
-	if (isImmediateShelfLife(item)) {
+	if (isImmediateShelfLife(item) || isPhantomItem(item)) {
 		return 0;
 	}
 	const batches = item.batches ?? [];
@@ -587,7 +615,7 @@ export interface ApplyBatchDiscardInput {
 	batchId?: string | null;
 	reason: StockLossReason;
 	fallbackUnitCost: number;
-	itemType: ItemType;
+	replenishmentMode: ReplenishmentMode;
 	referenceCost: number;
 	purchaseQuantity: number;
 	now?: Date;
@@ -610,7 +638,7 @@ export interface ApplyBatchDiscardResult {
  * - Si `batchId` es `null`/`undefined`, aplica rotación FEFO/FIFO sobre lotes activos no vencidos
  *   (primero el `expiresAt` más próximo, `null` al final, desempatando por `createdAt`) y cubre cualquier
  *   excedente con saldo legado sin lote hasta `currentStock`.
- * - Recalcula `referenceCost` únicamente para `raw_material` (nunca sobreescribe `referenceCost` de `prepared`).
+ * - Recalcula `referenceCost` para ítems comprables (`'buy'` o `'both'`); no sobreescribe `referenceCost` de ítems exclusivos de producción (`'make'`).
  */
 export function applyBatchDiscard(input: ApplyBatchDiscardInput): ApplyBatchDiscardResult {
 	const now = input.now ?? new Date();
@@ -759,7 +787,7 @@ export function applyBatchDiscard(input: ApplyBatchDiscardInput): ApplyBatchDisc
 	);
 
 	let newReferenceCost = input.referenceCost;
-	if (input.itemType === 'raw_material') {
+	if (input.replenishmentMode !== 'make') {
 		const safePurchaseQty = input.purchaseQuantity > 0 ? input.purchaseQuantity : 1;
 		const newUnitCost = calculateWeightedUnitCost(updated, safeFallbackUnitCost, now);
 		newReferenceCost = Math.round(newUnitCost * safePurchaseQty * 10000) / 10000;
@@ -852,30 +880,105 @@ export function calculateRecipeOperationalSummary(
 }
 
 /**
+ * Indica si el ítem es una sub-receta "al vuelo" (phantom): nunca se stockea ni genera orden de producción propia.
+ */
+export function isPhantomItem(item: Pick<Item, 'recipeConfig'>): boolean {
+	return Boolean(item.recipeConfig?.isPhantom);
+}
+
+/**
+ * Resuelve la regla de loteo del ítem ('batch_multiple' | 'exact' | 'min_plus_step').
+ * Prioriza `recipeConfig.lotSizingMode` y mantiene compatibilidad de lectura con `batchMode` / `isScalable` legados.
+ */
+export function getLotSizingMode(
+	item: Pick<Item, 'isPrepTimeScalable' | 'recipeConfig'>
+): LotSizingMode {
+	const mode = item.recipeConfig?.lotSizingMode;
+	if (mode === 'batch_multiple' || mode === 'exact' || mode === 'min_plus_step') {
+		return mode;
+	}
+	if (item.recipeConfig?.batchMode === 'divisible') {
+		return 'exact';
+	}
+	if (item.recipeConfig?.batchMode === 'fixed_batch') {
+		return 'batch_multiple';
+	}
+	if (Boolean(item.recipeConfig?.isScalable) || Boolean(item.isPrepTimeScalable)) {
+		return 'exact';
+	}
+	return 'batch_multiple';
+}
+
+/**
+ * Devuelve el paso/incremento de lote efectivo del ítem (fallback a yieldQuantity o 1).
+ */
+export function getBatchStep(item: Pick<Item, 'yieldQuantity' | 'recipeConfig'>): number {
+	const step = Number(item.recipeConfig?.batchStep);
+	if (Number.isFinite(step) && step > 0) {
+		return step;
+	}
+	const yieldQty = Number(item.yieldQuantity);
+	return Number.isFinite(yieldQty) && yieldQty > 0 ? yieldQty : 1;
+}
+
+/**
+ * Devuelve la cantidad mínima de producción efectiva (solo aplica a 'min_plus_step').
+ */
+export function getMinBatchQuantity(item: Pick<Item, 'yieldQuantity' | 'recipeConfig'>): number {
+	const minQty = Number(item.recipeConfig?.minBatchQuantity);
+	if (Number.isFinite(minQty) && minQty > 0) {
+		return minQty;
+	}
+	const yieldQty = Number(item.yieldQuantity);
+	return Number.isFinite(yieldQty) && yieldQty > 0 ? yieldQty : 1;
+}
+
+/**
+ * Aplica la regla de loteo del ítem sobre `rawShortage` para obtener `suggestedQuantity`.
+ */
+export function applyLotSizing(
+	rawShortage: number,
+	item: Pick<Item, 'yieldQuantity' | 'isPrepTimeScalable' | 'recipeConfig'>
+): number {
+	const shortage = Number(rawShortage);
+	if (!Number.isFinite(shortage) || shortage <= 1e-9) return 0;
+
+	const mode = getLotSizingMode(item);
+	if (mode === 'exact') {
+		return roundStockQty(shortage);
+	}
+
+	const step = getBatchStep(item);
+	if (mode === 'min_plus_step') {
+		const minQty = getMinBatchQuantity(item);
+		if (shortage <= minQty + 1e-9) {
+			return roundStockQty(minQty);
+		}
+		const extra = shortage - minQty;
+		return roundStockQty(minQty + Math.ceil((extra - 1e-9) / step) * step);
+	}
+
+	// 'batch_multiple'
+	return roundStockQty(Math.ceil((shortage - 1e-9) / step) * step);
+}
+
+/**
  * Resuelve la modalidad física de producción de una receta ('divisible' vs 'fixed_batch').
- * Prioriza el campo explícito `recipeConfig.batchMode` (desacoplado de los tiempos escalables
- * de `operationalCosts`) y mantiene compatibilidad con registros legados que solo tenían `isScalable`.
+ * Derivada de `getLotSizingMode` para compatibilidad con callers existentes.
  */
 export function getRecipeBatchMode(
 	item: Pick<Item, 'isPrepTimeScalable' | 'recipeConfig'>
 ): RecipeBatchMode {
-	if (item.recipeConfig?.batchMode === 'divisible' || item.recipeConfig?.batchMode === 'fixed_batch') {
-		return item.recipeConfig.batchMode;
-	}
-	if (Boolean(item.recipeConfig?.isScalable) || Boolean(item.isPrepTimeScalable)) {
-		return 'divisible';
-	}
-	return 'fixed_batch';
+	return getLotSizingMode(item) === 'exact' ? 'divisible' : 'fixed_batch';
 }
 
 /**
- * Determina si una elaboración permite producirse de forma divisible/proporcional (ej. 1 unidad suelta de un lote de 9)
- * o si debe fabricarse obligatoriamente en múltiplos enteros de su rendimiento `yieldQuantity` (Tanda Fija de horno/batidora).
+ * Determina si una receta permite producirse de forma exacta/divisible sin redondear a múltiplos de tanda.
  */
 export function isRecipeDivisible(
 	item: Pick<Item, 'isPrepTimeScalable' | 'recipeConfig'>
 ): boolean {
-	return getRecipeBatchMode(item) === 'divisible';
+	return getLotSizingMode(item) === 'exact';
 }
 
 /**
@@ -1216,7 +1319,7 @@ export function getUsableStockAtDate(
 	targetDate: Date | null,
 	now: Date = new Date()
 ): number {
-	if (isImmediateShelfLife(item)) {
+	if (isImmediateShelfLife(item) || isPhantomItem(item)) {
 		return 0;
 	}
 	const batches = item.batches ?? [];

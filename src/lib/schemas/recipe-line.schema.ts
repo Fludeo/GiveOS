@@ -7,7 +7,7 @@ export const addRecipeLineSchema = z
 		parentItemId: z
 			.string()
 			.min(1, 'El producto o elaboración padre es requerido')
-			.describe('ID, código o referencia temporal del ítem elaborado ("prepared") al que pertenece la receta'),
+			.describe('ID, código o referencia temporal del artículo con receta ("make" o "both") al que pertenece la receta'),
 		componentItemId: z
 			.string()
 			.min(1, 'El ingrediente es requerido')

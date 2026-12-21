@@ -329,7 +329,7 @@ describe('applyBatchDiscard', () => {
 			batchId: 'b-1',
 			reason: 'damaged',
 			fallbackUnitCost: 12,
-			itemType: 'raw_material',
+			replenishmentMode: 'buy',
 			referenceCost: 2333.33,
 			purchaseQuantity: 100,
 			now
@@ -356,7 +356,7 @@ describe('applyBatchDiscard', () => {
 			batchId: 'b-1',
 			reason: 'expired',
 			fallbackUnitCost: 12,
-			itemType: 'raw_material',
+			replenishmentMode: 'buy',
 			referenceCost: partial.newReferenceCost,
 			purchaseQuantity: 100,
 			now
@@ -425,7 +425,7 @@ describe('applyBatchDiscard', () => {
 			batchId: null,
 			reason: 'leftover',
 			fallbackUnitCost: 5,
-			itemType: 'prepared',
+			replenishmentMode: 'make',
 			referenceCost: 999,
 			purchaseQuantity: 1,
 			now
@@ -468,7 +468,7 @@ describe('applyBatchDiscard', () => {
 			batchId: null,
 			reason: 'quality',
 			fallbackUnitCost: 25,
-			itemType: 'prepared',
+			replenishmentMode: 'make',
 			referenceCost: 0,
 			purchaseQuantity: 1,
 			now

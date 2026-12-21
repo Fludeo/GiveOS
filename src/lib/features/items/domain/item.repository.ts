@@ -1,9 +1,9 @@
-import type { CreateItemInput, Item, ItemType, UpdateItemInput } from './item.entity';
+import type { CreateItemInput, Item, ReplenishmentMode, UpdateItemInput } from './item.entity';
 
 export interface IItemRepository {
 	findAllByBusiness(
 		businessId: string,
-		filter?: { type?: ItemType; search?: string }
+		filter?: { replenishmentMode?: ReplenishmentMode; search?: string }
 	): Promise<Item[]>;
 	findById(id: string, businessId: string): Promise<Item | null>;
 	findByIdsForUpdate(ids: string[], businessId: string): Promise<Item[]>;

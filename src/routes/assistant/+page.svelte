@@ -302,25 +302,25 @@
 							entryId: 'item:harina',
 							entityType: 'item',
 							action: 'create',
-							data: { name: 'Harina 0000', type: 'raw_material', baseUnit: 'kg' }
+							data: { name: 'Harina 0000', replenishmentMode: 'buy', baseUnit: 'kg' }
 						},
 						{
 							entryId: 'item:azucar',
 							entityType: 'item',
 							action: 'create',
-							data: { name: 'Azúcar', type: 'raw_material', baseUnit: 'kg' }
+							data: { name: 'Azúcar', replenishmentMode: 'buy', baseUnit: 'kg' }
 						},
 						{
 							entryId: 'item:huevos',
 							entityType: 'item',
 							action: 'create',
-							data: { name: 'Huevos', type: 'raw_material', baseUnit: 'unit' }
+							data: { name: 'Huevos', replenishmentMode: 'buy', baseUnit: 'unit' }
 						},
 						{
 							entryId: 'item:esencia-de-vainilla',
 							entityType: 'item',
 							action: 'create',
-							data: { name: 'Esencia de Vainilla', type: 'raw_material', baseUnit: 'ml' }
+							data: { name: 'Esencia de Vainilla', replenishmentMode: 'buy', baseUnit: 'ml' }
 						}
 					]
 				})

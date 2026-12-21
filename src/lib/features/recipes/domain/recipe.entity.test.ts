@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Item } from '#lib/features/items/domain/item.entity';
 import { simulateMultiLevelProduction } from './recipe.entity';
 
-function makeItem(overrides: Partial<Item> & Pick<Item, 'id' | 'name' | 'type'>): Item {
+function makeItem(overrides: Partial<Item> & Pick<Item, 'id' | 'name' | 'replenishmentMode'>): Item {
 	return {
 		businessId: 'biz-1',
 		code: overrides.id.toUpperCase(),
@@ -27,14 +27,14 @@ describe('simulateMultiLevelProduction with shelfLifePolicy', () => {
 		const creamRaw = makeItem({
 			id: 'raw-cream',
 			name: 'Crema de leche',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'ml',
 			currentStock: 2000
 		});
 		const chantilly = makeItem({
 			id: 'sub-chantilly',
 			name: 'Crema Chantilly Fresca',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'g',
 			yieldQuantity: 500,
 			currentStock: 300, // stale stock must be ignored for 'immediate'
@@ -49,7 +49,7 @@ describe('simulateMultiLevelProduction with shelfLifePolicy', () => {
 		const cake = makeItem({
 			id: 'cake',
 			name: 'Torta Frutilla',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			yieldQuantity: 1,
 			recipeConfig: {
@@ -94,14 +94,14 @@ describe('simulateMultiLevelProduction with shelfLifePolicy', () => {
 		const creamRaw = makeItem({
 			id: 'raw-cream',
 			name: 'Crema de leche',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'ml',
 			currentStock: 2000
 		});
 		const ganache = makeItem({
 			id: 'sub-ganache',
 			name: 'Ganache',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'g',
 			yieldQuantity: 500,
 			currentStock: 400, // 300 expired + 100 active
@@ -138,7 +138,7 @@ describe('simulateMultiLevelProduction with shelfLifePolicy', () => {
 		const cake = makeItem({
 			id: 'cake',
 			name: 'Torta Chocolate',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			yieldQuantity: 1
 		});

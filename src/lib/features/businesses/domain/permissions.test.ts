@@ -5,6 +5,7 @@ import {
 	canAssignRole,
 	canManageTeam,
 	getDefaultRouteForMembership,
+	getOperationalCapabilities,
 	normalizeMemberPermissions,
 	validateStaffUsername
 } from './permissions';
@@ -87,5 +88,53 @@ describe('permissions domain helpers', () => {
 		expect(validateStaffUsername(' Caja_1 ').normalized).toBe('caja_1');
 		expect(validateStaffUsername('a').valid).toBe(false);
 		expect(validateStaffUsername('caja 1').valid).toBe(false);
+	});
+
+	it('resolves operational capabilities and default routes for kitchen, planner, inventory, and manager roles', () => {
+		const kitchen = { role: 'member' as const, permissions: ['production'] as const, isActive: true };
+		expect(getDefaultRouteForMembership(kitchen)).toBe('/production');
+		expect(getOperationalCapabilities(kitchen)).toEqual({
+			canViewInventory: false,
+			canManageStock: false,
+			canManageRecipes: false,
+			canPlanMrp: false,
+			canConfirmMrpPlan: false,
+			canViewProduction: true,
+			canExecuteProduction: true,
+			canCreateManualProductionOrder: true,
+			canCancelProductionOrder: false,
+			canViewCosts: false
+		});
+
+		const planner = { role: 'member' as const, permissions: ['planning'] as const, isActive: true };
+		expect(getDefaultRouteForMembership(planner)).toBe('/planning');
+		expect(getOperationalCapabilities(planner)).toEqual({
+			canViewInventory: false,
+			canManageStock: false,
+			canManageRecipes: false,
+			canPlanMrp: true,
+			canConfirmMrpPlan: true,
+			canViewProduction: false,
+			canExecuteProduction: false,
+			canCreateManualProductionOrder: true,
+			canCancelProductionOrder: true,
+			canViewCosts: true
+		});
+
+		const inventoryMember = {
+			role: 'member' as const,
+			permissions: ['inventory'] as const,
+			isActive: true
+		};
+		expect(getOperationalCapabilities(inventoryMember).canManageStock).toBe(true);
+		expect(getOperationalCapabilities(inventoryMember).canCancelProductionOrder).toBe(true);
+		expect(getOperationalCapabilities(inventoryMember).canExecuteProduction).toBe(false);
+		expect(getOperationalCapabilities(inventoryMember).canPlanMrp).toBe(false);
+
+		const owner = { role: 'owner' as const, permissions: [] as const, isActive: true };
+		expect(Object.values(getOperationalCapabilities(owner)).every(Boolean)).toBe(true);
+
+		const admin = { role: 'admin' as const, permissions: [] as const, isActive: true };
+		expect(Object.values(getOperationalCapabilities(admin)).every(Boolean)).toBe(true);
 	});
 });

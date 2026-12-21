@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import {
 		getDirectUnitCost,
 		getBatchedInventoryValue,
@@ -8,10 +9,11 @@
 		getShelfLifePolicy,
 		getShelfLifeValue,
 		isImmediateShelfLife,
+		isPhantomItem,
 		formatShelfLifeLabel,
 		type Item
 	} from '#lib/features/items/domain/item.entity';
-	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
+	import ReplenishmentModeBadge from '#lib/features/items/ui/replenishment-mode-badge.svelte';
 	import TablePagination from '#lib/components/ui/pagination/table-pagination.svelte';
 	import { ActionMenu, type ActionMenuItem } from '#lib/components/ui/action-menu';
 	import { Card, CardHeader, CardContent } from '#lib/components/ui/card';
@@ -54,6 +56,7 @@
 		restockItemId?: string | null;
 		monthlyLossSummary?: { totalLossCost: number; count: number; periodKey: string };
 		rawMaterialAtpMap?: Record<string, RawMaterialAtpInfo>;
+		canCreateProductionOrder?: boolean;
 		onOpenNewItem: () => void;
 		onOpenAddStock: (item: Item) => void;
 		onOpenDiscard?: (item: Item) => void;
@@ -69,6 +72,7 @@
 		restockItemId,
 		monthlyLossSummary = { totalLossCost: 0, count: 0, periodKey: '' },
 		rawMaterialAtpMap = {},
+		canCreateProductionOrder = false,
 		onOpenNewItem,
 		onOpenAddStock,
 		onOpenDiscard,
@@ -79,7 +83,7 @@
 	}: Props = $props();
 
 	let searchQuery = $state('');
-	let filterType = $state<'all' | 'raw_material' | 'prepared'>('all');
+	let filterType = $state<'all' | 'buy' | 'make' | 'both'>('all');
 	let onlyLowStock = $state(false);
 	let onlyExpiringSoon = $state(false);
 	let stockViewMode = $state<'cards' | 'table'>('cards');
@@ -98,9 +102,17 @@
 
 	function buildStockActions(item: Item, isImmediate: boolean): ActionMenuItem[] {
 		const actions: ActionMenuItem[] = [];
-		if (!isImmediate) {
+		const phantom = isPhantomItem(item);
+		if (phantom) {
 			actions.push({
-				label: 'Cargar stock',
+				label: 'Sub-receta al vuelo',
+				icon: Sparkles,
+				disabled: true,
+				title: 'No almacena stock físico'
+			});
+		} else if (!isImmediate) {
+			actions.push({
+				label: item.replenishmentMode === 'make' ? 'Elaboración rápida' : 'Cargar compra',
 				icon: PackagePlus,
 				variant: 'primary',
 				onclick: () => onOpenAddStock(item)
@@ -114,7 +126,19 @@
 			});
 		}
 
-		if (item.type === 'prepared') {
+		if (
+			(item.replenishmentMode === 'make' || item.replenishmentMode === 'both') &&
+			!phantom &&
+			canCreateProductionOrder
+		) {
+			actions.push({
+				label: 'Nueva orden de producción',
+				icon: Boxes,
+				onclick: () => goto(`/production?newItem=${encodeURIComponent(item.id)}`)
+			});
+		}
+
+		if (item.replenishmentMode === 'make' || item.replenishmentMode === 'both') {
 			actions.push({
 				label: 'Ver receta',
 				icon: BookOpen,
@@ -122,7 +146,7 @@
 			});
 		}
 
-		if (!isImmediate && onOpenDiscard) {
+		if (!isImmediate && !phantom && onOpenDiscard) {
 			actions.push({
 				label: 'Descartar stock',
 				icon: PackageX,
@@ -183,7 +207,7 @@
 
 	const filteredItems = $derived(
 		items.filter((item) => {
-			if (filterType !== 'all' && item.type !== filterType) return false;
+			if (filterType !== 'all' && item.replenishmentMode !== filterType) return false;
 			if (onlyLowStock && !isLowStockItem(item)) {
 				return false;
 			}
@@ -212,7 +236,7 @@
 			if (idx !== -1) {
 				currentPage = Math.floor(idx / pageSize) + 1;
 				const target = filteredItems[idx];
-				if (target.type === 'raw_material') {
+				if (target.replenishmentMode !== 'make') {
 					onOpenAddStock(target);
 				} else {
 					onOpenAdjust(target);
@@ -306,8 +330,9 @@
 			</div>
 		</div>
 		<p class="text-[11px] sm:text-xs text-muted-foreground truncate">
-			{items.filter((i) => i.type === 'raw_material').length} ins. ·
-			{items.filter((i) => i.type === 'prepared').length} elab.
+			{items.filter((i) => i.replenishmentMode === 'buy').length} compra ·
+			{items.filter((i) => i.replenishmentMode === 'make').length} prod. ·
+			{items.filter((i) => i.replenishmentMode === 'both').length} ambos
 		</p>
 	</div>
 
@@ -426,21 +451,29 @@
 			</Button>
 			<Button
 				size="sm"
-				variant={filterType === 'raw_material' ? 'default' : 'outline'}
+				variant={filterType === 'buy' ? 'default' : 'outline'}
 				class="h-9 sm:h-8 shrink-0 whitespace-nowrap gap-1.5"
-				onclick={() => (filterType = 'raw_material')}
+				onclick={() => (filterType = 'buy')}
 			>
-				<Wheat class="size-3.5 {filterType === 'raw_material' ? 'text-primary-foreground' : 'text-yellow-600 dark:text-yellow-400'}" />
-				<span>Insumos</span>
+				<Wheat class="size-3.5 {filterType === 'buy' ? 'text-primary-foreground' : 'text-yellow-600 dark:text-yellow-400'}" />
+				<span>Compra</span>
 			</Button>
 			<Button
 				size="sm"
-				variant={filterType === 'prepared' ? 'default' : 'outline'}
+				variant={filterType === 'make' ? 'default' : 'outline'}
 				class="h-9 sm:h-8 shrink-0 whitespace-nowrap gap-1.5"
-				onclick={() => (filterType = 'prepared')}
+				onclick={() => (filterType = 'make')}
 			>
-				<GraphHub class="size-3.5 {filterType === 'prepared' ? 'text-primary-foreground' : 'text-secondary'}" />
-				<span>Elaboraciones</span>
+				<GraphHub class="size-3.5 {filterType === 'make' ? 'text-primary-foreground' : 'text-secondary'}" />
+				<span>Producción</span>
+			</Button>
+			<Button
+				size="sm"
+				variant={filterType === 'both' ? 'default' : 'outline'}
+				class="h-9 sm:h-8 shrink-0 whitespace-nowrap gap-1.5"
+				onclick={() => (filterType = 'both')}
+			>
+				<span>Ambos</span>
 			</Button>
 			<Button
 				size="sm"
@@ -509,8 +542,8 @@
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 {stockViewMode === 'table' ? 'sm:hidden' : ''}">
 					{#each paginatedItems as item (item.id)}
 						{@const isImmediate = isImmediateShelfLife(item)}
-						{@const shelfPolicy = item.type === 'prepared' ? getShelfLifePolicy(item) : 'none'}
-						{@const shelfValue = item.type === 'prepared' ? getShelfLifeValue(item) : null}
+						{@const shelfPolicy = item.replenishmentMode !== 'buy' ? getShelfLifePolicy(item) : 'none'}
+						{@const shelfValue = item.replenishmentMode !== 'buy' ? getShelfLifeValue(item) : null}
 						{@const isLow = isLowStockItem(item)}
 						{@const nextExpiring = !isImmediate ? getNextExpiringBatch(item) : null}
 						{@const isPastExpiry = Boolean(nextExpiring && nextExpiring.hoursRemaining <= 0)}
@@ -518,7 +551,7 @@
 						{@const expirationCountdown = nextExpiring ? formatExpirationCountdown(nextExpiring.batch.expiresAt) : null}
 						{@const recipeSummary = recipeSummaries[item.id]}
 						{@const latestBatch = item.batches && item.batches.length > 0 ? item.batches[item.batches.length - 1] : null}
-						{@const rawAtp = item.type === 'raw_material' ? rawMaterialAtpMap[item.id] : undefined}
+						{@const rawAtp = item.replenishmentMode !== 'make' ? rawMaterialAtpMap[item.id] : undefined}
 						{@const hasCommittedAtp = Boolean(rawAtp && rawAtp.committedQty > 0)}
 						{@const isAtpLow = Boolean(
 							rawAtp &&
@@ -552,7 +585,7 @@
 												<span>{formatShelfLifeLabel(shelfPolicy, shelfValue)}</span>
 											</span>
 										{/if}
-										<ItemTypeBadge type={item.type} short={true} />
+										<ReplenishmentModeBadge mode={item.replenishmentMode} short={true} />
 										<ActionMenu
 											items={buildStockActions(item, isImmediate)}
 											size="sm"
@@ -564,9 +597,9 @@
 								<div class="mt-2.5">
 									<button
 										type="button"
-										onclick={() => (item.type === 'prepared' ? onSelectCatalogItem(item.id) : onOpenAdjust(item))}
+										onclick={() => (item.replenishmentMode !== 'buy' ? onSelectCatalogItem(item.id) : onOpenAdjust(item))}
 										class="text-left font-bold text-base text-foreground hover:text-primary transition-colors line-clamp-1 cursor-pointer"
-										title={item.type === 'prepared' ? 'Abrir receta' : 'Ajustar ítem'}
+										title={item.replenishmentMode !== 'buy' ? 'Abrir receta' : 'Ajustar artículo'}
 									>
 										{item.name}
 									</button>
@@ -675,14 +708,14 @@
 									<div class="flex items-center gap-1.5 text-muted-foreground text-[11px] truncate">
 										<History class="size-3.5 shrink-0 text-muted-foreground/70" />
 										{#if latestBatch}
-											<span class="truncate">Últ: <strong class="text-foreground/90 font-medium">{getDaysAgo(latestBatch.createdAt)}</strong> <span class="{item.type === 'prepared' ? 'text-secondary' : 'text-primary'} font-bold">(+{formatQuantity(latestBatch.initialQuantity)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit})</span></span>
+											<span class="truncate">Últ: <strong class="text-foreground/90 font-medium">{getDaysAgo(latestBatch.createdAt)}</strong> <span class="{item.replenishmentMode === 'make' ? 'text-secondary' : 'text-primary'} font-bold">(+{formatQuantity(latestBatch.initialQuantity)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit})</span></span>
 										{:else}
 											<span class="text-muted-foreground/60">Sin cargas</span>
 										{/if}
 									</div>
 
 									<div class="shrink-0 text-right">
-										{#if item.type === 'raw_material'}
+										{#if item.replenishmentMode !== 'make'}
 											<span class="font-mono text-xs font-bold text-foreground">
 												{formatCurrency(getDirectUnitCost(item))}
 											</span>
@@ -726,8 +759,8 @@
 							<tbody class="divide-y divide-border/60">
 								{#each paginatedItems as item (item.id)}
 									{@const isImmediate = isImmediateShelfLife(item)}
-									{@const shelfPolicy = item.type === 'prepared' ? getShelfLifePolicy(item) : 'none'}
-									{@const shelfValue = item.type === 'prepared' ? getShelfLifeValue(item) : null}
+									{@const shelfPolicy = item.replenishmentMode !== 'buy' ? getShelfLifePolicy(item) : 'none'}
+									{@const shelfValue = item.replenishmentMode !== 'buy' ? getShelfLifeValue(item) : null}
 									{@const isLow = isLowStockItem(item)}
 									{@const nextExpiring = !isImmediate ? getNextExpiringBatch(item) : null}
 									{@const isPastExpiry = Boolean(nextExpiring && nextExpiring.hoursRemaining <= 0)}
@@ -735,7 +768,7 @@
 									{@const expirationCountdown = nextExpiring ? formatExpirationCountdown(nextExpiring.batch.expiresAt) : null}
 									{@const recipeSummary = recipeSummaries[item.id]}
 									{@const latestBatch = item.batches && item.batches.length > 0 ? item.batches[item.batches.length - 1] : null}
-									{@const rawAtp = item.type === 'raw_material' ? rawMaterialAtpMap[item.id] : undefined}
+									{@const rawAtp = item.replenishmentMode !== 'make' ? rawMaterialAtpMap[item.id] : undefined}
 									{@const hasCommittedAtp = Boolean(rawAtp && rawAtp.committedQty > 0)}
 									{@const isAtpLow = Boolean(
 										rawAtp &&
@@ -750,7 +783,7 @@
 												</span>
 												<button
 													type="button"
-													onclick={() => (item.type === 'prepared' ? onSelectCatalogItem(item.id) : onOpenAdjust(item))}
+													onclick={() => (item.replenishmentMode !== 'buy' ? onSelectCatalogItem(item.id) : onOpenAdjust(item))}
 													class="text-left font-medium text-foreground hover:text-primary hover:underline cursor-pointer"
 												>
 													{item.name}
@@ -803,7 +836,7 @@
 										</td>
 
 										<td class="px-4 py-4 align-middle whitespace-nowrap">
-											<ItemTypeBadge type={item.type} short={true} />
+											<ReplenishmentModeBadge mode={item.replenishmentMode} short={true} />
 										</td>
 
 										<td class="px-4 py-4 align-middle whitespace-nowrap">
@@ -844,7 +877,7 @@
 														<History class="size-3 text-muted-foreground shrink-0" />
 														<span>{getDaysAgo(latestBatch.createdAt)}</span>
 													</div>
-													<p class="font-mono text-[11px] {item.type === 'prepared' ? 'text-secondary' : 'text-primary'} font-bold">
+													<p class="font-mono text-[11px] {item.replenishmentMode === 'make' ? 'text-secondary' : 'text-primary'} font-bold">
 														+{formatQuantity(latestBatch.initialQuantity)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit}
 													</p>
 												{:else}
@@ -857,7 +890,7 @@
 										</td>
 
 										<td class="px-4 py-4 align-middle whitespace-nowrap">
-											{#if item.type === 'raw_material'}
+											{#if item.replenishmentMode !== 'make'}
 												<div class="space-y-0.5">
 													<p class="font-mono text-xs font-semibold text-foreground">
 														{formatCurrency(getDirectUnitCost(item))}

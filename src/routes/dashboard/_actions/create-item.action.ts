@@ -1,9 +1,9 @@
 import { fail, redirect, type RequestEvent } from '@sveltejs/kit';
 import { getServices } from '#lib/server/container';
 import {
-	ITEM_TYPES,
+	REPLENISHMENT_MODES,
 	UNITS_OF_MEASURE,
-	type ItemType,
+	type ReplenishmentMode,
 	type UnitOfMeasure
 } from '#lib/features/items/domain/item.entity';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
@@ -17,7 +17,9 @@ export async function createItemAction({ request, locals, url }: RequestEvent) {
 
 	const { itemService } = getServices();
 	const name = String(formData.get('name') ?? '').trim();
-	const type = String(formData.get('type') ?? 'raw_material') as ItemType;
+	const replenishmentMode = String(
+		formData.get('replenishmentMode') ?? formData.get('type') ?? 'buy'
+	) as ReplenishmentMode;
 	const baseUnit = String(formData.get('baseUnit') ?? 'g') as UnitOfMeasure;
 	const referenceCost = Number(formData.get('referenceCost') ?? 0);
 	const purchaseQuantity = Number(formData.get('purchaseQuantity') ?? 1);
@@ -26,8 +28,8 @@ export async function createItemAction({ request, locals, url }: RequestEvent) {
 	const minStock = Number(formData.get('minStock') ?? 0);
 	const notes = String(formData.get('notes') ?? '').trim() || null;
 
-	if (!ITEM_TYPES.includes(type)) {
-		return fail(400, { error: 'Tipo de ítem inválido.' });
+	if (!REPLENISHMENT_MODES.includes(replenishmentMode)) {
+		return fail(400, { error: 'Modo de obtención inválido.' });
 	}
 	if (!UNITS_OF_MEASURE.includes(baseUnit)) {
 		return fail(400, { error: 'Unidad de medida inválida.' });
@@ -37,7 +39,7 @@ export async function createItemAction({ request, locals, url }: RequestEvent) {
 		const created = await itemService.createItem({
 			businessId: activeBusiness.id,
 			name,
-			type,
+			replenishmentMode,
 			baseUnit,
 			referenceCost: Number.isFinite(referenceCost) ? referenceCost : 0,
 			purchaseQuantity:

@@ -20,7 +20,7 @@ vi.mock('#lib/features/notifications/application/push-notification.service', () 
 	})
 }));
 
-function makeItem(overrides: Partial<Item> & Pick<Item, 'id' | 'name' | 'type'>): Item {
+function makeItem(overrides: Partial<Item> & Pick<Item, 'id' | 'name' | 'replenishmentMode'>): Item {
 	return {
 		businessId: 'biz-1',
 		code: overrides.id.toUpperCase(),
@@ -43,7 +43,7 @@ describe('OrderService Phase 1 fixes', () => {
 		const rawDough = makeItem({
 			id: 'raw-1',
 			name: 'Masa',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'g',
 			referenceCost: 2,
 			purchaseQuantity: 1,
@@ -63,7 +63,7 @@ describe('OrderService Phase 1 fixes', () => {
 		const immediateWaffle = makeItem({
 			id: 'waffle-1',
 			name: 'Waffle Fresco',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			yieldQuantity: 6,
 			currentStock: 0,
@@ -155,7 +155,7 @@ describe('OrderService Phase 1 fixes', () => {
 					itemId: input.itemId ?? null,
 					itemCodeSnapshot: input.itemCodeSnapshot,
 					itemNameSnapshot: input.itemNameSnapshot,
-					itemTypeSnapshot: input.itemTypeSnapshot,
+					itemReplenishmentModeSnapshot: input.itemReplenishmentModeSnapshot,
 					baseUnitSnapshot: input.baseUnitSnapshot,
 					batchId: input.batchId ?? null,
 					batchAllocations: input.batchAllocations ?? [],
@@ -215,6 +215,9 @@ describe('OrderService Phase 1 fixes', () => {
 		};
 
 		const orderRepo = {
+			async findSalesProductById() {
+				return null;
+			},
 			async findOrderById() {
 				return structuredClone(order);
 			},
@@ -260,14 +263,14 @@ describe('OrderService Phase 1 fixes', () => {
 		const rawMilk = makeItem({
 			id: 'raw-milk',
 			name: 'Leche',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'ml',
 			currentStock: 5000
 		});
 		const subCream = makeItem({
 			id: 'sub-cream',
 			name: 'Crema Base',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'g',
 			yieldQuantity: 500,
 			prepTimeMinutes: 30,
@@ -282,7 +285,7 @@ describe('OrderService Phase 1 fixes', () => {
 		const prodA = makeItem({
 			id: 'prod-a',
 			name: 'Torta A',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			yieldQuantity: 1,
 			recipeConfig: { yieldQuantity: 1, activeTimeMinutes: 10, batchMode: 'divisible', shelfLifePolicy: 'none' }
@@ -290,7 +293,7 @@ describe('OrderService Phase 1 fixes', () => {
 		const prodB = makeItem({
 			id: 'prod-b',
 			name: 'Torta B',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			yieldQuantity: 1,
 			recipeConfig: { yieldQuantity: 1, activeTimeMinutes: 10, batchMode: 'divisible', shelfLifePolicy: 'none' }
@@ -414,7 +417,7 @@ describe('OrderService Phase 1 fixes', () => {
 		const customCake = makeItem({
 			id: 'cake-custom',
 			name: 'Torta Personalizada',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			yieldQuantity: 1,
 			currentStock: 0,
@@ -464,7 +467,7 @@ describe('OrderService Phase 1 fixes', () => {
 					itemId: input.itemId ?? null,
 					itemCodeSnapshot: input.itemCodeSnapshot,
 					itemNameSnapshot: input.itemNameSnapshot,
-					itemTypeSnapshot: input.itemTypeSnapshot,
+					itemReplenishmentModeSnapshot: input.itemReplenishmentModeSnapshot,
 					baseUnitSnapshot: input.baseUnitSnapshot,
 					batchId: input.batchId ?? null,
 					batchAllocations: input.batchAllocations ?? [],
@@ -585,7 +588,7 @@ describe('OrderService Phase 1 fixes', () => {
 		const rawMilk = makeItem({
 			id: 'raw-milk',
 			name: 'Leche Fresca',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'ml',
 			currentStock: 500,
 			batches: [
@@ -606,7 +609,7 @@ describe('OrderService Phase 1 fixes', () => {
 		const subChantilly = makeItem({
 			id: 'sub-chantilly',
 			name: 'Crema Chantilly',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'g',
 			yieldQuantity: 300,
 			currentStock: 500,
@@ -635,7 +638,7 @@ describe('OrderService Phase 1 fixes', () => {
 		const cakeChantilly = makeItem({
 			id: 'prod-cake',
 			name: 'Torta Chantilly',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			yieldQuantity: 1,
 			currentStock: 0,
@@ -652,7 +655,7 @@ describe('OrderService Phase 1 fixes', () => {
 		const cupDessert = makeItem({
 			id: 'prod-cup',
 			name: 'Postre en Vaso',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			yieldQuantity: 1,
 			currentStock: 2,
@@ -960,7 +963,7 @@ describe('OrderService Phase 4 features', () => {
 					itemId: input.itemId ?? null,
 					itemCodeSnapshot: input.itemCodeSnapshot,
 					itemNameSnapshot: input.itemNameSnapshot,
-					itemTypeSnapshot: input.itemTypeSnapshot,
+					itemReplenishmentModeSnapshot: input.itemReplenishmentModeSnapshot,
 					baseUnitSnapshot: input.baseUnitSnapshot,
 					batchId: input.batchId ?? null,
 					batchAllocations: input.batchAllocations ?? [],
@@ -1098,7 +1101,7 @@ describe('OrderService Phase 4 features', () => {
 		const rawFlour = makeItem({
 			id: 'raw-flour',
 			name: 'Harina',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'g',
 			referenceCost: 1, // intentionally stale reference cost vs real FIFO batch cost $2.50/g
 			purchaseQuantity: 1,
@@ -1118,7 +1121,7 @@ describe('OrderService Phase 4 features', () => {
 		const cupcake = makeItem({
 			id: 'prep-cupcake',
 			name: 'Cupcake Vainilla',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			yieldQuantity: 12,
 			currentStock: 10, // existing display stock should be ignored when useDisplayStock = false
@@ -1220,7 +1223,7 @@ describe('OrderService Phase 4 features', () => {
 		const rawSugar = makeItem({
 			id: 'raw-sugar',
 			name: 'Azúcar',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'g',
 			referenceCost: 1,
 			purchaseQuantity: 1,
@@ -1229,7 +1232,7 @@ describe('OrderService Phase 4 features', () => {
 		const tartToday = makeItem({
 			id: 'prep-tart-a',
 			name: 'Tarta Hoy',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			yieldQuantity: 1,
 			currentStock: 0
@@ -1237,7 +1240,7 @@ describe('OrderService Phase 4 features', () => {
 		const tartTomorrow = makeItem({
 			id: 'prep-tart-b',
 			name: 'Tarta Mañana',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			yieldQuantity: 1,
 			currentStock: 0
@@ -1347,7 +1350,7 @@ describe('OrderService Phase 4 features', () => {
 		const rawMilk = makeItem({
 			id: 'raw-milk',
 			name: 'Leche',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'ml',
 			referenceCost: 1, // stale reference cost
 			purchaseQuantity: 1,
@@ -1367,7 +1370,7 @@ describe('OrderService Phase 4 features', () => {
 		const immediateLatte = makeItem({
 			id: 'prep-latte',
 			name: 'Latte Fresco',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			yieldQuantity: 1,
 			currentStock: 0,
@@ -1455,7 +1458,7 @@ describe('OrderService Phase 4 features', () => {
 		const rawCocoa = makeItem({
 			id: 'raw-cocoa',
 			name: 'Cacao',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'g',
 			referenceCost: 5,
 			purchaseQuantity: 1,
@@ -1475,7 +1478,7 @@ describe('OrderService Phase 4 features', () => {
 		const brownie = makeItem({
 			id: 'prep-brownie',
 			name: 'Brownie',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			yieldQuantity: 1,
 			currentStock: 0

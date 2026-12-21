@@ -7,9 +7,9 @@
 		PreorderForecastLine
 	} from '#lib/features/orders/domain/order.entity';
 	import { toast } from '#lib/components/ui/toast';
-	import type { ItemType, ShelfLifePolicy } from '#lib/features/items/domain/item.entity';
+	import type { ReplenishmentMode, ShelfLifePolicy } from '#lib/features/items/domain/item.entity';
 	import { convertQuantity, formatShelfLifeLabel } from '#lib/features/items/domain/item.entity';
-	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
+	import ReplenishmentModeBadge from '#lib/features/items/ui/replenishment-mode-badge.svelte';
 	import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '#lib/components/ui/card';
 	import { Badge } from '#lib/components/ui/badge';
 	import { Button } from '#lib/components/ui/button';
@@ -147,7 +147,7 @@ import Factory from '@lucide/svelte/icons/factory';
 		id: string;
 		code: string;
 		name: string;
-		itemType: ItemType;
+		replenishmentMode: ReplenishmentMode;
 		category: 'subassembly' | 'rawmaterial' | 'product';
 		categoryLabel: string;
 		baseUnit: string;
@@ -225,7 +225,7 @@ import Factory from '@lucide/svelte/icons/factory';
 				id: sub.itemId,
 				code: sub.code,
 				name: sub.name,
-				itemType: 'prepared',
+				replenishmentMode: 'make',
 				category: 'subassembly',
 				categoryLabel: 'Elaboración / Ensamble',
 				baseUnit: sub.baseUnit,
@@ -283,9 +283,9 @@ import Factory from '@lucide/svelte/icons/factory';
 				id: raw.itemId,
 				code: raw.code,
 				name: raw.name,
-				itemType: 'raw_material',
+				replenishmentMode: 'buy',
 				category: 'rawmaterial',
-				categoryLabel: 'Insumo / Materia Prima',
+				categoryLabel: 'Compra',
 				baseUnit: raw.baseUnit,
 				currentStock: stock,
 				minStock: raw.minStock ?? 0,
@@ -323,9 +323,9 @@ import Factory from '@lucide/svelte/icons/factory';
 				id: prod.itemId,
 				code: prod.code,
 				name: prod.name,
-				itemType: 'prepared',
+				replenishmentMode: 'make',
 				category: 'product',
-				categoryLabel: 'Elaborado Final (Venta)',
+				categoryLabel: 'Producción',
 				baseUnit: prod.baseUnit,
 				currentStock: stock,
 				minStock: 0,
@@ -734,7 +734,7 @@ import Factory from '@lucide/svelte/icons/factory';
 										<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground">
 											{item.code}
 										</span>
-										<ItemTypeBadge type={item.itemType} short={true} />
+										<ReplenishmentModeBadge mode={item.replenishmentMode} short={true} />
 										{#if item.category === 'product'}
 											<span class="rounded border border-secondary/30 bg-secondary/10 px-1.5 py-0.2 text-[10px] font-semibold text-secondary">
 												Venta
@@ -900,7 +900,7 @@ import Factory from '@lucide/svelte/icons/factory';
 									<span class="text-muted-foreground">Producción:</span>
 									<span class="text-emerald-600 dark:text-success/90 font-medium">0 min (listo)</span>
 								{:else}
-									<span class="text-muted-foreground">Insumo:</span>
+									<span class="text-muted-foreground">Artículo:</span>
 									<span class="{item.isShortage ? 'text-red-600 dark:text-red-400 font-bold' : item.isBelowMinStock ? 'text-amber-600 dark:text-amber-400 font-semibold' : 'text-emerald-600 dark:text-success/90 font-medium'}">
 										{item.isShortage ? 'Requiere compra' : item.isBelowMinStock ? 'Reponer stock mín.' : 'Stock suficiente'}
 									</span>
@@ -993,7 +993,7 @@ import Factory from '@lucide/svelte/icons/factory';
 
 									<!-- Tipo -->
 									<td class="py-3 px-3 align-middle whitespace-nowrap">
-										<ItemTypeBadge type={item.itemType} short={true} />
+										<ReplenishmentModeBadge mode={item.replenishmentMode} short={true} />
 									</td>
 
 									<!-- Stock Actual -->

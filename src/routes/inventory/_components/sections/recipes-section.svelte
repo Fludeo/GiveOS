@@ -1,12 +1,15 @@
 <script lang="ts">
 	import {
+		getLotSizingMode,
 		getShelfLifePolicy,
 		getShelfLifeValue,
+		isPhantomItem,
+		LOT_SIZING_MODE_LABELS,
 		formatShelfLifeLabel,
 		type Item
 	} from '#lib/features/items/domain/item.entity';
 	import type { RecipeTreeNode } from '#lib/features/recipes/domain/recipe.entity';
-	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
+	import ReplenishmentModeBadge from '#lib/features/items/ui/replenishment-mode-badge.svelte';
 	import RecipeTreeRow from '#lib/features/recipes/ui/recipe-tree-row.svelte';
 	import TablePagination from '#lib/components/ui/pagination/table-pagination.svelte';
 	import { ActionMenu } from '#lib/components/ui/action-menu';
@@ -92,7 +95,7 @@
 
 	const filteredRecipeCatalog = $derived(
 		items
-			.filter((item) => item.type === 'prepared')
+			.filter((item) => item.replenishmentMode === 'make' || item.replenishmentMode === 'both')
 			.filter((item) => {
 				if (recipeSearchQuery.trim()) {
 					const q = recipeSearchQuery.toLowerCase().trim();
@@ -115,7 +118,13 @@
 	);
 
 	const selectedRoot = $derived(
-		(selectedItemId ? items.find((i) => i.id === selectedItemId && i.type === 'prepared') : null) ??
+		(selectedItemId
+			? items.find(
+					(i) =>
+						i.id === selectedItemId &&
+						(i.replenishmentMode === 'make' || i.replenishmentMode === 'both')
+				)
+			: null) ??
 			filteredRecipeCatalog[0] ??
 			null
 	);
@@ -475,8 +484,16 @@
 							<h4 class="text-base font-semibold text-foreground">
 								Ingredientes y Sub-recetas
 							</h4>
-							<p class="text-xs text-muted-foreground">
-								Fórmula para producir {selectedRoot.yieldQuantity} {selectedRoot.baseUnit} de "{selectedRoot.name}"
+							<p class="text-xs text-muted-foreground flex flex-wrap items-center gap-1.5">
+								<span>Fórmula para producir {selectedRoot.yieldQuantity} {selectedRoot.baseUnit} de "{selectedRoot.name}"</span>
+								<Badge variant="outline" class="text-[10px] py-0 px-1.5">
+									{LOT_SIZING_MODE_LABELS[getLotSizingMode(selectedRoot)]}
+								</Badge>
+								{#if isPhantomItem(selectedRoot)}
+									<Badge variant="secondary" class="text-[10px] py-0 px-1.5">
+										Al vuelo (Sin stock)
+									</Badge>
+								{/if}
 							</p>
 						</div>
 
@@ -514,7 +531,7 @@
 							{#snippet renderMobileNode(current: RecipeTreeNode, direct: boolean)}
 								{@const nodeKey = `${current.lineId}-${current.depth}`}
 								{@const isExpanded = Boolean(expandedMobileNodes[nodeKey])}
-								{@const hasSub = current.children.length > 0 || current.component.type !== 'raw_material'}
+								{@const hasSub = current.children.length > 0 || current.component.replenishmentMode === 'make'}
 								<div
 									class="rounded-xl border p-3 space-y-2 transition-colors {current.depth > 0
 										? 'ml-3 border-border/60 bg-muted/20'
@@ -529,7 +546,7 @@
 												<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
 													{current.component.code}
 												</span>
-												<ItemTypeBadge type={current.component.type} short={true} />
+												<ReplenishmentModeBadge mode={current.component.replenishmentMode} short={true} />
 											</div>
 											<p class="font-bold text-sm text-foreground leading-snug">
 												{current.component.name}
@@ -557,13 +574,13 @@
 											<span>
 												Ref: {formatCurrency(current.componentUnitCost)}/{current.component.baseUnit === 'unit' ? 'un' : current.component.baseUnit}
 											</span>
-											{#if current.component.type === 'prepared' && (current.component.prepTimeMinutes ?? 0) > 0}
+											{#if current.component.replenishmentMode !== 'buy' && (current.component.prepTimeMinutes ?? 0) > 0}
 												<span class="inline-flex items-center gap-0.5 rounded-full bg-secondary/10 px-1.5 py-0.5 text-[10px] font-semibold text-secondary">
 													<ChefHat class="size-2.5" />
 													{current.component.prepTimeMinutes}m
 												</span>
 											{/if}
-											{#if current.component.type === 'prepared' && (current.component.passiveTimeMinutes ?? 0) > 0}
+											{#if current.component.replenishmentMode !== 'buy' && (current.component.passiveTimeMinutes ?? 0) > 0}
 												<span class="inline-flex items-center gap-0.5 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
 													<Flame class="size-2.5" />
 													{current.component.passiveTimeMinutes}m

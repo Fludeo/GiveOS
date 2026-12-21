@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import {
-	ITEM_TYPES,
+	LOT_SIZING_MODES,
 	RECIPE_BATCH_MODES,
+	REPLENISHMENT_MODES,
 	SHELF_LIFE_POLICIES,
 	UNITS_OF_MEASURE
 } from '#lib/features/items/domain/item.entity';
@@ -36,15 +37,15 @@ export const draftInlineIngredientSchema = z
 export const draftItemCreateSchema = z
 	.object({
 		name: z
-			.string({ error: 'Falta el nombre del ítem' })
-			.min(1, 'El nombre del ítem es obligatorio')
-			.describe('Nombre del insumo o elaboración (ej: "Harina 0000", "Bizcochuelo de Vainilla")'),
-		type: z
-			.enum(ITEM_TYPES, {
-				error: 'Falta definir si es insumo ("raw_material") o elaboración ("prepared")'
+			.string({ error: 'Falta el nombre del artículo' })
+			.min(1, 'El nombre del artículo es obligatorio')
+			.describe('Nombre del artículo de inventario (ej: "Harina 0000", "Bizcochuelo de Vainilla")'),
+		replenishmentMode: z
+			.enum(REPLENISHMENT_MODES, {
+				error: 'Falta definir cómo se obtiene: "buy" (compra), "make" (producción) o "both" (ambos)'
 			})
 			.describe(
-				'Tipo de ítem: "raw_material" para insumos comprados (harina, azúcar, huevos) o "prepared" para elaboraciones con receta'
+				'Cómo se obtiene el artículo: "buy" para artículos comprados, "make" para artículos producidos con receta, o "both" para ambos'
 			),
 		baseUnit: z
 			.enum(UNITS_OF_MEASURE, {
@@ -58,7 +59,7 @@ export const draftItemCreateSchema = z
 			.min(0, 'El costo de referencia no puede ser negativo')
 			.optional()
 			.describe(
-				'Costo de compra de referencia (obligatorio para "raw_material", ej: cuánto cuesta comprar la cantidad indicada en purchaseQuantity). Preguntar al usuario si no lo especificó'
+				'Costo de compra de referencia (obligatorio para modo "buy" o "both"). Preguntar al usuario si no lo especificó'
 			),
 		purchaseQuantity: z
 			.number()
@@ -72,7 +73,7 @@ export const draftItemCreateSchema = z
 			.positive('El rendimiento de la receta debe ser mayor a 0')
 			.default(1)
 			.describe(
-				'Rendimiento base cuando es una elaboración ("prepared"): cuántas unidades (en baseUnit) rinde la receta'
+				'Rendimiento base cuando tiene receta ("make" o "both"): cuántas unidades (en baseUnit) rinde la receta'
 			),
 		currentStock: z
 			.number()
@@ -94,12 +95,17 @@ export const draftItemCreateSchema = z
 			.min(0)
 			.default(0)
 			.describe('Minutos de cocción/horneado o reposo pasivo (para elaboraciones)'),
+		lotSizingMode: z
+			.enum(LOT_SIZING_MODES)
+			.optional()
+			.describe('Regla de loteo: "batch_multiple", "exact" o "min_plus_step"'),
+		batchStep: z.number().positive().nullable().optional().describe('Paso de lote opcional'),
+		minBatchQuantity: z.number().positive().nullable().optional().describe('Cantidad mínima de lote opcional'),
+		isPhantom: z.boolean().optional().describe('Si true, sub-receta al vuelo sin stock propio'),
 		batchMode: z
 			.enum(RECIPE_BATCH_MODES)
 			.optional()
-			.describe(
-				'Opcional (para elaboraciones): "fixed_batch" (tanda fija completa, ej: molde entero de horno) o "divisible" (se puede preparar de a 1 unidad suelta)'
-			),
+			.describe('Compatibilidad legacy: "fixed_batch" o "divisible"'),
 		shelfLifePolicy: z
 			.enum(SHELF_LIFE_POLICIES)
 			.optional()
@@ -119,16 +125,19 @@ export const draftItemCreateSchema = z
 			.array(draftInlineIngredientSchema)
 			.optional()
 			.describe(
-				'Lista de ingredientes de la receta cuando type es "prepared". También pueden agregarse por separado como entradas "recipe_line"'
+				'Lista de ingredientes de la receta cuando replenishmentMode es "make" o "both". También pueden agregarse por separado como entradas "recipe_line"'
 			)
 	})
 	.superRefine((val, ctx) => {
-		if (val.type === 'raw_material' && (val.referenceCost === undefined || val.referenceCost === null)) {
+		if (
+			val.replenishmentMode === 'buy' &&
+			(val.referenceCost === undefined || val.referenceCost === null)
+		) {
 			ctx.addIssue({
 				code: 'custom',
 				path: ['referenceCost'],
 				message:
-					'Para un insumo ("raw_material") es necesario definir el costo de compra de referencia (referenceCost). Pregúntale al usuario cuánto le cuesta.'
+					'Para un artículo de compra ("buy") es necesario definir el costo de compra de referencia (referenceCost). Pregúntale al usuario cuánto le cuesta.'
 			});
 		}
 		if (
@@ -145,7 +154,7 @@ export const draftItemCreateSchema = z
 			});
 		}
 	})
-	.describe('Esquema para crear un Insumo ("raw_material") o Elaboración ("prepared") en el inventario');
+	.describe('Esquema para crear un artículo ("buy", "make" o "both") en el inventario');
 
 export const draftItemUpdateSchema = z
 	.object({
@@ -186,16 +195,16 @@ export const draftItemUpdateSchema = z
 export const draftRecipeLineCreateSchema = z
 	.object({
 		parentRef: z
-			.string({ error: 'Falta indicar la elaboración padre de la receta' })
-			.min(1, 'La elaboración padre es obligatoria')
+			.string({ error: 'Falta indicar el artículo padre de la receta' })
+			.min(1, 'El artículo padre es obligatorio')
 			.describe(
-				'ID, código, nombre o entryId en el borrador del ítem elaborado ("prepared") al que pertenece esta línea de receta'
+				'ID, código, nombre o entryId en el borrador del artículo con receta ("make" o "both") al que pertenece esta línea'
 			),
 		componentRef: z
 			.string({ error: 'Falta indicar el ingrediente/componente' })
 			.min(1, 'El ingrediente componente es obligatorio')
 			.describe(
-				'ID, código, nombre o entryId en el borrador del insumo ("raw_material") o sub-receta que se usa como ingrediente'
+				'ID, código, nombre o entryId en el borrador del artículo o sub-receta que se usa como componente'
 			),
 		quantity: z
 			.number({ error: 'Falta indicar la cantidad del ingrediente' })

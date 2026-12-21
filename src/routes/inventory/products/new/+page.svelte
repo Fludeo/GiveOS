@@ -6,8 +6,8 @@
 		type PriceTier,
 		type SalesProductComponentInput
 	} from '#lib/features/orders/domain/order.entity';
-	import { getDirectUnitCost, ITEM_TYPE_LABELS } from '#lib/features/items/domain/item.entity';
-	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
+	import { getDirectUnitCost, REPLENISHMENT_MODE_LABELS } from '#lib/features/items/domain/item.entity';
+	import ReplenishmentModeBadge from '#lib/features/items/ui/replenishment-mode-badge.svelte';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -334,7 +334,7 @@
 								>
 									{#each linkableItems as cand (cand.id)}
 										<option value={cand.id}>
-											[{cand.code}] {cand.name} ({ITEM_TYPE_LABELS[cand.type]} · Stock: {formatQuantity(cand.currentStock)} {cand.baseUnit === 'unit' ? 'un' : cand.baseUnit})
+											[{cand.code}] {cand.name} ({REPLENISHMENT_MODE_LABELS[cand.replenishmentMode]} · Stock: {formatQuantity(cand.currentStock)} {cand.baseUnit === 'unit' ? 'un' : cand.baseUnit})
 										</option>
 									{/each}
 								</select>

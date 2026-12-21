@@ -2,7 +2,7 @@ import {
 	getActiveUsableStock,
 	isImmediateShelfLife,
 	type Item,
-	type ItemType,
+	type ReplenishmentMode,
 	type ShelfLifePolicy,
 	type UnitOfMeasure
 } from '#lib/features/items/domain/item.entity';
@@ -417,7 +417,7 @@ export interface PreorderForecastLine {
 	itemId: string;
 	code: string;
 	name: string;
-	type: ItemType;
+	replenishmentMode: ReplenishmentMode;
 	baseUnit: UnitOfMeasure;
 	currentStock: number;
 	minStock: number;

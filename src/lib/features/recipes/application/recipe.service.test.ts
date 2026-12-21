@@ -12,7 +12,7 @@ vi.mock('#lib/server/db/index', () => ({
 	runInTransaction: async <T>(fn: () => Promise<T>) => fn()
 }));
 
-function makeItem(overrides: Partial<Item> & Pick<Item, 'id' | 'name' | 'type'>): Item {
+function makeItem(overrides: Partial<Item> & Pick<Item, 'id' | 'name' | 'replenishmentMode'>): Item {
 	return {
 		businessId: 'biz-1',
 		code: overrides.id.toUpperCase(),
@@ -56,6 +56,7 @@ function createInMemoryHarness(initialItems: Item[], initialLines: RecipeLine[])
 			const created = makeItem({
 				id: `item-${itemsMap.size + 1}`,
 				...input,
+				replenishmentMode: input.replenishmentMode ?? 'buy',
 				code: input.code ?? 'NEW-001'
 			});
 			itemsMap.set(created.id, created);
@@ -102,7 +103,7 @@ function createInMemoryHarness(initialItems: Item[], initialLines: RecipeLine[])
 				itemId: input.itemId ?? null,
 				itemCodeSnapshot: input.itemCodeSnapshot,
 				itemNameSnapshot: input.itemNameSnapshot,
-				itemTypeSnapshot: input.itemTypeSnapshot,
+				itemReplenishmentModeSnapshot: input.itemReplenishmentModeSnapshot,
 				baseUnitSnapshot: input.baseUnitSnapshot,
 				batchId: input.batchId ?? null,
 				batchAllocations: input.batchAllocations ?? [],
@@ -145,7 +146,7 @@ describe('RecipeService Phase 1 fixes', () => {
 		const rawFlour = makeItem({
 			id: 'raw-1',
 			name: 'Harina',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'g',
 			referenceCost: 10, // $10 / g (simple numbers)
 			purchaseQuantity: 1,
@@ -168,7 +169,7 @@ describe('RecipeService Phase 1 fixes', () => {
 		const subImmediate = makeItem({
 			id: 'sub-1',
 			name: 'Merengue Italiano',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			yieldQuantity: 2,
 			currentStock: 0,
@@ -195,7 +196,7 @@ describe('RecipeService Phase 1 fixes', () => {
 		const parentCake = makeItem({
 			id: 'parent-1',
 			name: 'Lemon Pie',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			yieldQuantity: 1,
 			recipeConfig: {
@@ -299,7 +300,7 @@ describe('RecipeService Phase 1 fixes', () => {
 		const parent = makeItem({
 			id: 'parent-1',
 			name: 'Brownie',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			currentStock: 13,
 			batches
 		});
@@ -321,7 +322,7 @@ describe('RecipeService Phase 1 fixes', () => {
 		const rawFlour = makeItem({
 			id: 'raw-flour',
 			name: 'Harina',
-			type: 'raw_material',
+			replenishmentMode: 'buy',
 			baseUnit: 'g',
 			referenceCost: 1,
 			purchaseQuantity: 1,
@@ -342,7 +343,7 @@ describe('RecipeService Phase 1 fixes', () => {
 		const subCream = makeItem({
 			id: 'sub-cream',
 			name: 'Crema Chantilly',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'g',
 			yieldQuantity: 500,
 			recipeConfig: {
@@ -357,7 +358,7 @@ describe('RecipeService Phase 1 fixes', () => {
 		const cakeEndOfDay = makeItem({
 			id: 'cake-eod',
 			name: 'Torta del Día',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			yieldQuantity: 1,
 			recipeConfig: {
@@ -372,7 +373,7 @@ describe('RecipeService Phase 1 fixes', () => {
 		const cookieDays = makeItem({
 			id: 'cookie-days',
 			name: 'Galletitas',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'unit',
 			yieldQuantity: 1,
 			recipeConfig: {
@@ -387,7 +388,7 @@ describe('RecipeService Phase 1 fixes', () => {
 		const dryMixNone = makeItem({
 			id: 'dry-none',
 			name: 'Premezcla Seca',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			baseUnit: 'g',
 			yieldQuantity: 100,
 			recipeConfig: {

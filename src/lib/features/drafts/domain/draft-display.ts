@@ -51,7 +51,7 @@ const FIELD_LABELS: Record<string, string> = {
 
 	// Ítem / Insumo / Receta
 	name: 'Nombre',
-	type: 'Tipo',
+	replenishmentMode: '¿Cómo se obtiene?',
 	baseUnit: 'Unidad',
 	referenceCost: 'Costo de referencia',
 	purchaseQuantity: 'Cantidad de compra',
@@ -102,9 +102,10 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
 	cancelled: 'Cancelado'
 };
 
-const ITEM_TYPE_LABELS: Record<string, string> = {
-	raw_material: 'Insumo',
-	prepared: 'Elaboración / Receta'
+const REPLENISHMENT_MODE_LABELS: Record<string, string> = {
+	buy: 'Compra',
+	make: 'Producción',
+	both: 'Ambos'
 };
 
 const UNIT_LABELS: Record<string, string> = {
@@ -320,12 +321,12 @@ export function formatDraftEntryFields(
 			continue;
 		}
 
-		if (key === 'type') {
+		if (key === 'replenishmentMode') {
 			results.push({
 				key,
 				label,
 				kind: 'badge',
-				text: ITEM_TYPE_LABELS[String(value)] || String(value)
+				text: REPLENISHMENT_MODE_LABELS[String(value)] || String(value)
 			});
 			continue;
 		}
@@ -423,17 +424,25 @@ const OPTIONAL_HINTS_BY_ENTITY: Record<
 	string,
 	Array<{ key: string; label: string }>
 > = {
-	'item:raw_material': [
+	'item:buy': [
 		{ key: 'currentStock', label: 'Stock inicial' },
 		{ key: 'minStock', label: 'Stock mínimo' },
 		{ key: 'notes', label: 'Notas' }
 	],
-	'item:prepared': [
+	'item:make': [
 		{ key: 'ingredients', label: 'Ingredientes' },
-		{ key: 'batchMode', label: 'Tanda fija o divisible' },
+		{ key: 'lotSizingMode', label: 'Regla de loteo' },
 		{ key: 'shelfLifePolicy', label: 'Vida útil / conservación' },
 		{ key: 'prepTimeMinutes', label: 'Tiempo activo' },
 		{ key: 'passiveTimeMinutes', label: 'Tiempo pasivo / horno' },
+		{ key: 'currentStock', label: 'Stock inicial' },
+		{ key: 'notes', label: 'Notas' }
+	],
+	'item:both': [
+		{ key: 'ingredients', label: 'Ingredientes' },
+		{ key: 'referenceCost', label: 'Costo de compra' },
+		{ key: 'lotSizingMode', label: 'Regla de loteo' },
+		{ key: 'shelfLifePolicy', label: 'Vida útil / conservación' },
 		{ key: 'currentStock', label: 'Stock inicial' },
 		{ key: 'notes', label: 'Notas' }
 	],
@@ -453,7 +462,7 @@ export function getOptionalDraftHints(entry: DraftEntry): string[] {
 	const data = entry.data || {};
 	const lookupKey =
 		entry.entityType === 'item'
-			? `item:${data.type === 'prepared' ? 'prepared' : 'raw_material'}`
+			? `item:${data.replenishmentMode === 'make' || data.replenishmentMode === 'both' ? data.replenishmentMode : 'buy'}`
 			: entry.entityType;
 
 	const candidates = OPTIONAL_HINTS_BY_ENTITY[lookupKey];

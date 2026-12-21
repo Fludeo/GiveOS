@@ -7,6 +7,8 @@ export const MEMBER_SECTIONS = [
 	'messages',
 	'products',
 	'inventory',
+	'planning',
+	'production',
 	'assistant'
 ] as const;
 export type MemberSection = (typeof MEMBER_SECTIONS)[number];
@@ -59,7 +61,17 @@ export const MEMBER_SECTION_OPTIONS: readonly MemberSectionOption[] = [
 	{
 		key: 'inventory',
 		label: 'Inventario y Recetas',
-		description: 'Stock, recetas, demanda y mermas'
+		description: 'Stock de artículos, recetas, costos operativos y mermas'
+	},
+	{
+		key: 'planning',
+		label: 'Planificación (MRP)',
+		description: 'Proyectar demanda, calcular faltantes y generar lista de compras y producción'
+	},
+	{
+		key: 'production',
+		label: 'Órdenes de Producción',
+		description: 'Ejecutar cola de producción en cocina, registrar consumos reales y descartes'
 	},
 	{
 		key: 'assistant',
@@ -69,16 +81,20 @@ export const MEMBER_SECTION_OPTIONS: readonly MemberSectionOption[] = [
 ] as const;
 
 export const MEMBER_PERMISSION_PRESETS: Record<
-	'sales' | 'production' | 'counter',
+	'sales' | 'kitchen' | 'production' | 'counter',
 	{ label: string; permissions: MemberSection[] }
 > = {
 	sales: {
 		label: 'Ventas / Atención',
 		permissions: ['orders', 'customers', 'messages']
 	},
+	kitchen: {
+		label: 'Cocina (Operador)',
+		permissions: ['production']
+	},
 	production: {
-		label: 'Cocina / Producción',
-		permissions: ['orders', 'inventory', 'products']
+		label: 'Jefe de Producción / MRP',
+		permissions: ['planning', 'production', 'inventory']
 	},
 	counter: {
 		label: 'Mostrador completo',
@@ -149,9 +165,61 @@ export function canAssignRole(
 	return false;
 }
 
+export interface OperationalCapabilities {
+	canViewInventory: boolean;
+	canManageStock: boolean;
+	canManageRecipes: boolean;
+	canPlanMrp: boolean;
+	canConfirmMrpPlan: boolean;
+	canViewProduction: boolean;
+	canExecuteProduction: boolean;
+	canCreateManualProductionOrder: boolean;
+	canCancelProductionOrder: boolean;
+	canViewCosts: boolean;
+}
+
+export function getOperationalCapabilities(
+	membership: MembershipPermissionContext | null | undefined
+): OperationalCapabilities {
+	if (!membership || membership.isActive === false) {
+		return {
+			canViewInventory: false,
+			canManageStock: false,
+			canManageRecipes: false,
+			canPlanMrp: false,
+			canConfirmMrpPlan: false,
+			canViewProduction: false,
+			canExecuteProduction: false,
+			canCreateManualProductionOrder: false,
+			canCancelProductionOrder: false,
+			canViewCosts: false
+		};
+	}
+
+	const isManager = membership.role === 'owner' || membership.role === 'admin';
+	const canInventory = canAccessSection(membership, 'inventory');
+	const canPlanning = canAccessSection(membership, 'planning');
+	const canProduction = canAccessSection(membership, 'production');
+
+	return {
+		canViewInventory: canInventory,
+		canManageStock: canInventory,
+		canManageRecipes: canInventory,
+		canPlanMrp: canPlanning,
+		canConfirmMrpPlan: canPlanning,
+		canViewProduction: canProduction,
+		canExecuteProduction: canProduction,
+		canCreateManualProductionOrder: isManager || canPlanning || canProduction,
+		canCancelProductionOrder: isManager || canPlanning || canInventory,
+		canViewCosts: isManager || canInventory || canPlanning
+	};
+}
+
 const DEFAULT_ROUTE_ORDER: ReadonlyArray<{ section: MemberSection; href: string }> = [
 	{ section: 'dashboard', href: '/dashboard' },
 	{ section: 'orders', href: '/orders' },
+	{ section: 'production', href: '/production' },
+	{ section: 'planning', href: '/planning' },
 	{ section: 'messages', href: '/messages' },
 	{ section: 'customers', href: '/customers' },
 	{ section: 'products', href: '/products' },

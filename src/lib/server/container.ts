@@ -48,6 +48,9 @@ import { CustomerService } from '#lib/features/customers/application/customer.se
 import { SalesCatalogService } from '#lib/features/orders/application/sales-catalog.service';
 import { OrderForecastService } from '#lib/features/orders/application/order-forecast.service';
 import { OrderService } from '#lib/features/orders/application/order.service';
+import { DrizzleProductionOrderRepository } from '#lib/features/production/infrastructure/drizzle-production-order.repository';
+import type { IProductionOrderRepository } from '#lib/features/production/domain/production-order.repository';
+import { ProductionOrderService } from '#lib/features/production/application/production-order.service';
 import { DrizzleDraftRepository } from '#lib/features/drafts/infrastructure/drizzle-draft.repository';
 import type { IDraftRepository } from '#lib/features/drafts/domain/draft.repository';
 import { DraftService } from '#lib/features/drafts/application/draft.service';
@@ -115,6 +118,7 @@ export interface AppContainerOverrides {
 	teamMemberRepository?: ITeamMemberRepository;
 	customerRepository?: ICustomerRepository;
 	orderRepository?: IOrderRepository;
+	productionOrderRepository?: IProductionOrderRepository;
 	draftRepository?: IDraftRepository;
 	agentFlowRepository?: IAgentFlowRepository;
 	aiUsageRepository?: IAiUsageRepository;
@@ -275,6 +279,10 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		'orderRepository',
 		() => overrides.orderRepository ?? new DrizzleOrderRepository(db())
 	);
+	const productionOrderRepository = lazy<IProductionOrderRepository>(
+		'productionOrderRepository',
+		() => overrides.productionOrderRepository ?? new DrizzleProductionOrderRepository(db())
+	);
 	const draftRepository = lazy<IDraftRepository>(
 		'draftRepository',
 		() => overrides.draftRepository ?? new DrizzleDraftRepository(db())
@@ -321,7 +329,9 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 				businessRepository(),
 				{
 					runInTransaction: transactionRunner(),
-					expiryCache: expiryCache()
+					expiryCache: expiryCache(),
+					findRecipeLinesByBusiness: (businessId) =>
+						recipeRepository().findAllLinesByBusiness(businessId)
 				}
 			)
 	);
@@ -355,6 +365,24 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 	const salesCatalogService = lazy(
 		'salesCatalogService',
 		() => new SalesCatalogService(orderRepository(), itemRepository(), recipeService())
+	);
+
+	const productionOrderService = lazy(
+		'productionOrderService',
+		() =>
+			new ProductionOrderService(
+				productionOrderRepository(),
+				itemRepository(),
+				recipeRepository(),
+				orderRepository(),
+				salesCatalogService(),
+				stockLossRepository(),
+				businessRepository(),
+				{
+					runInTransaction: transactionRunner(),
+					invalidateExpiryCache: (businessId) => expiryCache().invalidate(businessId)
+				}
+			)
 	);
 
 	const orderForecastService = lazy(
@@ -515,6 +543,12 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		},
 		get orderService() {
 			return orderService();
+		},
+		get productionOrderRepository() {
+			return productionOrderRepository();
+		},
+		get productionOrderService() {
+			return productionOrderService();
 		},
 		get draftService() {
 			return draftService();

@@ -19,7 +19,7 @@ export async function deleteStockBatchAction({ request, locals, url }: RequestEv
 			return fail(404, { error: 'Ítem no encontrado.' });
 		}
 
-		if (existing.type === 'prepared') {
+		if (existing.replenishmentMode === 'make') {
 			const { parent, restoredComponents, removedBatch } = await recipeService.revertProducedBatch(
 				activeBusiness.id,
 				id,

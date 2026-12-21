@@ -4,9 +4,12 @@
 	import type { CreateItemSchema } from '#lib/schemas/item.schema';
 	import {
 		generateNextItemCode,
+		LOT_SIZING_MODES,
+		LOT_SIZING_MODE_LABELS,
 		UNITS_OF_MEASURE,
 		UNIT_LABELS,
-		type ItemType,
+		type LotSizingMode,
+		type ReplenishmentMode,
 		type UnitOfMeasure
 	} from '#lib/features/items/domain/item.entity';
 	import { Button } from '#lib/components/ui/button';
@@ -14,11 +17,9 @@
 	import { Label } from '#lib/components/ui/label';
 	import ShelfLifeSelector from '../shelf-life-selector.svelte';
 	import X from '@lucide/svelte/icons/x';
-	import Wheat from '@lucide/svelte/icons/wheat';
-	import GraphHub from '@lucide/svelte/icons/graph-hub';
-	import Clock from '@lucide/svelte/icons/clock';
-	import ChefHat from '@lucide/svelte/icons/chef-hat';
-	import Flame from '@lucide/svelte/icons/flame';
+	import ShoppingCart from '@lucide/svelte/icons/shopping-cart';
+	import Factory from '@lucide/svelte/icons/factory';
+	import Repeat from '@lucide/svelte/icons/repeat';
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 	import Check from '@lucide/svelte/icons/check';
 
@@ -27,7 +28,7 @@
 		formData: SuperValidated<Infer<CreateItemSchema>>;
 		businessId: string;
 		existingCodes: string[];
-		initialType?: ItemType;
+		initialMode?: ReplenishmentMode;
 		onClose: () => void;
 		onSuccess?: (createdId?: string) => void;
 	}
@@ -37,7 +38,7 @@
 		formData,
 		businessId,
 		existingCodes,
-		initialType = 'raw_material',
+		initialMode = 'buy',
 		onClose,
 		onSuccess
 	}: Props = $props();
@@ -57,22 +58,25 @@
 	});
 
 	let newItemStep = $state<1 | 2 | 3>(1);
-	let newItemInitialType = $state<ItemType>('raw_material');
 
 	$effect(() => {
 		if (open) {
-			newItemInitialType = initialType;
 			$form.businessId = businessId;
-			$form.type = initialType;
+			$form.replenishmentMode = initialMode;
 			$form.name = '';
-			$form.baseUnit = initialType === 'raw_material' ? 'g' : 'unit';
+			$form.baseUnit = initialMode === 'buy' ? 'g' : 'unit';
+			$form.yieldQuantity = 1;
+			$form.lotSizingMode = 'batch_multiple';
+			$form.batchStep = null;
+			$form.minBatchQuantity = null;
+			$form.isPhantom = false;
 			$form.minStock = 0;
 			$form.prepTimeMinutes = 0;
 			$form.passiveTimeMinutes = 0;
 			$form.shelfLifePolicy = 'none';
 			$form.shelfLifeValue = null;
 			$form.notes = '';
-			newItemStep = initialType === 'prepared' ? 2 : 1;
+			newItemStep = initialMode === 'make' ? 2 : 1;
 		}
 	});
 
@@ -82,7 +86,13 @@
 		onClose();
 	}
 
-	const nextAutoCode = $derived(generateNextItemCode($form.type as ItemType, existingCodes));
+	const canMake = $derived(
+		$form.replenishmentMode === 'make' || $form.replenishmentMode === 'both'
+	);
+	const canBuy = $derived(
+		$form.replenishmentMode === 'buy' || $form.replenishmentMode === 'both'
+	);
+	const nextAutoCode = $derived(generateNextItemCode(existingCodes));
 </script>
 
 {#if open}
@@ -93,7 +103,6 @@
 		aria-labelledby="new-item-modal-title"
 	>
 		<div class="flex max-h-[92vh] sm:max-h-[90vh] w-full max-w-full sm:max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl">
-			<!-- Header -->
 			<div class="flex items-start justify-between gap-4 border-b border-border p-5 pb-4">
 				<div class="space-y-1">
 					<div class="flex items-center gap-2">
@@ -106,11 +115,11 @@
 					</div>
 					<h2 id="new-item-modal-title" class="text-lg font-bold text-foreground">
 						{#if newItemStep === 1}
-							¿Qué deseas registrar?
+							¿Cómo se obtiene este artículo?
 						{:else if newItemStep === 2}
 							Nombre y Unidad Base
 						{:else}
-							Parámetros y Alertas
+							Parámetros de Reposición y Alertas
 						{/if}
 					</h2>
 				</div>
@@ -125,7 +134,6 @@
 				</Button>
 			</div>
 
-			<!-- Formulario -->
 			<form
 				method="POST"
 				action="?/createItem"
@@ -133,8 +141,10 @@
 				class="flex flex-1 flex-col overflow-hidden"
 			>
 				<input type="hidden" name="businessId" bind:value={$form.businessId} />
-				<input type="hidden" name="type" bind:value={$form.type} />
+				<input type="hidden" name="replenishmentMode" bind:value={$form.replenishmentMode} />
 				<input type="hidden" name="baseUnit" bind:value={$form.baseUnit} />
+				<input type="hidden" name="lotSizingMode" bind:value={$form.lotSizingMode} />
+				<input type="hidden" name="isPhantom" value={$form.isPhantom ? 'true' : ''} />
 				{#if newItemStep !== 2}
 					<input type="hidden" name="name" bind:value={$form.name} />
 				{/if}
@@ -148,26 +158,26 @@
 
 				<div class="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
 					{#if newItemStep === 1}
-						<!-- PASO 1: Elegir Tipo -->
 						<div class="grid grid-cols-1 gap-3">
 							<button
 								type="button"
 								onclick={() => {
-									$form.type = 'raw_material';
+									$form.replenishmentMode = 'buy';
 									$form.baseUnit = 'g';
+									$form.isPhantom = false;
 									$form.shelfLifePolicy = 'none';
 									$form.shelfLifeValue = null;
 									newItemStep = 2;
 								}}
-								class="flex items-start gap-3.5 rounded-xl border-2 p-4 text-left transition-all hover:bg-muted/30 {$form.type === 'raw_material' ? 'border-primary bg-primary/5 shadow-xs' : 'border-border'}"
+								class="flex items-start gap-3.5 rounded-xl border-2 p-4 text-left transition-all hover:bg-muted/30 {$form.replenishmentMode === 'buy' ? 'border-primary bg-primary/5 shadow-xs' : 'border-border'}"
 							>
-								<div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-									<Wheat class="size-5" />
+								<div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-tertiary/20 text-yellow-800 dark:text-yellow-300">
+									<ShoppingCart class="size-5" />
 								</div>
 								<div class="space-y-0.5">
-									<p class="text-sm font-bold text-foreground">Materia Prima / Ingrediente</p>
+									<p class="text-sm font-bold text-foreground">Compra</p>
 									<p class="text-xs text-muted-foreground leading-relaxed">
-										Insumo que compras a proveedores para tus recetas (harina, huevos, manteca, etc.).
+										Se adquiere a proveedores. Ideal para ingredientes base, envases o productos de reventa.
 									</p>
 								</div>
 							</button>
@@ -175,38 +185,59 @@
 							<button
 								type="button"
 								onclick={() => {
-									$form.type = 'prepared';
+									$form.replenishmentMode = 'make';
 									$form.baseUnit = 'unit';
 									$form.shelfLifePolicy = 'none';
 									$form.shelfLifeValue = null;
 									newItemStep = 2;
 								}}
-								class="flex items-start gap-3.5 rounded-xl border-2 p-4 text-left transition-all hover:bg-muted/30 {$form.type === 'prepared' ? 'border-secondary bg-secondary/5 shadow-xs' : 'border-border'}"
+								class="flex items-start gap-3.5 rounded-xl border-2 p-4 text-left transition-all hover:bg-muted/30 {$form.replenishmentMode === 'make' ? 'border-secondary bg-secondary/5 shadow-xs' : 'border-border'}"
 							>
-								<div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-secondary/10 text-secondary">
-									<GraphHub class="size-5" />
+								<div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-secondary/15 text-secondary">
+									<Factory class="size-5" />
 								</div>
 								<div class="space-y-0.5">
-									<p class="text-sm font-bold text-foreground">Elaboración / Receta</p>
+									<p class="text-sm font-bold text-foreground">Producción</p>
 									<p class="text-xs text-muted-foreground leading-relaxed">
-										Sub-ensamble o producto final que cocinas a partir de otros ingredientes o recetas.
+										Se fabrica internamente usando una receta, rendimiento y regla de loteo.
+									</p>
+								</div>
+							</button>
+
+							<button
+								type="button"
+								onclick={() => {
+									$form.replenishmentMode = 'both';
+									$form.baseUnit = 'unit';
+									$form.shelfLifePolicy = 'none';
+									$form.shelfLifeValue = null;
+									newItemStep = 2;
+								}}
+								class="flex items-start gap-3.5 rounded-xl border-2 p-4 text-left transition-all hover:bg-muted/30 {$form.replenishmentMode === 'both' ? 'border-primary bg-primary/5 shadow-xs' : 'border-border'}"
+							>
+								<div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
+									<Repeat class="size-5" />
+								</div>
+								<div class="space-y-0.5">
+									<p class="text-sm font-bold text-foreground">Ambos (Compra y Producción)</p>
+									<p class="text-xs text-muted-foreground leading-relaxed">
+										Puedes comprarlo hecho o producirlo con receta según convenga en cada planificación.
 									</p>
 								</div>
 							</button>
 						</div>
 					{:else if newItemStep === 2}
-						<!-- PASO 2: Nombre y Unidad Base -->
 						<div class="space-y-4">
 							<div class="space-y-1.5">
-								<Label for="inv-step-name" class="font-semibold text-foreground">
-									Nombre de {$form.type === 'prepared' ? 'la Elaboración' : 'la Materia Prima'}
+								<Label for="new-item-name" class="font-semibold text-foreground">
+									Nombre del artículo
 								</Label>
 								<Input
-									id="inv-step-name"
+									id="new-item-name"
 									name="name"
 									bind:value={$form.name}
-									placeholder={$form.type === 'prepared' ? 'Ej. Bizcochuelo de Vainilla 20cm' : 'Ej. Harina 0000'}
-									class="h-11 text-base font-medium"
+									placeholder={canMake ? 'Ej. Bizcochuelo de Vainilla 20cm' : 'Ej. Harina 0000'}
+									class="h-10 text-sm font-medium"
 									autofocus
 									required
 								/>
@@ -216,134 +247,218 @@
 							</div>
 
 							<div class="space-y-1.5">
-								<Label class="font-semibold text-foreground">Unidad de Almacenamiento Principal</Label>
-								<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+								<Label for="new-item-unit" class="font-semibold text-foreground">
+									Unidad base de stock
+								</Label>
+								<select
+									id="new-item-unit"
+									bind:value={$form.baseUnit}
+									class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs"
+								>
 									{#each UNITS_OF_MEASURE as u}
-										<button
-											type="button"
-											onclick={() => ($form.baseUnit = u)}
-											class="flex flex-col items-center justify-center rounded-xl border p-3 text-center transition-all hover:bg-muted/30 {$form.baseUnit === u ? 'border-primary bg-primary/10 font-bold text-primary shadow-xs' : 'border-border text-foreground'}"
-										>
-											<span class="text-base font-mono font-bold uppercase">{u === 'unit' ? 'un' : u}</span>
-											<span class="text-[11px] text-muted-foreground">{UNIT_LABELS[u]}</span>
-										</button>
+										<option value={u}>{UNIT_LABELS[u]}</option>
 									{/each}
-								</div>
+								</select>
 							</div>
 						</div>
 					{:else}
-						<!-- PASO 3: Parámetros del Ítem -->
 						<div class="space-y-4">
-							{#if $form.type === 'prepared'}
+							{#if canMake}
+								<div class="grid grid-cols-2 gap-3">
+									<div class="space-y-1.5">
+										<Label for="new-item-yield" class="text-xs font-semibold">
+											Rendimiento base ({$form.baseUnit === 'unit' ? 'un' : $form.baseUnit})
+										</Label>
+										<Input
+											id="new-item-yield"
+											name="yieldQuantity"
+											type="number"
+											step="any"
+											min="0.0001"
+											bind:value={$form.yieldQuantity}
+											class="h-9 font-mono text-sm"
+										/>
+										<p class="text-[10px] text-muted-foreground">Base matemática de la receta.</p>
+									</div>
+
+									<div class="space-y-1.5">
+										<Label for="new-item-lot-mode" class="text-xs font-semibold">
+											Regla de loteo
+										</Label>
+										<select
+											id="new-item-lot-mode"
+											bind:value={$form.lotSizingMode}
+											class="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-xs"
+										>
+											{#each LOT_SIZING_MODES as lm}
+												<option value={lm}>{LOT_SIZING_MODE_LABELS[lm]}</option>
+											{/each}
+										</select>
+									</div>
+								</div>
+
+								{#if $form.lotSizingMode === 'batch_multiple' || $form.lotSizingMode === 'min_plus_step'}
+									<div class="grid grid-cols-2 gap-3">
+										{#if $form.lotSizingMode === 'min_plus_step'}
+											<div class="space-y-1">
+												<Label for="new-item-min-batch" class="text-xs font-semibold">
+													Mínimo inicial
+												</Label>
+												<Input
+													id="new-item-min-batch"
+													name="minBatchQuantity"
+													type="number"
+													step="any"
+													min="0.0001"
+													bind:value={$form.minBatchQuantity}
+													placeholder={String($form.yieldQuantity || 1)}
+													class="h-9 font-mono text-sm"
+												/>
+											</div>
+										{/if}
+										<div class="space-y-1">
+											<Label for="new-item-batch-step" class="text-xs font-semibold">
+												Paso de lote (opcional)
+											</Label>
+											<Input
+												id="new-item-batch-step"
+												name="batchStep"
+												type="number"
+												step="any"
+												min="0.0001"
+												bind:value={$form.batchStep}
+												placeholder={String($form.yieldQuantity || 1)}
+												class="h-9 font-mono text-sm"
+											/>
+										</div>
+									</div>
+								{/if}
+
+								<label class="flex items-start gap-2.5 rounded-xl border border-border bg-muted/20 p-3 cursor-pointer">
+									<input
+										type="checkbox"
+										bind:checked={$form.isPhantom}
+										class="mt-0.5 size-4 rounded border-input accent-primary"
+									/>
+									<div>
+										<p class="text-xs font-semibold text-foreground">
+											Sub-receta al vuelo (phantom)
+										</p>
+										<p class="text-[11px] text-muted-foreground leading-snug">
+											No guarda stock ni genera orden de producción propia; sus componentes bajan directo a la orden del padre.
+										</p>
+									</div>
+								</label>
+
 								<ShelfLifeSelector
 									policy={$form.shelfLifePolicy}
-									value={$form.shelfLifeValue ?? null}
-									onPolicyChange={(nextPolicy) => ($form.shelfLifePolicy = nextPolicy)}
-									onValueChange={(nextValue) => ($form.shelfLifeValue = nextValue)}
-									policyError={$errors.shelfLifePolicy}
-									valueError={$errors.shelfLifeValue}
-									idPrefix="new-item-shelf-life"
+									value={$form.shelfLifeValue}
+									onPolicyChange={(next) => {
+										$form.shelfLifePolicy = next;
+									}}
+									onValueChange={(next) => {
+										$form.shelfLifeValue = next;
+									}}
 								/>
-							{:else}
-								<input type="hidden" name="shelfLifePolicy" value="none" />
 							{/if}
 
-							{#if $errors.name}
-								<div class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
-									{$errors.name}
+							{#if canBuy}
+								<div class="grid grid-cols-2 gap-3 rounded-xl border border-border bg-muted/15 p-3">
+									<div class="space-y-1">
+										<Label for="new-item-ref-cost" class="text-xs font-semibold">
+											Costo de compra ($)
+										</Label>
+										<Input
+											id="new-item-ref-cost"
+											name="referenceCost"
+											type="number"
+											step="0.01"
+											min="0"
+											bind:value={$form.referenceCost}
+											class="h-9 font-mono text-sm"
+										/>
+									</div>
+									<div class="space-y-1">
+										<Label for="new-item-purch-qty" class="text-xs font-semibold">
+											Por cantidad ({$form.baseUnit === 'unit' ? 'un' : $form.baseUnit})
+										</Label>
+										<Input
+											id="new-item-purch-qty"
+											name="purchaseQuantity"
+											type="number"
+											step="any"
+											min="0.0001"
+											bind:value={$form.purchaseQuantity}
+											class="h-9 font-mono text-sm"
+										/>
+									</div>
 								</div>
 							{/if}
 
-							{#if $form.type === 'prepared' && $form.shelfLifePolicy === 'immediate'}
-								<input type="hidden" name="minStock" value="0" />
-							{:else}
+							{#if !$form.isPhantom && $form.shelfLifePolicy !== 'immediate'}
 								<div class="space-y-1.5">
-									<Label for="inv-step-min" class="flex items-center gap-1.5 font-semibold text-foreground">
-										<AlertTriangle class="size-3.5 text-destructive" />
-										<span>Aviso de Stock Mínimo (opcional)</span>
+									<Label for="new-item-min-stock" class="text-xs font-semibold">
+										Stock mínimo de seguridad / vidriera ({$form.baseUnit === 'unit' ? 'un' : $form.baseUnit})
 									</Label>
 									<Input
-										id="inv-step-min"
+										id="new-item-min-stock"
 										name="minStock"
 										type="number"
 										step="any"
 										min="0"
 										bind:value={$form.minStock}
-										class="h-11 font-mono text-base"
-										placeholder="0 (alerta al bajar de esta cantidad)"
+										class="h-9 font-mono text-sm"
 									/>
-									{#if $errors.minStock}
-										<p class="text-xs text-destructive">{$errors.minStock}</p>
-									{/if}
-									<p class="text-[11px] text-muted-foreground">
-										{#if $form.type === 'raw_material'}
-											Recibirás una alerta cuando las existencias desciendan por debajo de este valor. Podrás cargar stock y su costo en cualquier momento con el botón "Cargar Stock".
-										{:else}
-											El stock de esta elaboración aumentará automáticamente al cocinar lotes de su receta.
-										{/if}
-									</p>
 								</div>
+							{:else}
+								<input type="hidden" name="minStock" value="0" />
 							{/if}
 
 							<div class="space-y-1.5">
-								<Label for="inv-step-notes">Notas (opcional)</Label>
+								<Label for="new-item-notes" class="text-xs font-semibold">Notas (opcional)</Label>
 								<Input
-									id="inv-step-notes"
+									id="new-item-notes"
 									name="notes"
 									bind:value={$form.notes}
-									placeholder="Proveedor, marca o detalle"
-									class="h-10 sm:h-9 text-base sm:text-xs"
+									placeholder="Observaciones, marca preferida o detalle..."
+									class="h-9 text-sm"
 								/>
 							</div>
 						</div>
 					{/if}
 				</div>
 
-				<!-- Footer del Wizard -->
-				<div class="flex items-center justify-between border-t border-border bg-muted/20 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
-					{#if newItemStep === 1}
-						<Button type="button" variant="outline" onclick={handleClose}>
-							Cancelar
-						</Button>
-						<Button type="button" onclick={() => (newItemStep = 2)}>
-							Siguiente →
-						</Button>
-					{:else if newItemStep === 2}
+				<div class="flex items-center justify-between gap-3 border-t border-border bg-muted/20 p-4 px-5">
+					<Button
+						type="button"
+						variant="outline"
+						onclick={() => {
+							if (newItemStep === 1) {
+								handleClose();
+							} else {
+								newItemStep = (newItemStep - 1) as 1 | 2;
+							}
+						}}
+					>
+						{newItemStep === 1 ? 'Cancelar' : '← Atrás'}
+					</Button>
+
+					{#if newItemStep < 3}
 						<Button
 							type="button"
-							variant="outline"
-							onclick={() => {
-								if (newItemInitialType === 'prepared') {
-									handleClose();
-								} else {
-									newItemStep = 1;
-								}
-							}}
-						>
-							{newItemInitialType === 'prepared' ? 'Cancelar' : '← Atrás'}
-						</Button>
-						<Button
-							type="button"
-							disabled={!$form.name?.trim()}
-							onclick={() => (newItemStep = 3)}
-							variant={$form.type === 'prepared' ? 'secondary' : 'default'}
+							disabled={newItemStep === 2 && !$form.name?.trim()}
+							onclick={() => (newItemStep = (newItemStep + 1) as 2 | 3)}
 						>
 							Siguiente →
 						</Button>
 					{:else}
-						<Button type="button" variant="outline" onclick={() => (newItemStep = 2)}>
-							← Atrás
-						</Button>
 						<Button
 							type="submit"
-							disabled={$delayed ||
-								($form.type === 'prepared' &&
-									($form.shelfLifePolicy === 'hours' || $form.shelfLifePolicy === 'days') &&
-									(!Number($form.shelfLifeValue) || Number($form.shelfLifeValue) <= 0))}
-							variant={$form.type === 'prepared' ? 'secondary' : 'default'}
+							disabled={$delayed}
+							class="gap-1.5"
 						>
 							<Check class="size-4" />
-							<span>{$delayed ? 'Guardando...' : ($form.type === 'prepared' ? 'Guardar Elaboración' : 'Guardar Ítem')}</span>
+							<span>{$delayed ? 'Guardando...' : 'Crear artículo'}</span>
 						</Button>
 					{/if}
 				</div>

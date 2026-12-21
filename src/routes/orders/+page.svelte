@@ -6,15 +6,12 @@
 	import type { OrderWithItems } from '#lib/features/orders/domain/order.entity';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import { Button } from '#lib/components/ui/button';
-	import ShoppingBag from '@lucide/svelte/icons/shopping-bag';
-	import Boxes from '@lucide/svelte/icons/boxes';
 	import { toast } from '#lib/components/ui/toast';
 	import { draftOrderStore } from '#lib/features/orders/ui/draft-order.svelte';
 
 	// Componentes modulares
 	import OrdersSummaryCards from './_components/sections/orders-summary-cards.svelte';
 	import OrdersListSection from './_components/sections/orders-list-section.svelte';
-	import OrdersForecastSection from './_components/sections/orders-forecast-section.svelte';
 	import OrdersCommerceLoop from './_components/sections/orders-commerce-loop.svelte';
 	import NewOrderModal from './_components/modals/new-order-modal.svelte';
 	import ViewOrderModal from './_components/modals/view-order-modal.svelte';
@@ -59,8 +56,8 @@
 		ordersPageData.rawMaterialAtpMap ?? {}
 	);
 
-	type TabType = 'orders' | 'forecast' | 'loop';
-	// Pestaña activa: 'orders' | 'forecast' | 'loop'
+	type TabType = 'orders' | 'loop';
+	// Pestaña activa: 'orders' | 'loop'
 	let activeTab = $state<TabType | null>(null);
 
 	let lastUrlTab = $state<string | null>(null);
@@ -68,8 +65,8 @@
 		const currentUrlTab = page.url.searchParams.get('tab');
 		if (currentUrlTab !== lastUrlTab) {
 			lastUrlTab = currentUrlTab;
-			if (currentUrlTab && ['orders', 'forecast', 'loop'].includes(currentUrlTab)) {
-				activeTab = currentUrlTab as TabType;
+			if (currentUrlTab === 'loop') {
+				activeTab = 'loop';
 			} else {
 				activeTab = 'orders';
 			}
@@ -159,68 +156,12 @@
 	user={data.user}
 	activeBusiness={data.activeBusiness}
 	businesses={data.businesses}
-	currentSection={currentTab === 'forecast' ? 'inventory' : 'orders'}
-	title={currentTab === 'forecast' ? 'Demanda y Materiales' : 'Pedidos y Ventas'}
-	description={currentTab === 'forecast'
-		? 'Explosión de materiales, insumos comprometidos y órdenes de producción'
-		: 'Gestión de pedidos, producción, entregas y cobranzas'}
+	currentSection="orders"
+	title="Pedidos y Ventas"
+	description="Gestión de pedidos, producción, entregas y cobranzas"
 	hideMobileDock={currentTab === 'loop'}
 	hideMobileHeader={currentTab === 'loop'}
 >
-	{#if currentTab !== 'loop'}
-		<!-- Barra de 2 Pestañas Unificadas (solo mobile/tablet; en desktop se navega desde el sidebar) -->
-		<div class="sticky top-2 z-20 grid grid-cols-2 gap-1 rounded-2xl border border-border bg-card/95 p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5 lg:hidden">
-			<button
-				type="button"
-				onclick={() => switchTab('orders')}
-				class="inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs sm:px-4 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
-				'orders'
-					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
-					: 'text-muted-foreground hover:text-foreground'}"
-			>
-				<ShoppingBag class="size-3.5 sm:size-4 shrink-0" />
-				<span>Pedidos</span>
-				{#if data.preorderForecast.pendingOrdersCount > 0}
-					<span
-						class="rounded-full px-1.5 py-0.2 text-[10px] font-bold shrink-0 {currentTab ===
-						'orders'
-							? 'bg-primary-foreground/20 text-primary-foreground'
-							: 'bg-amber-500/15 text-amber-700 dark:text-amber-400'}"
-					>
-						{data.preorderForecast.pendingOrdersCount}
-					</span>
-				{/if}
-			</button>
-
-			<button
-				type="button"
-				onclick={() => switchTab('forecast')}
-				class="inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs sm:px-4 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
-				'forecast'
-					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
-					: 'text-muted-foreground hover:text-foreground'}"
-			>
-				<Boxes class="size-3.5 sm:size-4 shrink-0" />
-				<span class="truncate sm:hidden">Demanda</span>
-				<span class="hidden sm:inline">Demanda y Materiales</span>
-				{#if data.preorderForecast.subAssemblyForecast.some((i) => i.isShortage) || data.preorderForecast.rawMaterialForecast.some((i) => i.isShortage)}
-					<span
-						class="size-2 rounded-full bg-red-500 shrink-0 sm:hidden"
-						title="Hay faltantes de materiales o ensambles"
-					></span>
-					<span
-						class="hidden sm:inline ml-1 rounded-full px-1.5 py-0.2 text-[10px] font-bold {currentTab ===
-						'forecast'
-							? 'bg-primary-foreground/20 text-primary-foreground'
-							: 'bg-red-500/15 text-red-700 dark:text-red-400'}"
-					>
-						Faltantes
-					</span>
-				{/if}
-			</button>
-		</div>
-	{/if}
-
 	{#if currentTab === 'loop'}
 		<OrdersCommerceLoop
 			items={data.items ?? []}
@@ -258,15 +199,6 @@
 				producingOrders = ordersToProduce;
 				producingPeriodLabel = periodLabel;
 			}}
-		/>
-	{:else if currentTab === 'forecast'}
-		<OrdersForecastSection
-			forecast={data.preorderForecast}
-			preserveDisplayStock={data.preserveDisplayStock}
-			forecastHorizon={data.forecastHorizon}
-			businessId={data.activeBusiness.id}
-			recipeSummaries={data.recipeSummaries}
-			{rawMaterialAtpMap}
 		/>
 	{/if}
 

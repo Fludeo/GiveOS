@@ -7,7 +7,7 @@
 		type StockLossSource
 	} from '#lib/features/items/domain/stock-loss.entity';
 	import { formatUnit } from '#lib/features/items/domain/item.entity';
-	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
+	import ReplenishmentModeBadge from '#lib/features/items/ui/replenishment-mode-badge.svelte';
 	import TablePagination from '#lib/components/ui/pagination/table-pagination.svelte';
 	import { Card, CardHeader, CardContent } from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
@@ -350,7 +350,7 @@
 										<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
 											{loss.itemCodeSnapshot}
 										</span>
-										<ItemTypeBadge type={loss.itemTypeSnapshot} short={true} />
+										<ReplenishmentModeBadge mode={loss.itemReplenishmentModeSnapshot} short={true} />
 									</div>
 									<p class="font-bold text-sm text-foreground leading-snug">
 										{loss.itemNameSnapshot}
@@ -464,7 +464,7 @@
 											<span class="font-medium text-foreground">
 												{loss.itemNameSnapshot}
 											</span>
-											<ItemTypeBadge type={loss.itemTypeSnapshot} short={true} />
+											<ReplenishmentModeBadge mode={loss.itemReplenishmentModeSnapshot} short={true} />
 										</div>
 									</td>
 

@@ -47,7 +47,7 @@ export interface UpsertDraftEntryInput {
 
 export interface CommitDraftResult {
 	draftId: string;
-	createdItems: Array<{ id: string; code: string; name: string; type: string }>;
+	createdItems: Array<{ id: string; code: string; name: string; replenishmentMode: string }>;
 	updatedItems: Array<{ id: string; code: string; name: string }>;
 	deletedItemIds: string[];
 	createdRecipeLinesCount: number;
@@ -905,13 +905,13 @@ export class DraftService {
 			return null;
 		};
 
-		// 1. Crear y actualizar Ítems (primero raw_material y luego prepared para permitir referencias en cadena)
+		// 1. Crear y actualizar Artículos (primero 'buy' y luego 'both'/'make' para permitir referencias en cadena)
 		const itemEntries = entries.filter(
 			(e) => e.entityType === 'item' && (e.action === 'create' || e.action === 'update')
 		);
 		const sortedItemEntries = [...itemEntries].sort((a, b) => {
-			if (a.data?.type === 'raw_material' && b.data?.type !== 'raw_material') return -1;
-			if (a.data?.type !== 'raw_material' && b.data?.type === 'raw_material') return 1;
+			if (a.data?.replenishmentMode === 'buy' && b.data?.replenishmentMode !== 'buy') return -1;
+			if (a.data?.replenishmentMode !== 'buy' && b.data?.replenishmentMode === 'buy') return 1;
 			return 0;
 		});
 
@@ -975,22 +975,32 @@ export class DraftService {
 					const created = await this.itemService.createItem({
 						businessId,
 						name: d.name,
-						type: d.type,
+						replenishmentMode: d.replenishmentMode ?? 'buy',
 						baseUnit: d.baseUnit,
 						referenceCost: Number(d.referenceCost ?? 0),
 						purchaseQuantity: Number(d.purchaseQuantity ?? 1),
 						yieldQuantity: yieldQty,
-						currentStock: shelfLifePolicy === 'immediate' ? 0 : Number(d.currentStock ?? 0),
-						minStock: shelfLifePolicy === 'immediate' ? 0 : Number(d.minStock ?? 0),
+						currentStock:
+							shelfLifePolicy === 'immediate' || Boolean(d.isPhantom)
+								? 0
+								: Number(d.currentStock ?? 0),
+						minStock:
+							shelfLifePolicy === 'immediate' || Boolean(d.isPhantom)
+								? 0
+								: Number(d.minStock ?? 0),
 						prepTimeMinutes: activeMins,
 						passiveTimeMinutes: passiveMins,
 						isPrepTimeScalable: batchMode === 'divisible',
 						recipeConfig:
-							d.type === 'prepared'
+							d.replenishmentMode === 'make' || d.replenishmentMode === 'both'
 								? {
 										yieldQuantity: yieldQty,
 										activeTimeMinutes: activeMins,
 										passiveTimeMinutes: passiveMins,
+										lotSizingMode: d.lotSizingMode ?? (batchMode === 'divisible' ? 'exact' : 'batch_multiple'),
+										batchStep: d.batchStep ?? null,
+										minBatchQuantity: d.minBatchQuantity ?? null,
+										isPhantom: Boolean(d.isPhantom),
 										batchMode,
 										isScalable: batchMode === 'divisible',
 										shelfLifePolicy,
@@ -1006,7 +1016,7 @@ export class DraftService {
 						id: created.id,
 						code: created.code,
 						name: created.name,
-						type: created.type
+						replenishmentMode: created.replenishmentMode
 					});
 
 					if (Array.isArray(d.ingredients)) {
@@ -1042,7 +1052,7 @@ export class DraftService {
 					itemFields.yieldQuantity !== undefined;
 
 				const updatePayload: Record<string, any> = { ...itemFields };
-				if (hasRecipeConfigUpdate && target.type === 'prepared') {
+				if (hasRecipeConfigUpdate && target.replenishmentMode !== 'buy') {
 					const nextYield =
 						itemFields.yieldQuantity !== undefined && Number(itemFields.yieldQuantity) > 0
 							? Number(itemFields.yieldQuantity)

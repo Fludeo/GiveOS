@@ -8,7 +8,7 @@ import {
 	type SalesProductWithItems
 } from './order.entity';
 
-function makeItem(overrides: Partial<Item> & Pick<Item, 'id' | 'name' | 'type'>): Item {
+function makeItem(overrides: Partial<Item> & Pick<Item, 'id' | 'name' | 'replenishmentMode'>): Item {
 	return {
 		businessId: 'biz-1',
 		code: overrides.id.toUpperCase(),
@@ -59,7 +59,7 @@ describe('getProductAvailableStock (no ghost stock loop & expiry awareness)', ()
 		const immediateItem = makeItem({
 			id: 'imm-1',
 			name: 'Waffle al momento',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			currentStock: 9,
 			recipeConfig: {
 				yieldQuantity: 6,
@@ -78,7 +78,7 @@ describe('getProductAvailableStock (no ghost stock loop & expiry awareness)', ()
 		const cakeItem = makeItem({
 			id: 'cake-1',
 			name: 'Porción Chocotorta',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			currentStock: 10,
 			batches: [
 				{
@@ -165,7 +165,7 @@ describe('directStock single-source-of-truth helpers', () => {
 		const item = makeItem({
 			id: 'inv-1',
 			name: 'Caja Bombones',
-			type: 'prepared',
+			replenishmentMode: 'make',
 			currentStock: 3
 		});
 		const product = makeProduct([{ item, quantity: 1 }]);

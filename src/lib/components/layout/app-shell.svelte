@@ -43,6 +43,7 @@
 	import Flame from '@lucide/svelte/icons/flame';
 	import DollarSign from '@lucide/svelte/icons/dollar-sign';
 	import Boxes from '@lucide/svelte/icons/boxes';
+	import Factory from '@lucide/svelte/icons/factory';
 	import Bot from '@lucide/svelte/icons/bot';
 	import Bell from '@lucide/svelte/icons/bell';
 	import Users from '@lucide/svelte/icons/users';
@@ -88,6 +89,8 @@
 			| 'customers'
 			| 'recipes'
 			| 'inventory'
+			| 'planning'
+			| 'production'
 			| 'assistant'
 			| 'settings'
 			| 'integrations'
@@ -296,6 +299,8 @@
 			openGroupId = 'orders';
 		} else if (currentSection === 'inventory' || currentSection === 'recipes') {
 			openGroupId = 'inventory';
+		} else if (currentSection === 'planning' || currentSection === 'production') {
+			openGroupId = 'production';
 		} else if (currentSection === 'assistant' || isAgentsRoute) {
 			openGroupId = 'ai';
 		}
@@ -381,8 +386,63 @@
 				];
 			})(),
 			...(() => {
+				const hasProduction = can('production');
+				const hasPlanning = can('planning');
+				if (!hasProduction && !hasPlanning) return [];
+				if (hasProduction && hasPlanning) {
+					return [
+						{
+							id: 'production' as const,
+							group: 'management' as const,
+							label: 'Producción',
+							mobileLabel: 'Producción',
+							href: '/production',
+							icon: Factory,
+							isActive: currentSection === 'production' || currentSection === 'planning',
+							subItems: [
+								{
+									label: 'Órdenes de Producción',
+									href: '/production',
+									icon: Factory,
+									active: page.url.pathname.startsWith('/production')
+								},
+								{
+									label: 'Planificación MRP',
+									href: '/planning',
+									icon: Boxes,
+									active: page.url.pathname.startsWith('/planning')
+								}
+							]
+						}
+					];
+				}
+				if (hasProduction) {
+					return [
+						{
+							id: 'production' as const,
+							group: 'management' as const,
+							label: 'Producción',
+							mobileLabel: 'Producción',
+							href: '/production',
+							icon: Factory,
+							isActive: currentSection === 'production'
+						}
+					];
+				}
+				return [
+					{
+						id: 'planning' as const,
+						group: 'management' as const,
+						label: 'Planificación MRP',
+						mobileLabel: 'MRP',
+						href: '/planning',
+						icon: Boxes,
+						isActive: currentSection === 'planning'
+					}
+				];
+			})(),
+			...(() => {
 				const hasInventory = can('inventory');
-				const hasForecast = can('inventory') || can('orders');
 				if (!hasInventory) return [];
 				const subs = [
 					{
@@ -412,18 +472,6 @@
 							page.url.pathname === '/inventory' &&
 							page.url.searchParams.get('tab') === 'costs'
 					},
-					...(hasForecast
-						? [
-								{
-									label: 'Demanda y Materiales',
-									href: '/orders?tab=forecast',
-									icon: Boxes,
-									active:
-										page.url.pathname === '/orders' &&
-										page.url.searchParams.get('tab') === 'forecast'
-								}
-							]
-						: []),
 					{
 						label: 'Mermas',
 						href: '/inventory?tab=losses',
@@ -523,6 +571,28 @@
 					}
 				]
 			: []),
+		...(can('production')
+			? [
+					{
+						id: 'production' as const,
+						label: 'Órdenes de Producción',
+						mobileLabel: 'Producción',
+						href: '/production',
+						icon: Factory
+					}
+				]
+			: []),
+		...(can('planning')
+			? [
+					{
+						id: 'planning' as const,
+						label: 'Planificación MRP',
+						mobileLabel: 'MRP',
+						href: '/planning',
+						icon: Boxes
+					}
+				]
+			: []),
 		...(can('inventory')
 			? [
 					{
@@ -574,6 +644,8 @@
 		currentSection === 'dashboard' ||
 			currentSection === 'products' ||
 			currentSection === 'inventory' ||
+			currentSection === 'planning' ||
+			currentSection === 'production' ||
 			currentSection === 'assistant' ||
 			currentSection === 'settings' ||
 			currentSection === 'integrations' ||

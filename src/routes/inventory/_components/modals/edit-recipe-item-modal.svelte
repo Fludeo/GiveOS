@@ -3,12 +3,15 @@
 	import type { SuperValidated, Infer } from 'sveltekit-superforms';
 	import type { UpdateItemSchema } from '#lib/schemas/item.schema';
 	import {
+		LOT_SIZING_MODES,
+		LOT_SIZING_MODE_LABELS,
+		getLotSizingMode,
 		getShelfLifePolicy,
 		getShelfLifeValue,
-		isRecipeDivisible,
+		isPhantomItem,
 		type Item
 	} from '#lib/features/items/domain/item.entity';
-	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
+	import ReplenishmentModeBadge from '#lib/features/items/ui/replenishment-mode-badge.svelte';
 	import ShelfLifeSelector from '../shelf-life-selector.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -43,19 +46,23 @@
 			reset();
 			$form.id = item.id;
 			$form.businessId = businessId;
-			$form.type = item.type;
+			$form.replenishmentMode = item.replenishmentMode;
 			$form.baseUnit = item.baseUnit;
 			$form.referenceCost = item.referenceCost;
 			$form.purchaseQuantity = item.purchaseQuantity;
 			$form.minStock = item.minStock;
 			$form.name = item.name;
 			$form.yieldQuantity = item.yieldQuantity > 0 ? item.yieldQuantity : 1;
+			$form.lotSizingMode = getLotSizingMode(item);
+			$form.batchStep = item.recipeConfig?.batchStep ?? null;
+			$form.minBatchQuantity = item.recipeConfig?.minBatchQuantity ?? null;
+			$form.isPhantom = isPhantomItem(item);
 			$form.shelfLifePolicy = getShelfLifePolicy(item);
 			$form.shelfLifeValue = getShelfLifeValue(item);
 			$form.notes = item.notes ?? '';
 			$form.prepTimeMinutes = item.prepTimeMinutes ?? 0;
 			$form.passiveTimeMinutes = item.passiveTimeMinutes ?? 0;
-			$form.isPrepTimeScalable = isRecipeDivisible(item);
+			$form.isPrepTimeScalable = getLotSizingMode(item) === 'exact';
 		}
 	});
 
@@ -80,7 +87,7 @@
 						<span class="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-tight bg-muted text-muted-foreground">
 							{item.code}
 						</span>
-						<ItemTypeBadge type={item.type} short={true} />
+						<ReplenishmentModeBadge mode={item.replenishmentMode} short={true} />
 					</div>
 					<h2 id="edit-item-modal-title" class="text-xl font-bold text-foreground">
 						Editar Receta: {item.name}
@@ -109,7 +116,9 @@
 			>
 				<input type="hidden" name="businessId" value={$form.businessId} />
 				<input type="hidden" name="id" value={$form.id} />
-				<input type="hidden" name="type" value={$form.type} />
+				<input type="hidden" name="replenishmentMode" value={$form.replenishmentMode} />
+				<input type="hidden" name="lotSizingMode" value={$form.lotSizingMode ?? 'batch_multiple'} />
+				<input type="hidden" name="isPhantom" value={$form.isPhantom ? 'true' : ''} />
 				<input type="hidden" name="baseUnit" value={$form.baseUnit} />
 				<input type="hidden" name="referenceCost" value={$form.referenceCost} />
 				<input type="hidden" name="purchaseQuantity" value={$form.purchaseQuantity} />
@@ -120,7 +129,7 @@
 
 				<!-- Nombre -->
 				<div class="space-y-1.5">
-					<Label for="edit-name" class="font-semibold text-foreground">Nombre de la Elaboración</Label>
+					<Label for="edit-name" class="font-semibold text-foreground">Nombre del artículo</Label>
 					<Input
 						id="edit-name"
 						name="name"
@@ -129,9 +138,65 @@
 						class="h-10 text-sm font-medium"
 						required
 					/>
-					{#if $errors.name}
-						<p class="text-xs text-destructive">{$errors.name}</p>
+				</div>
+
+				<!-- Regla de loteo y sub-receta al vuelo -->
+				<div class="rounded-xl border border-border bg-muted/20 p-3.5 space-y-3">
+					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+						<div class="space-y-1">
+							<Label for="edit-lot-mode" class="text-xs font-semibold">Regla de loteo</Label>
+							<select
+								id="edit-lot-mode"
+								bind:value={$form.lotSizingMode}
+								class="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-xs"
+							>
+								{#each LOT_SIZING_MODES as lm}
+									<option value={lm}>{LOT_SIZING_MODE_LABELS[lm]}</option>
+								{/each}
+							</select>
+						</div>
+						<div class="space-y-1">
+							<Label for="edit-batch-step" class="text-xs font-semibold">Paso de lote (opcional)</Label>
+							<Input
+								id="edit-batch-step"
+								name="batchStep"
+								type="number"
+								step="any"
+								min="0.0001"
+								bind:value={$form.batchStep}
+								placeholder={String($form.yieldQuantity || 1)}
+								class="h-9 font-mono text-xs"
+							/>
+						</div>
+					</div>
+					{#if $form.lotSizingMode === 'min_plus_step'}
+						<div class="space-y-1">
+							<Label for="edit-min-batch" class="text-xs font-semibold">Cantidad mínima inicial</Label>
+							<Input
+								id="edit-min-batch"
+								name="minBatchQuantity"
+								type="number"
+								step="any"
+								min="0.0001"
+								bind:value={$form.minBatchQuantity}
+								placeholder={String($form.yieldQuantity || 1)}
+								class="h-9 font-mono text-xs"
+							/>
+						</div>
 					{/if}
+					<label class="flex items-start gap-2 cursor-pointer pt-1">
+						<input
+							type="checkbox"
+							bind:checked={$form.isPhantom}
+							class="mt-0.5 size-4 rounded border-input accent-primary"
+						/>
+						<div>
+							<p class="text-xs font-semibold text-foreground">Sub-receta al vuelo (phantom)</p>
+							<p class="text-[11px] text-muted-foreground">
+								No guarda stock ni genera orden propia; baja sus ingredientes directo al padre.
+							</p>
+						</div>
+					</label>
 				</div>
 
 				<!-- Parámetros de Receta: Rendimiento y Modalidad -->

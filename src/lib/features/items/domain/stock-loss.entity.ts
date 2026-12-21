@@ -1,4 +1,4 @@
-import type { ItemType, UnitOfMeasure } from './item.entity';
+import type { ReplenishmentMode, UnitOfMeasure } from './item.entity';
 
 export const STOCK_LOSS_REASONS = [
 	'expired',
@@ -42,7 +42,7 @@ export interface StockLoss {
 	itemId: string | null;
 	itemCodeSnapshot: string;
 	itemNameSnapshot: string;
-	itemTypeSnapshot: ItemType;
+	itemReplenishmentModeSnapshot: ReplenishmentMode;
 	baseUnitSnapshot: UnitOfMeasure;
 	batchId: string | null;
 	batchAllocations: StockLossBatchAllocation[];
@@ -64,7 +64,7 @@ export interface CreateStockLossInput {
 	itemId?: string | null;
 	itemCodeSnapshot: string;
 	itemNameSnapshot: string;
-	itemTypeSnapshot: ItemType;
+	itemReplenishmentModeSnapshot: ReplenishmentMode;
 	baseUnitSnapshot: UnitOfMeasure;
 	batchId?: string | null;
 	batchAllocations?: StockLossBatchAllocation[];

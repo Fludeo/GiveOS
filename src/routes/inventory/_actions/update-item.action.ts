@@ -3,9 +3,11 @@ import { superValidate, message } from 'sveltekit-superforms';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { getServices } from '#lib/server/container';
 import {
+	getLotSizingMode,
 	getShelfLifePolicy,
 	getShelfLifeValue,
-	type ItemType,
+	type LotSizingMode,
+	type ReplenishmentMode,
 	type ShelfLifePolicy,
 	type UnitOfMeasure
 } from '#lib/features/items/domain/item.entity';
@@ -31,7 +33,9 @@ export async function updateItemAction({ request, locals, url }: RequestEvent) {
 	}
 
 	const name = form.data.name.trim() || existing.name;
-	const type = (form.data.type as ItemType) || existing.type;
+	const replenishmentMode: ReplenishmentMode =
+		form.data.replenishmentMode ?? existing.replenishmentMode;
+	const canMake = replenishmentMode === 'make' || replenishmentMode === 'both';
 	const baseUnit = (form.data.baseUnit as UnitOfMeasure) || existing.baseUnit;
 	const referenceCost = form.data.referenceCost ?? existing.referenceCost;
 	const purchaseQuantity = form.data.purchaseQuantity ?? existing.purchaseQuantity;
@@ -43,9 +47,11 @@ export async function updateItemAction({ request, locals, url }: RequestEvent) {
 	let effectiveMinStock = Number.isFinite(minStock) && minStock >= 0 ? minStock : 0;
 
 	if (
-		type === 'prepared' ||
+		canMake ||
 		form.data.shelfLifePolicy !== undefined ||
 		form.data.yieldQuantity !== undefined ||
+		form.data.lotSizingMode !== undefined ||
+		form.data.isPhantom !== undefined ||
 		form.data.isPrepTimeScalable !== undefined
 	) {
 		const shelfLifePolicy: ShelfLifePolicy =
@@ -61,15 +67,33 @@ export async function updateItemAction({ request, locals, url }: RequestEvent) {
 				? rawShelfValue
 				: null;
 
-		const isDivisible =
-			form.data.isPrepTimeScalable !== undefined
-				? Boolean(form.data.isPrepTimeScalable)
-				: existing.recipeConfig?.batchMode
-					? existing.recipeConfig.batchMode === 'divisible'
-					: Boolean(existing.recipeConfig?.isScalable ?? existing.isPrepTimeScalable);
+		const lotSizingMode: LotSizingMode =
+			form.data.lotSizingMode ??
+			(form.data.isPrepTimeScalable !== undefined
+				? form.data.isPrepTimeScalable
+					? 'exact'
+					: 'batch_multiple'
+				: getLotSizingMode(existing));
+		const batchStep =
+			form.data.batchStep !== undefined
+				? form.data.batchStep && form.data.batchStep > 0
+					? form.data.batchStep
+					: null
+				: (existing.recipeConfig?.batchStep ?? null);
+		const minBatchQuantity =
+			form.data.minBatchQuantity !== undefined
+				? form.data.minBatchQuantity && form.data.minBatchQuantity > 0
+					? form.data.minBatchQuantity
+					: null
+				: (existing.recipeConfig?.minBatchQuantity ?? null);
+		const isPhantom =
+			form.data.isPhantom !== undefined
+				? Boolean(form.data.isPhantom)
+				: Boolean(existing.recipeConfig?.isPhantom);
+		const isDivisible = lotSizingMode === 'exact';
 		const batchMode = isDivisible ? ('divisible' as const) : ('fixed_batch' as const);
 
-		if (shelfLifePolicy === 'immediate') {
+		if (shelfLifePolicy === 'immediate' || isPhantom) {
 			effectiveMinStock = 0;
 		}
 
@@ -77,6 +101,10 @@ export async function updateItemAction({ request, locals, url }: RequestEvent) {
 			yieldQuantity: Number.isFinite(yieldQuantity) && yieldQuantity > 0 ? yieldQuantity : 1,
 			activeTimeMinutes: existing.recipeConfig?.activeTimeMinutes ?? 0,
 			passiveTimeMinutes: existing.recipeConfig?.passiveTimeMinutes ?? 0,
+			lotSizingMode,
+			batchStep,
+			minBatchQuantity,
+			isPhantom,
 			batchMode,
 			isScalable: isDivisible,
 			shelfLifePolicy,
@@ -89,7 +117,7 @@ export async function updateItemAction({ request, locals, url }: RequestEvent) {
 	try {
 		const updated = await itemService.updateItem(form.data.id, activeBusiness.id, {
 			name,
-			type,
+			replenishmentMode,
 			baseUnit,
 			referenceCost: Number.isFinite(referenceCost) ? referenceCost : 0,
 			purchaseQuantity:

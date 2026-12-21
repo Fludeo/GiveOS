@@ -10,6 +10,7 @@ import {
 	applyBatchDiscard,
 	applyStockConsumption,
 	applyStockIntake,
+	areUnitsCompatible,
 	computeBatchExpiresAt,
 	generateNextItemCode,
 	getActiveUsableStock,
@@ -18,6 +19,7 @@ import {
 	getShelfLifeValue,
 	isBatchExpiredOrClosed,
 	isImmediateShelfLife,
+	isPhantomItem,
 	parseExpirationDateInput,
 	reconcileStockWithBatches,
 	removeStockBatch,
@@ -26,7 +28,7 @@ import {
 	type CreateItemInput,
 	type Item,
 	type ItemStockBatch,
-	type ItemType,
+	type ReplenishmentMode,
 	type UpdateItemInput
 } from '../domain/item.entity';
 import type { IItemRepository } from '../domain/item.repository';
@@ -101,6 +103,9 @@ export interface DiscardStockServiceResult {
 export class ItemService {
 	private readonly txRunner: TransactionRunner;
 	private readonly expiryCache: IStockExpiryCache;
+	private readonly findRecipeLinesByBusiness?: (
+		businessId: string
+	) => Promise<Array<{ componentItemId: string; unit: Item['baseUnit'] }>>;
 
 	constructor(
 		private readonly itemRepo: IItemRepository,
@@ -110,10 +115,14 @@ export class ItemService {
 		options?: {
 			runInTransaction?: TransactionRunner;
 			expiryCache?: IStockExpiryCache;
+			findRecipeLinesByBusiness?: (
+				businessId: string
+			) => Promise<Array<{ componentItemId: string; unit: Item['baseUnit'] }>>;
 		}
 	) {
 		this.txRunner = options?.runInTransaction ?? runInTransaction;
 		this.expiryCache = options?.expiryCache ?? defaultExpiryCache;
+		this.findRecipeLinesByBusiness = options?.findRecipeLinesByBusiness;
 	}
 
 	invalidateExpiryCache(businessId: string): void {
@@ -122,7 +131,7 @@ export class ItemService {
 
 	async listItems(
 		businessId: string,
-		filter?: { type?: ItemType; search?: string }
+		filter?: { replenishmentMode?: ReplenishmentMode; search?: string }
 	): Promise<Item[]> {
 		return this.itemRepo.findAllByBusiness(businessId, filter);
 	}
@@ -133,49 +142,67 @@ export class ItemService {
 
 	async createItem(input: CreateItemInput): Promise<Item> {
 		if (!input.name.trim()) {
-			throw new Error('El nombre del ítem es obligatorio.');
+			throw new Error('El nombre del artículo es obligatorio.');
 		}
 
+		const replenishmentMode: ReplenishmentMode = input.replenishmentMode ?? 'buy';
 		let normalizedCode = (input.code ?? '').trim().toUpperCase();
 		if (!normalizedCode) {
 			const existingItems = await this.itemRepo.findAllByBusiness(input.businessId);
-			normalizedCode = generateNextItemCode(
-				input.type,
-				existingItems.map((i) => i.code)
-			);
+			normalizedCode = generateNextItemCode(existingItems.map((i) => i.code));
 		} else {
 			const existing = await this.itemRepo.findByCode(normalizedCode, input.businessId);
 			if (existing) {
-				throw new Error(`Ya existe un ítem con el código "${normalizedCode}" en este negocio.`);
+				throw new Error(
+					`Ya existe un artículo con el código "${normalizedCode}" en este negocio.`
+				);
 			}
 		}
 
-		const isImmediate =
-			input.type === 'prepared' && isImmediateShelfLife({ recipeConfig: input.recipeConfig });
+		const isNonStockable =
+			replenishmentMode !== 'buy' &&
+			(isImmediateShelfLife({ recipeConfig: input.recipeConfig }) ||
+				isPhantomItem({ recipeConfig: input.recipeConfig }));
 
 		return this.itemRepo.create({
 			...input,
+			replenishmentMode,
 			code: normalizedCode,
-			currentStock: isImmediate ? 0 : roundStockQty(Math.max(0, input.currentStock ?? 0)),
-			minStock: isImmediate ? 0 : Math.max(0, input.minStock ?? 0)
+			currentStock: isNonStockable ? 0 : roundStockQty(Math.max(0, input.currentStock ?? 0)),
+			minStock: isNonStockable ? 0 : Math.max(0, input.minStock ?? 0)
 		});
 	}
 
 	async updateItem(id: string, businessId: string, input: UpdateItemInput): Promise<Item> {
 		const existing = await this.itemRepo.findById(id, businessId);
 		if (!existing) {
-			throw new Error('Ítem no encontrado en este negocio.');
+			throw new Error('Artículo no encontrado en este negocio.');
 		}
 		if (input.code) {
 			const normalizedCode = input.code.trim().toUpperCase();
 			const duplicate = await this.itemRepo.findByCode(normalizedCode, businessId);
 			if (duplicate && duplicate.id !== id) {
-				throw new Error(`Ya existe otro ítem con el código "${normalizedCode}".`);
+				throw new Error(`Ya existe otro artículo con el código "${normalizedCode}".`);
+			}
+		}
+		if (
+			input.baseUnit &&
+			input.baseUnit !== existing.baseUnit &&
+			this.findRecipeLinesByBusiness
+		) {
+			const allLines = await this.findRecipeLinesByBusiness(businessId);
+			const incompatibleLine = allLines.find(
+				(l) => l.componentItemId === id && !areUnitsCompatible(l.unit, input.baseUnit!)
+			);
+			if (incompatibleLine) {
+				throw new Error(
+					`No se puede cambiar la unidad base a "${input.baseUnit}" porque este artículo se usa en recetas con unidad "${incompatibleLine.unit}".`
+				);
 			}
 		}
 		const updated = await this.itemRepo.update(id, businessId, input);
 		if (!updated) {
-			throw new Error('No se pudo actualizar el ítem.');
+			throw new Error('No se pudo actualizar el artículo.');
 		}
 		this.invalidateExpiryCache(businessId);
 		return updated;
@@ -201,9 +228,9 @@ export class ItemService {
 			if (!intake.quantity || intake.quantity <= 0) {
 				throw new Error('La cantidad ingresada debe ser mayor a 0.');
 			}
-			if (isImmediateShelfLife(existing)) {
+			if (isImmediateShelfLife(existing) || isPhantomItem(existing)) {
 				throw new Error(
-					`La elaboración "${existing.name}" es de uso inmediato (sin stock físico) y no admite cargas manuales de stock.`
+					`El artículo "${existing.name}" no admite stock físico (uso inmediato o sub-receta al vuelo).`
 				);
 			}
 
@@ -219,7 +246,7 @@ export class ItemService {
 
 			const parsedExpiresAt = parseExpirationDateInput(intake.expiresAt, timezone);
 
-			if (existing.type === 'prepared') {
+			if (existing.replenishmentMode === 'make') {
 				const qty = Math.max(0.0001, Math.round(intake.quantity * 10000) / 10000);
 				const computedExpiresAt =
 					parsedExpiresAt ??
@@ -463,7 +490,7 @@ export class ItemService {
 			}
 
 			let fallbackUnitCost = 0;
-			if (existing.type === 'raw_material') {
+			if (existing.replenishmentMode === 'buy') {
 				fallbackUnitCost = getDirectUnitCost(existing);
 			} else {
 				const activeUsableBatches = currentBatches.filter(
@@ -483,6 +510,9 @@ export class ItemService {
 						fallbackUnitCost = resolved;
 					}
 				}
+				if (fallbackUnitCost <= 0 && existing.replenishmentMode === 'both') {
+					fallbackUnitCost = getDirectUnitCost(existing);
+				}
 			}
 
 			const discardResult = applyBatchDiscard({
@@ -492,7 +522,7 @@ export class ItemService {
 				batchId: targetBatchId,
 				reason: input.reason,
 				fallbackUnitCost,
-				itemType: existing.type,
+				replenishmentMode: existing.replenishmentMode,
 				referenceCost: existing.referenceCost,
 				purchaseQuantity: existing.purchaseQuantity,
 				now
@@ -516,7 +546,7 @@ export class ItemService {
 				itemId: existing.id,
 				itemCodeSnapshot: existing.code,
 				itemNameSnapshot: existing.name,
-				itemTypeSnapshot: existing.type,
+				itemReplenishmentModeSnapshot: existing.replenishmentMode,
 				baseUnitSnapshot: existing.baseUnit,
 				batchId: resolvedBatchId,
 				batchAllocations: lossAllocations,
@@ -544,7 +574,7 @@ export class ItemService {
 			const updatePayload: UpdateItemInput = {
 				currentStock: discardResult.newCurrentStock,
 				batches: discardResult.batches,
-				...(existing.type === 'raw_material'
+				...(existing.replenishmentMode !== 'make'
 					? { referenceCost: discardResult.newReferenceCost }
 					: {})
 			};

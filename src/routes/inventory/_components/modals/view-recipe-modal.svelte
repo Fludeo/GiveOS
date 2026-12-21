@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Item } from '#lib/features/items/domain/item.entity';
 	import type { RecipeTreeNode } from '#lib/features/recipes/domain/recipe.entity';
-	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
+	import ReplenishmentModeBadge from '#lib/features/items/ui/replenishment-mode-badge.svelte';
 	import TablePagination from '#lib/components/ui/pagination/table-pagination.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import X from '@lucide/svelte/icons/x';
@@ -48,7 +48,7 @@
 						<span class="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-tight bg-muted text-muted-foreground">
 							{item.code}
 						</span>
-						<ItemTypeBadge type={item.type} short={true} />
+						<ReplenishmentModeBadge mode={item.replenishmentMode} short={true} />
 					</div>
 					<h2 class="text-xl font-bold text-foreground">
 						Receta de {item.name}

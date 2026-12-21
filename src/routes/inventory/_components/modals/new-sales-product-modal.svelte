@@ -2,7 +2,7 @@
 	import { superForm } from 'sveltekit-superforms';
 	import type { SuperValidated, Infer } from 'sveltekit-superforms';
 	import type { CreateSalesProductSchema } from '#lib/schemas/sales-product.schema';
-	import { ITEM_TYPE_LABELS, type Item } from '#lib/features/items/domain/item.entity';
+	import { REPLENISHMENT_MODE_LABELS, type Item } from '#lib/features/items/domain/item.entity';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
@@ -313,7 +313,7 @@
 														>
 															{#each linkableItems as candidate (candidate.id)}
 																<option value={candidate.id}>
-																	[{candidate.code}] {candidate.name} ({ITEM_TYPE_LABELS[candidate.type]} · {formatQuantity(candidate.currentStock)} {candidate.baseUnit === 'unit' ? 'un' : candidate.baseUnit})
+																	[{candidate.code}] {candidate.name} ({REPLENISHMENT_MODE_LABELS[candidate.replenishmentMode]} · {formatQuantity(candidate.currentStock)} {candidate.baseUnit === 'unit' ? 'un' : candidate.baseUnit})
 																</option>
 															{/each}
 														</select>

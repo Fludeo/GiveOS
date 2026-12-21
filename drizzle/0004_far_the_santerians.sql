@@ -1,1 +1,1 @@
-ALTER TABLE "businesses" ADD COLUMN "settings" jsonb;
+ALTER TABLE "businesses" ADD COLUMN IF NOT EXISTS "settings" jsonb;

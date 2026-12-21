@@ -103,20 +103,20 @@
 	});
 
 	// Líneas directas de receta si es elaboración
-	const recipeNodes = $derived(item?.type === 'prepared' ? (recipeSummary?.nodes ?? []) : []);
+	const recipeNodes = $derived(item?.replenishmentMode === 'make' ? (recipeSummary?.nodes ?? []) : []);
 	const hasRecipe = $derived(recipeNodes.length > 0);
 	const yieldQuantity = $derived(
 		item?.yieldQuantity && item.yieldQuantity > 0 ? item.yieldQuantity : 1
 	);
 	const isDivisible = $derived(item ? isRecipeDivisible(item) : false);
 	const isImmediate = $derived(item ? isImmediateShelfLife(item) : false);
-	const shelfLifePolicy = $derived(item?.type === 'prepared' ? getShelfLifePolicy(item) : 'none');
-	const shelfLifeValue = $derived(item?.type === 'prepared' ? getShelfLifeValue(item) : null);
+	const shelfLifePolicy = $derived(item?.replenishmentMode === 'make' ? getShelfLifePolicy(item) : 'none');
+	const shelfLifeValue = $derived(item?.replenishmentMode === 'make' ? getShelfLifeValue(item) : null);
 
 	$effect(() => {
 		if (open) {
 			if (initialQty !== '' && Number(initialQty) > 0) {
-				if (item?.type === 'prepared') {
+				if (item?.replenishmentMode === 'make') {
 					const y = item.yieldQuantity && item.yieldQuantity > 0 ? item.yieldQuantity : 1;
 					const div = isRecipeDivisible(item);
 					stockIntakeQty = div
@@ -125,7 +125,7 @@
 				} else {
 					stockIntakeQty = Number(Number(initialQty).toFixed(2));
 				}
-			} else if (item?.type === 'prepared') {
+			} else if (item?.replenishmentMode === 'make') {
 				const y = item.yieldQuantity && item.yieldQuantity > 0 ? item.yieldQuantity : 1;
 				stockIntakeQty = isRecipeDivisible(item) ? 1 : y;
 			} else {
@@ -164,7 +164,7 @@
 	// Paso inteligente: si la receta es divisible permite avanzar de a 1; si es Tanda Fija avanza de a yieldQuantity
 	const stepperStep = $derived.by(() => {
 		if (!item) return 1;
-		if (item.type === 'prepared') {
+		if (item.replenishmentMode === 'make') {
 			return isDivisible ? 1 : yieldQuantity;
 		}
 		if (item.baseUnit === 'g' || item.baseUnit === 'ml') return 50;
@@ -219,7 +219,7 @@
 
 	// Simulación multinivel exacta (idéntica al backend)
 	const simulation = $derived.by(() => {
-		if (!item || item.type !== 'prepared') return null;
+		if (!item || item.replenishmentMode !== 'make') return null;
 		const previewQty = inputQtyNum > 0 ? inputQtyNum : isDivisible ? 1 : yieldQuantity;
 		return simulateMultiLevelProduction({
 			rootItemId: item.id,
@@ -230,7 +230,7 @@
 	});
 
 	const maxCapacityInfo = $derived.by(() => {
-		if (!item || item.type !== 'prepared' || !hasRecipe) return null;
+		if (!item || item.replenishmentMode !== 'make' || !hasRecipe) return null;
 		return calculateMaxProducibleQuantity({
 			rootItemId: item.id,
 			itemsById: itemsMap,
@@ -243,7 +243,7 @@
 
 	const hasAnyDeficit = $derived(
 		Boolean(
-			item?.type === 'prepared' &&
+			item?.replenishmentMode === 'make' &&
 				hasRecipe &&
 				inputQtyNum > 0 &&
 				simulation &&
@@ -259,7 +259,7 @@
 
 	// Cálculo del tiempo estimado de preparación/horneado
 	const estimatedTimeMinutes = $derived.by(() => {
-		if (!item || item.type !== 'prepared' || !item.prepTimeMinutes || item.prepTimeMinutes <= 0) {
+		if (!item || item.replenishmentMode !== 'make' || !item.prepTimeMinutes || item.prepTimeMinutes <= 0) {
 			return 0;
 		}
 		if (isDivisible) {
@@ -303,9 +303,9 @@
 							{item.code}
 						</span>
 						<span class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">
-							{item.type === 'raw_material' ? 'Insumo' : 'Elaboración'}
+							{item.replenishmentMode !== 'make' ? 'Compra' : 'Producción'}
 						</span>
-						{#if item.type === 'prepared'}
+						{#if item.replenishmentMode === 'make'}
 							<span class="rounded-full border border-secondary/30 bg-secondary/10 px-2.5 py-0.5 font-mono text-[11px] font-bold text-secondary">
 								{isDivisible
 									? `Divisible (1 a 1 · Receta base: ${yieldQuantity} ${item.baseUnit === 'unit' ? 'un' : item.baseUnit})`
@@ -327,7 +327,7 @@
 						Cargar Stock: {item.name}
 					</h2>
 					<p class="text-xs text-muted-foreground">
-						{#if item.type === 'raw_material'}
+						{#if item.replenishmentMode !== 'make'}
 							Ingresa la cantidad comprada y el costo total abonado. El sistema actualizará el stock y calculará el costo unitario ponderado.
 						{:else}
 							Ingresa la cantidad producida. Si faltan sub-elaborados intermedios, el sistema producirá sus tandas automáticamente (dejando sobrantes en stock) y descontará los insumos base.
@@ -376,20 +376,20 @@
 						</div>
 						<div>
 							<p class="font-mono text-base font-bold text-foreground">
-								{#if item.type === 'raw_material'}
+								{#if item.replenishmentMode !== 'make'}
 									{formatCurrency(getDirectUnitCost(item))}
 								{:else}
 									{formatCurrency(estimatedUnitCost)}
 								{/if}
 							</p>
 							<p class="text-[10px] text-muted-foreground">
-								{item.type === 'raw_material' ? `por ${item.baseUnit}` : 'por receta'}
+								{item.replenishmentMode !== 'make' ? `por ${item.baseUnit}` : 'por receta'}
 							</p>
 						</div>
 					</div>
 					<div class="flex flex-col justify-between">
 						<div class="flex h-5 items-center text-[11px] font-medium text-muted-foreground">
-							<span>{item.type === 'raw_material' ? 'Lotes Activos' : 'Lotes Registrados'}</span>
+							<span>{item.replenishmentMode !== 'make' ? 'Lotes Activos' : 'Lotes Registrados'}</span>
 						</div>
 						<div>
 							<p class="font-mono text-base font-bold text-foreground">
@@ -401,10 +401,10 @@
 					<div class="flex flex-col justify-between">
 						<div class="flex h-5 items-center gap-1 text-[11px] font-medium text-muted-foreground">
 							<Package class="size-3 shrink-0" />
-							<span>{item.type === 'raw_material' ? 'Lote más Antiguo' : 'Máx. Fabricable'}</span>
+							<span>{item.replenishmentMode !== 'make' ? 'Lote más Antiguo' : 'Máx. Fabricable'}</span>
 						</div>
 						<div>
-							{#if item.type === 'raw_material'}
+							{#if item.replenishmentMode !== 'make'}
 								{#if oldestActive}
 									<p class="text-xs font-semibold text-foreground">
 										{getDaysAgo(oldestActive.createdAt)}
@@ -443,7 +443,7 @@
 				{/if}
 
 				<!-- Aviso sólo si la elaboración no tiene receta -->
-				{#if item.type === 'prepared' && !hasRecipe && !isImmediate}
+				{#if item.replenishmentMode === 'make' && !hasRecipe && !isImmediate}
 					<div class="flex items-center justify-between rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
 						<div class="flex items-center gap-2">
 							<Info class="size-4 shrink-0" />
@@ -478,14 +478,14 @@
 					<input type="hidden" name="businessId" value={businessId} />
 					<input type="hidden" name="id" value={item.id} />
 
-					<div class="grid grid-cols-1 gap-4 {item.type === 'raw_material' ? 'sm:grid-cols-2' : ''}">
+					<div class="grid grid-cols-1 gap-4 {item.replenishmentMode !== 'make' ? 'sm:grid-cols-2' : ''}">
 						<!-- Cantidad Comprada / Producida con NumberStepper -->
 						<div class="space-y-1.5">
 							<div class="flex items-center gap-2">
 								<Label for="stock-intake-qty" class="text-xs font-semibold text-foreground">
-									{item.type === 'raw_material' ? 'Cantidad Comprada' : 'Cantidad Producida'}
+									{item.replenishmentMode !== 'make' ? 'Cantidad Comprada' : 'Cantidad Producida'}
 								</Label>
-								<span class="font-mono text-xs font-bold {item.type === 'raw_material' ? 'text-yellow-700 dark:text-yellow-400' : 'text-secondary'}">
+								<span class="font-mono text-xs font-bold {item.replenishmentMode !== 'make' ? 'text-yellow-700 dark:text-yellow-400' : 'text-secondary'}">
 									{stockIntakeQty ? `${formatQuantity(Number(stockIntakeQty))} ${item.baseUnit}` : `0 ${item.baseUnit}`}
 								</span>
 							</div>
@@ -502,7 +502,7 @@
 									inputClass="w-20"
 								/>
 
-								{#if item.type === 'prepared'}
+								{#if item.replenishmentMode === 'make'}
 									<!-- Botones rápidos de unidad (si es divisible) y múltiplos de receta (1x, 2x, 3x, 4x) -->
 									<div class="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/30 p-0.5">
 										{#if isDivisible && yieldQuantity > 1}
@@ -535,7 +535,7 @@
 								{/if}
 
 								<!-- Info de máximo disponible según BOM multinivel -->
-								{#if item.type === 'prepared' && maxProducible !== null}
+								{#if item.replenishmentMode === 'make' && maxProducible !== null}
 									{#if maxProducible > 0}
 										<button
 											type="button"
@@ -560,7 +560,7 @@
 								{/if}
 
 								<!-- Tiempo estimado de preparación / horneado -->
-								{#if item.type === 'prepared' && estimatedTimeMinutes > 0}
+								{#if item.replenishmentMode === 'make' && estimatedTimeMinutes > 0}
 									<div
 										class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-muted/30 px-2.5 font-mono text-xs font-semibold text-foreground/90 select-none"
 										title={isDivisible ? 'Tiempo estimado proporcional por unidad' : 'Tiempo estimado por tanda completa (/ lote)'}
@@ -576,7 +576,7 @@
 							</div>
 						</div>
 
-						{#if item.type === 'raw_material'}
+						{#if item.replenishmentMode !== 'make'}
 							<!-- Costo Total Pagado (sólo insumos) -->
 							<div class="space-y-1.5">
 								<div class="flex items-center justify-between">
@@ -604,14 +604,14 @@
 									/>
 								</div>
 								<p class="text-[11px] text-muted-foreground">
-									Total pagado por el lote completo de insumo.
+									Total pagado por el lote completo de artículo.
 								</p>
 							</div>
 						{/if}
 					</div>
 
 					<!-- Banner en Vivo: Costo Resultante (sólo insumos) -->
-					{#if item.type === 'raw_material' && calculatedIntakeUnitCost > 0}
+					{#if item.replenishmentMode !== 'make' && calculatedIntakeUnitCost > 0}
 						<div class="flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3.5">
 							<div class="space-y-0.5">
 								<span class="text-xs font-semibold text-primary">Costo Unitario Calculado</span>
@@ -638,7 +638,7 @@
 					{/if}
 
 					<!-- Panel en Vivo: Explosión BOM Multinivel (Sub-elaborados + Materias Primas) -->
-					{#if item.type === 'prepared' && hasRecipe && simulation}
+					{#if item.replenishmentMode === 'make' && hasRecipe && simulation}
 						<div class="space-y-3 rounded-xl border border-border bg-card p-3.5 shadow-2xs">
 							<div class="flex h-7 items-center justify-between gap-2 border-b border-border/60 pb-2">
 								<div class="flex items-center gap-2">
@@ -831,7 +831,7 @@
 						</div>
 					{/if}
 
-					{#if item.type === 'raw_material'}
+					{#if item.replenishmentMode !== 'make'}
 						<div class="space-y-1.5 rounded-xl border border-border/70 bg-muted/15 p-3">
 							<div class="flex flex-wrap items-center justify-between gap-2">
 								<Label
@@ -864,8 +864,8 @@
 						</div>
 					{/if}
 
-					<div class="grid grid-cols-1 gap-4 {item.type === 'raw_material' ? 'sm:grid-cols-2' : ''}">
-						{#if item.type === 'raw_material'}
+					<div class="grid grid-cols-1 gap-4 {item.replenishmentMode !== 'make' ? 'sm:grid-cols-2' : ''}">
+						{#if item.replenishmentMode !== 'make'}
 							<div class="space-y-1.5">
 								<Label for="stock-intake-supplier" class="font-medium text-foreground">
 									Proveedor (opcional)
@@ -883,7 +883,7 @@
 
 						<div class="space-y-1.5">
 							<Label for="stock-intake-notes" class="font-medium text-foreground">
-								{item.type === 'raw_material'
+								{item.replenishmentMode !== 'make'
 									? 'Comprobante / Lote / Notas (opcional)'
 									: 'Lote / Notas de producción (opcional)'}
 							</Label>
@@ -892,7 +892,7 @@
 								name="notes"
 								type="text"
 								bind:value={stockIntakeNotes}
-								placeholder={item.type === 'raw_material'
+								placeholder={item.replenishmentMode !== 'make'
 									? 'Ej. Factura A-1234, lote #8'
 									: 'Ej. Tanda mañana, lote #4'}
 								class="h-10 sm:h-9 text-base sm:text-xs"
@@ -1020,7 +1020,7 @@
 
 										<div class="flex items-center gap-2 ml-auto shrink-0">
 											<div class="text-right">
-												{#if item.type === 'raw_material'}
+												{#if item.replenishmentMode !== 'make'}
 													{@const totalCostVal = batch.totalCost != null && batch.totalCost > 0
 														? batch.totalCost
 														: (batch.initialQuantity * batch.unitCost)}
@@ -1099,8 +1099,8 @@
 					{:else}
 						<div class="rounded-xl border border-dashed border-border p-6 text-center">
 							<p class="text-xs text-muted-foreground">
-								{item.type === 'raw_material'
-									? 'Aún no hay compras registradas para este insumo. Al ingresar la primera carga, quedará documentada con su fecha y costo unitario.'
+								{item.replenishmentMode !== 'make'
+									? 'Aún no hay compras registradas para este artículo. Al ingresar la primera carga, quedará documentada con su fecha y costo unitario.'
 									: 'Aún no hay registros de elaboración. Al cargar stock de producción, quedará registrado con la fecha y cantidad producida.'}
 							</p>
 						</div>
@@ -1126,14 +1126,14 @@
 							isSubmittingStock ||
 							!stockIntakeQty ||
 							Number(stockIntakeQty) <= 0 ||
-							(item.type === 'prepared' && (!hasRecipe || hasAnyDeficit)) ||
-							(item.type === 'raw_material' &&
+							(item.replenishmentMode === 'make' && (!hasRecipe || hasAnyDeficit)) ||
+							(item.replenishmentMode !== 'make' &&
 								(!stockIntakeTotalCost || Number(stockIntakeTotalCost) < 0))}
 					>
 						<PackagePlus class="mr-1.5 size-4" />
 						<span>{isSubmittingStock
 							? 'Registrando...'
-							: item.type === 'raw_material'
+							: item.replenishmentMode !== 'make'
 								? 'Registrar Carga de Stock'
 								: 'Registrar Elaboración'}</span>
 					</Button>
@@ -1155,11 +1155,11 @@
 				<div class="border-b border-border px-5 py-4">
 					<div class="flex items-center gap-2.5">
 						<div
-							class="flex size-9 items-center justify-center rounded-xl {item.type === 'prepared'
+							class="flex size-9 items-center justify-center rounded-xl {item.replenishmentMode === 'make'
 								? 'bg-amber-500/15 text-amber-500'
 								: 'bg-destructive/15 text-destructive'}"
 						>
-							{#if item.type === 'prepared'}
+							{#if item.replenishmentMode === 'make'}
 								<RotateCcw class="size-5" />
 							{:else}
 								<TriangleAlert class="size-5" />
@@ -1167,7 +1167,7 @@
 						</div>
 						<div>
 							<h3 class="text-sm font-bold text-foreground">
-								{item.type === 'prepared'
+								{item.replenishmentMode === 'make'
 									? '¿Revertir esta elaboración?'
 									: '¿Eliminar esta carga de stock?'}
 							</h3>
@@ -1191,7 +1191,7 @@
 						</p>
 					</div>
 
-					{#if item.type === 'prepared'}
+					{#if item.replenishmentMode === 'make'}
 						<div class="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-amber-700 dark:text-amber-300">
 							<RotateCcw class="size-4 shrink-0 mt-0.5" />
 							<div class="space-y-1">
@@ -1207,7 +1207,7 @@
 							<div class="space-y-1">
 								<p class="font-bold">Ajuste de inventario y costo</p>
 								<p class="leading-relaxed">
-									Se descontarán <strong class="font-mono">{formatQuantity(batchToDelete.remainingQuantity)} {item.baseUnit}</strong> del stock disponible de este insumo y se recalculará automáticamente el costo promedio ponderado.
+									Se descontarán <strong class="font-mono">{formatQuantity(batchToDelete.remainingQuantity)} {item.baseUnit}</strong> del stock disponible de este artículo y se recalculará automáticamente el costo promedio ponderado.
 								</p>
 							</div>
 						</div>
@@ -1249,7 +1249,7 @@
 							disabled={isDeletingBatch}
 							class="gap-1.5"
 						>
-							{#if item.type === 'prepared'}
+							{#if item.replenishmentMode === 'make'}
 								<RotateCcw class="size-3.5" />
 								<span>{isDeletingBatch ? 'Revirtiendo...' : 'Revertir y Devolver Insumos'}</span>
 							{:else}
@@ -1269,7 +1269,7 @@
 		{item}
 		{businessId}
 		initialBatchId={discardTargetBatchId}
-		estimatedUnitCost={item.type === 'prepared' ? estimatedUnitCost : getDirectUnitCost(item)}
+		estimatedUnitCost={item.replenishmentMode === 'make' ? estimatedUnitCost : getDirectUnitCost(item)}
 		zIndexClass="z-60"
 		onClose={() => {
 			showDiscardModal = false;

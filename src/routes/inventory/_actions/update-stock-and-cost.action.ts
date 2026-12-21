@@ -41,8 +41,8 @@ export async function updateStockAndCostAction({ request, locals, url }: Request
 			});
 		}
 
-		// Si es un producto preparado y se incrementa su stock, descontar proporcionalmente sus ingredientes de la receta
-		if (existing.type !== 'raw_material' && stockDelta > 0) {
+		// Si es un artículo de solo producción y se incrementa su stock, descontar proporcionalmente sus ingredientes
+		if (existing.replenishmentMode === 'make' && stockDelta > 0) {
 			await recipeService.produceItemBatch(activeBusiness.id, id, stockDelta);
 		}
 
@@ -80,7 +80,7 @@ export async function updateStockAndCostAction({ request, locals, url }: Request
 		const updated = await itemService.updateItem(id, activeBusiness.id, {
 			name: name ? name : undefined,
 			baseUnit: baseUnit ? baseUnit : undefined,
-			currentStock: formData.has('currentStock') && !(existing.type !== 'raw_material' && stockDelta > 0)
+			currentStock: formData.has('currentStock') && !(existing.replenishmentMode === 'make' && stockDelta > 0)
 				? reconciledTargetStock
 				: undefined,
 			minStock: Number.isFinite(minStock) && minStock >= 0 ? minStock : 0,
@@ -92,7 +92,7 @@ export async function updateStockAndCostAction({ request, locals, url }: Request
 		return {
 			success: true,
 			message:
-				existing.type !== 'raw_material' && stockDelta > 0
+				existing.replenishmentMode === 'make' && stockDelta > 0
 					? `Stock de "${updated.name}" incrementado (+${stockDelta} ${updated.baseUnit}) e ingredientes de su receta descontados.`
 					: `Existencias y costos de "${updated.name}" (${updated.code}) actualizados.`
 		};

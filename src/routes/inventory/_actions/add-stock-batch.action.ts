@@ -45,14 +45,14 @@ export async function addStockBatchAction({ request, locals, url }: RequestEvent
 			);
 		}
 
-		if (existing.type === 'prepared') {
+		if (existing.replenishmentMode === 'make') {
 			const prod = await recipeService.produceItemBatch(activeBusiness.id, id, quantity, notes);
 			const hasDeducted = prod.consumedComponents.length > 0;
 			return message(
 				form,
 				hasDeducted
 					? `Producción registrada: +${quantity} ${prod.parent.baseUnit} de "${prod.parent.name}" e ingredientes de receta descontados.`
-					: `Stock de elaboración aumentado: +${quantity} ${prod.parent.baseUnit} de "${prod.parent.name}".`
+					: `Stock aumentado: +${quantity} ${prod.parent.baseUnit} de "${prod.parent.name}".`
 			);
 		} else {
 			const { item, addedBatch } = await itemService.addStockBatch(id, activeBusiness.id, {

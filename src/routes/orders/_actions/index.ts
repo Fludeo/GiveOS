@@ -11,3 +11,7 @@ export { produceForecastItemAction as produceForecastItem } from './produce-fore
 export { addStockBatchAction as addStockBatch } from '../../inventory/_actions/add-stock-batch.action';
 export { deleteStockBatchAction as deleteStockBatch } from '../../inventory/_actions/delete-stock-batch.action';
 export { discardStockAction as discardStock } from '../../inventory/_actions/discard-stock.action';
+export {
+	prefillHistoricalForecastAction as prefillHistoricalForecast,
+	confirmMrpPlanAction as confirmMrpPlan
+} from './mrp-planning.actions';
