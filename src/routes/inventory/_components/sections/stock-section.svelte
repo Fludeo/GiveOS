@@ -27,6 +27,7 @@
 	import Search from '@lucide/svelte/icons/search';
 	import Wheat from '@lucide/svelte/icons/wheat';
 	import GraphHub from '@lucide/svelte/icons/graph-hub';
+	import Repeat from '@lucide/svelte/icons/repeat';
 	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 	import List from '@lucide/svelte/icons/list';
 	import Plus from '@lucide/svelte/icons/plus';
@@ -182,12 +183,12 @@
 	});
 
 	function isLowStockItem(item: Item): boolean {
-		if (isImmediateShelfLife(item)) return false;
+		if (isImmediateShelfLife(item) || isPhantomItem(item)) return false;
 		return item.minStock > 0 && item.currentStock <= item.minStock;
 	}
 
 	function isExpiringSoonItem(item: Item): boolean {
-		if (isImmediateShelfLife(item)) return false;
+		if (isImmediateShelfLife(item) || isPhantomItem(item)) return false;
 		const next = getNextExpiringBatch(item);
 		if (!next) return false;
 		return isBatchExpiringSoon(next.batch.expiresAt) || next.hoursRemaining <= 0;
@@ -473,6 +474,7 @@
 				class="h-9 sm:h-8 shrink-0 whitespace-nowrap gap-1.5"
 				onclick={() => (filterType = 'both')}
 			>
+				<Repeat class="size-3.5 {filterType === 'both' ? 'text-primary-foreground' : 'text-primary'}" />
 				<span>Ambos</span>
 			</Button>
 			<Button
@@ -541,11 +543,12 @@
 				<!-- VISTA DE TARJETAS (Siempre activa en mobile < sm, o en desktop si stockViewMode === 'cards') -->
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 {stockViewMode === 'table' ? 'sm:hidden' : ''}">
 					{#each paginatedItems as item (item.id)}
+						{@const isPhantom = isPhantomItem(item)}
 						{@const isImmediate = isImmediateShelfLife(item)}
 						{@const shelfPolicy = item.replenishmentMode !== 'buy' ? getShelfLifePolicy(item) : 'none'}
 						{@const shelfValue = item.replenishmentMode !== 'buy' ? getShelfLifeValue(item) : null}
 						{@const isLow = isLowStockItem(item)}
-						{@const nextExpiring = !isImmediate ? getNextExpiringBatch(item) : null}
+						{@const nextExpiring = !isImmediate && !isPhantom ? getNextExpiringBatch(item) : null}
 						{@const isPastExpiry = Boolean(nextExpiring && nextExpiring.hoursRemaining <= 0)}
 						{@const isExpiringSoon = Boolean(nextExpiring && !isPastExpiry && isBatchExpiringSoon(nextExpiring.batch.expiresAt))}
 						{@const expirationCountdown = nextExpiring ? formatExpirationCountdown(nextExpiring.batch.expiresAt) : null}
@@ -574,7 +577,12 @@
 										{#if isLow}
 											<Badge variant="destructive" class="text-[10px] px-1.5 py-0">Reponer</Badge>
 										{/if}
-										{#if shelfPolicy === 'immediate'}
+										{#if isPhantom}
+											<span class="inline-flex items-center gap-1 rounded-full border border-secondary/40 bg-secondary/15 px-2 py-0.5 text-[10px] font-bold text-secondary">
+												<Sparkles class="size-2.5" />
+												<span>Al vuelo</span>
+											</span>
+										{:else if shelfPolicy === 'immediate'}
 											<span class="inline-flex items-center gap-1 rounded-full border border-secondary/40 bg-secondary/15 px-2 py-0.5 text-[10px] font-bold text-secondary">
 												<Sparkles class="size-2.5" />
 												<span>{formatShelfLifeLabel(shelfPolicy, shelfValue)}</span>
@@ -638,7 +646,24 @@
 								</div>
 
 								<!-- HERO: Stock Actual Protagonista Grande -->
-								{#if isImmediate}
+								{#if isPhantom}
+									<div class="mt-3.5 flex items-center justify-between gap-2 rounded-xl border border-secondary/30 bg-secondary/5 p-3">
+										<div>
+											<span class="text-[10px] font-semibold uppercase tracking-wider text-secondary block">
+												Sub-receta al vuelo
+											</span>
+											<p class="mt-0.5 text-xs font-semibold text-foreground">
+												Sus ingredientes pasan directo al producto padre
+											</p>
+										</div>
+										<div class="text-right shrink-0">
+											<span class="inline-flex items-center gap-1 rounded-md border border-secondary/30 bg-secondary/10 px-2 py-1 text-[10px] font-semibold text-secondary">
+												<Sparkles class="size-3" />
+												Sin stock físico
+											</span>
+										</div>
+									</div>
+								{:else if isImmediate}
 									<div class="mt-3.5 flex items-center justify-between rounded-xl border border-secondary/30 bg-secondary/5 p-3">
 										<div>
 											<span class="text-[10px] font-semibold uppercase tracking-wider text-secondary block">
@@ -748,8 +773,8 @@
 						<table class="w-full text-left text-sm">
 							<thead class="border-b border-border bg-muted/50 text-xs uppercase tracking-wider text-muted-foreground">
 								<tr>
-									<th class="py-3.5 pr-4 pl-5 font-semibold whitespace-nowrap">Ítem</th>
-									<th class="px-4 py-3.5 font-semibold whitespace-nowrap">Tipo</th>
+									<th class="py-3.5 pr-4 pl-5 font-semibold whitespace-nowrap">Artículo</th>
+									<th class="px-4 py-3.5 font-semibold whitespace-nowrap">Obtención</th>
 									<th class="px-4 py-3.5 font-semibold whitespace-nowrap">Stock / Alerta</th>
 									<th class="px-4 py-3.5 font-semibold whitespace-nowrap">Últ. Carga</th>
 									<th class="px-4 py-3.5 font-semibold whitespace-nowrap">Costo Unit.</th>
@@ -758,11 +783,12 @@
 							</thead>
 							<tbody class="divide-y divide-border/60">
 								{#each paginatedItems as item (item.id)}
+									{@const isPhantom = isPhantomItem(item)}
 									{@const isImmediate = isImmediateShelfLife(item)}
 									{@const shelfPolicy = item.replenishmentMode !== 'buy' ? getShelfLifePolicy(item) : 'none'}
 									{@const shelfValue = item.replenishmentMode !== 'buy' ? getShelfLifeValue(item) : null}
 									{@const isLow = isLowStockItem(item)}
-									{@const nextExpiring = !isImmediate ? getNextExpiringBatch(item) : null}
+									{@const nextExpiring = !isImmediate && !isPhantom ? getNextExpiringBatch(item) : null}
 									{@const isPastExpiry = Boolean(nextExpiring && nextExpiring.hoursRemaining <= 0)}
 									{@const isExpiringSoon = Boolean(nextExpiring && !isPastExpiry && isBatchExpiringSoon(nextExpiring.batch.expiresAt))}
 									{@const expirationCountdown = nextExpiring ? formatExpirationCountdown(nextExpiring.batch.expiresAt) : null}
@@ -818,7 +844,12 @@
 														</span>
 													{/if}
 												{/if}
-												{#if shelfPolicy === 'immediate'}
+												{#if isPhantom}
+													<span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-secondary/40 bg-secondary/15 px-2 py-0.5 text-[10px] font-bold text-secondary">
+														<Sparkles class="size-2.5" />
+														<span>Al vuelo</span>
+													</span>
+												{:else if shelfPolicy === 'immediate'}
 													<span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-secondary/40 bg-secondary/15 px-2 py-0.5 text-[10px] font-bold text-secondary">
 														<Sparkles class="size-2.5" />
 														<span>{formatShelfLifeLabel(shelfPolicy, shelfValue)}</span>
@@ -840,7 +871,12 @@
 										</td>
 
 										<td class="px-4 py-4 align-middle whitespace-nowrap">
-											{#if isImmediate}
+											{#if isPhantom}
+												<div class="space-y-0.5">
+													<p class="text-xs font-semibold text-secondary">Sub-receta al vuelo</p>
+													<p class="text-[10px] text-muted-foreground">Sin stock físico</p>
+												</div>
+											{:else if isImmediate}
 												<div class="space-y-0.5">
 													<p class="text-xs font-semibold text-secondary">Se produce al momento</p>
 													<p class="text-[10px] text-muted-foreground">Sin stock físico</p>
@@ -870,7 +906,7 @@
 
 										<td class="px-4 py-4 align-middle whitespace-nowrap">
 											<div class="space-y-0.5 text-xs">
-												{#if isImmediate}
+												{#if isImmediate || isPhantom}
 													<span class="text-muted-foreground/70 italic text-[11px]">No aplica</span>
 												{:else if latestBatch}
 													<div class="flex items-center gap-1.5 text-foreground font-medium">
@@ -962,14 +998,14 @@
 				{:else}
 					<Package class="mx-auto size-10 text-muted-foreground/60" />
 					<p class="mt-3 text-base font-semibold text-foreground">
-						No hay ítems registrados en el inventario
+						No hay artículos registrados en el inventario
 					</p>
 					<p class="mt-1 text-sm text-muted-foreground">
-						Registra insumos o productos para comenzar el control de stock.
+						Registra artículos de compra o producción para comenzar el control de stock.
 					</p>
 					<Button variant="tertiary" class="mt-4 gap-1.5 cursor-pointer" onclick={onOpenNewItem}>
 						<Plus class="size-4" />
-						<span>Nuevo Ítem</span>
+						<span>Nuevo Artículo</span>
 					</Button>
 				{/if}
 			</div>

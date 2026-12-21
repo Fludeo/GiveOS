@@ -200,6 +200,9 @@
 							{/if}
 						</div>
 					</div>
+					<p class="-mt-2 text-[11px] text-muted-foreground">
+						Solo se muestran unidades compatibles con el componente elegido; se convierten automáticamente.
+					</p>
 
 					<div class="space-y-1.5">
 						<Label for="recipe-notes">Nota (opcional)</Label>

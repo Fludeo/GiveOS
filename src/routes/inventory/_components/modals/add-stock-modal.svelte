@@ -10,6 +10,7 @@
 		getShelfLifePolicy,
 		getShelfLifeValue,
 		isImmediateShelfLife,
+		isPhantomItem,
 		formatShelfLifeLabel,
 		isBatchExpiringSoon,
 		formatExpirationCountdown
@@ -110,6 +111,8 @@
 	);
 	const isDivisible = $derived(item ? isRecipeDivisible(item) : false);
 	const isImmediate = $derived(item ? isImmediateShelfLife(item) : false);
+	const isPhantom = $derived(item ? isPhantomItem(item) : false);
+	const isNoStockItem = $derived(isImmediate || isPhantom);
 	const shelfLifePolicy = $derived(item?.replenishmentMode === 'make' ? getShelfLifePolicy(item) : 'none');
 	const shelfLifeValue = $derived(item?.replenishmentMode === 'make' ? getShelfLifeValue(item) : null);
 
@@ -429,21 +432,31 @@
 					</div>
 				</div>
 
-				<!-- Aviso si la elaboración es de uso inmediato -->
-				{#if isImmediate}
+				<!-- Aviso si es sub-receta al vuelo o de uso inmediato -->
+				{#if isPhantom}
+					<div class="flex items-start gap-2.5 rounded-xl border border-secondary/40 bg-secondary/10 px-3.5 py-3 text-xs text-foreground">
+						<Sparkles class="size-4 shrink-0 mt-0.5 text-secondary" />
+						<div class="space-y-0.5">
+							<p class="font-bold">Sub-receta al vuelo (sin stock físico)</p>
+							<p class="text-muted-foreground leading-relaxed">
+								No guarda stock ni genera orden de producción propia; sus ingredientes pasan directo a la orden del producto que la usa.
+							</p>
+						</div>
+					</div>
+				{:else if isImmediate}
 					<div class="flex items-start gap-2.5 rounded-xl border border-secondary/40 bg-secondary/10 px-3.5 py-3 text-xs text-foreground">
 						<Sparkles class="size-4 shrink-0 mt-0.5 text-secondary" />
 						<div class="space-y-0.5">
 							<p class="font-bold">Elaboración de uso inmediato (se produce al momento)</p>
 							<p class="text-muted-foreground leading-relaxed">
-								Este ítem está configurado sin stock físico. No admite carga manual de stock y sus ingredientes se descuentan automáticamente al producir o entregar pedidos.
+								Este artículo está configurado sin stock físico. No admite carga manual de stock y sus ingredientes se descuentan automáticamente al producir o entregar pedidos.
 							</p>
 						</div>
 					</div>
 				{/if}
 
 				<!-- Aviso sólo si la elaboración no tiene receta -->
-				{#if item.replenishmentMode === 'make' && !hasRecipe && !isImmediate}
+				{#if item.replenishmentMode === 'make' && !hasRecipe && !isNoStockItem}
 					<div class="flex items-center justify-between rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
 						<div class="flex items-center gap-2">
 							<Info class="size-4 shrink-0" />
@@ -467,7 +480,7 @@
 				{/if}
 
 				<!-- Formulario de Entrada de Stock -->
-				{#if !isImmediate}
+				{#if !isNoStockItem}
 				<form
 					id="add-stock-form"
 					method="POST"
@@ -644,7 +657,7 @@
 								<div class="flex items-center gap-2">
 									<Layers class="size-4 text-secondary" />
 									<h3 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-										Explosión BOM y Consumo de Insumos
+										Explosión BOM y Consumo de Componentes
 									</h3>
 								</div>
 								<div class="flex h-5 items-center">
@@ -1118,7 +1131,7 @@
 				>
 					Cancelar
 				</Button>
-				{#if !isImmediate}
+				{#if !isNoStockItem}
 					<Button
 						type="submit"
 						form="add-stock-form"

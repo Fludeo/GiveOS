@@ -36,12 +36,12 @@
 						¿Eliminar "{item.name}"?
 					</h2>
 					<p class="text-sm text-muted-foreground">
-						Estás por eliminar el ítem <strong class="text-foreground">{item.code}</strong> del inventario. Esta acción no se puede deshacer.
+						Estás por eliminar el artículo <strong class="text-foreground">{item.code}</strong> del inventario. Si está vinculado a una receta o producto activo, deberás desvincularlo antes. Esta acción no se puede deshacer.
 					</p>
 				</div>
 			</div>
 
-			<div class="flex items-center justify-end gap-2.5 border-t border-border bg-muted/20 px-6 py-4">
+			<div class="flex items-center justify-end gap-2.5 border-t border-border bg-muted/20 px-6 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:py-4">
 				<Button
 					type="button"
 					variant="outline"

@@ -225,6 +225,9 @@
 									</p>
 								</div>
 							</button>
+							<p class="text-[11px] text-muted-foreground text-center pt-1">
+								Podés cambiar el modo de obtención después en cualquier momento desde Ajustar artículo.
+							</p>
 						</div>
 					{:else if newItemStep === 2}
 						<div class="space-y-4">
@@ -259,6 +262,9 @@
 										<option value={u}>{UNIT_LABELS[u]}</option>
 									{/each}
 								</select>
+								<p class="text-[11px] text-muted-foreground">
+									Unidad en la que se controla el stock y se calculan costos (ej. gramos para harina, unidades para tortas).
+								</p>
 							</div>
 						</div>
 					{:else}
@@ -407,6 +413,9 @@
 											class="h-9 font-mono text-sm"
 										/>
 									</div>
+									<p class="col-span-2 text-[10px] text-muted-foreground">
+										Referencia inicial para calcular costos de recetas y compras estimadas.
+									</p>
 								</div>
 							{/if}
 
@@ -424,6 +433,9 @@
 										bind:value={$form.minStock}
 										class="h-9 font-mono text-sm"
 									/>
+									<p class="text-[10px] text-muted-foreground">
+										Activa alerta visual en Stock y actúa como colchón en Planificación MRP.
+									</p>
 								</div>
 							{:else}
 								<input type="hidden" name="minStock" value="0" />
@@ -443,7 +455,7 @@
 					{/if}
 				</div>
 
-				<div class="flex items-center justify-between gap-3 border-t border-border bg-muted/20 p-4 px-5">
+				<div class="flex items-center justify-between gap-3 border-t border-border bg-muted/20 px-5 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:py-4">
 					<Button
 						type="button"
 						variant="outline"

@@ -147,7 +147,7 @@
 						{item.name}
 					</h2>
 					<p class="text-xs text-muted-foreground">
-						Asigna los recursos y tarifas definidos en los Ajustes del Negocio para costear la mano de obra y maquinaria.
+						Asigna los recursos y tarifas definidos en la pestaña Costos Operativos para costear la mano de obra y maquinaria.
 					</p>
 				</div>
 				<Button
@@ -381,7 +381,7 @@
 			<form
 				method="POST"
 				action="?/saveRecipeOperationalCosts"
-				class="border-t border-border p-4 bg-muted/20 flex items-center justify-between gap-3"
+				class="border-t border-border px-4 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:p-4 bg-muted/20 flex items-center justify-between gap-3"
 				use:enhance
 			>
 				<Button type="button" variant="outline" size="sm" onclick={handleClose}>

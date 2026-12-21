@@ -328,47 +328,71 @@
 		<button
 			type="button"
 			onclick={() => toggleKpiFilter('ready')}
-			class="rounded-2xl border p-4 text-left transition-all cursor-pointer {statusFilter === 'ready' && activeTab === 'queue'
+			class="text-left rounded-2xl border p-3 sm:p-5 shadow-xs space-y-1.5 sm:space-y-2 transition-all cursor-pointer {statusFilter === 'ready' && activeTab === 'queue'
 				? 'border-emerald-500 bg-emerald-500/10 ring-1 ring-emerald-500/30'
-				: 'border-border bg-card hover:bg-muted/40'}"
+				: 'border-border bg-card hover:border-emerald-500/40 hover:bg-muted/20'}"
 		>
-			<p class="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+			<span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
 				Listas para producir
-			</p>
-			<p class="mt-1 font-mono text-2xl font-bold text-foreground">{readyCount}</p>
+			</span>
+			<div class="flex items-center gap-2 sm:gap-3 pt-0.5">
+				<div class="flex size-8 sm:size-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+					<CheckCircle2 class="size-4 sm:size-6" />
+				</div>
+				<div class="font-mono text-lg sm:text-3xl font-bold tracking-tight text-foreground">{readyCount}</div>
+			</div>
+			<p class="text-[11px] sm:text-xs text-muted-foreground truncate">Con componentes disponibles</p>
 		</button>
 
 		<button
 			type="button"
 			onclick={() => toggleKpiFilter('in_progress')}
-			class="rounded-2xl border p-4 text-left transition-all cursor-pointer {statusFilter === 'in_progress' && activeTab === 'queue'
-				? 'border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/30'
-				: 'border-border bg-card hover:bg-muted/40'}"
+			class="text-left rounded-2xl border p-3 sm:p-5 shadow-xs space-y-1.5 sm:space-y-2 transition-all cursor-pointer {statusFilter === 'in_progress' && activeTab === 'queue'
+				? 'border-secondary bg-secondary/10 ring-1 ring-secondary/30'
+				: 'border-border bg-card hover:border-secondary/40 hover:bg-muted/20'}"
 		>
-			<p class="text-[11px] font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-400">
+			<span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
 				En curso
-			</p>
-			<p class="mt-1 font-mono text-2xl font-bold text-foreground">{inProgressCount}</p>
+			</span>
+			<div class="flex items-center gap-2 sm:gap-3 pt-0.5">
+				<div class="flex size-8 sm:size-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-secondary/15 text-secondary">
+					<Play class="size-4 sm:size-6" />
+				</div>
+				<div class="font-mono text-lg sm:text-3xl font-bold tracking-tight text-foreground">{inProgressCount}</div>
+			</div>
+			<p class="text-[11px] sm:text-xs text-muted-foreground truncate">Actualmente en elaboración</p>
 		</button>
 
 		<button
 			type="button"
 			onclick={() => toggleKpiFilter('waiting')}
-			class="rounded-2xl border p-4 text-left transition-all cursor-pointer {statusFilter === 'waiting' && activeTab === 'queue'
+			class="text-left rounded-2xl border p-3 sm:p-5 shadow-xs space-y-1.5 sm:space-y-2 transition-all cursor-pointer {statusFilter === 'waiting' && activeTab === 'queue'
 				? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/30'
-				: 'border-border bg-card hover:bg-muted/40'}"
+				: 'border-border bg-card hover:border-amber-500/40 hover:bg-muted/20'}"
 		>
-			<p class="text-[11px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+			<span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
 				Esperando componentes
-			</p>
-			<p class="mt-1 font-mono text-2xl font-bold text-foreground">{waitingCount}</p>
+			</span>
+			<div class="flex items-center gap-2 sm:gap-3 pt-0.5">
+				<div class="flex size-8 sm:size-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+					<AlertTriangle class="size-4 sm:size-6" />
+				</div>
+				<div class="font-mono text-lg sm:text-3xl font-bold tracking-tight text-foreground">{waitingCount}</div>
+			</div>
+			<p class="text-[11px] sm:text-xs text-muted-foreground truncate">Aviso informativo (no bloquea)</p>
 		</button>
 
-		<div class="rounded-2xl border border-border bg-card p-4">
-			<p class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+		<div class="rounded-2xl border border-border bg-card p-3 sm:p-5 shadow-xs space-y-1.5 sm:space-y-2">
+			<span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
 				Completadas hoy
-			</p>
-			<p class="mt-1 font-mono text-2xl font-bold text-foreground">{completedTodayCount}</p>
+			</span>
+			<div class="flex items-center gap-2 sm:gap-3 pt-0.5">
+				<div class="flex size-8 sm:size-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-primary/15 text-primary">
+					<Factory class="size-4 sm:size-6" />
+				</div>
+				<div class="font-mono text-lg sm:text-3xl font-bold tracking-tight text-foreground">{completedTodayCount}</div>
+			</div>
+			<p class="text-[11px] sm:text-xs text-muted-foreground truncate">Lotes cerrados en el día</p>
 		</div>
 	</div>
 
@@ -788,16 +812,21 @@
 
 <!-- Modal Nueva Orden Manual -->
 {#if showManualModal && capabilities.canCreateManualProductionOrder}
-	<div class="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4 backdrop-blur-[1px]" role="dialog" aria-modal="true">
-		<div class="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
-			<div class="flex items-start justify-between border-b border-border p-5">
-				<div>
-					<h3 class="text-lg font-bold">Nueva orden de producción manual</h3>
-					<p class="text-xs text-muted-foreground">
-						Calcula automáticamente sub-ensambles y compras faltantes según stock y órdenes abiertas.
-					</p>
+	<div class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]" role="dialog" aria-modal="true">
+		<div class="flex max-h-[92vh] sm:max-h-[90vh] w-full max-w-full sm:max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl">
+			<div class="flex items-start justify-between gap-3 border-b border-border p-5">
+				<div class="flex items-start gap-3 min-w-0">
+					<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary/15 text-secondary">
+						<Factory class="size-5" />
+					</div>
+					<div>
+						<h3 class="text-lg font-bold leading-tight">Nueva orden de producción manual</h3>
+						<p class="text-xs text-muted-foreground mt-0.5">
+							Calcula automáticamente sub-ensambles y compras faltantes según stock y órdenes abiertas.
+						</p>
+					</div>
 				</div>
-				<Button type="button" variant="ghost" size="icon" onclick={() => (showManualModal = false)}>
+				<Button type="button" variant="ghost" size="icon" class="size-8 shrink-0" onclick={() => (showManualModal = false)}>
 					<X class="size-4" />
 				</Button>
 			</div>
@@ -825,7 +854,7 @@
 							id="manual-po-item"
 							name="itemId"
 							bind:value={manualItemId}
-							class="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+							class="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 							required
 						>
 							{#each makableItems as it (it.id)}
@@ -887,14 +916,19 @@
 									</li>
 								{/each}
 							</ul>
-							<label class="flex items-center gap-2 pt-2 border-t border-amber-500/20 text-xs font-semibold cursor-pointer">
+							<label class="flex items-start gap-2 pt-2 border-t border-amber-500/20 text-xs cursor-pointer">
 								<input
 									type="checkbox"
 									name="generateSubOrders"
 									bind:checked={generateSubOrders}
-									class="size-4 accent-primary"
+									class="mt-0.5 size-4 accent-primary"
 								/>
-								<span>Generar también las sub-órdenes faltantes</span>
+								<div>
+									<span class="font-semibold block">Generar también las sub-órdenes faltantes</span>
+									<span class="text-[11px] text-muted-foreground">
+										Las sub-órdenes se encolan antes que esta orden (Bottom-Up) para preparar las bases primero.
+									</span>
+								</div>
 							</label>
 						</div>
 					{:else}
@@ -922,7 +956,7 @@
 						<Input id="manual-po-notes" name="notes" bind:value={manualNotes} placeholder="Observaciones..." />
 					</div>
 				</div>
-				<div class="flex justify-end gap-2 border-t border-border bg-muted/20 p-4">
+				<div class="flex justify-end gap-2 border-t border-border bg-muted/20 px-5 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:py-4">
 					<Button type="button" variant="outline" onclick={() => (showManualModal = false)}>Cancelar</Button>
 					<Button type="submit" class="cursor-pointer">Crear orden</Button>
 				</div>
@@ -933,16 +967,32 @@
 
 <!-- Modal Completar Orden -->
 {#if completingOrder && capabilities.canExecuteProduction}
-	<div class="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4 backdrop-blur-[1px]" role="dialog" aria-modal="true">
-		<div class="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
-			<div class="flex items-start justify-between border-b border-border p-5">
-				<div>
-					<h3 class="text-lg font-bold">Completar: {completingOrder.item?.name}</h3>
-					<p class="text-xs text-muted-foreground">
-						Ajusta las cantidades reales producidas y consumidas antes de cerrar la orden.
-					</p>
+	<div class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]" role="dialog" aria-modal="true">
+		<div class="flex max-h-[92vh] sm:max-h-[90vh] w-full max-w-full sm:max-w-2xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl">
+			<div class="flex items-start justify-between gap-3 border-b border-border p-5">
+				<div class="flex items-start gap-3 min-w-0">
+					<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+						<CheckCircle2 class="size-5" />
+					</div>
+					<div class="min-w-0 space-y-1">
+						<div class="flex flex-wrap items-center gap-1.5">
+							{#if completingOrder.item?.code}
+								<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
+									{completingOrder.item.code}
+								</span>
+							{/if}
+							<Badge variant="outline" class="font-mono text-[10px] py-0 px-1.5">N{completingOrder.bomDepth}</Badge>
+							<span class="text-[10px] font-mono text-muted-foreground">
+								Plan: {formatQuantity(completingOrder.plannedQuantity)} {formatUnit(completingOrder.item?.baseUnit)}
+							</span>
+						</div>
+						<h3 class="text-lg font-bold leading-tight truncate">Completar: {completingOrder.item?.name}</h3>
+						<p class="text-xs text-muted-foreground">
+							Descuenta los consumos reales (FEFO/FIFO) y suma el nuevo lote al stock con su costo real calculado.
+						</p>
+					</div>
 				</div>
-				<Button type="button" variant="ghost" size="icon" onclick={() => (completingOrder = null)}>
+				<Button type="button" variant="ghost" size="icon" class="size-8 shrink-0" onclick={() => (completingOrder = null)}>
 					<X class="size-4" />
 				</Button>
 			</div>
@@ -1071,10 +1121,15 @@
 
 					<div class="space-y-2">
 						<div class="flex items-center justify-between">
-							<p class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-								Descartes / Mermas (opcional)
-							</p>
-							<Button type="button" size="sm" variant="outline" class="h-7 text-xs gap-1 cursor-pointer" onclick={addScrapRow}>
+							<div>
+								<p class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+									Descartes / Mermas (opcional)
+								</p>
+								<p class="text-[11px] text-muted-foreground">
+									Registrá acá recortes, roturas o sobrantes perdidos durante esta elaboración.
+								</p>
+							</div>
+							<Button type="button" size="sm" variant="outline" class="h-7 text-xs gap-1 cursor-pointer shrink-0" onclick={addScrapRow}>
 								<Plus class="size-3" /> Agregar descarte
 							</Button>
 						</div>
@@ -1118,7 +1173,7 @@
 					</div>
 				</div>
 
-				<div class="flex justify-end gap-2 border-t border-border bg-muted/20 p-4">
+				<div class="flex justify-end gap-2 border-t border-border bg-muted/20 px-5 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:py-4">
 					<Button type="button" variant="outline" onclick={() => (completingOrder = null)}>Cancelar</Button>
 					<Button type="submit" class="gap-1.5 cursor-pointer">
 						<CheckCircle2 class="size-4" />

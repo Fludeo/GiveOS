@@ -93,7 +93,7 @@
 						<ReplenishmentModeBadge mode={item.replenishmentMode} short={true} />
 					</div>
 					<h2 class="text-xl font-bold text-foreground">
-						Ajustar Ítem: {item.name}
+						Ajustar Artículo: {item.name}
 					</h2>
 					<p class="text-xs text-muted-foreground">
 						Modifica el nombre, la unidad de medida base o el punto de alerta de stock.
@@ -166,7 +166,7 @@
 
 				<!-- Nombre -->
 				<div class="space-y-1.5">
-					<Label for="adjust-item-name" class="font-semibold text-foreground">Nombre del Ítem</Label>
+					<Label for="adjust-item-name" class="font-semibold text-foreground">Nombre del artículo</Label>
 					<Input
 						id="adjust-item-name"
 						name="name"
@@ -255,7 +255,7 @@
 			</form>
 
 			<!-- Footer -->
-			<div class="flex items-center justify-between border-t border-border bg-muted/20 px-6 py-4">
+			<div class="flex items-center justify-between border-t border-border bg-muted/20 px-6 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:py-4">
 				<Button
 					type="button"
 					variant="ghost"
@@ -268,7 +268,7 @@
 					}}
 				>
 					<Trash2 class="size-3.5" />
-					<span>Eliminar Ítem</span>
+					<span>Eliminar artículo</span>
 				</Button>
 
 				<div class="flex items-center gap-2">

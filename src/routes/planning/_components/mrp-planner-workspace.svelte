@@ -34,6 +34,7 @@
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Minus from '@lucide/svelte/icons/minus';
 	import Plus from '@lucide/svelte/icons/plus';
+	import Coins from '@lucide/svelte/icons/coins';
 
 	interface Props {
 		businessId: string;
@@ -303,6 +304,9 @@
 					<span>Incluir reposición de stock mínimo sin demanda</span>
 				</label>
 			</div>
+			<p class="text-[11px] text-muted-foreground border-t border-border/60 pt-2.5">
+				<strong class="text-foreground">1.</strong> Elegí fecha y forecast → <strong class="text-foreground">2.</strong> Ajustá cantidades o alterná Compra/Producción → <strong class="text-foreground">3.</strong> Confirmá el plan hacia Producción.
+			</p>
 		</CardContent>
 	</Card>
 
@@ -311,49 +315,85 @@
 		<button
 			type="button"
 			onclick={() => (activeTab = 'preorders')}
-			class="rounded-2xl border border-border bg-card p-4 text-left transition-colors hover:bg-muted/40 cursor-pointer"
+			class="text-left rounded-2xl border p-3 sm:p-5 shadow-xs space-y-1.5 sm:space-y-2 transition-all cursor-pointer {activeTab === 'preorders'
+				? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/30'
+				: 'border-border bg-card hover:border-amber-500/40 hover:bg-muted/20'}"
 		>
-			<p class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+			<span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
 				Encargos en rango
-			</p>
-			<p class="mt-1 font-mono text-2xl font-bold text-foreground">{preorderItems.length}</p>
+			</span>
+			<div class="flex items-center gap-2 sm:gap-3 pt-0.5">
+				<div class="flex size-8 sm:size-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+					<CalendarClock class="size-4 sm:size-6" />
+				</div>
+				<div class="font-mono text-lg sm:text-3xl font-bold tracking-tight text-foreground">{preorderItems.length}</div>
+			</div>
+			<p class="text-[11px] sm:text-xs text-muted-foreground truncate">Líneas confirmadas hasta la fecha</p>
 		</button>
 
 		<button
 			type="button"
 			onclick={() => (activeTab = 'production')}
-			class="rounded-2xl border border-border bg-card p-4 text-left transition-colors hover:bg-muted/40 cursor-pointer"
+			class="text-left rounded-2xl border p-3 sm:p-5 shadow-xs space-y-1.5 sm:space-y-2 transition-all cursor-pointer {activeTab === 'production'
+				? 'border-secondary bg-secondary/10 ring-1 ring-secondary/30'
+				: 'border-border bg-card hover:border-secondary/40 hover:bg-muted/20'}"
 		>
-			<p class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+			<span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
 				Órdenes a generar
-			</p>
-			<p class="mt-1 font-mono text-2xl font-bold text-foreground">{ordersToCreateCount}</p>
+			</span>
+			<div class="flex items-center gap-2 sm:gap-3 pt-0.5">
+				<div class="flex size-8 sm:size-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-secondary/15 text-secondary">
+					<Factory class="size-4 sm:size-6" />
+				</div>
+				<div class="font-mono text-lg sm:text-3xl font-bold tracking-tight text-foreground">{ordersToCreateCount}</div>
+			</div>
+			<p class="text-[11px] sm:text-xs text-muted-foreground truncate">Lotes listos para enviar a cocina</p>
 		</button>
 
 		<button
 			type="button"
 			onclick={() => (activeTab = 'shopping')}
-			class="rounded-2xl border border-border bg-card p-4 text-left transition-colors hover:bg-muted/40 cursor-pointer"
+			class="text-left rounded-2xl border p-3 sm:p-5 shadow-xs space-y-1.5 sm:space-y-2 transition-all cursor-pointer {activeTab === 'shopping'
+				? 'border-primary bg-primary/10 ring-1 ring-primary/30'
+				: 'border-border bg-card hover:border-primary/40 hover:bg-muted/20'}"
 		>
-			<p class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+			<span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
 				Artículos a comprar
-			</p>
-			<p class="mt-1 font-mono text-2xl font-bold text-foreground">{mrpPlan.shoppingList.length}</p>
+			</span>
+			<div class="flex items-center gap-2 sm:gap-3 pt-0.5">
+				<div class="flex size-8 sm:size-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-primary/15 text-primary">
+					<ShoppingCart class="size-4 sm:size-6" />
+				</div>
+				<div class="font-mono text-lg sm:text-3xl font-bold tracking-tight text-foreground">{mrpPlan.shoppingList.length}</div>
+			</div>
+			<p class="text-[11px] sm:text-xs text-muted-foreground truncate">Faltantes de artículos de compra</p>
 		</button>
 
-		<div class="rounded-2xl border border-border bg-card p-4">
+		<div class="rounded-2xl border border-border bg-card p-3 sm:p-5 shadow-xs space-y-1.5 sm:space-y-2">
 			{#if capabilities.canViewCosts}
-				<p class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+				<span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
 					Costo est. compras
-				</p>
-				<p class="mt-1 font-mono text-2xl font-bold text-foreground">
-					{formatMoney(mrpPlan.totalEstimatedPurchaseCost)}
-				</p>
+				</span>
+				<div class="flex items-center gap-2 sm:gap-3 pt-0.5">
+					<div class="flex size-8 sm:size-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+						<Coins class="size-4 sm:size-6" />
+					</div>
+					<div class="font-mono text-base sm:text-2xl xl:text-3xl font-bold tracking-tight text-foreground truncate">
+						{formatMoney(mrpPlan.totalEstimatedPurchaseCost)}
+					</div>
+				</div>
+				<p class="text-[11px] sm:text-xs text-muted-foreground truncate">Según costo de referencia</p>
 			{:else}
-				<p class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+				<span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
 					Sub-recetas al vuelo
-				</p>
-				<p class="mt-1 font-mono text-2xl font-bold text-foreground">{mrpPlan.phantomRows.length}</p>
+				</span>
+				<div class="flex items-center gap-2 sm:gap-3 pt-0.5">
+					<div class="flex size-8 sm:size-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-secondary/15 text-secondary">
+						<Sparkles class="size-4 sm:size-6" />
+					</div>
+					<div class="font-mono text-lg sm:text-3xl font-bold tracking-tight text-foreground">{mrpPlan.phantomRows.length}</div>
+				</div>
+				<p class="text-[11px] sm:text-xs text-muted-foreground truncate">Explotadas directo al padre</p>
 			{/if}
 		</div>
 	</div>
@@ -497,9 +537,15 @@
 		<Card>
 			<CardContent class="pt-5 space-y-4">
 				{#if mrpPlan.productionRows.length === 0}
-					<p class="py-8 text-center text-xs text-muted-foreground">
-						Sin necesidades de producción para el rango y forecast actual.
-					</p>
+					<div class="rounded-xl border border-dashed border-border p-10 text-center">
+						<Factory class="mx-auto size-9 text-muted-foreground/50" />
+						<p class="mt-2.5 text-sm font-semibold text-foreground">
+							Sin necesidades de producción
+						</p>
+						<p class="mt-1 text-xs text-muted-foreground">
+							Cargá cantidades en el forecast o ampliá la fecha objetivo para ver sugerencias.
+						</p>
+					</div>
 				{:else}
 					<!-- Mobile cards -->
 					<div class="space-y-3 lg:hidden">
@@ -730,11 +776,17 @@
 	<!-- TAB 2: Lista de Compras -->
 	{:else if activeTab === 'shopping'}
 		<Card>
-			<CardContent class="pt-5">
+			<CardContent class="pt-5 space-y-3">
 				{#if mrpPlan.shoppingList.length === 0}
-					<p class="py-8 text-center text-xs text-muted-foreground">
-						No hay artículos para comprar según el plan actual.
-					</p>
+					<div class="rounded-xl border border-dashed border-border p-10 text-center">
+						<ShoppingCart class="mx-auto size-9 text-muted-foreground/50" />
+						<p class="mt-2.5 text-sm font-semibold text-foreground">
+							No hay artículos para comprar
+						</p>
+						<p class="mt-1 text-xs text-muted-foreground">
+							Tu stock útil cubre toda la demanda proyectada para el rango elegido.
+						</p>
+					</div>
 				{:else}
 					<div class="overflow-x-auto rounded-xl border border-border">
 						<table class="w-full text-left text-xs">
@@ -807,6 +859,9 @@
 							</tbody>
 						</table>
 					</div>
+					<p class="text-[11px] text-muted-foreground">
+						Las cantidades en unidades (<strong>un</strong>) se redondean hacia arriba recién acá para facilitar la compra sin inflar consumos intermedios.
+					</p>
 				{/if}
 			</CardContent>
 		</Card>
@@ -816,9 +871,15 @@
 		<Card>
 			<CardContent class="pt-5">
 				{#if preorderItems.length === 0}
-					<p class="py-8 text-center text-xs text-muted-foreground">
-						No hay encargos confirmados con fecha de entrega hasta el {targetDateStr}.
-					</p>
+					<div class="rounded-xl border border-dashed border-border p-10 text-center">
+						<CalendarClock class="mx-auto size-9 text-muted-foreground/50" />
+						<p class="mt-2.5 text-sm font-semibold text-foreground">
+							Sin encargos confirmados en este rango
+						</p>
+						<p class="mt-1 text-xs text-muted-foreground">
+							No hay pedidos con entrega programada hasta el {targetDateStr}.
+						</p>
+					</div>
 				{:else}
 					<div class="overflow-x-auto rounded-xl border border-border">
 						<table class="w-full text-left text-xs">

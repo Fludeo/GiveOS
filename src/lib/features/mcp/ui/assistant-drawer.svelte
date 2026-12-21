@@ -51,7 +51,6 @@
 		hideMobileTrigger?: boolean;
 	} = $props();
 
-	let isHoveringTrigger = $state(false);
 	let showHistory = $state(false);
 	let showVoiceSettings = $state(false);
 	let isFullscreen = $state(true);
@@ -63,7 +62,6 @@
 	let isSending = $state(false);
 	let chatContainer = $state<HTMLDivElement | null>(null);
 	let drawerInputEl = $state<HTMLInputElement | null>(null);
-	let hoverLeaveTimer: ReturnType<typeof setTimeout> | null = null;
 
 	let sessions = $state<SessionSummary[]>([]);
 	let activeSessionId = $state<string | null>(null);
@@ -111,28 +109,7 @@
 	const draftCount = $derived(draftSummary?.totalEntries ?? 0);
 	const hasDraft = $derived(draftCount > 0 && draftEntries.length > 0);
 
-	function handleTriggerEnter() {
-		if (hoverLeaveTimer) {
-			clearTimeout(hoverLeaveTimer);
-			hoverLeaveTimer = null;
-		}
-		isHoveringTrigger = true;
-	}
-
-	function handleTriggerLeave() {
-		if (hoverLeaveTimer) clearTimeout(hoverLeaveTimer);
-		hoverLeaveTimer = setTimeout(() => {
-			isHoveringTrigger = false;
-			hoverLeaveTimer = null;
-		}, 260);
-	}
-
 	async function openDrawer(focusInput = false) {
-		if (hoverLeaveTimer) {
-			clearTimeout(hoverLeaveTimer);
-			hoverLeaveTimer = null;
-		}
-		isHoveringTrigger = false;
 		isOpen = true;
 		if (focusInput) {
 			await tick();
@@ -142,7 +119,6 @@
 
 	function closeDrawer() {
 		isOpen = false;
-		isHoveringTrigger = false;
 		showHistory = false;
 	}
 
@@ -171,7 +147,7 @@
 			closeDrawer();
 			return;
 		}
-		if (!isOpen && !isHoveringTrigger && !e.repeat) {
+		if (!isOpen && !e.repeat) {
 			let ptt = 'Ctrl+Space';
 			let lock = 'Ctrl+Shift+Space';
 			try {
@@ -195,12 +171,6 @@
 			}
 		}
 	}
-
-	$effect(() => {
-		return () => {
-			if (hoverLeaveTimer) clearTimeout(hoverLeaveTimer);
-		};
-	});
 
 	$effect(() => {
 		const _biz = businessId;
@@ -434,74 +404,40 @@
 <svelte:window onkeydown={handleWindowKeydown} />
 
 {#if !isOpen}
-	<!-- Acceso fijo abajo a la derecha (solo logo) -->
+	<!-- Acceso fijo abajo a la derecha (solo botón circular con gradiente primario → secundario) -->
 	<div
 		class="fixed bottom-5 right-5 z-40 items-end justify-end {hideMobileTrigger
 			? 'hidden lg:flex'
 			: 'flex'}"
 		role="region"
 		aria-label="Acceso rápido al asistente"
-		onmouseenter={handleTriggerEnter}
-		onmouseleave={handleTriggerLeave}
 	>
-		{#if !isHoveringTrigger}
-			<button
-				type="button"
-				onclick={() => openDrawer(true)}
-				aria-label="Abrir asistente"
-				title="Abrir asistente"
-				class="group relative flex size-12 items-center justify-center rounded-full border border-border/70 bg-card/95 text-foreground shadow-xl backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-primary/50 active:scale-95 cursor-pointer"
-			>
-				<Sparkles class="size-5 text-primary transition-transform duration-200 group-hover:scale-110" />
-				{#if draftCount > 0}
-					<span
-						class="absolute -top-1 -right-1 flex size-4.5 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground shadow-sm"
-					>
-						{draftCount}
-					</span>
-				{/if}
-			</button>
-		{:else}
-			<div class="flex max-w-[calc(100vw-2.5rem)] items-center gap-2 lg:w-[360px]">
-				<form
-					class="flex min-w-0 flex-1 items-center rounded-full border border-border/70 bg-card/95 p-1.5 shadow-xl backdrop-blur-md transition-all duration-200"
-					onsubmit={(e) => {
-						e.preventDefault();
-						openDrawer(false);
-						handleSend();
-					}}
+		<svg aria-hidden="true" class="pointer-events-none absolute size-0">
+			<defs>
+				<linearGradient id="assistant-sparkles-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+					<stop offset="0%" stop-color="var(--primary)" />
+					<stop offset="100%" stop-color="var(--secondary)" />
+				</linearGradient>
+			</defs>
+		</svg>
+		<button
+			type="button"
+			onclick={() => openDrawer(true)}
+			aria-label="Abrir asistente"
+			title="Abrir asistente"
+			class="group relative flex size-12 items-center justify-center rounded-full border border-border/70 bg-card/95 text-foreground shadow-xl backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-primary hover:bg-primary hover:text-primary-foreground active:scale-95 cursor-pointer"
+		>
+			<Sparkles
+				class="size-5 transition-all duration-200 [stroke:url(#assistant-sparkles-grad)] group-hover:scale-110 group-hover:[stroke:currentColor]"
+			/>
+			{#if draftCount > 0}
+				<span
+					class="absolute -top-1 -right-1 flex size-4.5 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground shadow-sm transition-colors group-hover:bg-primary-foreground group-hover:text-primary"
 				>
-					<Input
-						bind:value={inputText}
-						onfocus={() => openDrawer(true)}
-						placeholder="Preguntame..."
-						class="h-8 flex-1 border-0 bg-transparent px-2.5 text-xs shadow-none focus-visible:ring-0"
-					/>
-				</form>
-				<button
-					type="button"
-					onclick={() => {
-						openDrawer(false);
-						handleSend();
-					}}
-					disabled={isSending || !inputText.trim()}
-					class="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-transparent bg-primary text-primary-foreground shadow-xl transition hover:opacity-90 disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
-					aria-label="Enviar mensaje"
-				>
-					<Send class="size-4" />
-				</button>
-				<VoiceHoldButton
-					bind:value={inputText}
-					enableShortcuts={true}
-					showSettingsButton={true}
-					popoverPlacement="top"
-					onSubmit={() => {
-						openDrawer(false);
-						handleSend();
-					}}
-				/>
-			</div>
-		{/if}
+					{draftCount}
+				</span>
+			{/if}
+		</button>
 	</div>
 {:else}
 	<!-- Backdrop cuando está en modo panel lateral compacto en desktop -->
