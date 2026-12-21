@@ -21,6 +21,7 @@ export type HashPasswordFn = (password: string) => Promise<string>;
 export interface TeamMemberServiceDeps {
 	runInTransaction: TransactionRunner;
 	hashPassword: HashPasswordFn;
+	assertCanAddTeamMember?: (businessId: string) => Promise<void>;
 }
 
 const MIN_STAFF_PASSWORD_LENGTH = 6;
@@ -55,6 +56,10 @@ export class TeamMemberService {
 	): Promise<BusinessTeamMember> {
 		const actor = await this.requireActorManager(businessId, actorUserId);
 		const business = actor.business;
+
+		if (this.deps.assertCanAddTeamMember) {
+			await this.deps.assertCanAddTeamMember(businessId);
+		}
 
 		if (!business.slug || !business.slug.trim()) {
 			throw new Error(

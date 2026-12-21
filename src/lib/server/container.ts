@@ -74,6 +74,15 @@ import {
 } from '#lib/features/messaging/infrastructure/web-chat.adapter';
 import { getPushNotificationService } from '#lib/features/notifications/application/push-notification.service';
 import type { INotificationPort } from '#lib/features/notifications/domain/push-notification.port';
+import type { ISubscriptionRepository } from '#lib/features/subscriptions/domain/subscription.repository';
+import type { IPaymentGateway } from '#lib/features/subscriptions/domain/payment-gateway.port';
+import type { PaymentProvider } from '#lib/features/subscriptions/domain/subscription.entity';
+import { DrizzleSubscriptionRepository } from '#lib/features/subscriptions/infrastructure/drizzle-subscription.repository';
+import { ManualPaymentGateway } from '#lib/features/subscriptions/infrastructure/manual-payment.gateway';
+import { SubscriptionCatalogService } from '#lib/features/subscriptions/application/subscription-catalog.service';
+import { CreditWalletService } from '#lib/features/subscriptions/application/credit-wallet.service';
+import { EntitlementService } from '#lib/features/subscriptions/application/entitlement.service';
+import { SubscriptionCheckoutService } from '#lib/features/subscriptions/application/subscription-checkout.service';
 
 export type AppEnvironment = 'development' | 'staging' | 'production';
 
@@ -109,6 +118,7 @@ export interface AppContainerOverrides {
 	agentFlowRepository?: IAgentFlowRepository;
 	aiUsageRepository?: IAiUsageRepository;
 	agentFlowService?: AgentFlowService;
+	subscriptionRepository?: ISubscriptionRepository;
 	webChatAdapter?: WebChatAdapter;
 	zernioWhatsAppAdapter?: ZernioWhatsAppAdapter;
 	chatService?: ChatService;
@@ -181,6 +191,42 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 	const teamMemberRepository = lazy<ITeamMemberRepository>(
 		'teamMemberRepository',
 		() => overrides.teamMemberRepository ?? new DrizzleTeamMemberRepository(db())
+	);
+	const subscriptionRepository = lazy<ISubscriptionRepository>(
+		'subscriptionRepository',
+		() => overrides.subscriptionRepository ?? new DrizzleSubscriptionRepository(db())
+	);
+	const manualPaymentGateway = lazy(
+		'manualPaymentGateway',
+		() => new ManualPaymentGateway()
+	);
+	const subscriptionCatalogService = lazy(
+		'subscriptionCatalogService',
+		() => new SubscriptionCatalogService(subscriptionRepository(), transactionRunner())
+	);
+	const creditWalletService = lazy(
+		'creditWalletService',
+		() => new CreditWalletService(subscriptionRepository(), transactionRunner())
+	);
+	const entitlementService = lazy(
+		'entitlementService',
+		() =>
+			new EntitlementService(
+				subscriptionRepository(),
+				businessRepository(),
+				creditWalletService()
+			)
+	);
+	const subscriptionCheckoutService = lazy(
+		'subscriptionCheckoutService',
+		() =>
+			new SubscriptionCheckoutService(
+				subscriptionRepository(),
+				businessRepository(),
+				creditWalletService(),
+				new Map<PaymentProvider, IPaymentGateway>([['manual', manualPaymentGateway()]]),
+				transactionRunner()
+			)
 	);
 	const authRepository = lazy<IAuthRepository>(
 		'authRepository',
@@ -267,13 +313,28 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 			)
 	);
 
-	const businessService = lazy('businessService', () => new BusinessService(businessRepository()));
+	const businessService = lazy(
+		'businessService',
+		() =>
+			new BusinessService(businessRepository(), {
+				assertCanCreateBusiness: (userId) => entitlementService().assertCanCreateBusiness(userId),
+				ensureBusinessLinkedToAccount: async (userId, businessId, businessName) => {
+					await entitlementService().ensureBusinessLinkedToAccount(
+						userId,
+						businessId,
+						businessName
+					);
+				}
+			})
+	);
 	const teamMemberService = lazy(
 		'teamMemberService',
 		() =>
 			new TeamMemberService(teamMemberRepository(), businessRepository(), {
 				runInTransaction: transactionRunner(),
-				hashPassword
+				hashPassword,
+				assertCanAddTeamMember: (businessId) =>
+					entitlementService().assertCanAddTeamMember(businessId)
 			})
 	);
 	const customerService = lazy('customerService', () => new CustomerService(customerRepository()));
@@ -322,7 +383,27 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 	);
 
 	const aiCreditsService = lazy<AiCreditsService>('aiCreditsService', () =>
-		createAiCreditsService(aiUsageRepository())
+		createAiCreditsService(aiUsageRepository(), {
+			onCreditsRecorded: async (businessId, creditsUsed) => {
+				const account = await entitlementService().resolveAccountForBusiness(businessId);
+				if (account) {
+					await creditWalletService().consumeCreditsForAccount(account.id, creditsUsed);
+				}
+			},
+			getWalletForBusiness: async (businessId) => {
+				const entitlements = await entitlementService().getEntitlementsForBusiness(businessId);
+				if (!entitlements) return null;
+				return {
+					planName: entitlements.plan.name,
+					planCode: entitlements.plan.code,
+					planCycleRemaining: entitlements.wallet.planCycleRemaining,
+					planCycleTotal: entitlements.wallet.planCycleTotal,
+					packRemaining: entitlements.wallet.packRemaining,
+					totalRemaining: entitlements.wallet.totalRemaining,
+					nextExpirationAt: entitlements.wallet.nextExpirationAt
+				};
+			}
+		})
 	);
 
 	const draftService = lazy(
@@ -472,6 +553,21 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		},
 		get pushNotificationService() {
 			return pushNotificationService();
+		},
+		get subscriptionRepository() {
+			return subscriptionRepository();
+		},
+		get subscriptionCatalogService() {
+			return subscriptionCatalogService();
+		},
+		get creditWalletService() {
+			return creditWalletService();
+		},
+		get entitlementService() {
+			return entitlementService();
+		},
+		get subscriptionCheckoutService() {
+			return subscriptionCheckoutService();
 		}
 	};
 }

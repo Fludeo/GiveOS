@@ -177,6 +177,130 @@ export async function runMigrations() {
 						CREATE UNIQUE INDEX IF NOT EXISTS "user_staff_business_username_unique" ON "user" ("staff_business_id", "staff_username") WHERE "staff_business_id" IS NOT NULL AND "staff_username" IS NOT NULL;
 						ALTER TABLE "user_businesses" ADD COLUMN IF NOT EXISTS "permissions" jsonb DEFAULT '[]'::jsonb NOT NULL;
 						ALTER TABLE "user_businesses" ADD COLUMN IF NOT EXISTS "is_active" boolean DEFAULT true NOT NULL;
+						CREATE TABLE IF NOT EXISTS "subscription_accounts" (
+							"id" text PRIMARY KEY NOT NULL,
+							"owner_user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+							"name" text NOT NULL,
+							"country_code" text DEFAULT 'AR' NOT NULL,
+							"billing_email" text,
+							"tax_id" text,
+							"feature_overrides" jsonb,
+							"created_at" timestamp DEFAULT now() NOT NULL,
+							"updated_at" timestamp DEFAULT now() NOT NULL
+						);
+						CREATE UNIQUE INDEX IF NOT EXISTS "subscription_accounts_owner_unique" ON "subscription_accounts" ("owner_user_id");
+						CREATE TABLE IF NOT EXISTS "subscription_products" (
+							"id" text PRIMARY KEY NOT NULL,
+							"code" text NOT NULL,
+							"kind" text DEFAULT 'plan' NOT NULL,
+							"name" text NOT NULL,
+							"description" text DEFAULT '' NOT NULL,
+							"is_active" boolean DEFAULT true NOT NULL,
+							"is_default_free" boolean DEFAULT false NOT NULL,
+							"sort_order" integer DEFAULT 0 NOT NULL,
+							"features" jsonb NOT NULL,
+							"credits_amount" integer DEFAULT 0 NOT NULL,
+							"reference_amount_usd_cents" integer DEFAULT 0 NOT NULL,
+							"created_at" timestamp DEFAULT now() NOT NULL,
+							"updated_at" timestamp DEFAULT now() NOT NULL
+						);
+						CREATE UNIQUE INDEX IF NOT EXISTS "subscription_products_code_unique" ON "subscription_products" ("code");
+						CREATE TABLE IF NOT EXISTS "subscription_prices" (
+							"id" text PRIMARY KEY NOT NULL,
+							"product_id" text NOT NULL REFERENCES "subscription_products"("id") ON DELETE CASCADE,
+							"country_code" text DEFAULT 'AR' NOT NULL,
+							"currency" text DEFAULT 'ARS' NOT NULL,
+							"provider" text DEFAULT 'mercadopago' NOT NULL,
+							"billing_mode" text DEFAULT 'prepaid' NOT NULL,
+							"duration_days" integer,
+							"unit_amount_cents" integer DEFAULT 0 NOT NULL,
+							"version" integer DEFAULT 1 NOT NULL,
+							"status" text DEFAULT 'active' NOT NULL,
+							"external_price_id" text,
+							"created_at" timestamp DEFAULT now() NOT NULL
+						);
+						CREATE INDEX IF NOT EXISTS "subscription_prices_product_country_status_idx" ON "subscription_prices" ("product_id", "country_code", "status");
+						CREATE TABLE IF NOT EXISTS "subscriptions" (
+							"id" text PRIMARY KEY NOT NULL,
+							"account_id" text NOT NULL REFERENCES "subscription_accounts"("id") ON DELETE CASCADE,
+							"product_id" text NOT NULL REFERENCES "subscription_products"("id") ON DELETE RESTRICT,
+							"price_id" text REFERENCES "subscription_prices"("id") ON DELETE SET NULL,
+							"provider" text DEFAULT 'manual' NOT NULL,
+							"billing_mode" text DEFAULT 'prepaid' NOT NULL,
+							"external_subscription_id" text,
+							"status" text DEFAULT 'active' NOT NULL,
+							"current_period_start" timestamp DEFAULT now() NOT NULL,
+							"current_period_end" timestamp,
+							"grace_period_ends_at" timestamp,
+							"last_credit_grant_at" timestamp,
+							"canceled_at" timestamp,
+							"created_at" timestamp DEFAULT now() NOT NULL,
+							"updated_at" timestamp DEFAULT now() NOT NULL
+						);
+						CREATE UNIQUE INDEX IF NOT EXISTS "subscriptions_account_unique" ON "subscriptions" ("account_id");
+						CREATE TABLE IF NOT EXISTS "subscription_payments" (
+							"id" text PRIMARY KEY NOT NULL,
+							"account_id" text NOT NULL REFERENCES "subscription_accounts"("id") ON DELETE CASCADE,
+							"subscription_id" text REFERENCES "subscriptions"("id") ON DELETE SET NULL,
+							"product_id" text NOT NULL REFERENCES "subscription_products"("id") ON DELETE RESTRICT,
+							"price_id" text REFERENCES "subscription_prices"("id") ON DELETE SET NULL,
+							"kind" text NOT NULL,
+							"provider" text DEFAULT 'manual' NOT NULL,
+							"external_payment_id" text,
+							"checkout_url" text,
+							"idempotency_key" text NOT NULL,
+							"status" text DEFAULT 'pending' NOT NULL,
+							"amount_cents" integer DEFAULT 0 NOT NULL,
+							"currency" text DEFAULT 'ARS' NOT NULL,
+							"country_code" text DEFAULT 'AR' NOT NULL,
+							"duration_days" integer,
+							"credits_amount" integer,
+							"notes" text,
+							"paid_at" timestamp,
+							"created_at" timestamp DEFAULT now() NOT NULL,
+							"updated_at" timestamp DEFAULT now() NOT NULL
+						);
+						CREATE UNIQUE INDEX IF NOT EXISTS "subscription_payments_idempotency_unique" ON "subscription_payments" ("idempotency_key");
+						CREATE INDEX IF NOT EXISTS "subscription_payments_account_created_idx" ON "subscription_payments" ("account_id", "created_at");
+						CREATE TABLE IF NOT EXISTS "ai_credit_grants" (
+							"id" text PRIMARY KEY NOT NULL,
+							"account_id" text NOT NULL REFERENCES "subscription_accounts"("id") ON DELETE CASCADE,
+							"payment_id" text REFERENCES "subscription_payments"("id") ON DELETE SET NULL,
+							"subscription_id" text REFERENCES "subscriptions"("id") ON DELETE SET NULL,
+							"source" text NOT NULL,
+							"total_credits" integer NOT NULL,
+							"remaining_credits" integer NOT NULL,
+							"expires_at" timestamp,
+							"notes" text,
+							"created_at" timestamp DEFAULT now() NOT NULL
+						);
+						CREATE INDEX IF NOT EXISTS "ai_credit_grants_account_expires_idx" ON "ai_credit_grants" ("account_id", "expires_at");
+						CREATE TABLE IF NOT EXISTS "payment_webhook_events" (
+							"id" text PRIMARY KEY NOT NULL,
+							"provider" text NOT NULL,
+							"external_event_id" text NOT NULL,
+							"event_type" text NOT NULL,
+							"payload" jsonb DEFAULT '{}'::jsonb NOT NULL,
+							"status" text DEFAULT 'received' NOT NULL,
+							"error" text,
+							"processed_at" timestamp,
+							"created_at" timestamp DEFAULT now() NOT NULL
+						);
+						CREATE UNIQUE INDEX IF NOT EXISTS "payment_webhook_events_provider_event_unique" ON "payment_webhook_events" ("provider", "external_event_id");
+						CREATE TABLE IF NOT EXISTS "subscription_audit_logs" (
+							"id" text PRIMARY KEY NOT NULL,
+							"actor_user_id" text REFERENCES "user"("id") ON DELETE SET NULL,
+							"account_id" text REFERENCES "subscription_accounts"("id") ON DELETE SET NULL,
+							"action" text NOT NULL,
+							"entity_type" text NOT NULL,
+							"entity_id" text NOT NULL,
+							"payload" jsonb DEFAULT '{}'::jsonb NOT NULL,
+							"reason" text,
+							"created_at" timestamp DEFAULT now() NOT NULL
+						);
+						CREATE INDEX IF NOT EXISTS "subscription_audit_logs_account_created_idx" ON "subscription_audit_logs" ("account_id", "created_at");
+						ALTER TABLE "businesses" ADD COLUMN IF NOT EXISTS "subscription_account_id" text REFERENCES "subscription_accounts"("id") ON DELETE SET NULL;
+						CREATE INDEX IF NOT EXISTS "businesses_subscription_account_idx" ON "businesses" ("subscription_account_id");
 					`)
 					.catch(() => {});
 			}
@@ -414,6 +538,28 @@ export async function runMigrations() {
 				`.catch(() => {});
 				await migrationClient`
 					ALTER TABLE IF EXISTS "user_businesses" ADD COLUMN IF NOT EXISTS "is_active" boolean DEFAULT true NOT NULL;
+				`.catch(() => {});
+				await migrationClient`
+					CREATE TABLE IF NOT EXISTS "subscription_accounts" (
+						"id" text PRIMARY KEY NOT NULL,
+						"owner_user_id" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+						"name" text NOT NULL,
+						"country_code" text DEFAULT 'AR' NOT NULL,
+						"billing_email" text,
+						"tax_id" text,
+						"feature_overrides" jsonb,
+						"created_at" timestamp DEFAULT now() NOT NULL,
+						"updated_at" timestamp DEFAULT now() NOT NULL
+					);
+				`.catch(() => {});
+				await migrationClient`
+					CREATE UNIQUE INDEX IF NOT EXISTS "subscription_accounts_owner_unique" ON "subscription_accounts" ("owner_user_id");
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "businesses" ADD COLUMN IF NOT EXISTS "subscription_account_id" text REFERENCES "subscription_accounts"("id") ON DELETE SET NULL;
+				`.catch(() => {});
+				await migrationClient`
+					CREATE INDEX IF NOT EXISTS "businesses_subscription_account_idx" ON "businesses" ("subscription_account_id");
 				`.catch(() => {});
 				const db = drizzlePostgres(migrationClient);
 

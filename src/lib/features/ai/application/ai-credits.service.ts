@@ -46,6 +46,16 @@ export interface RecordAiUsageInput {
 	totalTokens: number;
 }
 
+export interface MonthlyAiCreditsWalletInfo {
+	planName: string;
+	planCode: string;
+	planCycleRemaining: number;
+	planCycleTotal: number;
+	packRemaining: number;
+	totalRemaining: number;
+	nextExpirationAt: string | null;
+}
+
 export interface MonthlyAiCreditsSummary {
 	periodStart: string;
 	creditsUsed: number;
@@ -60,6 +70,12 @@ export interface MonthlyAiCreditsSummary {
 		assistant: { credits: number; tokens: number };
 		bot: { credits: number; tokens: number };
 	};
+	wallet?: MonthlyAiCreditsWalletInfo | null;
+}
+
+export interface AiCreditsServiceDeps {
+	onCreditsRecorded?: (businessId: string, creditsUsed: number) => Promise<void>;
+	getWalletForBusiness?: (businessId: string) => Promise<MonthlyAiCreditsWalletInfo | null>;
 }
 
 export interface AiCreditsService {
@@ -74,7 +90,10 @@ export interface AiCreditsService {
 	): Promise<MonthlyAiCreditsSummary>;
 }
 
-export function createAiCreditsService(repo: IAiUsageRepository): AiCreditsService {
+export function createAiCreditsService(
+	repo: IAiUsageRepository,
+	deps: AiCreditsServiceDeps = {}
+): AiCreditsService {
 	const recordUsage = async (input: RecordAiUsageInput): Promise<void> => {
 		const totalTokens = Math.max(
 			0,
@@ -112,6 +131,11 @@ export function createAiCreditsService(repo: IAiUsageRepository): AiCreditsServi
 				totalTokens,
 				creditsUsed
 			});
+			if (deps.onCreditsRecorded && creditsUsed > 0) {
+				await deps.onCreditsRecorded(input.businessId, creditsUsed).catch((err) => {
+					console.warn('[ai-credits] No se pudo descontar de la billetera FIFO:', err);
+				});
+			}
 		} catch (err) {
 			console.warn('[ai-credits] No se pudo registrar uso de IA:', err);
 		}
@@ -150,12 +174,26 @@ export function createAiCreditsService(repo: IAiUsageRepository): AiCreditsServi
 			}
 		}
 
-		const safeLimit = Math.max(1, monthlyLimit);
-		const percentUsed = Math.min(100, Math.round((creditsUsed / safeLimit) * 100));
+		let wallet: MonthlyAiCreditsWalletInfo | null = null;
+		if (deps.getWalletForBusiness) {
+			try {
+				wallet = await deps.getWalletForBusiness(businessId);
+			} catch (err) {
+				console.warn('[ai-credits] No se pudo consultar billetera:', err);
+			}
+		}
+
+		const resolvedLimit =
+			wallet && wallet.planCycleTotal > 0 ? wallet.planCycleTotal : monthlyLimit;
+		const safeLimit = Math.max(1, resolvedLimit);
+		const usedInCycle = wallet
+			? Math.max(0, wallet.planCycleTotal - wallet.planCycleRemaining)
+			: creditsUsed;
+		const percentUsed = Math.min(100, Math.round((usedInCycle / safeLimit) * 100));
 
 		return {
 			periodStart: periodStart.toISOString(),
-			creditsUsed,
+			creditsUsed: wallet ? usedInCycle : creditsUsed,
 			monthlyLimit: safeLimit,
 			percentUsed,
 			tokensPerCredit: TOKENS_PER_CREDIT,
@@ -163,7 +201,8 @@ export function createAiCreditsService(repo: IAiUsageRepository): AiCreditsServi
 			inputTokens,
 			cachedTokens,
 			outputTokens,
-			bySource
+			bySource,
+			wallet
 		};
 	};
 

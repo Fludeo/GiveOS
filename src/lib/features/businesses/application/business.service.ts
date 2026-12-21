@@ -22,8 +22,20 @@ function isUniqueConstraintError(err: unknown): boolean {
 	return msg.includes('businesses_slug_unique') || msg.includes('duplicate key');
 }
 
+export interface BusinessServiceDeps {
+	assertCanCreateBusiness?: (userId: string) => Promise<void>;
+	ensureBusinessLinkedToAccount?: (
+		userId: string,
+		businessId: string,
+		businessName: string
+	) => Promise<void>;
+}
+
 export class BusinessService {
-	constructor(private readonly businessRepo: IBusinessRepository) {}
+	constructor(
+		private readonly businessRepo: IBusinessRepository,
+		private readonly deps: BusinessServiceDeps = {}
+	) {}
 
 	async listUserBusinesses(userId: string): Promise<UserBusinessMembership[]> {
 		return this.businessRepo.findBusinessesByUserId(userId);
@@ -142,11 +154,23 @@ export class BusinessService {
 			}
 		}
 
+		if (this.deps.assertCanCreateBusiness) {
+			await this.deps.assertCanCreateBusiness(input.userId);
+		}
+
 		try {
-			return await this.businessRepo.createForUser({
+			const membership = await this.businessRepo.createForUser({
 				...input,
 				slug: slugCheck.normalized
 			});
+			if (this.deps.ensureBusinessLinkedToAccount) {
+				await this.deps.ensureBusinessLinkedToAccount(
+					input.userId,
+					membership.business.id,
+					membership.business.name
+				);
+			}
+			return membership;
 		} catch (err) {
 			if (isUniqueConstraintError(err)) {
 				throw new Error('Este enlace ya está en uso por otra tienda. Elegí otro.');

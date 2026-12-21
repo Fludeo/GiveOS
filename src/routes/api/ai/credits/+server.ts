@@ -1,9 +1,6 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import {
-	getMonthlyAiCreditsSummary,
-	resetMonthlyAiCredits
-} from '#lib/features/ai/application/ai-credits.service';
 import { requireBusinessApiAccess } from '#lib/server/business-resolver';
+import { getServices } from '#lib/server/container';
 
 export const GET: RequestHandler = async ({ url, locals }) => {
 	const businessId = url.searchParams.get('businessId') || url.searchParams.get('business');
@@ -15,7 +12,8 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 	if (!access.ok) return access.response;
 	const { activeBusiness } = access;
 
-	const summary = await getMonthlyAiCreditsSummary(activeBusiness.id);
+	const { aiCreditsService } = getServices();
+	const summary = await aiCreditsService.getMonthlyAiCreditsSummary(activeBusiness.id);
 
 	return json({
 		success: true,
@@ -35,7 +33,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const access = await requireBusinessApiAccess(locals, businessId, 'settings');
 	if (!access.ok) return access.response;
 	const { activeBusiness } = access;
-	const summary = await resetMonthlyAiCredits(activeBusiness.id);
+	const { aiCreditsService } = getServices();
+	const summary = await aiCreditsService.resetMonthlyAiCredits(activeBusiness.id);
 
 	return json({
 		success: true,

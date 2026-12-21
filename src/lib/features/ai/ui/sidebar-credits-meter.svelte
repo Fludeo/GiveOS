@@ -18,6 +18,10 @@
 	const circumference = 2 * Math.PI * radius;
 
 	const percent = $derived(summary?.percentUsed ?? 0);
+	const wallet = $derived(summary?.wallet ?? null);
+	const totalAvailable = $derived(
+		wallet ? wallet.totalRemaining : Math.max(0, (summary?.monthlyLimit ?? 0) - (summary?.creditsUsed ?? 0))
+	);
 	const dashOffset = $derived(circumference - (Math.min(100, percent) / 100) * circumference);
 	const strokeClass = $derived(
 		percent >= 90 ? 'text-rose-500' : percent >= 75 ? 'text-amber-500' : 'text-primary'
@@ -103,20 +107,26 @@
 				/>
 			</svg>
 			<span class="absolute text-[10px] font-bold text-foreground tabular-nums">
-				{summary?.creditsUsed ?? 0}
+				{wallet ? wallet.totalRemaining : (summary?.creditsUsed ?? 0)}
 			</span>
 		</div>
 
 		{#if !collapsed}
 			<div class="min-w-0 flex-1 text-left">
 				<div class="flex items-baseline justify-between gap-1">
-					<span class="text-xs font-semibold text-foreground">Créditos IA</span>
+					<span class="text-xs font-semibold text-foreground">
+						{wallet ? `Plan ${wallet.planName}` : 'Créditos IA'}
+					</span>
 					<span class="text-[11px] font-medium text-muted-foreground tabular-nums">
-						{summary?.creditsUsed ?? 0}/{summary?.monthlyLimit ?? 1500}
+						{totalAvailable.toLocaleString('es-AR')} disp.
 					</span>
 				</div>
 				<p class="truncate text-[11px] text-muted-foreground tabular-nums">
-					{summary?.percentUsed ?? 0}% usado este mes
+					{#if wallet && wallet.packRemaining > 0}
+						{wallet.planCycleRemaining.toLocaleString('es-AR')} ciclo + {wallet.packRemaining.toLocaleString('es-AR')} pack
+					{:else}
+						{summary?.percentUsed ?? 0}% del ciclo usado
+					{/if}
 				</p>
 			</div>
 		{/if}
@@ -127,10 +137,24 @@
 			class="absolute bottom-full left-2 right-2 z-50 mb-2 min-w-56 rounded-xl border border-border bg-card p-3 text-xs shadow-xl space-y-1.5"
 		>
 			<div class="flex items-center justify-between font-semibold text-foreground">
-				<span>Consumo mensual IA</span>
+				<span>{wallet ? `Plan ${wallet.planName}` : 'Consumo mensual IA'}</span>
 				<span class="tabular-nums">{summary.percentUsed}%</span>
 			</div>
-			<div class="space-y-0.5 text-[11px] text-muted-foreground tabular-nums">
+			{#if wallet}
+				<div class="space-y-0.5 text-[11px] text-muted-foreground tabular-nums">
+					<div class="flex justify-between">
+						<span>Cuota del ciclo</span>
+						<span class="font-medium text-foreground">
+							{wallet.planCycleRemaining} / {wallet.planCycleTotal}
+						</span>
+					</div>
+					<div class="flex justify-between">
+						<span>Packs extra</span>
+						<span class="font-medium text-foreground">{wallet.packRemaining} créditos</span>
+					</div>
+				</div>
+			{/if}
+			<div class="space-y-0.5 text-[11px] text-muted-foreground tabular-nums border-t border-border/60 pt-1.5">
 				<div class="flex justify-between">
 					<span>Asistente</span>
 					<span class="font-medium text-foreground">{summary.bySource.assistant.credits} créditos</span>
@@ -140,7 +164,13 @@
 					<span class="font-medium text-foreground">{summary.bySource.bot.credits} créditos</span>
 				</div>
 			</div>
-			<div class="border-t border-border/60 pt-2">
+			<div class="border-t border-border/60 pt-2 space-y-1.5">
+				<a
+					href="/plan?business={encodeURIComponent(businessId)}"
+					class="flex w-full items-center justify-center rounded-lg bg-primary/10 px-2.5 py-1.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20"
+				>
+					Ver plan y recargar créditos
+				</a>
 				<button
 					type="button"
 					onclick={resetCredits}

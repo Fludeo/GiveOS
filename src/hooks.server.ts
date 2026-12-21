@@ -5,6 +5,7 @@ import { getServices } from '#lib/server/container';
 import { getDb } from '#lib/server/db';
 import { runMigrations } from '#lib/server/db/migrate';
 import { ensureSuperAdminAccount } from '#lib/server/superadmin';
+import { ensureDefaultSubscriptionCatalogAndAccounts } from '#lib/features/subscriptions/infrastructure/subscription-seed';
 import { startBackgroundWorkers } from '#lib/server/workers';
 import { extractStorefrontSubdomain } from '#lib/utils/tenant-host';
 
@@ -15,6 +16,11 @@ export const init = async () => {
 			await ensureSuperAdminAccount(getDb());
 		} catch (err) {
 			console.error('[Hooks] Error inicializando cuenta superadmin:', err);
+		}
+		try {
+			await ensureDefaultSubscriptionCatalogAndAccounts(getDb());
+		} catch (err) {
+			console.error('[Hooks] Error inicializando catálogo de suscripciones:', err);
 		}
 		try {
 			await startBackgroundWorkers();

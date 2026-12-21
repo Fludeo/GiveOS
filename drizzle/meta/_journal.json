@@ -218,6 +218,13 @@
       "when": 1797811864968,
       "tag": "0030_concerned_proemial_gods",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797823910576,
+      "tag": "0031_rapid_menace",
+      "breakpoints": true
     }
   ]
 }
