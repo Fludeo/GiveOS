@@ -59,18 +59,20 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		: null;
 
 	const tabParam = url.searchParams.get('tab');
-	const initialTab: 'stock' | 'recipes' | 'products' | 'losses' =
+	const initialTab: 'stock' | 'recipes' | 'costs' | 'products' | 'losses' =
 		tabParam === 'recipes' || tabParam === 'bom'
 			? 'recipes'
-			: tabParam === 'products'
-				? 'products'
-				: tabParam === 'losses'
-					? 'losses'
-					: tabParam === 'stock'
-						? 'stock'
-						: selectedParam
-							? 'recipes'
-							: 'stock';
+			: tabParam === 'costs'
+				? 'costs'
+				: tabParam === 'products'
+					? 'products'
+					: tabParam === 'losses'
+						? 'losses'
+						: tabParam === 'stock'
+							? 'stock'
+							: selectedParam
+								? 'recipes'
+								: 'stock';
 
 	const addRecipeLineForm = await superValidate(zod4(addRecipeLineSchema));
 	const recipeCostsForm = await superValidate(zod4(saveRecipeOperationalCostsSchema));

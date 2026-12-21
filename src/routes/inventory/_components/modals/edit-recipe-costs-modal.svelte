@@ -24,6 +24,7 @@
 		businessSettings?: BusinessSettings | null;
 		businessId: string;
 		onClose: () => void;
+		onOpenCostsConfig?: () => void;
 	}
 
 	let {
@@ -32,7 +33,8 @@
 		item,
 		businessSettings,
 		businessId,
-		onClose
+		onClose,
+		onOpenCostsConfig
 	}: Props = $props();
 
 	// svelte-ignore state_referenced_locally
@@ -209,26 +211,47 @@
 							<Sparkles class="size-3.5 text-secondary" />
 							<span>Añadir Recursos Disponibles</span>
 						</div>
-						<a
-							href="/settings"
-							class="flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
-						>
-							<Settings class="size-3" />
-							<span>Configurar Tarifas</span>
-						</a>
+						{#if onOpenCostsConfig}
+							<button
+								type="button"
+								onclick={onOpenCostsConfig}
+								class="flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+							>
+								<Settings class="size-3" />
+								<span>Configurar Tarifas</span>
+							</button>
+						{:else}
+							<a
+								href="/inventory?tab=costs"
+								class="flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
+							>
+								<Settings class="size-3" />
+								<span>Configurar Tarifas</span>
+							</a>
+						{/if}
 					</div>
 
 					{#if availableBusinessResources.length === 0}
 						<div class="rounded-xl border border-dashed border-border p-4 text-center">
 							<p class="text-xs text-muted-foreground">
-								No hay recursos operativos configurados en Ajustes.
+								No hay recursos operativos configurados en Costos Operativos.
 							</p>
-							<a
-								href="/settings"
-								class="text-xs font-semibold text-secondary hover:underline mt-1 inline-block"
-							>
-								Crear recursos en Configuración →
-							</a>
+							{#if onOpenCostsConfig}
+								<button
+									type="button"
+									onclick={onOpenCostsConfig}
+									class="text-xs font-semibold text-secondary hover:underline mt-1 inline-block cursor-pointer"
+								>
+									Crear recursos en Costos Operativos →
+								</button>
+							{:else}
+								<a
+									href="/inventory?tab=costs"
+									class="text-xs font-semibold text-secondary hover:underline mt-1 inline-block"
+								>
+									Crear recursos en Costos Operativos →
+								</a>
+							{/if}
 						</div>
 					{:else}
 						<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">

@@ -13,3 +13,4 @@ export { updateSalesProductAction as updateSalesProduct } from './update-sales-p
 export { deleteSalesProductAction as deleteSalesProduct } from './delete-sales-product.action';
 export { toggleSalesProductShortcutAction as toggleSalesProductShortcut } from './toggle-sales-product-shortcut.action';
 export { saveRecipeOperationalCostsAction as saveRecipeOperationalCosts } from './save-recipe-operational-costs.action';
+export { saveOperationalCostsAction as saveOperationalCosts } from './save-operational-costs.action';

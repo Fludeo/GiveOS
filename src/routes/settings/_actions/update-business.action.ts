@@ -29,7 +29,10 @@ export async function updateBusinessAction({ request, locals, url }: RequestEven
 			description: form.data.description?.trim() ?? '',
 			whatsapp: form.data.whatsapp?.trim() ?? '',
 			openingHours: form.data.openingHours?.trim() ?? '',
-			settings: form.data.settings ?? activeBusiness.settings ?? {}
+			settings: {
+				...(activeBusiness.settings ?? {}),
+				...(form.data.settings ?? {})
+			}
 		});
 		return {
 			form,

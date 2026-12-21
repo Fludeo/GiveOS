@@ -5,13 +5,10 @@
 	import {
 		createDefaultWeeklySchedule,
 		parseWeeklySchedule,
-		type DaySchedule,
-		type OperationalCostResource
+		type DaySchedule
 	} from '#lib/features/businesses/domain/business.entity';
-	import { v7 as uuidv7 } from 'uuid';
 	import Clock from '@lucide/svelte/icons/clock';
 	import Store from '@lucide/svelte/icons/store';
-	import Coins from '@lucide/svelte/icons/coins';
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import { Button } from '#lib/components/ui/button';
@@ -79,8 +76,7 @@
 			}
 			$form.openingHours = serializedOpeningHours;
 			$form.settings = {
-				...data.activeBusiness.settings,
-				operationalCosts
+				...data.activeBusiness.settings
 			};
 		},
 		onResult: ({ result }) => {
@@ -95,7 +91,7 @@
 		}
 	});
 
-	type SettingsTab = 'general' | 'costs' | 'schedule' | 'integrations' | 'team';
+	type SettingsTab = 'general' | 'schedule' | 'integrations' | 'team';
 	let currentTab = $state<SettingsTab>('general');
 
 	function switchTab(tab: SettingsTab) {
@@ -114,7 +110,7 @@
 	// Sincronizar pestaña si viene en el query param (ej: /settings?tab=integrations)
 	$effect(() => {
 		const tabParam = page.url.searchParams.get('tab');
-		if (tabParam && ['general', 'costs', 'schedule', 'integrations', 'team'].includes(tabParam)) {
+		if (tabParam && ['general', 'schedule', 'integrations', 'team'].includes(tabParam)) {
 			currentTab = tabParam as SettingsTab;
 		}
 	});
@@ -137,39 +133,7 @@
 	});
 
 	const serializedOpeningHours = $derived(JSON.stringify(weeklySchedule));
-	let operationalCosts = $state<OperationalCostResource[]>([]);
-
-	$effect(() => {
-		const saved = data.activeBusiness.settings?.operationalCosts;
-		if (Array.isArray(saved) && saved.length > 0) {
-			operationalCosts = JSON.parse(JSON.stringify(saved));
-		} else {
-			operationalCosts = [
-				{ id: 'labor_default', name: 'Mano de Obra (Pastelería)', type: 'active', ratePerHour: 50 },
-				{ id: 'gas_default', name: 'Gas / Horno Principal', type: 'passive', ratePerHour: 15 }
-			];
-		}
-	});
-
-	function addOperationalCost() {
-		operationalCosts.push({
-			id: uuidv7(),
-			name: '',
-			type: 'active',
-			ratePerHour: 0
-		});
-	}
-
-	function removeOperationalCost(index: number) {
-		operationalCosts = operationalCosts.filter((_, i) => i !== index);
-	}
-
-	const serializedSettings = $derived(
-		JSON.stringify({
-			...data.activeBusiness.settings,
-			operationalCosts
-		})
-	);
+	const serializedSettings = $derived(JSON.stringify(data.activeBusiness.settings ?? {}));
 
 	function toggleDay(dayIndex: number) {
 		const target = weeklySchedule[dayIndex];
@@ -238,11 +202,11 @@
 	businesses={data.businesses}
 	currentSection="settings"
 	title="Configuración"
-	description="Administra la identidad, costos operativos y bloques horarios por día de tu negocio"
+	description="Administra la identidad, bloques horarios, integraciones y equipo de tu negocio"
 >
 	<div class="max-w-4xl space-y-5 sm:space-y-6">
 		<!-- Barra de Pestañas Unificada de Configuración (1 fila compacta en mobile, horizontal en sm+) -->
-		<div class="sticky top-1.5 sm:top-2 z-20 grid grid-cols-5 gap-1 rounded-2xl border border-border bg-card/95 p-1 sm:p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
+		<div class="sticky top-1.5 sm:top-2 z-20 grid grid-cols-4 gap-1 rounded-2xl border border-border bg-card/95 p-1 sm:p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
 			<button
 				type="button"
 				onclick={() => switchTab('general')}
@@ -254,19 +218,6 @@
 				<Store class="size-4 shrink-0" />
 				<span class="truncate sm:hidden">General</span>
 				<span class="hidden sm:inline">Datos Generales</span>
-			</button>
-
-			<button
-				type="button"
-				onclick={() => switchTab('costs')}
-				class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1.5 py-2 text-[11px] sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
-				'costs'
-					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
-					: 'text-muted-foreground hover:text-foreground'}"
-			>
-				<Coins class="size-4 shrink-0" />
-				<span class="truncate sm:hidden">Costos</span>
-				<span class="hidden sm:inline">Costos Operativos</span>
 			</button>
 
 			<button
@@ -341,8 +292,6 @@
 				<CardTitle class="text-base sm:text-xl">
 					{#if currentTab === 'general'}
 						Datos Generales del Negocio
-					{:else if currentTab === 'costs'}
-						Costos y Tarifas Operativas
 					{:else}
 						Horarios de Atención por Día
 					{/if}
@@ -350,8 +299,6 @@
 				<CardDescription class="text-xs sm:text-sm">
 					{#if currentTab === 'general'}
 						Actualiza la información pública, WhatsApp y descripción de {data.activeBusiness.name}.
-					{:else if currentTab === 'costs'}
-						Define recursos como mano de obra, gas o electricidad para valorizar tiempos de recetas automáticamente.
 					{:else}
 						Configura uno o más bloques horarios de apertura y cierre para cada día de la semana.
 					{/if}
@@ -417,103 +364,7 @@
 						</div>
 					</div>
 
-					<!-- PESTAÑA 2: COSTOS Y TARIFAS OPERATIVAS -->
-					<div class={currentTab === 'costs' ? 'space-y-4' : 'hidden'}>
-						<div class="flex flex-wrap items-center justify-between gap-2.5">
-							<p class="text-xs text-muted-foreground">
-								Recursos activos (mano de obra) y pasivos (horno/máquina) utilizados en tus elaboraciones.
-							</p>
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								onclick={addOperationalCost}
-								class="h-9 sm:h-8 gap-1.5 cursor-pointer"
-							>
-								<Plus class="size-3.5" />
-								<span>Agregar Recurso</span>
-							</Button>
-						</div>
-
-						{#if operationalCosts.length === 0}
-							<div class="rounded-lg border border-dashed border-border py-8 px-4 text-center text-sm text-muted-foreground">
-								No hay recursos ni tarifas configuradas. Agrega tarifas de mano de obra o gas para costear tiempos de producción.
-							</div>
-						{:else}
-							<div class="space-y-3">
-								{#each operationalCosts as cost, idx (cost.id || idx)}
-									<div class="rounded-xl border border-border bg-muted/20 p-3.5 space-y-2.5">
-										<div class="flex items-center justify-between gap-2 sm:hidden">
-											<span class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-												Recurso #{idx + 1}
-											</span>
-											<Button
-												type="button"
-												variant="ghost"
-												size="sm"
-												class="h-8 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive gap-1 cursor-pointer"
-												onclick={() => removeOperationalCost(idx)}
-												aria-label="Eliminar tarifa"
-											>
-												<Trash2 class="size-3.5" />
-												<span>Quitar</span>
-											</Button>
-										</div>
-
-										<div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-											<div class="sm:col-span-5 space-y-1">
-												<Label class="text-xs text-muted-foreground">Nombre del recurso</Label>
-												<Input
-													bind:value={cost.name}
-													placeholder="Ej: Mano de Obra, Gas Horno, Luz"
-													class="h-10 sm:h-9 text-base sm:text-sm bg-background"
-													required
-												/>
-											</div>
-											<div class="sm:col-span-3 space-y-1">
-												<Label class="text-xs text-muted-foreground">Tipo de tiempo</Label>
-												<select
-													bind:value={cost.type}
-													class="flex h-10 sm:h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-base sm:text-sm shadow-xs transition-[color,box-shadow] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-												>
-													<option value="active">Activo (Mano de obra)</option>
-													<option value="passive">Pasivo (Horno / Máquina)</option>
-												</select>
-											</div>
-											<div class="sm:col-span-3 space-y-1">
-												<Label class="text-xs text-muted-foreground">Tarifa ($ / hora)</Label>
-												<div class="relative">
-													<span class="absolute left-3 top-2.5 sm:top-2 text-xs text-muted-foreground">$</span>
-													<Input
-														type="number"
-														step="0.01"
-														min="0"
-														bind:value={cost.ratePerHour}
-														class="h-10 sm:h-9 pl-7 text-base sm:text-sm bg-background font-mono"
-														required
-													/>
-												</div>
-											</div>
-											<div class="hidden sm:flex sm:col-span-1 justify-end">
-												<Button
-													type="button"
-													variant="ghost"
-													size="icon"
-													class="size-9 text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-													onclick={() => removeOperationalCost(idx)}
-													aria-label="Eliminar tarifa"
-												>
-													<Trash2 class="size-4" />
-												</Button>
-											</div>
-										</div>
-									</div>
-								{/each}
-							</div>
-						{/if}
-					</div>
-
-					<!-- PESTAÑA 3: BLOQUES HORARIOS POR DÍA -->
+					<!-- PESTAÑA 2: BLOQUES HORARIOS POR DÍA -->
 					<div class={currentTab === 'schedule' ? 'space-y-4' : 'hidden'}>
 						<div class="flex flex-wrap items-center justify-between gap-2">
 							<div class="flex flex-wrap items-center gap-1.5">

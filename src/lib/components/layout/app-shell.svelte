@@ -48,6 +48,7 @@
 	import Users from '@lucide/svelte/icons/users';
 	import Shield from '@lucide/svelte/icons/shield';
 	import CreditCard from '@lucide/svelte/icons/credit-card';
+	import Coins from '@lucide/svelte/icons/coins';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { toast } from '#lib/components/ui/toast';
 	import { draftOrderStore } from '#lib/features/orders/ui/draft-order.svelte';
@@ -402,6 +403,14 @@
 							(page.url.searchParams.get('tab') === 'recipes' ||
 								page.url.searchParams.get('tab') === 'bom' ||
 								Boolean(page.url.searchParams.get('item')))
+					},
+					{
+						label: 'Costos Operativos',
+						href: '/inventory?tab=costs',
+						icon: Coins,
+						active:
+							page.url.pathname === '/inventory' &&
+							page.url.searchParams.get('tab') === 'costs'
 					},
 					...(hasForecast
 						? [

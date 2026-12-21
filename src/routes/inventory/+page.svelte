@@ -12,10 +12,12 @@
 	import GraphHub from '@lucide/svelte/icons/graph-hub';
 	import Tag from '@lucide/svelte/icons/tag';
 	import Flame from '@lucide/svelte/icons/flame';
+	import Coins from '@lucide/svelte/icons/coins';
 
 	// Componentes Modulares por Sección
 	import StockSection from './_components/sections/stock-section.svelte';
 	import RecipesSection from './_components/sections/recipes-section.svelte';
+	import OperationalCostsSection from './_components/sections/operational-costs-section.svelte';
 	import ProductsSection from './_components/sections/products-section.svelte';
 	import LossesSection from './_components/sections/losses-section.svelte';
 
@@ -33,7 +35,7 @@
 	import EditSalesProductModal from './_components/modals/edit-sales-product-modal.svelte';
 	import DeleteSalesProductModal from './_components/modals/delete-sales-product-modal.svelte';
 
-	type InventoryTab = 'stock' | 'recipes' | 'products' | 'losses';
+	type InventoryTab = 'stock' | 'recipes' | 'costs' | 'products' | 'losses';
 	type MonthlyLossSummary = { totalLossCost: number; count: number; periodKey: string };
 	interface RawMaterialAtpInfo {
 		activeStock: number;
@@ -59,8 +61,16 @@
 		inventoryData.rawMaterialAtpMap ?? {}
 	);
 
-	// Pestaña activa: 'stock' (Inventario) | 'recipes' (Recetas) | 'products' (Productos de Venta) | 'losses' (Mermas)
+	// Pestaña activa: 'stock' (Inventario) | 'recipes' (Recetas) | 'costs' (Costos Operativos) | 'products' (Productos de Venta) | 'losses' (Mermas)
 	let activeTab = $state<InventoryTab | null>(null);
+	let lastInitialTab = $state<InventoryTab | null>(null);
+	$effect(() => {
+		const next = inventoryData.initialTab;
+		if (next !== lastInitialTab) {
+			lastInitialTab = next;
+			activeTab = next;
+		}
+	});
 	const currentTab = $derived<InventoryTab>(activeTab ?? inventoryData.initialTab);
 
 	function switchTab(tab: InventoryTab) {
@@ -205,7 +215,7 @@
 	description="Stock de insumos, recetas y productos de venta"
 >
 	<!-- Barra de Pestañas Unificada (solo visible en mobile/tablet; en desktop se usa el directorio del sidebar) -->
-	<div class="sticky top-2 z-20 grid grid-cols-3 gap-1 rounded-2xl border border-border bg-card/95 p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5 lg:hidden">
+	<div class="sticky top-2 z-20 grid grid-cols-4 gap-1 rounded-2xl border border-border bg-card/95 p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5 lg:hidden">
 		<button
 			type="button"
 			onclick={() => switchTab('stock')}
@@ -229,6 +239,19 @@
 		>
 			<GraphHub class="size-3.5 sm:size-4 shrink-0" />
 			<span class="truncate">Recetas</span>
+		</button>
+
+		<button
+			type="button"
+			onclick={() => switchTab('costs')}
+			class="inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
+			'costs'
+				? 'bg-primary text-primary-foreground shadow-xs font-semibold'
+				: 'text-muted-foreground hover:text-foreground'}"
+		>
+			<Coins class="size-3.5 sm:size-4 shrink-0" />
+			<span class="truncate sm:hidden">Costos</span>
+			<span class="hidden sm:inline">Costos Operativos</span>
 		</button>
 
 		<button
@@ -280,6 +303,12 @@
 			onEditItem={() => (showEditRecipeItemModal = true)}
 			onEditCosts={() => (showEditRecipeCostsModal = true)}
 			onAddLine={() => (showAddRecipeLineModal = true)}
+		/>
+	{:else if currentTab === 'costs'}
+		<OperationalCostsSection
+			businessId={data.activeBusiness.id}
+			businessName={data.activeBusiness.name}
+			savedCosts={data.activeBusiness.settings?.operationalCosts}
 		/>
 	{:else if currentTab === 'products'}
 		<ProductsSection
@@ -401,6 +430,10 @@
 		businessSettings={data.activeBusiness.settings}
 		businessId={data.activeBusiness.id}
 		onClose={() => {}}
+		onOpenCostsConfig={() => {
+			showEditRecipeCostsModal = false;
+			switchTab('costs');
+		}}
 	/>
 
 	<!-- Modales de Productos de Venta -->
