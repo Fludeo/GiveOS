@@ -12,3 +12,7 @@ whatsapp_provider     = "zernio"
 zernio_api_key        = "tu-zernio-api-key"
 zernio_webhook_secret = "tu-zernio-webhook-secret"
 enable_chat_test      = true
+superadmin_email              = "medinaleandron@gmail.com"
+superadmin_bootstrap_password = "tu-password-superadmin"
+mercadopago_access_token      = "tu-mercadopago-access-token"
+mercadopago_webhook_secret    = "tu-mercadopago-webhook-secret"

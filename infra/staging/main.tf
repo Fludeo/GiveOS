@@ -29,4 +29,9 @@ module "staging_app" {
   vapid_public_key  = var.vapid_public_key
   vapid_private_key = var.vapid_private_key
   vapid_subject     = var.vapid_subject
+
+  superadmin_email              = var.superadmin_email
+  superadmin_bootstrap_password = var.superadmin_bootstrap_password
+  mercadopago_access_token      = var.mercadopago_access_token
+  mercadopago_webhook_secret    = var.mercadopago_webhook_secret
 }

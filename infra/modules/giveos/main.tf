@@ -68,6 +68,10 @@ resource "coolify_envs_bulk" "envs" {
     var.zernio_webhook_secret != "" ? { ZERNIO_WEBHOOK_SECRET = var.zernio_webhook_secret } : {},
     var.vapid_public_key != "" ? { VAPID_PUBLIC_KEY = var.vapid_public_key } : {},
     var.vapid_private_key != "" ? { VAPID_PRIVATE_KEY = var.vapid_private_key } : {},
-    var.vapid_subject != "" ? { VAPID_SUBJECT = var.vapid_subject } : {}
+    var.vapid_subject != "" ? { VAPID_SUBJECT = var.vapid_subject } : {},
+    var.superadmin_email != "" ? { SUPERADMIN_EMAIL = var.superadmin_email } : {},
+    var.superadmin_bootstrap_password != "" ? { SUPERADMIN_BOOTSTRAP_PASSWORD = var.superadmin_bootstrap_password } : {},
+    var.mercadopago_access_token != "" ? { MERCADOPAGO_ACCESS_TOKEN = var.mercadopago_access_token } : {},
+    var.mercadopago_webhook_secret != "" ? { MERCADOPAGO_WEBHOOK_SECRET = var.mercadopago_webhook_secret } : {}
   )
 }

@@ -140,3 +140,30 @@ variable "vapid_subject" {
   description = "Contacto VAPID (mailto:...)"
   default     = "mailto:hola@giveo.net"
 }
+
+variable "superadmin_email" {
+  type        = string
+  description = "Email único del SuperAdmin en staging"
+  default     = "medinaleandron@gmail.com"
+}
+
+variable "superadmin_bootstrap_password" {
+  type        = string
+  description = "Contraseña inicial para crear el SuperAdmin en staging"
+  sensitive   = true
+  default     = ""
+}
+
+variable "mercadopago_access_token" {
+  type        = string
+  description = "Access Token de Mercado Pago para staging"
+  sensitive   = true
+  default     = ""
+}
+
+variable "mercadopago_webhook_secret" {
+  type        = string
+  description = "Secret de webhooks de Mercado Pago para staging"
+  sensitive   = true
+  default     = ""
+}
