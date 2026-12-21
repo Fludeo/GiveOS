@@ -108,7 +108,23 @@ const DEFAULT_CATALOG_SEED: SeedProductSpec[] = [
 				countryCode: 'AR',
 				currency: 'ARS',
 				provider: 'mercadopago',
+				billingMode: 'auto_renew',
+				durationDays: 90,
+				unitAmountCents: 4860000
+			},
+			{
+				countryCode: 'AR',
+				currency: 'ARS',
+				provider: 'mercadopago',
 				billingMode: 'prepaid',
+				durationDays: 365,
+				unitAmountCents: 17280000
+			},
+			{
+				countryCode: 'AR',
+				currency: 'ARS',
+				provider: 'mercadopago',
+				billingMode: 'auto_renew',
 				durationDays: 365,
 				unitAmountCents: 17280000
 			},
@@ -171,7 +187,23 @@ const DEFAULT_CATALOG_SEED: SeedProductSpec[] = [
 				countryCode: 'AR',
 				currency: 'ARS',
 				provider: 'mercadopago',
+				billingMode: 'auto_renew',
+				durationDays: 90,
+				unitAmountCents: 10530000
+			},
+			{
+				countryCode: 'AR',
+				currency: 'ARS',
+				provider: 'mercadopago',
 				billingMode: 'prepaid',
+				durationDays: 365,
+				unitAmountCents: 37440000
+			},
+			{
+				countryCode: 'AR',
+				currency: 'ARS',
+				provider: 'mercadopago',
+				billingMode: 'auto_renew',
 				durationDays: 365,
 				unitAmountCents: 37440000
 			},

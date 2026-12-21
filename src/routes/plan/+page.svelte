@@ -130,21 +130,21 @@
 		}
 	}
 
-	function getMatchingPlanPrice(
-		prices: (typeof plans)[number]['prices']
-	) {
-		if (selectedBillingMode === 'auto_renew') {
-			return (
-				prices.find((p) => p.billingMode === 'auto_renew' && (p.durationDays ?? 30) === 30) ??
-				prices.find((p) => p.billingMode === 'auto_renew') ??
-				null
-			);
-		}
+	function getMatchingPlanPrice(prices: (typeof plans)[number]['prices']) {
 		return (
-			prices.find((p) => p.billingMode === 'prepaid' && p.durationDays === selectedDuration) ??
-			prices.find((p) => p.billingMode === 'prepaid') ??
+			prices.find(
+				(p) => p.billingMode === selectedBillingMode && p.durationDays === selectedDuration
+			) ??
+			prices.find((p) => p.billingMode === selectedBillingMode) ??
 			null
 		);
+	}
+
+	function formatRecurringPeriodLabel(durationDays: number | null): string {
+		if (!durationDays || durationDays === 30) return 'cada 1 mes';
+		if (durationDays === 90) return 'cada 3 meses';
+		if (durationDays === 365) return 'cada 1 año';
+		return `cada ${durationDays} días`;
 	}
 </script>
 
@@ -364,7 +364,7 @@
 				<div>
 					<h2 class="text-base font-bold text-foreground">Planes disponibles</h2>
 					<p class="text-xs text-muted-foreground">
-						Precios para {ent?.account.countryCode ?? 'AR'}. Elegí débito automático mensual o pago por período con aviso antes de vencer.
+						Precios para {ent?.account.countryCode ?? 'AR'}. Elegí débito automático o pago por período con aviso antes de vencer.
 					</p>
 				</div>
 
@@ -394,26 +394,24 @@
 						</button>
 					</div>
 
-					{#if selectedBillingMode === 'prepaid'}
-						<div class="inline-flex rounded-xl border border-border bg-muted/40 p-1">
-							{#each [
-								{ days: 30, label: '1 mes' },
-								{ days: 90, label: '3 meses (-10%)' },
-								{ days: 365, label: '1 año (-20%)' }
-							] as opt (opt.days)}
-								<button
-									type="button"
-									onclick={() => (selectedDuration = opt.days)}
-									class="rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer {selectedDuration ===
-									opt.days
-										? 'bg-background text-foreground shadow-xs font-semibold'
-										: 'text-muted-foreground hover:text-foreground'}"
-								>
-									{opt.label}
-								</button>
-							{/each}
-						</div>
-					{/if}
+					<div class="inline-flex rounded-xl border border-border bg-muted/40 p-1">
+						{#each [
+							{ days: 30, label: '1 mes' },
+							{ days: 90, label: '3 meses (-10%)' },
+							{ days: 365, label: '1 año (-20%)' }
+						] as opt (opt.days)}
+							<button
+								type="button"
+								onclick={() => (selectedDuration = opt.days)}
+								class="rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer {selectedDuration ===
+								opt.days
+									? 'bg-background text-foreground shadow-xs font-semibold'
+									: 'text-muted-foreground hover:text-foreground'}"
+							>
+								{opt.label}
+							</button>
+						{/each}
+					</div>
 				</div>
 			</div>
 
@@ -439,7 +437,7 @@
 									</p>
 									<p class="text-[11px] text-muted-foreground">
 										{#if matchedPrice.billingMode === 'auto_renew'}
-											por mes · débito automático con Mercado Pago
+											{formatRecurringPeriodLabel(matchedPrice.durationDays)} · débito automático con Mercado Pago
 										{:else}
 											por {matchedPrice.durationDays ?? 30} días · pago único con aviso
 										{/if}

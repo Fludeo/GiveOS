@@ -602,10 +602,10 @@
 							class="group relative flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
 						>
 							<ScanFace
-								class="size-7 transition-all duration-200 ease-out opacity-100 scale-100 blur-0 group-hover:opacity-0 group-hover:scale-75 group-hover:blur-[3px] group-focus-visible:opacity-0 group-focus-visible:scale-75 group-focus-visible:blur-[3px]"
+								class="size-7 transition-all duration-200 ease-out opacity-100 scale-100 blur-[0px] group-hover:opacity-0 group-hover:scale-75 group-hover:blur-[4px] group-focus-visible:opacity-0 group-focus-visible:scale-75 group-focus-visible:blur-[4px]"
 							/>
 							<PanelLeftOpen
-								class="size-5 absolute transition-all duration-200 ease-out opacity-0 scale-75 blur-[3px] group-hover:opacity-100 group-hover:scale-100 group-hover:blur-0 group-focus-visible:opacity-100 group-focus-visible:scale-100 group-focus-visible:blur-0"
+								class="size-5 absolute transition-all duration-200 ease-out opacity-0 scale-75 blur-[4px] group-hover:opacity-100 group-hover:scale-100 group-hover:blur-[0px] group-focus-visible:opacity-100 group-focus-visible:scale-100 group-focus-visible:blur-[0px]"
 							/>
 						</button>
 					{:else}
