@@ -39,6 +39,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 };
 
 export const actions: Actions = {
-	default: loginAction,
+	email: loginAction,
 	staff: staffLoginAction
 };

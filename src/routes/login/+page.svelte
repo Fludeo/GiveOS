@@ -117,7 +117,7 @@
 	{/if}
 
 	{#if activeMode === 'email'}
-		<form method="POST" action="?" use:enhance class="space-y-5">
+		<form method="POST" action="?/email" use:enhance class="space-y-5">
 			<div class="space-y-2">
 				<Label for="email">Correo electrónico</Label>
 				<Input
