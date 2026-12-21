@@ -10,7 +10,7 @@ export async function discardStockAction({ request, locals, url }: RequestEvent)
 	const formData = await request.formData();
 	const businessIdParam =
 		String(formData.get('businessId') ?? '').trim() || url.searchParams.get('business');
-	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
+	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam, { requiredSection: 'inventory', isStaffAccount: locals.user?.isStaffAccount });
 
 	const parsed = discardStockSchema.safeParse({
 		itemId: formData.get('itemId'),

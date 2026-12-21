@@ -1,18 +1,15 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { getServices } from '#lib/server/container';
-import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 
 export const GET: RequestHandler = async ({ url, locals }) => {
-	if (!locals.user) {
-		return json({ error: 'No autorizado' }, { status: 401 });
-	}
-
 	const businessId = url.searchParams.get('businessId') || url.searchParams.get('business');
 	if (!businessId) {
 		return json({ error: 'businessId requerido' }, { status: 400 });
 	}
 
-	await resolveBusinessOrRedirect(locals.user.id, businessId);
+	const access = await requireBusinessApiAccess(locals, businessId, 'integrations');
+	if (!access.ok) return access.response;
 
 	try {
 		const { zernioWhatsAppAdapter } = getServices();

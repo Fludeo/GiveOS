@@ -3,25 +3,17 @@ import { and, count, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
 import { chatSessions, orders } from '#lib/server/db/schema';
 import { getServices } from '#lib/server/container';
-import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 import type { RealtimeEvent } from '#lib/features/integrations/whatsapp/domain/whatsapp.entity';
 
 export const GET: RequestHandler = async ({ url, locals }) => {
-	if (!locals.user) {
-		return new Response('No autorizado', { status: 401 });
-	}
-
 	const businessId = url.searchParams.get('businessId') || url.searchParams.get('business');
 	if (!businessId) {
 		return new Response('businessId requerido', { status: 400 });
 	}
 
-	// Verificar acceso del usuario a este negocio
-	try {
-		await resolveBusinessOrRedirect(locals.user.id, businessId);
-	} catch (e) {
-		return new Response('Acceso no autorizado al negocio', { status: 403 });
-	}
+	const access = await requireBusinessApiAccess(locals, businessId);
+	if (!access.ok) return access.response;
 
 	const { zernioWhatsAppAdapter, chatService } = getServices();
 	const sessionInfo = await zernioWhatsAppAdapter.getSessionInfoAsync(businessId);

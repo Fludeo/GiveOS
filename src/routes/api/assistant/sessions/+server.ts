@@ -1,17 +1,16 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { and, desc, eq } from 'drizzle-orm';
-import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 import { getDb } from '#lib/server/db';
 import { assistantSessions } from '#lib/server/db/schema';
 
 export const GET: RequestHandler = async ({ url, locals }) => {
-	if (!locals.user) {
-		return json({ error: 'No autorizado' }, { status: 401 });
-	}
-
 	const businessId = url.searchParams.get('businessId') || url.searchParams.get('business');
 	const sessionId = url.searchParams.get('sessionId');
-	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessId);
+	const access = await requireBusinessApiAccess(locals, businessId, 'assistant');
+	if (!access.ok) return access.response;
+	const { activeBusiness } = access;
+	if (!locals.user) return json({ error: 'No autorizado' }, { status: 401 });
 	const db = getDb();
 
 	if (sessionId) {
@@ -64,13 +63,12 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 };
 
 export const POST: RequestHandler = async ({ request, locals }) => {
-	if (!locals.user) {
-		return json({ error: 'No autorizado' }, { status: 401 });
-	}
-
 	const body = await request.json().catch(() => ({}));
 	const { businessId, action = 'create', sessionId, title } = body;
-	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessId);
+	const access = await requireBusinessApiAccess(locals, businessId, 'assistant');
+	if (!access.ok) return access.response;
+	const { activeBusiness } = access;
+	if (!locals.user) return json({ error: 'No autorizado' }, { status: 401 });
 	const db = getDb();
 
 	if (action === 'delete') {

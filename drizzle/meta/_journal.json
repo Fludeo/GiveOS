@@ -211,6 +211,13 @@
       "when": 1797784057497,
       "tag": "0029_high_darkstar",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797811864968,
+      "tag": "0030_concerned_proemial_gods",
+      "breakpoints": true
     }
   ]
 }

@@ -1,15 +1,11 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 import { getServices } from '#lib/server/container';
 import { getDb } from '#lib/server/db/index';
 import { orders } from '#lib/server/db/schema';
 import { eq, and } from 'drizzle-orm';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
-	if (!locals.user) {
-		return json({ error: 'No autorizado' }, { status: 401 });
-	}
-
 	const body = await request.json().catch(() => ({}));
 	const { businessId, orderId, paidAmount, sendWhatsApp = true, channel = 'whatsapp' } = body;
 
@@ -17,7 +13,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: 'businessId y orderId son requeridos' }, { status: 400 });
 	}
 
-	await resolveBusinessOrRedirect(locals.user.id, businessId);
+	const access = await requireBusinessApiAccess(locals, businessId, ['messages', 'orders']);
+	if (!access.ok) return access.response;
 
 	const db = getDb();
 	const order = await db.query.orders.findFirst({

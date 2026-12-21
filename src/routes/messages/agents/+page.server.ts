@@ -13,9 +13,10 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	}
 
 	const requestedBusinessId = url.searchParams.get('business');
-	const { memberships, activeBusiness } = await resolveBusinessOrRedirect(
+	const { businessesForShell, activeBusiness } = await resolveBusinessOrRedirect(
 		locals.user.id,
-		requestedBusinessId
+		requestedBusinessId,
+		{ requiredSection: 'agents', isStaffAccount: locals.user.isStaffAccount }
 	);
 
 	const { agentFlowService, orderService } = getServices();
@@ -27,7 +28,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	return {
 		user: locals.user,
 		activeBusiness,
-		businesses: memberships.map((m: any) => ({ ...m.business, role: m.role })),
+		businesses: businessesForShell,
 		flows,
 		salesProducts,
 		defaultAiProvider: getDefaultAiProviderType(),
@@ -42,7 +43,10 @@ export const actions: Actions = {
 		const formData = await request.formData();
 		const businessIdParam =
 			String(formData.get('businessId') ?? '').trim() || url.searchParams.get('business');
-		const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
+		const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam, {
+			requiredSection: 'agents',
+			isStaffAccount: locals.user.isStaffAccount
+		});
 		const { agentFlowService } = getServices();
 
 		const mode = String(formData.get('mode') ?? 'template');
@@ -105,7 +109,10 @@ export const actions: Actions = {
 		const formData = await request.formData();
 		const businessIdParam =
 			String(formData.get('businessId') ?? '').trim() || url.searchParams.get('business');
-		const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
+		const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam, {
+			requiredSection: 'agents',
+			isStaffAccount: locals.user.isStaffAccount
+		});
 		const { agentFlowService } = getServices();
 
 		const flowId = String(formData.get('flowId') ?? '').trim();
@@ -159,7 +166,10 @@ export const actions: Actions = {
 		const formData = await request.formData();
 		const businessIdParam =
 			String(formData.get('businessId') ?? '').trim() || url.searchParams.get('business');
-		const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
+		const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam, {
+			requiredSection: 'agents',
+			isStaffAccount: locals.user.isStaffAccount
+		});
 		const { agentFlowService } = getServices();
 
 		const flowId = String(formData.get('flowId') ?? '').trim();
@@ -228,7 +238,10 @@ export const actions: Actions = {
 		const formData = await request.formData();
 		const businessIdParam =
 			String(formData.get('businessId') ?? '').trim() || url.searchParams.get('business');
-		const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
+		const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam, {
+			requiredSection: 'agents',
+			isStaffAccount: locals.user.isStaffAccount
+		});
 		const { agentFlowService } = getServices();
 
 		const flowId = String(formData.get('flowId') ?? '').trim();
@@ -248,7 +261,10 @@ export const actions: Actions = {
 		const formData = await request.formData();
 		const businessIdParam =
 			String(formData.get('businessId') ?? '').trim() || url.searchParams.get('business');
-		const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
+		const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam, {
+			requiredSection: 'agents',
+			isStaffAccount: locals.user.isStaffAccount
+		});
 		const { agentFlowService } = getServices();
 
 		const flowId = String(formData.get('flowId') ?? '').trim();
@@ -268,7 +284,10 @@ export const actions: Actions = {
 		const formData = await request.formData();
 		const businessIdParam =
 			String(formData.get('businessId') ?? '').trim() || url.searchParams.get('business');
-		const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
+		const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam, {
+			requiredSection: 'agents',
+			isStaffAccount: locals.user.isStaffAccount
+		});
 		const { agentFlowService } = getServices();
 
 		const flowId = String(formData.get('flowId') ?? '').trim();

@@ -13,9 +13,10 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	}
 
 	const requestedBusinessId = url.searchParams.get('business');
-	const { memberships, activeBusiness } = await resolveBusinessOrRedirect(
+	const { businessesForShell, activeBusiness } = await resolveBusinessOrRedirect(
 		locals.user.id,
-		requestedBusinessId
+		requestedBusinessId,
+		{ requiredSection: 'orders', isStaffAccount: locals.user.isStaffAccount }
 	);
 
 	const { itemService, orderService } = getServices();
@@ -48,7 +49,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	return {
 		user: locals.user,
 		activeBusiness,
-		businesses: memberships.map((m) => ({ ...m.business, role: m.role })),
+		businesses: businessesForShell,
 		salesProducts: salesProducts.filter((p) => p.isActive),
 		productAvailabilityMap,
 		rawMaterialAtpMap,

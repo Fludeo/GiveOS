@@ -15,7 +15,7 @@ export async function addRecipeLineAction({ request, locals, url }: RequestEvent
 
 	const businessIdParam =
 		form.data.businessId || url.searchParams.get('business');
-	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
+	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam, { requiredSection: 'inventory', isStaffAccount: locals.user?.isStaffAccount });
 
 	const { recipeService } = getServices();
 

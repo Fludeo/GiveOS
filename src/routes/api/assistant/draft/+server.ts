@@ -3,17 +3,15 @@ import {
 	createBusinessMcpApiKey,
 	revokeBusinessMcpApiKey
 } from '#lib/features/mcp/application/mcp-tenant-auth';
-import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 import { getServices } from '#lib/server/container';
 
 export const GET: RequestHandler = async ({ url, locals }) => {
-	if (!locals.user) {
-		return json({ error: 'No autorizado' }, { status: 401 });
-	}
-
 	const businessId = url.searchParams.get('businessId') || url.searchParams.get('business');
 	const sessionId = url.searchParams.get('sessionId') || null;
-	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessId);
+	const access = await requireBusinessApiAccess(locals, businessId, 'assistant');
+	if (!access.ok) return access.response;
+	const { activeBusiness } = access;
 
 	const { draftService } = getServices();
 	const summary = await draftService.getOrCreateActiveDraft(activeBusiness.id, sessionId);
@@ -25,14 +23,20 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 };
 
 export const POST: RequestHandler = async ({ request, locals }) => {
-	if (!locals.user) {
-		return json({ error: 'No autorizado' }, { status: 401 });
-	}
-
 	const body = await request.json().catch(() => ({}));
 	const { businessId, sessionId = null, action, entryId, entries, entry, durationDays } = body;
 
-	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessId);
+	const isMcpKeyAction =
+		action === 'generate_mcp_key' ||
+		action === 'rotate_mcp_key' ||
+		action === 'revoke_mcp_key';
+	const access = await requireBusinessApiAccess(
+		locals,
+		businessId,
+		isMcpKeyAction ? 'integrations' : 'assistant'
+	);
+	if (!access.ok) return access.response;
+	const { activeBusiness } = access;
 	const { draftService } = getServices();
 
 	try {

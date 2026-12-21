@@ -1,14 +1,16 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 import { getServices } from '#lib/server/container';
 
 export const GET: RequestHandler = async ({ url, locals }) => {
-	if (!locals.user) {
-		return json({ error: 'No autorizado' }, { status: 401 });
-	}
-
 	const businessIdParam = url.searchParams.get('business');
-	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
+	const access = await requireBusinessApiAccess(locals, businessIdParam, [
+		'customers',
+		'orders',
+		'messages'
+	]);
+	if (!access.ok) return access.response;
+	const { activeBusiness } = access;
 
 	const q = url.searchParams.get('q') ?? '';
 	const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit') ?? 15) || 15));
@@ -20,15 +22,13 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 };
 
 export const POST: RequestHandler = async ({ request, locals, url }) => {
-	if (!locals.user) {
-		return json({ error: 'No autorizado' }, { status: 401 });
-	}
-
 	const body = await request.json().catch(() => ({}));
 	const businessIdParam =
 		(typeof body.businessId === 'string' ? body.businessId.trim() : '') ||
 		url.searchParams.get('business');
-	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
+	const access = await requireBusinessApiAccess(locals, businessIdParam, ['customers', 'orders']);
+	if (!access.ok) return access.response;
+	const { activeBusiness } = access;
 
 	const name = typeof body.name === 'string' ? body.name.trim() : '';
 	const phone = typeof body.phone === 'string' ? body.phone.trim() : '';

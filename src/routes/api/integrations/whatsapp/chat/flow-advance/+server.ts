@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
 import { businesses, chatSessions, orderItems, orders } from '#lib/server/db/schema';
 import { getServices } from '#lib/server/container';
-import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 import { getEcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
 import {
 	buildBotDraftSummaryFromRecord,
@@ -31,10 +31,6 @@ import {
 import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/shared/kernel';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
-	if (!locals.user) {
-		return json({ error: 'No autorizado' }, { status: 401 });
-	}
-
 	const body = await request.json().catch(() => ({}));
 	const {
 		businessId,
@@ -51,7 +47,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		);
 	}
 
-	await resolveBusinessOrRedirect(locals.user.id, businessId);
+	const access = await requireBusinessApiAccess(locals, businessId, 'messages');
+	if (!access.ok) return access.response;
 
 	const activeChannel = (channel || 'whatsapp') as MessagingChannelId;
 	const cleanContact =

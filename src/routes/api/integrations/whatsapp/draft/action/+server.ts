@@ -2,14 +2,10 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
 import { orders, orderItems } from '#lib/server/db/schema';
-import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 import { getEcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
-	if (!locals.user) {
-		return json({ error: 'No autorizado' }, { status: 401 });
-	}
-
 	const body = await request.json().catch(() => ({}));
 	const {
 		businessId,
@@ -27,7 +23,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: 'businessId, action y contactId son requeridos' }, { status: 400 });
 	}
 
-	await resolveBusinessOrRedirect(locals.user.id, businessId);
+	const access = await requireBusinessApiAccess(locals, businessId, 'messages');
+	if (!access.ok) return access.response;
 
 	const botService = getEcommerceBotService();
 

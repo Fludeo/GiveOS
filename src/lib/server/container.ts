@@ -35,6 +35,11 @@ import { AuthService } from '#lib/features/auth/application/auth.service';
 import { DrizzleBusinessRepository } from '#lib/features/businesses/infrastructure/drizzle-business.repository';
 import type { IBusinessRepository } from '#lib/features/businesses/domain/business.repository';
 import { BusinessService } from '#lib/features/businesses/application/business.service';
+import { DrizzleTeamMemberRepository } from '#lib/features/businesses/infrastructure/drizzle-team-member.repository';
+import type { ITeamMemberRepository } from '#lib/features/businesses/domain/team-member.repository';
+import { TeamMemberService } from '#lib/features/businesses/application/team-member.service';
+import { hashPassword } from 'better-auth/crypto';
+import { isSuperAdminEmail } from './superadmin';
 import { DrizzleOrderRepository } from '#lib/features/orders/infrastructure/drizzle-order.repository';
 import type { IOrderRepository } from '#lib/features/orders/domain/order.repository';
 import { DrizzleCustomerRepository } from '#lib/features/customers/infrastructure/drizzle-customer.repository';
@@ -97,6 +102,7 @@ export interface AppContainerOverrides {
 	stockLossRepository?: IStockLossRepository;
 	recipeRepository?: IRecipeRepository;
 	businessRepository?: IBusinessRepository;
+	teamMemberRepository?: ITeamMemberRepository;
 	customerRepository?: ICustomerRepository;
 	orderRepository?: IOrderRepository;
 	draftRepository?: IDraftRepository;
@@ -168,11 +174,27 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		return globalForServices._betterAuth;
 	});
 
+	const businessRepository = lazy<IBusinessRepository>(
+		'businessRepository',
+		() => overrides.businessRepository ?? new DrizzleBusinessRepository(db())
+	);
+	const teamMemberRepository = lazy<ITeamMemberRepository>(
+		'teamMemberRepository',
+		() => overrides.teamMemberRepository ?? new DrizzleTeamMemberRepository(db())
+	);
 	const authRepository = lazy<IAuthRepository>(
 		'authRepository',
 		() => overrides.authRepository ?? new BetterAuthRepository(betterAuth())
 	);
-	const authService = lazy('authService', () => new AuthService(authRepository()));
+	const authService = lazy(
+		'authService',
+		() =>
+			new AuthService(authRepository(), {
+				findStaffLoginTarget: (businessSlug, username) =>
+					teamMemberRepository().findStaffLoginTarget(businessSlug, username),
+				isReservedEmail: (email) => isSuperAdminEmail(email)
+			})
+	);
 
 	const itemRepository = lazy<IItemRepository>(
 		'itemRepository',
@@ -185,10 +207,6 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 	const recipeRepository = lazy<IRecipeRepository>(
 		'recipeRepository',
 		() => overrides.recipeRepository ?? new DrizzleRecipeRepository(db())
-	);
-	const businessRepository = lazy<IBusinessRepository>(
-		'businessRepository',
-		() => overrides.businessRepository ?? new DrizzleBusinessRepository(db())
 	);
 	const customerRepository = lazy<ICustomerRepository>(
 		'customerRepository',
@@ -250,6 +268,14 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 	);
 
 	const businessService = lazy('businessService', () => new BusinessService(businessRepository()));
+	const teamMemberService = lazy(
+		'teamMemberService',
+		() =>
+			new TeamMemberService(teamMemberRepository(), businessRepository(), {
+				runInTransaction: transactionRunner(),
+				hashPassword
+			})
+	);
 	const customerService = lazy('customerService', () => new CustomerService(customerRepository()));
 
 	const salesCatalogService = lazy(
@@ -380,6 +406,9 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		},
 		get businessService() {
 			return businessService();
+		},
+		get teamMemberService() {
+			return teamMemberService();
 		},
 		get customerService() {
 			return customerService();

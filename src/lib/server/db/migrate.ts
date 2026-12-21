@@ -169,6 +169,14 @@ export async function runMigrations() {
 						ALTER TABLE "ai_usage_ledger" ADD COLUMN IF NOT EXISTS "tools_used" jsonb NOT NULL DEFAULT '[]'::jsonb;
 						ALTER TABLE "ai_usage_ledger" ADD COLUMN IF NOT EXISTS "rounds" integer NOT NULL DEFAULT 1;
 						CREATE INDEX IF NOT EXISTS "ai_usage_ledger_business_session_idx" ON "ai_usage_ledger" ("business_id", "session_id", "created_at");
+						ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "system_role" text DEFAULT 'user' NOT NULL;
+						ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "is_staff_account" boolean DEFAULT false NOT NULL;
+						ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "staff_username" text;
+						ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "staff_business_id" text REFERENCES "businesses"("id") ON DELETE CASCADE;
+						CREATE UNIQUE INDEX IF NOT EXISTS "user_single_superadmin_unique" ON "user" ("system_role") WHERE "system_role" = 'superadmin';
+						CREATE UNIQUE INDEX IF NOT EXISTS "user_staff_business_username_unique" ON "user" ("staff_business_id", "staff_username") WHERE "staff_business_id" IS NOT NULL AND "staff_username" IS NOT NULL;
+						ALTER TABLE "user_businesses" ADD COLUMN IF NOT EXISTS "permissions" jsonb DEFAULT '[]'::jsonb NOT NULL;
+						ALTER TABLE "user_businesses" ADD COLUMN IF NOT EXISTS "is_active" boolean DEFAULT true NOT NULL;
 					`)
 					.catch(() => {});
 			}
@@ -382,6 +390,30 @@ export async function runMigrations() {
 				`.catch(() => {});
 				await migrationClient`
 					CREATE INDEX IF NOT EXISTS "ai_usage_ledger_business_session_idx" ON "ai_usage_ledger" ("business_id", "session_id", "created_at");
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "user" ADD COLUMN IF NOT EXISTS "system_role" text DEFAULT 'user' NOT NULL;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "user" ADD COLUMN IF NOT EXISTS "is_staff_account" boolean DEFAULT false NOT NULL;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "user" ADD COLUMN IF NOT EXISTS "staff_username" text;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "user" ADD COLUMN IF NOT EXISTS "staff_business_id" text REFERENCES "businesses"("id") ON DELETE CASCADE;
+				`.catch(() => {});
+				await migrationClient`
+					CREATE UNIQUE INDEX IF NOT EXISTS "user_single_superadmin_unique" ON "user" ("system_role") WHERE "system_role" = 'superadmin';
+				`.catch(() => {});
+				await migrationClient`
+					CREATE UNIQUE INDEX IF NOT EXISTS "user_staff_business_username_unique" ON "user" ("staff_business_id", "staff_username") WHERE "staff_business_id" IS NOT NULL AND "staff_username" IS NOT NULL;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "user_businesses" ADD COLUMN IF NOT EXISTS "permissions" jsonb DEFAULT '[]'::jsonb NOT NULL;
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "user_businesses" ADD COLUMN IF NOT EXISTS "is_active" boolean DEFAULT true NOT NULL;
 				`.catch(() => {});
 				const db = drizzlePostgres(migrationClient);
 

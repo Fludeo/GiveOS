@@ -1,1 +1,4 @@
-export { loginAction as default } from './login.action';
+import { loginAction, staffLoginAction } from './login.action';
+
+export const defaultAction = loginAction;
+export { loginAction, staffLoginAction };

@@ -1,4 +1,5 @@
 import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
+import type { MemberSection } from './permissions';
 
 export const BUSINESS_ROLES = ['owner', 'admin', 'member'] as const;
 export type BusinessRole = (typeof BUSINESS_ROLES)[number];
@@ -96,7 +97,37 @@ export interface Business {
 export interface UserBusinessMembership {
 	business: Business;
 	role: BusinessRole;
+	permissions: MemberSection[];
+	isActive: boolean;
 	joinedAt: Date;
+}
+
+export interface BusinessTeamMember {
+	userId: string;
+	businessId: string;
+	name: string;
+	email: string;
+	isStaffAccount: boolean;
+	staffUsername: string | null;
+	role: BusinessRole;
+	permissions: MemberSection[];
+	isActive: boolean;
+	joinedAt: Date;
+}
+
+export interface CreateStaffMemberInput {
+	name: string;
+	username: string;
+	password: string;
+	role: Exclude<BusinessRole, 'owner'>;
+	permissions?: MemberSection[];
+}
+
+export interface UpdateTeamMemberInput {
+	name?: string;
+	role?: Exclude<BusinessRole, 'owner'>;
+	permissions?: MemberSection[];
+	isActive?: boolean;
 }
 
 export interface CreateBusinessForUserInput {

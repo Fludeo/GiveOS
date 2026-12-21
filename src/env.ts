@@ -33,5 +33,11 @@ export const variables = defineEnvVars({
 	},
 	VAPID_SUBJECT: {
 		schema: (value) => value ?? ''
+	},
+	SUPERADMIN_EMAIL: {
+		schema: (value) => value ?? ''
+	},
+	SUPERADMIN_BOOTSTRAP_PASSWORD: {
+		schema: (value) => value ?? ''
 	}
 });

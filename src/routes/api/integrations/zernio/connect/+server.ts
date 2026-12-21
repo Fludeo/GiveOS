@@ -1,12 +1,8 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { getServices } from '#lib/server/container';
-import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 
 export const POST: RequestHandler = async ({ request, url, locals }) => {
-	if (!locals.user) {
-		return json({ error: 'No autorizado' }, { status: 401 });
-	}
-
 	const body = await request.json().catch(() => ({}));
 	const businessId = body.businessId as string | undefined;
 	const onboarding: 'business_app' | 'api' =
@@ -16,7 +12,9 @@ export const POST: RequestHandler = async ({ request, url, locals }) => {
 		return json({ error: 'businessId requerido' }, { status: 400 });
 	}
 
-	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessId);
+	const access = await requireBusinessApiAccess(locals, businessId, 'integrations');
+	if (!access.ok) return access.response;
+	const { activeBusiness } = access;
 
 	const origin = (process.env.ORIGIN || url.origin).replace(/\/+$/, '');
 	const redirectUrl = `${origin}/api/integrations/zernio/callback?businessId=${encodeURIComponent(businessId)}`;

@@ -1,6 +1,6 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 import { getDb } from '#lib/server/db/index';
 import { businesses } from '#lib/server/db/schema';
 import {
@@ -19,7 +19,9 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 		return json({ error: 'businessId requerido' }, { status: 400 });
 	}
 
-	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessId);
+	const access = await requireBusinessApiAccess(locals, businessId, ['integrations', 'messages']);
+	if (!access.ok) return access.response;
+	const { activeBusiness } = access;
 	return json({
 		success: true,
 		topics: getEffectiveNotificationTopics(activeBusiness.settings)
@@ -37,7 +39,8 @@ export const PUT: RequestHandler = async ({ request, locals }) => {
 		return json({ error: 'businessId y topics (array) son requeridos' }, { status: 400 });
 	}
 
-	await resolveBusinessOrRedirect(locals.user.id, businessId);
+	const access = await requireBusinessApiAccess(locals, businessId, 'integrations');
+	if (!access.ok) return access.response;
 
 	const db = getDb();
 	const existing = await db.query.businesses.findFirst({
@@ -86,7 +89,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: 'businessId y name son requeridos' }, { status: 400 });
 	}
 
-	await resolveBusinessOrRedirect(locals.user.id, businessId);
+	const access = await requireBusinessApiAccess(locals, businessId, 'integrations');
+	if (!access.ok) return access.response;
 
 	const db = getDb();
 	const existing = await db.query.businesses.findFirst({

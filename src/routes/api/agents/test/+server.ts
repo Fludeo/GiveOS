@@ -1,5 +1,5 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 import { getEcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
@@ -27,7 +27,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: 'businessId es requerido' }, { status: 400 });
 	}
 
-	await resolveBusinessOrRedirect(locals.user.id, businessId);
+	const access = await requireBusinessApiAccess(locals, businessId, 'agents');
+	if (!access.ok) return access.response;
 
 	if (action === 'reset') {
 		return json({

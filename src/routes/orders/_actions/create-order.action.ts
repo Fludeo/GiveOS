@@ -15,7 +15,7 @@ export async function createOrderAction({ request, locals, url }: RequestEvent) 
 
 	const businessIdParam =
 		form.data.businessId || url.searchParams.get('business');
-	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
+	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam, { requiredSection: 'orders', isStaffAccount: locals.user?.isStaffAccount });
 
 	const { orderService } = getServices();
 	const customerId = form.data.customerId?.trim() || null;

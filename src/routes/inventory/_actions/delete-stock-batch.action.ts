@@ -7,7 +7,7 @@ export async function deleteStockBatchAction({ request, locals, url }: RequestEv
 	const formData = await request.formData();
 	const businessIdParam =
 		String(formData.get('businessId') ?? '') || url.searchParams.get('business');
-	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
+	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam, { requiredSection: 'inventory', isStaffAccount: locals.user?.isStaffAccount });
 
 	const { itemService, recipeService } = getServices();
 	const id = String(formData.get('id') ?? '');

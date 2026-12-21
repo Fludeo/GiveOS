@@ -1,17 +1,15 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 import { getServices } from '#lib/server/container';
 
 export const PATCH: RequestHandler = async ({ params, request, locals, url }) => {
-	if (!locals.user) {
-		return json({ error: 'No autorizado' }, { status: 401 });
-	}
-
 	const body = await request.json().catch(() => ({}));
 	const businessIdParam =
 		(typeof body.businessId === 'string' ? body.businessId.trim() : '') ||
 		url.searchParams.get('business');
-	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
+	const access = await requireBusinessApiAccess(locals, businessIdParam, 'customers');
+	if (!access.ok) return access.response;
+	const { activeBusiness } = access;
 
 	const id = params.id?.trim();
 	if (!id) {
@@ -38,15 +36,13 @@ export const PATCH: RequestHandler = async ({ params, request, locals, url }) =>
 };
 
 export const DELETE: RequestHandler = async ({ params, locals, url, request }) => {
-	if (!locals.user) {
-		return json({ error: 'No autorizado' }, { status: 401 });
-	}
-
 	const body = await request.json().catch(() => ({}));
 	const businessIdParam =
 		(typeof body.businessId === 'string' ? body.businessId.trim() : '') ||
 		url.searchParams.get('business');
-	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
+	const access = await requireBusinessApiAccess(locals, businessIdParam, 'customers');
+	if (!access.ok) return access.response;
+	const { activeBusiness } = access;
 
 	const id = params.id?.trim();
 	if (!id) {

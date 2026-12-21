@@ -10,6 +10,9 @@ export const load: PageServerLoad = async ({ locals }) => {
 	if (!locals.user) {
 		throw redirect(302, '/login');
 	}
+	if (locals.user.isStaffAccount) {
+		throw redirect(302, '/login?error=account_disabled');
+	}
 
 	const { businessService } = getServices();
 	const memberships = await businessService.listUserBusinesses(locals.user.id);

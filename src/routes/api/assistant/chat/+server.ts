@@ -3,7 +3,7 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
 import type { AiProviderType } from '#lib/features/ai/application/ai-provider-factory';
 import { getAssistantChatService } from '#lib/features/mcp/application/assistant-chat.service';
-import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 import { getDb } from '#lib/server/db';
 import { assistantSessions, type AssistantSessionMessage } from '#lib/server/db/schema';
 
@@ -28,7 +28,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: 'businessId y messageText son requeridos' }, { status: 400 });
 	}
 
-	await resolveBusinessOrRedirect(locals.user.id, businessId);
+	const access = await requireBusinessApiAccess(locals, businessId, 'assistant');
+	if (!access.ok) return access.response;
 
 	const providerOverride: AiProviderType | undefined =
 		dev && (aiProvider === 'ollama' || aiProvider === 'gemini') ? aiProvider : undefined;

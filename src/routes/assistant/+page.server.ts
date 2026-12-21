@@ -14,11 +14,12 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	}
 
 	const businessIdParam = url.searchParams.get('business');
-	const { activeBusiness, memberships } = await resolveBusinessOrRedirect(
+	const { activeBusiness, businessesForShell } = await resolveBusinessOrRedirect(
 		locals.user.id,
-		businessIdParam
+		businessIdParam,
+		{ requiredSection: 'assistant', isStaffAccount: locals.user.isStaffAccount }
 	);
-	const businesses = memberships.map((m) => ({ ...m.business, role: m.role }));
+	const businesses = businessesForShell;
 
 	const { draftService } = getServices();
 	const [initialDraftSummary, mcpKeyStatus] = await Promise.all([

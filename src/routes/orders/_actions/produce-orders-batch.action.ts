@@ -9,7 +9,7 @@ export async function produceOrdersBatchAction({ request, locals, url }: Request
 	const formData = await request.formData();
 	const businessIdParam =
 		String(formData.get('businessId') ?? '') || url.searchParams.get('business');
-	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
+	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam, { requiredSection: ['orders', 'inventory'], isStaffAccount: locals.user?.isStaffAccount });
 
 	const { itemService, orderService, recipeService } = getServices();
 	const singleOrderId = String(formData.get('orderId') ?? '').trim();

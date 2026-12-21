@@ -8,6 +8,11 @@
 		type Business,
 		type BusinessRole
 	} from '#lib/features/businesses/domain/business.entity';
+	import {
+		canAccessSection,
+		type AppSection,
+		type MemberSection
+	} from '#lib/features/businesses/domain/permissions';
 	import type { AuthUser } from '#lib/features/auth/domain/auth.entity';
 	import { Button } from '#lib/components/ui/button';
 	import { Badge } from '#lib/components/ui/badge';
@@ -41,6 +46,7 @@
 	import Bot from '@lucide/svelte/icons/bot';
 	import Bell from '@lucide/svelte/icons/bell';
 	import Users from '@lucide/svelte/icons/users';
+	import Shield from '@lucide/svelte/icons/shield';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { toast } from '#lib/components/ui/toast';
 	import { draftOrderStore } from '#lib/features/orders/ui/draft-order.svelte';
@@ -72,7 +78,7 @@
 	}: {
 		user: AuthUser;
 		activeBusiness: Business;
-		businesses?: Array<Business & { role: BusinessRole }>;
+		businesses?: Array<Business & { role: BusinessRole; permissions?: MemberSection[] }>;
 		currentSection:
 			| 'dashboard'
 			| 'orders'
@@ -237,6 +243,32 @@
 		}
 	});
 
+	const activeMembership = $derived.by(() => {
+		const found = _businesses?.find((b) => b.id === activeBusiness?.id);
+		return found
+			? { role: found.role, permissions: found.permissions ?? [], isActive: true }
+			: { role: 'owner' as BusinessRole, permissions: [] as MemberSection[], isActive: true };
+	});
+	const can = (section: AppSection) => canAccessSection(activeMembership, section);
+	const canOrders = $derived(can('orders'));
+	const canAssistant = $derived(can('assistant'));
+	const canMessages = $derived(can('messages'));
+	const canSettings = $derived(can('settings'));
+	const canSeeCredits = $derived(can('settings') || can('assistant'));
+	const isSuperAdmin = $derived(
+		user.systemRole === 'superadmin' &&
+			user.email.toLowerCase() === 'medinaleandron@gmail.com'
+	);
+	const userIdentityLabel = $derived(
+		user.isStaffAccount && user.staffUsername ? `@${user.staffUsername}` : user.email
+	);
+	const roleBadgeLabel = $derived(
+		activeMembership.role === 'owner'
+			? 'Dueño'
+			: activeMembership.role === 'admin'
+				? 'Encargado'
+				: 'Operador'
+	);
 	const draftOrderCount = $derived(draftOrderStore.count);
 	const openStatus = $derived(getBusinessOpenStatus(activeBusiness.openingHours));
 	const parsedSchedule = $derived(parseWeeklySchedule(activeBusiness.openingHours));
@@ -265,128 +297,173 @@
 		}
 	});
 
-	const navItems = $derived([
-		{
-			id: 'messages' as const,
-			group: 'operations' as const,
-			label: 'Mensajes',
-			mobileLabel: 'Mensajes',
-			href: '/messages',
-			icon: MessageSquare,
-			isActive: currentSection === 'messages' && !isAgentsRoute
-		},
-		{
-			id: 'dashboard' as const,
-			group: 'management' as const,
-			label: 'Dashboard',
-			mobileLabel: 'Inicio',
-			href: '/dashboard',
-			icon: LayoutDashboard
-		},
-		{
-			id: 'orders' as const,
-			group: 'management' as const,
-			label: 'Ventas',
-			mobileLabel: 'Órdenes',
-			href: '/orders',
-			icon: DollarSign,
-			isActive:
-				currentSection === 'orders' ||
-				currentSection === 'products' ||
-				currentSection === 'customers',
-			subItems: [
-				{
-					label: 'Órdenes',
-					href: '/orders',
-					icon: ShoppingBag,
-					active:
-						page.url.pathname === '/orders' &&
-						page.url.searchParams.get('tab') !== 'forecast'
-				},
-				{
-					label: 'Productos',
-					href: '/products',
-					icon: Tag,
-					active: page.url.pathname.startsWith('/products')
-				},
-				{
-					label: 'Clientes',
-					href: '/customers',
-					icon: Users,
-					active: page.url.pathname.startsWith('/customers')
-				}
-			]
-		},
-		{
-			id: 'inventory' as const,
-			group: 'management' as const,
-			label: 'Inventario',
-			mobileLabel: 'Inventario',
-			href: '/inventory',
-			icon: Package,
-			isActive: currentSection === 'inventory' || currentSection === 'recipes',
-			subItems: [
-				{
-					label: 'Stock',
-					href: '/inventory?tab=stock',
-					icon: Package,
-					active:
-						page.url.pathname === '/inventory' &&
-						(page.url.searchParams.get('tab') === 'stock' ||
-							(!page.url.searchParams.get('tab') && !page.url.searchParams.get('item')))
-				},
-				{
-					label: 'Recetas',
-					href: '/inventory?tab=recipes',
-					icon: GraphHub,
-					active:
-						page.url.pathname === '/inventory' &&
-						(page.url.searchParams.get('tab') === 'recipes' ||
-							page.url.searchParams.get('tab') === 'bom' ||
-							Boolean(page.url.searchParams.get('item')))
-				},
-				{
-					label: 'Demanda y Materiales',
-					href: '/orders?tab=forecast',
-					icon: Boxes,
-					active:
-						page.url.pathname === '/orders' &&
-						page.url.searchParams.get('tab') === 'forecast'
-				},
-				{
-					label: 'Mermas',
-					href: '/inventory?tab=losses',
-					icon: Flame,
-					active:
-						page.url.pathname === '/inventory' &&
-						page.url.searchParams.get('tab') === 'losses'
-				}
-			]
-		},
-		{
-			id: 'ai' as const,
-			group: 'automation' as const,
-			label: 'Agentes y Flujos',
-			mobileLabel: 'IA',
-			href: '/messages/agents',
-			icon: Bot,
-			isActive: isAgentsRoute,
-			subItems: [
-				{
-					label: 'Flujos',
-					href: '/messages/agents',
-					icon: Bot,
-					active: isAgentsRoute && page.url.searchParams.get('tab') !== 'personality'
-				},
-				{
-					label: 'Bot Config',
-					href: '/messages/agents?tab=personality',
-					icon: Settings,
-					active: isAgentsRoute && page.url.searchParams.get('tab') === 'personality'
-				}
-			]
-		}
-	]);
+	const navItems = $derived.by(() => {
+		const rawItems = [
+			...(can('messages')
+				? [
+						{
+							id: 'messages' as const,
+							group: 'operations' as const,
+							label: 'Mensajes',
+							mobileLabel: 'Mensajes',
+							href: '/messages',
+							icon: MessageSquare,
+							isActive: currentSection === 'messages' && !isAgentsRoute
+						}
+					]
+				: []),
+			...(can('dashboard')
+				? [
+						{
+							id: 'dashboard' as const,
+							group: 'management' as const,
+							label: 'Dashboard',
+							mobileLabel: 'Inicio',
+							href: '/dashboard',
+							icon: LayoutDashboard
+						}
+					]
+				: []),
+			...(() => {
+				const subs = [
+					...(can('orders')
+						? [
+								{
+									label: 'Órdenes',
+									href: '/orders',
+									icon: ShoppingBag,
+									active:
+										page.url.pathname === '/orders' &&
+										page.url.searchParams.get('tab') !== 'forecast'
+								}
+							]
+						: []),
+					...(can('products')
+						? [
+								{
+									label: 'Productos',
+									href: '/products',
+									icon: Tag,
+									active: page.url.pathname.startsWith('/products')
+								}
+							]
+						: []),
+					...(can('customers')
+						? [
+								{
+									label: 'Clientes',
+									href: '/customers',
+									icon: Users,
+									active: page.url.pathname.startsWith('/customers')
+								}
+							]
+						: [])
+				];
+				if (subs.length === 0) return [];
+				return [
+					{
+						id: 'orders' as const,
+						group: 'management' as const,
+						label: 'Ventas',
+						mobileLabel: 'Órdenes',
+						href: subs[0].href,
+						icon: DollarSign,
+						isActive:
+							currentSection === 'orders' ||
+							currentSection === 'products' ||
+							currentSection === 'customers',
+						subItems: subs
+					}
+				];
+			})(),
+			...(() => {
+				const hasInventory = can('inventory');
+				const hasForecast = can('inventory') || can('orders');
+				if (!hasInventory) return [];
+				const subs = [
+					{
+						label: 'Stock',
+						href: '/inventory?tab=stock',
+						icon: Package,
+						active:
+							page.url.pathname === '/inventory' &&
+							(page.url.searchParams.get('tab') === 'stock' ||
+								(!page.url.searchParams.get('tab') && !page.url.searchParams.get('item')))
+					},
+					{
+						label: 'Recetas',
+						href: '/inventory?tab=recipes',
+						icon: GraphHub,
+						active:
+							page.url.pathname === '/inventory' &&
+							(page.url.searchParams.get('tab') === 'recipes' ||
+								page.url.searchParams.get('tab') === 'bom' ||
+								Boolean(page.url.searchParams.get('item')))
+					},
+					...(hasForecast
+						? [
+								{
+									label: 'Demanda y Materiales',
+									href: '/orders?tab=forecast',
+									icon: Boxes,
+									active:
+										page.url.pathname === '/orders' &&
+										page.url.searchParams.get('tab') === 'forecast'
+								}
+							]
+						: []),
+					{
+						label: 'Mermas',
+						href: '/inventory?tab=losses',
+						icon: Flame,
+						active:
+							page.url.pathname === '/inventory' &&
+							page.url.searchParams.get('tab') === 'losses'
+					}
+				];
+				return [
+					{
+						id: 'inventory' as const,
+						group: 'management' as const,
+						label: 'Inventario',
+						mobileLabel: 'Inventario',
+						href: '/inventory',
+						icon: Package,
+						isActive: currentSection === 'inventory' || currentSection === 'recipes',
+						subItems: subs
+					}
+				];
+			})(),
+			...(can('agents')
+				? [
+						{
+							id: 'ai' as const,
+							group: 'automation' as const,
+							label: 'Agentes y Flujos',
+							mobileLabel: 'IA',
+							href: '/messages/agents',
+							icon: Bot,
+							isActive: isAgentsRoute,
+							subItems: [
+								{
+									label: 'Flujos',
+									href: '/messages/agents',
+									icon: Bot,
+									active: isAgentsRoute && page.url.searchParams.get('tab') !== 'personality'
+								},
+								{
+									label: 'Bot Config',
+									href: '/messages/agents?tab=personality',
+									icon: Settings,
+									active: isAgentsRoute && page.url.searchParams.get('tab') === 'personality'
+								}
+							]
+						}
+					]
+				: [])
+		];
+		return rawItems;
+	});
 
 	const settingsNavItem = {
 		id: 'settings' as const,
@@ -401,42 +478,73 @@
 	);
 
 	const mobileMoreItems = $derived([
-		{
-			id: 'dashboard' as const,
-			label: 'Dashboard',
-			mobileLabel: 'Inicio',
-			href: '/dashboard',
-			icon: LayoutDashboard
-		},
-		{
-			id: 'products' as const,
-			label: 'Catálogo de Productos',
-			mobileLabel: 'Productos',
-			href: '/products',
-			icon: Tag
-		},
-		{
-			id: 'customers' as const,
-			label: 'Clientes',
-			mobileLabel: 'Clientes',
-			href: '/customers',
-			icon: Users
-		},
-		{
-			id: 'inventory' as const,
-			label: 'Inventario',
-			mobileLabel: 'Inventario',
-			href: '/inventory',
-			icon: Package
-		},
-		{
-			id: 'agents' as const,
-			label: 'Agentes y Flujos',
-			mobileLabel: 'Agentes',
-			href: '/messages/agents',
-			icon: Bot
-		},
-		settingsNavItem
+		...(can('dashboard')
+			? [
+					{
+						id: 'dashboard' as const,
+						label: 'Dashboard',
+						mobileLabel: 'Inicio',
+						href: '/dashboard',
+						icon: LayoutDashboard
+					}
+				]
+			: []),
+		...(can('products')
+			? [
+					{
+						id: 'products' as const,
+						label: 'Catálogo de Productos',
+						mobileLabel: 'Productos',
+						href: '/products',
+						icon: Tag
+					}
+				]
+			: []),
+		...(can('customers')
+			? [
+					{
+						id: 'customers' as const,
+						label: 'Clientes',
+						mobileLabel: 'Clientes',
+						href: '/customers',
+						icon: Users
+					}
+				]
+			: []),
+		...(can('inventory')
+			? [
+					{
+						id: 'inventory' as const,
+						label: 'Inventario',
+						mobileLabel: 'Inventario',
+						href: '/inventory',
+						icon: Package
+					}
+				]
+			: []),
+		...(can('agents')
+			? [
+					{
+						id: 'agents' as const,
+						label: 'Agentes y Flujos',
+						mobileLabel: 'Agentes',
+						href: '/messages/agents',
+						icon: Bot
+					}
+				]
+			: []),
+		...(canSettings ? [settingsNavItem] : []),
+		...(isSuperAdmin
+			? [
+					{
+						id: 'admin' as const,
+						label: 'SuperAdmin',
+						mobileLabel: 'Admin',
+						href: '/admin',
+						icon: Shield
+					}
+				]
+			: [])
 	]);
 
 	const isMoreMenuSectionActive = $derived(
@@ -493,7 +601,8 @@
 
 		<!-- Menú de Navegación Principal -->
 		<nav class="flex-1 space-y-1.5 overflow-y-auto {isCollapsed ? 'p-2' : 'p-4'}">
-			<div class="pb-2 space-y-2">
+			{#if canOrders}
+				<div class="pb-2 space-y-2">
 				{#if !isCollapsed}
 					<p class="px-3 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
 						Atajos
@@ -561,7 +670,8 @@
 						/>
 					</a>
 				{/if}
-			</div>
+				</div>
+			{/if}
 
 			{#each navItems as item, idx (item.id)}
 				{@const Icon = item.icon}
@@ -753,7 +863,7 @@
 			{/if}
 		{/if}
 
-		{#if activeBusiness?.id}
+		{#if activeBusiness?.id && canSeeCredits}
 			<SidebarCreditsMeter businessId={activeBusiness.id} collapsed={isCollapsed} />
 		{/if}
 
@@ -775,29 +885,48 @@
 				{/if}
 			</button>
 
-			<a
-				href={settingsNavItem.href}
-				title={settingsNavItem.label}
-				class="flex items-center gap-3 rounded-xl py-2.5 text-sm transition-colors {isCollapsed
-					? 'justify-center px-0'
-					: 'px-3.5'} {settingsActive
-					? 'bg-muted font-semibold text-foreground'
-					: 'font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
-			>
-				<Settings
-					class="size-4 shrink-0"
-					strokeWidth={settingsActive ? 2.25 : 2}
-				/>
-				{#if !isCollapsed}
-					<span class="truncate flex-1">{settingsNavItem.label}</span>
-				{/if}
-			</a>
+			{#if canSettings}
+				<a
+					href={settingsNavItem.href}
+					title={settingsNavItem.label}
+					class="flex items-center gap-3 rounded-xl py-2.5 text-sm transition-colors {isCollapsed
+						? 'justify-center px-0'
+						: 'px-3.5'} {settingsActive
+						? 'bg-muted font-semibold text-foreground'
+						: 'font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
+				>
+					<Settings
+						class="size-4 shrink-0"
+						strokeWidth={settingsActive ? 2.25 : 2}
+					/>
+					{#if !isCollapsed}
+						<span class="truncate flex-1">{settingsNavItem.label}</span>
+					{/if}
+				</a>
+			{/if}
+
+			{#if isSuperAdmin}
+				<a
+					href="/admin"
+					title="Panel SuperAdmin"
+					class="flex items-center gap-3 rounded-xl py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground {isCollapsed
+						? 'justify-center px-0'
+						: 'px-3.5'}"
+				>
+					<Shield class="size-4 shrink-0 text-primary" />
+					{#if !isCollapsed}
+						<span class="truncate flex-1">SuperAdmin</span>
+					{/if}
+				</a>
+			{/if}
 
 			{#if !isCollapsed}
 				<div class="flex items-center justify-between gap-3 rounded-xl bg-muted/30 p-3">
 					<div class="min-w-0">
 						<p class="truncate text-sm font-medium text-foreground">{user.name}</p>
-						<p class="truncate text-xs text-muted-foreground">{user.email}</p>
+						<p class="truncate text-xs text-muted-foreground">
+							{userIdentityLabel} · {roleBadgeLabel}
+						</p>
 					</div>
 					<Button
 						type="button"
@@ -814,7 +943,7 @@
 				<div class="flex flex-col items-center gap-2">
 					<div
 						class="flex size-8 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary"
-						title="{user.name} ({user.email})"
+						title="{user.name} ({userIdentityLabel})"
 					>
 						{user.name.charAt(0).toUpperCase()}
 					</div>
@@ -877,7 +1006,8 @@
 			aria-label="Navegación principal móvil"
 			class="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_-4px_rgba(0,0,0,0.08)] lg:hidden"
 		>
-			<div class="mx-auto grid h-16 max-w-lg grid-cols-5 items-center px-2">
+			<div class="mx-auto flex h-16 max-w-lg items-center justify-around px-2">
+				{#if canOrders}
 				<!-- 1. Órdenes (+ botón flotante compacto de Nueva Orden encima) -->
 				<div class="relative flex flex-col items-center justify-center">
 					{#if !assistantOpen}
@@ -943,7 +1073,9 @@
 						Flujo
 					</span>
 				</a>
+				{/if}
 
+				{#if canAssistant}
 				<!-- 3. Botón Central Destacado: Asistente IA -->
 				<div class="flex flex-col items-center justify-center">
 					<button
@@ -970,7 +1102,9 @@
 						</span>
 					</button>
 				</div>
+				{/if}
 
+				{#if canMessages}
 				<!-- 4. Mensajes -->
 				<a
 					href="/messages"
@@ -996,6 +1130,7 @@
 						Mensajes
 					</span>
 				</a>
+				{/if}
 
 				<!-- 5. Más opciones (3 puntos) -->
 				<button
@@ -1118,7 +1253,9 @@
 					</div>
 					<div class="min-w-0">
 						<p class="truncate text-xs font-semibold text-foreground">{user.name}</p>
-						<p class="truncate text-[11px] text-muted-foreground">{user.email}</p>
+						<p class="truncate text-[11px] text-muted-foreground">
+							{userIdentityLabel} · {roleBadgeLabel}
+						</p>
 					</div>
 				</div>
 
@@ -1212,14 +1349,18 @@
 			</div>
 
 			<div class="flex items-center justify-between gap-3 border-t border-border bg-muted/20 px-5 py-3.5">
-				<Button
-					href="/settings"
-					variant="outline"
-					size="sm"
-					onclick={() => (showScheduleModal = false)}
-				>
-					Editar horarios
-				</Button>
+				{#if canSettings}
+					<Button
+						href="/settings"
+						variant="outline"
+						size="sm"
+						onclick={() => (showScheduleModal = false)}
+					>
+						Editar horarios
+					</Button>
+				{:else}
+					<span></span>
+				{/if}
 				<Button type="button" size="sm" onclick={() => (showScheduleModal = false)}>
 					Cerrar
 				</Button>
@@ -1249,7 +1390,7 @@
 							¿Cerrar sesión?
 						</h2>
 						<p class="text-xs text-muted-foreground truncate max-w-[180px]">
-							{user.email}
+							{userIdentityLabel}
 						</p>
 					</div>
 				</div>
@@ -1343,7 +1484,7 @@
 	</div>
 {/if}
 
-{#if activeBusiness?.id && currentSection !== 'assistant'}
+{#if activeBusiness?.id && currentSection !== 'assistant' && canAssistant}
 	<AssistantDrawer
 		businessId={activeBusiness.id}
 		sidebarCollapsed={isCollapsed}

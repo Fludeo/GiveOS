@@ -19,9 +19,10 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	}
 
 	const requestedBusinessId = url.searchParams.get('business');
-	const { memberships, activeBusiness } = await resolveBusinessOrRedirect(
+	const { businessesForShell, activeMembership, activeBusiness } = await resolveBusinessOrRedirect(
 		locals.user.id,
-		requestedBusinessId
+		requestedBusinessId,
+		{ requiredSection: 'settings', isStaffAccount: locals.user.isStaffAccount }
 	);
 
 	const { zernioWhatsAppAdapter, orderService } = getServices();
@@ -62,8 +63,9 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	return {
 		user: locals.user,
 		activeBusiness,
+		activeRole: activeMembership.role,
 		mcpKeyStatus,
-		businesses: memberships.map((m) => ({ ...m.business, role: m.role })),
+		businesses: businessesForShell,
 		initialWhatsAppSession,
 		zernioConfigured: isZernioConfigured(),
 		allowSandbox:

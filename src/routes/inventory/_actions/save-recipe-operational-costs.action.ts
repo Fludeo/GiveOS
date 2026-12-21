@@ -16,7 +16,7 @@ export async function saveRecipeOperationalCostsAction({ request, locals, url }:
 
 	const businessIdParam =
 		form.data.businessId || url.searchParams.get('business');
-	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
+	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam, { requiredSection: 'inventory', isStaffAccount: locals.user?.isStaffAccount });
 
 	const { itemService } = getServices();
 	const itemId = form.data.itemId;

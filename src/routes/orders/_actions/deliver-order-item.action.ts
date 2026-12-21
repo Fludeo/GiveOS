@@ -7,7 +7,7 @@ export async function deliverOrderItemAction({ request, locals, url }: RequestEv
 	const formData = await request.formData();
 	const businessIdParam =
 		String(formData.get('businessId') ?? '') || url.searchParams.get('business');
-	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam);
+	const { activeBusiness } = await resolveBusinessOrRedirect(locals.user.id, businessIdParam, { requiredSection: 'orders', isStaffAccount: locals.user?.isStaffAccount });
 
 	const { orderService } = getServices();
 	const orderId = String(formData.get('orderId') ?? '').trim();

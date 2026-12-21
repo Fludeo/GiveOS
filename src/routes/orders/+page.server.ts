@@ -18,9 +18,14 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	}
 
 	const requestedBusinessId = url.searchParams.get('business');
-	const { memberships, activeBusiness } = await resolveBusinessOrRedirect(
+	const requestedTab = url.searchParams.get('tab');
+	const { businessesForShell, activeBusiness } = await resolveBusinessOrRedirect(
 		locals.user.id,
-		requestedBusinessId
+		requestedBusinessId,
+		{
+			requiredSection: requestedTab === 'forecast' ? ['orders', 'inventory'] : 'orders',
+			isStaffAccount: locals.user.isStaffAccount
+		}
 	);
 
 	const { itemService, orderService, recipeService } = getServices();
@@ -72,7 +77,6 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		rawMaterialAtpMap
 	);
 
-	const requestedTab = url.searchParams.get('tab');
 	const initialTab: 'orders' | 'forecast' | 'loop' =
 		requestedTab === 'forecast' || requestedTab === 'loop' ? requestedTab : 'orders';
 
@@ -94,7 +98,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	return {
 		user: locals.user,
 		activeBusiness,
-		businesses: memberships.map((m) => ({ ...m.business, role: m.role })),
+		businesses: businessesForShell,
 		items,
 		orders,
 		salesProducts: salesProducts.filter((p) => p.isActive),

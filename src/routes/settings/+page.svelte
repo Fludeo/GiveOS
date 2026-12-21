@@ -37,11 +37,13 @@
 	import { toast } from '#lib/components/ui/toast/toast.svelte';
 	import { page } from '$app/state';
 	import Blocks from '@lucide/svelte/icons/blocks';
+	import Users from '@lucide/svelte/icons/users';
 	import Globe from '@lucide/svelte/icons/globe';
 	import Palette from '@lucide/svelte/icons/palette';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import WhatsAppSettingsPanel from '#lib/features/integrations/whatsapp/ui/whatsapp-settings-panel.svelte';
 	import McpKeySettingsCard from '#lib/features/mcp/ui/mcp-key-settings-card.svelte';
+	import TeamSettingsPanel from '#lib/features/businesses/ui/team-settings-panel.svelte';
 	import SlugField, { type SlugCheckStatus } from '#lib/features/businesses/ui/slug-field.svelte';
 	import PushSettingsCard from '#lib/features/notifications/ui/push-settings-card.svelte';
 	import NotificationTopicsCard from '#lib/features/notifications/ui/notification-topics-card.svelte';
@@ -93,7 +95,7 @@
 		}
 	});
 
-	type SettingsTab = 'general' | 'costs' | 'schedule' | 'integrations';
+	type SettingsTab = 'general' | 'costs' | 'schedule' | 'integrations' | 'team';
 	let currentTab = $state<SettingsTab>('general');
 
 	function switchTab(tab: SettingsTab) {
@@ -112,7 +114,7 @@
 	// Sincronizar pestaña si viene en el query param (ej: /settings?tab=integrations)
 	$effect(() => {
 		const tabParam = page.url.searchParams.get('tab');
-		if (tabParam && ['general', 'costs', 'schedule', 'integrations'].includes(tabParam)) {
+		if (tabParam && ['general', 'costs', 'schedule', 'integrations', 'team'].includes(tabParam)) {
 			currentTab = tabParam as SettingsTab;
 		}
 	});
@@ -240,7 +242,7 @@
 >
 	<div class="max-w-4xl space-y-5 sm:space-y-6">
 		<!-- Barra de Pestañas Unificada de Configuración (1 fila compacta en mobile, horizontal en sm+) -->
-		<div class="sticky top-1.5 sm:top-2 z-20 grid grid-cols-4 gap-1 rounded-2xl border border-border bg-card/95 p-1 sm:p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
+		<div class="sticky top-1.5 sm:top-2 z-20 grid grid-cols-5 gap-1 rounded-2xl border border-border bg-card/95 p-1 sm:p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
 			<button
 				type="button"
 				onclick={() => switchTab('general')}
@@ -292,9 +294,28 @@
 				<span class="truncate sm:hidden">Integraciones</span>
 				<span class="hidden sm:inline">Integraciones</span>
 			</button>
+
+			<button
+				type="button"
+				onclick={() => switchTab('team')}
+				class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1.5 py-2 text-[11px] sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
+				'team'
+					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
+					: 'text-muted-foreground hover:text-foreground'}"
+			>
+				<Users class="size-4 shrink-0" />
+				<span class="truncate">Equipo</span>
+			</button>
 		</div>
 
-		{#if currentTab === 'integrations'}
+		{#if currentTab === 'team'}
+			<TeamSettingsPanel
+				businessId={data.activeBusiness.id}
+				businessSlug={data.activeBusiness.slug}
+				currentUserId={data.user.id}
+				actorRole={data.activeRole}
+			/>
+		{:else if currentTab === 'integrations'}
 			<div class="space-y-6">
 				<WhatsAppSettingsPanel
 					businessId={data.activeBusiness.id}

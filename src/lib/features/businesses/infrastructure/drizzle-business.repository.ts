@@ -7,6 +7,7 @@ import type {
 	UpdateBusinessInput,
 	UserBusinessMembership
 } from '../domain/business.entity';
+import { normalizeMemberPermissions } from '../domain/permissions';
 import type { IBusinessRepository } from '../domain/business.repository';
 
 export class DrizzleBusinessRepository implements IBusinessRepository {
@@ -31,16 +32,22 @@ export class DrizzleBusinessRepository implements IBusinessRepository {
 			.select({
 				business: schema.businesses,
 				role: schema.userBusinesses.role,
+				permissions: schema.userBusinesses.permissions,
+				isActive: schema.userBusinesses.isActive,
 				joinedAt: schema.userBusinesses.createdAt
 			})
 			.from(schema.userBusinesses)
 			.innerJoin(schema.businesses, eq(schema.userBusinesses.businessId, schema.businesses.id))
-			.where(eq(schema.userBusinesses.userId, userId))
+			.where(
+				and(eq(schema.userBusinesses.userId, userId), eq(schema.userBusinesses.isActive, true))
+			)
 			.orderBy(asc(schema.businesses.createdAt));
 
 		return rows.map((r) => ({
 			business: r.business,
 			role: r.role,
+			permissions: normalizeMemberPermissions(r.permissions),
+			isActive: r.isActive,
 			joinedAt: r.joinedAt
 		}));
 	}
@@ -53,6 +60,8 @@ export class DrizzleBusinessRepository implements IBusinessRepository {
 			.select({
 				business: schema.businesses,
 				role: schema.userBusinesses.role,
+				permissions: schema.userBusinesses.permissions,
+				isActive: schema.userBusinesses.isActive,
 				joinedAt: schema.userBusinesses.createdAt
 			})
 			.from(schema.userBusinesses)
@@ -69,6 +78,8 @@ export class DrizzleBusinessRepository implements IBusinessRepository {
 			? {
 					business: row.business,
 					role: row.role,
+					permissions: normalizeMemberPermissions(row.permissions),
+					isActive: row.isActive,
 					joinedAt: row.joinedAt
 				}
 			: null;
@@ -105,13 +116,17 @@ export class DrizzleBusinessRepository implements IBusinessRepository {
 			.values({
 				userId: input.userId,
 				businessId: createdBusiness.id,
-				role: 'owner'
+				role: 'owner',
+				permissions: [],
+				isActive: true
 			})
 			.returning();
 
 		return {
 			business: createdBusiness,
 			role: membership.role,
+			permissions: normalizeMemberPermissions(membership.permissions),
+			isActive: membership.isActive,
 			joinedAt: membership.createdAt
 		};
 	}

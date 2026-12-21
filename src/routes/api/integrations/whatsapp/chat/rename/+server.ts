@@ -1,12 +1,8 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 import { getServices } from '#lib/server/container';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
-	if (!locals.user) {
-		return json({ error: 'No autorizado' }, { status: 401 });
-	}
-
 	const body = await request.json().catch(() => ({}));
 	const { businessId, phone, name, channel } = body;
 
@@ -14,7 +10,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: 'businessId, phone y name son requeridos' }, { status: 400 });
 	}
 
-	await resolveBusinessOrRedirect(locals.user.id, businessId);
+	const access = await requireBusinessApiAccess(locals, businessId, 'messages');
+	if (!access.ok) return access.response;
 
 	const { chatService, customerService } = getServices();
 	try {

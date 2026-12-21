@@ -1,4 +1,5 @@
 import type { BusinessSettings } from '#lib/features/businesses/domain/business.entity';
+import type { MemberSection } from '#lib/features/businesses/domain/permissions';
 import type { DraftPayload, DraftStatus } from '#lib/features/drafts/domain/draft.entity';
 import type {
 	OrderItemConfiguration,
@@ -32,19 +33,39 @@ import type {
 // Better Auth Schema (PostgreSQL)
 // ==========================================
 
-export const user = pgTable('user', {
-	id: text('id').primaryKey(),
-	name: text('name').notNull(),
-	email: text('email').notNull().unique(),
-	emailVerified: boolean('email_verified').notNull().default(false),
-	image: text('image'),
-	createdAt: timestamp('created_at', { mode: 'date' })
-		.notNull()
-		.$defaultFn(() => new Date()),
-	updatedAt: timestamp('updated_at', { mode: 'date' })
-		.notNull()
-		.$defaultFn(() => new Date())
-});
+export const SYSTEM_ROLES = ['user', 'superadmin'] as const;
+export type SystemRole = (typeof SYSTEM_ROLES)[number];
+
+export const user = pgTable(
+	'user',
+	{
+		id: text('id').primaryKey(),
+		name: text('name').notNull(),
+		email: text('email').notNull().unique(),
+		emailVerified: boolean('email_verified').notNull().default(false),
+		image: text('image'),
+		systemRole: text('system_role').$type<SystemRole>().notNull().default('user'),
+		isStaffAccount: boolean('is_staff_account').notNull().default(false),
+		staffUsername: text('staff_username'),
+		staffBusinessId: text('staff_business_id').references(() => businesses.id, {
+			onDelete: 'cascade'
+		}),
+		createdAt: timestamp('created_at', { mode: 'date' })
+			.notNull()
+			.$defaultFn(() => new Date()),
+		updatedAt: timestamp('updated_at', { mode: 'date' })
+			.notNull()
+			.$defaultFn(() => new Date())
+	},
+	(table) => [
+		uniqueIndex('user_single_superadmin_unique')
+			.on(table.systemRole)
+			.where(sql`${table.systemRole} = 'superadmin'`),
+		uniqueIndex('user_staff_business_username_unique')
+			.on(table.staffBusinessId, table.staffUsername)
+			.where(sql`${table.staffBusinessId} IS NOT NULL AND ${table.staffUsername} IS NOT NULL`)
+	]
+);
 
 export const session = pgTable('session', {
 	id: text('id').primaryKey(),
@@ -137,6 +158,8 @@ export const userBusinesses = pgTable(
 			.notNull()
 			.references(() => businesses.id, { onDelete: 'cascade' }),
 		role: text('role').$type<BusinessRole>().notNull().default('owner'),
+		permissions: jsonb('permissions').$type<MemberSection[]>().notNull().default([]),
+		isActive: boolean('is_active').notNull().default(true),
 		createdAt: timestamp('created_at', { mode: 'date' })
 			.notNull()
 			.$defaultFn(() => new Date())
