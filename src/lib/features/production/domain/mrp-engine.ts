@@ -2,6 +2,7 @@ import {
 	applyLotSizing,
 	canItemBeMade,
 	convertQuantity,
+	getActiveUsableStock,
 	getBatchStep,
 	getDirectUnitCost,
 	getLotSizingMode,
@@ -610,4 +611,150 @@ export function calculateMrp(input: MrpCalculationInput): MrpPlanResult {
 		shoppingList,
 		totalEstimatedPurchaseCost
 	};
+}
+
+export type ConsolidatedComponentStatus = 'shortage' | 'in_queue' | 'low_stock' | 'ok';
+
+export interface ConsolidatedComponentRequirement {
+	itemId: string;
+	item: Item;
+	requiredQuantity: number;
+	usableStock: number;
+	inProgressQuantity: number;
+	immediateShortage: number;
+	uncoveredShortage: number;
+	afterStock: number;
+	afterWithInProgress: number;
+	isCoveredByQueue: boolean;
+	isBelowMinStock: boolean;
+	status: ConsolidatedComponentStatus;
+	usedByOrderCount: number;
+	usedByItemNames: string[];
+}
+
+export interface ConsolidateOpenOrderRequirementsInput {
+	items: Item[];
+	recipeLines: RecipeLine[];
+	scopedOpenOrders: Array<
+		Pick<ProductionOrder, 'id' | 'itemId' | 'plannedQuantity' | 'producedQuantity' | 'status'>
+	>;
+	allOpenOrders?: Array<
+		Pick<ProductionOrder, 'id' | 'itemId' | 'plannedQuantity' | 'producedQuantity' | 'status'>
+	>;
+	now?: Date;
+}
+
+const CONSOLIDATED_STATUS_PRIORITY: Record<ConsolidatedComponentStatus, number> = {
+	shortage: 0,
+	in_queue: 1,
+	low_stock: 2,
+	ok: 3
+};
+
+/**
+ * Consolida todos los componentes requeridos por un conjunto de órdenes de producción abiertas.
+ * - Explota recetas phantom hacia sus insumos reales; frena en sub-ensambles no-phantom (sin doble conteo).
+ * - Cruza contra stock utilizable y contra cantidades ya en cola (`planned` / `in_progress`) para
+ *   distinguir faltantes reales de compra (`shortage`) de sub-ensambles cubiertos por otra orden (`in_queue`).
+ */
+export function consolidateOpenOrderRequirements(
+	input: ConsolidateOpenOrderRequirementsInput
+): ConsolidatedComponentRequirement[] {
+	const { items, recipeLines, scopedOpenOrders, allOpenOrders, now = new Date() } = input;
+	const itemsById = new Map<string, Item>(items.map((i) => [i.id, i]));
+	const linesByParent = new Map<string, RecipeLine[]>();
+	for (const line of recipeLines) {
+		const list = linesByParent.get(line.parentItemId) ?? [];
+		list.push(line);
+		linesByParent.set(line.parentItemId, list);
+	}
+
+	const queueSource = allOpenOrders ?? scopedOpenOrders;
+	const inProgressByItemId = new Map<string, number>();
+	for (const order of queueSource) {
+		if (order.status !== 'planned' && order.status !== 'in_progress') continue;
+		const remaining = Math.max(0, order.plannedQuantity - order.producedQuantity);
+		if (remaining <= 1e-9) continue;
+		inProgressByItemId.set(
+			order.itemId,
+			roundStockQty((inProgressByItemId.get(order.itemId) ?? 0) + remaining)
+		);
+	}
+
+	const requiredByItemId = new Map<string, number>();
+	const orderCountByItemId = new Map<string, number>();
+	const parentNamesByItemId = new Map<string, Set<string>>();
+
+	for (const order of scopedOpenOrders) {
+		if (order.status !== 'planned' && order.status !== 'in_progress') continue;
+		const remaining = Math.max(0, order.plannedQuantity - order.producedQuantity);
+		if (remaining <= 1e-9) continue;
+
+		const parentItem = itemsById.get(order.itemId);
+		const reqMap = flattenDirectConsumption(order.itemId, remaining, itemsById, linesByParent);
+		for (const [compId, qty] of reqMap.entries()) {
+			if (qty <= 1e-9) continue;
+			requiredByItemId.set(compId, roundStockQty((requiredByItemId.get(compId) ?? 0) + qty));
+			orderCountByItemId.set(compId, (orderCountByItemId.get(compId) ?? 0) + 1);
+			if (parentItem) {
+				const names = parentNamesByItemId.get(compId) ?? new Set<string>();
+				names.add(parentItem.name);
+				parentNamesByItemId.set(compId, names);
+			}
+		}
+	}
+
+	const results: ConsolidatedComponentRequirement[] = [];
+	for (const [itemId, requiredQuantity] of requiredByItemId.entries()) {
+		const item = itemsById.get(itemId);
+		if (!item) continue;
+
+		const usableStock = roundStockQty(getActiveUsableStock(item, now));
+		const inProgressQuantity = roundStockQty(inProgressByItemId.get(itemId) ?? 0);
+		const immediateShortage = roundStockQty(Math.max(0, requiredQuantity - usableStock));
+		const uncoveredShortage = roundStockQty(
+			Math.max(0, requiredQuantity - (usableStock + inProgressQuantity))
+		);
+		const afterStock = roundStockQty(usableStock - requiredQuantity);
+		const afterWithInProgress = roundStockQty(usableStock + inProgressQuantity - requiredQuantity);
+
+		let status: ConsolidatedComponentStatus;
+		let isCoveredByQueue = false;
+		let isBelowMinStock = false;
+
+		if (uncoveredShortage > 1e-6) {
+			status = 'shortage';
+		} else if (immediateShortage > 1e-6 && inProgressQuantity > 1e-6) {
+			status = 'in_queue';
+			isCoveredByQueue = true;
+		} else if (item.minStock > 0 && afterStock < item.minStock) {
+			status = 'low_stock';
+			isBelowMinStock = true;
+		} else {
+			status = 'ok';
+		}
+
+		results.push({
+			itemId,
+			item,
+			requiredQuantity,
+			usableStock,
+			inProgressQuantity,
+			immediateShortage,
+			uncoveredShortage,
+			afterStock,
+			afterWithInProgress,
+			isCoveredByQueue,
+			isBelowMinStock,
+			status,
+			usedByOrderCount: orderCountByItemId.get(itemId) ?? 0,
+			usedByItemNames: Array.from(parentNamesByItemId.get(itemId) ?? [])
+		});
+	}
+
+	return results.sort((a, b) => {
+		const prioDiff = CONSOLIDATED_STATUS_PRIORITY[a.status] - CONSOLIDATED_STATUS_PRIORITY[b.status];
+		if (prioDiff !== 0) return prioDiff;
+		return a.item.name.localeCompare(b.item.name, 'es');
+	});
 }

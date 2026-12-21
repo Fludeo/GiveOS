@@ -11,6 +11,8 @@ import {
 	confirmMrpPlanAction
 } from '../orders/_actions/mrp-planning.actions';
 import { addStockBatchAction } from '../inventory/_actions/add-stock-batch.action';
+import { deleteStockBatchAction } from '../inventory/_actions/delete-stock-batch.action';
+import { discardStockAction } from '../inventory/_actions/discard-stock.action';
 
 export const load: PageServerLoad = async ({ url, locals }) => {
 	if (!locals.user) {
@@ -62,5 +64,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 export const actions: Actions = {
 	prefillHistoricalForecast: prefillHistoricalForecastAction,
 	confirmMrpPlan: confirmMrpPlanAction,
-	addStockBatch: addStockBatchAction
+	addStockBatch: addStockBatchAction,
+	deleteStockBatch: deleteStockBatchAction,
+	discardStock: discardStockAction
 };

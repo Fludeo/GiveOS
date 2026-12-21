@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateMrp } from './mrp-engine';
+import { calculateMrp, consolidateOpenOrderRequirements } from './mrp-engine';
 import type { Item } from '#lib/features/items/domain/item.entity';
 import type { RecipeLine } from '#lib/features/recipes/domain/recipe.entity';
 import type { SalesProductWithItems } from '#lib/features/orders/domain/order.entity';
@@ -360,5 +360,103 @@ describe('calculateMrp', () => {
 
 		expect(asMake.productionRows.find((r) => r.itemId === 'salsa')?.plannedQuantity).toBe(100);
 		expect(asMake.shoppingList.find((r) => r.itemId === 'harina')?.purchaseQuantity).toBe(50);
+	});
+});
+
+describe('consolidateOpenOrderRequirements', () => {
+	it('sums shared ingredients across open orders and marks items covered by queue vs shortage', () => {
+		const harina = makeItem({
+			id: 'harina',
+			name: 'Harina',
+			replenishmentMode: 'buy',
+			baseUnit: 'g',
+			currentStock: 300,
+			minStock: 0
+		});
+		const azucar = makeItem({
+			id: 'azucar',
+			name: 'Azúcar',
+			replenishmentMode: 'buy',
+			baseUnit: 'g',
+			currentStock: 500,
+			minStock: 300
+		});
+		const manteca = makeItem({
+			id: 'manteca',
+			name: 'Manteca',
+			replenishmentMode: 'buy',
+			baseUnit: 'g',
+			currentStock: 1000,
+			minStock: 0
+		});
+		const cremaBase = makeItem({
+			id: 'crema',
+			name: 'Crema Base',
+			replenishmentMode: 'make',
+			baseUnit: 'g',
+			currentStock: 100,
+			yieldQuantity: 1000
+		});
+		const mezclaPhantom = makeItem({
+			id: 'mezcla',
+			name: 'Mezcla Seca',
+			replenishmentMode: 'make',
+			baseUnit: 'g',
+			yieldQuantity: 100,
+			recipeConfig: { yieldQuantity: 100, activeTimeMinutes: 0, isPhantom: true }
+		});
+		const tortaA = makeItem({ id: 'tortaA', name: 'Torta A', replenishmentMode: 'make', baseUnit: 'unit', yieldQuantity: 1 });
+		const tortaB = makeItem({ id: 'tortaB', name: 'Torta B', replenishmentMode: 'make', baseUnit: 'unit', yieldQuantity: 1 });
+
+		const lines: RecipeLine[] = [
+			{ id: 'l1', parentItemId: 'mezcla', componentItemId: 'harina', quantity: 100, unit: 'g', notes: null, sortOrder: 0 },
+			{ id: 'l2', parentItemId: 'tortaA', componentItemId: 'mezcla', quantity: 200, unit: 'g', notes: null, sortOrder: 0 },
+			{ id: 'l3', parentItemId: 'tortaA', componentItemId: 'crema', quantity: 300, unit: 'g', notes: null, sortOrder: 1 },
+			{ id: 'l4', parentItemId: 'tortaA', componentItemId: 'azucar', quantity: 250, unit: 'g', notes: null, sortOrder: 2 },
+			{ id: 'l5', parentItemId: 'tortaB', componentItemId: 'harina', quantity: 250, unit: 'g', notes: null, sortOrder: 0 },
+			{ id: 'l6', parentItemId: 'tortaB', componentItemId: 'manteca', quantity: 100, unit: 'g', notes: null, sortOrder: 1 },
+			// No debe generar doble conteo de manteca si crema tiene una orden propia en cola:
+			{ id: 'l7', parentItemId: 'crema', componentItemId: 'manteca', quantity: 50, unit: 'g', notes: null, sortOrder: 0 }
+		];
+
+		const openOrders = [
+			{ id: 'po-1', itemId: 'tortaA', plannedQuantity: 1, producedQuantity: 0, status: 'planned' as const },
+			{ id: 'po-2', itemId: 'tortaB', plannedQuantity: 1, producedQuantity: 0, status: 'planned' as const },
+			{ id: 'po-3', itemId: 'crema', plannedQuantity: 200, producedQuantity: 0, status: 'in_progress' as const }
+		];
+
+		const result = consolidateOpenOrderRequirements({
+			items: [harina, azucar, manteca, cremaBase, mezclaPhantom, tortaA, tortaB],
+			recipeLines: lines,
+			scopedOpenOrders: openOrders,
+			allOpenOrders: openOrders,
+			now: NOW
+		});
+
+		// Orden esperado: shortage (harina) -> in_queue (crema) -> low_stock (azucar) -> ok (manteca)
+		expect(result.map((r) => r.itemId)).toEqual(['harina', 'crema', 'azucar', 'manteca']);
+
+		const harinaRow = result[0];
+		expect(harinaRow.status).toBe('shortage');
+		expect(harinaRow.requiredQuantity).toBe(450); // 200 (vía phantom mezcla) + 250
+		expect(harinaRow.uncoveredShortage).toBe(150);
+		expect(harinaRow.usedByOrderCount).toBe(2);
+
+		const cremaRow = result[1];
+		expect(cremaRow.status).toBe('in_queue');
+		expect(cremaRow.requiredQuantity).toBe(300);
+		expect(cremaRow.usableStock).toBe(100);
+		expect(cremaRow.inProgressQuantity).toBe(200);
+		expect(cremaRow.isCoveredByQueue).toBe(true);
+		expect(cremaRow.uncoveredShortage).toBe(0);
+
+		const azucarRow = result[2];
+		expect(azucarRow.status).toBe('low_stock');
+		expect(azucarRow.afterStock).toBe(250);
+		expect(azucarRow.isBelowMinStock).toBe(true);
+
+		const mantecaRow = result[3];
+		expect(mantecaRow.status).toBe('ok');
+		expect(mantecaRow.requiredQuantity).toBe(110); // 100 (tortaB) + 10 (200/1000 * 50 de po-3 crema)
 	});
 });
