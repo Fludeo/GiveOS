@@ -15,3 +15,9 @@ export {
 	prefillHistoricalForecastAction as prefillHistoricalForecast,
 	confirmMrpPlanAction as confirmMrpPlan
 } from './mrp-planning.actions';
+export {
+	createManualProductionOrderAction as createManualProductionOrder,
+	startProductionOrderAction as startProductionOrder,
+	cancelProductionOrderAction as cancelProductionOrder,
+	completeProductionOrderAction as completeProductionOrder
+} from '../../inventory/_actions/production-orders.actions';

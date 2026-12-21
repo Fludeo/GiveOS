@@ -8,6 +8,7 @@ import {
 } from '#lib/features/orders/domain/order.entity';
 import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { getOperationalCapabilities } from '#lib/features/businesses/domain/permissions';
 import { createOrderSchema, updatePaymentSchema } from '#lib/schemas/order.schema';
 import { addStockBatchSchema } from '#lib/schemas/stock-batch.schema';
 import * as orderActions from './_actions';
@@ -25,7 +26,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			: '/planning';
 		throw redirect(302, target);
 	}
-	const { businessesForShell, activeBusiness } = await resolveBusinessOrRedirect(
+	const { businessesForShell, activeBusiness, activeMembership } = await resolveBusinessOrRedirect(
 		locals.user.id,
 		requestedBusinessId,
 		{
@@ -33,8 +34,9 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			isStaffAccount: locals.user.isStaffAccount
 		}
 	);
+	const capabilities = getOperationalCapabilities(activeMembership);
 
-	const { itemService, orderService, recipeService } = getServices();
+	const { itemService, orderService, recipeService, productionOrderService } = getServices();
 
 	const preserveDisplayStock = url.searchParams.get('preserveDisplay') === '1';
 	const horizonParam = url.searchParams.get('horizon');
@@ -63,16 +65,18 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		items,
 		orders,
 		salesProducts,
-		preorderForecast,
+		recipeLines,
 		recipeSummaries,
+		productionOrders,
 		lossMetrics,
 		rawMaterialAtpMap
 	] = await Promise.all([
 		itemService.listItems(activeBusiness.id),
 		orderService.listOrders(activeBusiness.id),
 		orderService.listSalesProducts(activeBusiness.id),
-		orderService.getPreorderForecast(activeBusiness.id, preserveDisplayStock, forecastHorizon, now),
+		recipeService.getAllRecipeLines(activeBusiness.id),
 		recipeService.getAllRecipeSummaries(activeBusiness.id),
+		productionOrderService.listProductionOrdersWithReadiness(activeBusiness.id, now),
 		itemService.getLossMetricsByPeriod(activeBusiness.id, timeZone),
 		orderService.getRawMaterialAtpMap(activeBusiness.id, now)
 	]);
@@ -104,12 +108,14 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		user: locals.user,
 		activeBusiness,
 		businesses: businessesForShell,
+		capabilities,
 		items,
 		orders,
 		salesProducts: salesProducts.filter((p) => p.isActive),
 		allSalesProducts: salesProducts,
-		preorderForecast,
+		recipeLines,
 		recipeSummaries,
+		productionOrders,
 		productAvailabilityMap,
 		rawMaterialAtpMap,
 		monthlyLossesByPeriod: lossMetrics.monthlyLossesByPeriod,

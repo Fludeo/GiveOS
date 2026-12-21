@@ -297,11 +297,9 @@
 	$effect(() => {
 		if (currentSection === 'orders' || currentSection === 'products' || currentSection === 'customers') {
 			openGroupId = 'orders';
-		} else if (
-			currentSection === 'inventory' ||
-			currentSection === 'recipes' ||
-			currentSection === 'planning'
-		) {
+		} else if (currentSection === 'production' || currentSection === 'planning') {
+			openGroupId = 'production';
+		} else if (currentSection === 'inventory' || currentSection === 'recipes') {
 			openGroupId = 'inventory';
 		} else if (currentSection === 'assistant' || isAgentsRoute) {
 			openGroupId = 'ai';
@@ -387,8 +385,39 @@
 					}
 				];
 			})(),
-			...(can('production')
-				? [
+			...(() => {
+				const hasProduction = can('production');
+				const hasPlanning = can('planning');
+				if (!hasProduction && !hasPlanning) return [];
+				if (hasProduction && hasPlanning) {
+					return [
+						{
+							id: 'production' as const,
+							group: 'management' as const,
+							label: 'Producción',
+							mobileLabel: 'Producción',
+							href: '/production',
+							icon: Factory,
+							isActive: currentSection === 'production' || currentSection === 'planning',
+							subItems: [
+								{
+									label: 'Demanda y Planificación',
+									href: '/planning',
+									icon: Boxes,
+									active: page.url.pathname.startsWith('/planning')
+								},
+								{
+									label: 'Órdenes de Producción',
+									href: '/production',
+									icon: Factory,
+									active: page.url.pathname.startsWith('/production')
+								}
+							]
+						}
+					];
+				}
+				if (hasProduction) {
+					return [
 						{
 							id: 'production' as const,
 							group: 'management' as const,
@@ -398,25 +427,23 @@
 							icon: Factory,
 							isActive: currentSection === 'production'
 						}
-					]
-				: []),
-			...(() => {
-				const hasInventory = can('inventory');
-				const hasPlanning = can('planning');
-				if (!hasInventory && !hasPlanning) return [];
-				if (!hasInventory && hasPlanning) {
-					return [
-						{
-							id: 'planning' as const,
-							group: 'management' as const,
-							label: 'Planificación MRP',
-							mobileLabel: 'MRP',
-							href: '/planning',
-							icon: Boxes,
-							isActive: currentSection === 'planning'
-						}
 					];
 				}
+				return [
+					{
+						id: 'planning' as const,
+						group: 'management' as const,
+						label: 'Demanda y Planificación',
+						mobileLabel: 'Demanda',
+						href: '/planning',
+						icon: Boxes,
+						isActive: currentSection === 'planning'
+					}
+				];
+			})(),
+			...(() => {
+				const hasInventory = can('inventory');
+				if (!hasInventory) return [];
 				const subs = [
 					{
 						label: 'Stock',
@@ -427,16 +454,6 @@
 							(page.url.searchParams.get('tab') === 'stock' ||
 								(!page.url.searchParams.get('tab') && !page.url.searchParams.get('item')))
 					},
-					...(hasPlanning
-						? [
-								{
-									label: 'Planificación MRP',
-									href: '/planning',
-									icon: Boxes,
-									active: page.url.pathname.startsWith('/planning')
-								}
-							]
-						: []),
 					{
 						label: 'Recetas',
 						href: '/inventory?tab=recipes',
@@ -472,10 +489,7 @@
 						mobileLabel: 'Inventario',
 						href: '/inventory',
 						icon: Package,
-						isActive:
-							currentSection === 'inventory' ||
-							currentSection === 'recipes' ||
-							currentSection === 'planning',
+						isActive: currentSection === 'inventory' || currentSection === 'recipes',
 						subItems: subs
 					}
 				];
@@ -572,8 +586,8 @@
 			? [
 					{
 						id: 'planning' as const,
-						label: 'Planificación MRP',
-						mobileLabel: 'MRP',
+						label: 'Demanda y Planificación',
+						mobileLabel: 'Demanda',
 						href: '/planning',
 						icon: Boxes
 					}
