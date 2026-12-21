@@ -68,9 +68,7 @@
 	let sessions = $state<SessionSummary[]>([]);
 	let activeSessionId = $state<string | null>(null);
 
-	type AssistantDockPosition = 'bottom-center' | 'top-center' | 'bottom-left';
 	const LAYOUT_STORAGE_KEY = 'giveos_assistant_layout_v1';
-	let dockPosition = $state<AssistantDockPosition>('bottom-center');
 	let pendingVoiceStart = $state<'ptt' | 'lock' | null>(null);
 
 	$effect(() => {
@@ -79,13 +77,6 @@
 			const raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
 			if (!raw) return;
 			const parsed = JSON.parse(raw);
-			if (
-				parsed.dockPosition === 'bottom-center' ||
-				parsed.dockPosition === 'top-center' ||
-				parsed.dockPosition === 'bottom-left'
-			) {
-				dockPosition = parsed.dockPosition;
-			}
 			if (typeof parsed.isFullscreen === 'boolean') {
 				isFullscreen = parsed.isFullscreen;
 			}
@@ -97,10 +88,7 @@
 	function saveLayoutPrefs() {
 		if (typeof window === 'undefined') return;
 		try {
-			localStorage.setItem(
-				LAYOUT_STORAGE_KEY,
-				JSON.stringify({ dockPosition, isFullscreen })
-			);
+			localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ isFullscreen }));
 		} catch {
 			// Ignorar
 		}
@@ -110,16 +98,6 @@
 		isFullscreen = !isFullscreen;
 		saveLayoutPrefs();
 	}
-
-	const dockPositionClass = $derived(
-		dockPosition === 'top-center'
-			? 'lg:top-4 lg:bottom-auto lg:left-1/2 lg:-translate-x-1/2'
-			: dockPosition === 'bottom-left'
-				? sidebarCollapsed
-					? 'lg:bottom-4 lg:top-auto lg:left-[6rem] lg:translate-x-0'
-					: 'lg:bottom-4 lg:top-auto lg:left-[17rem] xl:left-[19rem] lg:translate-x-0'
-				: 'lg:bottom-4 lg:top-auto lg:left-1/2 lg:-translate-x-1/2'
-	);
 
 	let loadingSessions = $state(false);
 	let draftSummary = $state<DraftSummaryStatus | null>(null);
@@ -456,11 +434,11 @@
 <svelte:window onkeydown={handleWindowKeydown} />
 
 {#if !isOpen}
-	<!-- Acceso discreto según posición guardada (en mobile se abre desde el dock central) -->
+	<!-- Acceso fijo abajo a la derecha (solo logo) -->
 	<div
-		class="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 items-end justify-center {hideMobileTrigger
+		class="fixed bottom-5 right-5 z-40 items-end justify-end {hideMobileTrigger
 			? 'hidden lg:flex'
-			: 'flex'} {dockPositionClass}"
+			: 'flex'}"
 		role="region"
 		aria-label="Acceso rápido al asistente"
 		onmouseenter={handleTriggerEnter}
@@ -472,20 +450,19 @@
 				onclick={() => openDrawer(true)}
 				aria-label="Abrir asistente"
 				title="Abrir asistente"
-				class="group relative flex items-center gap-2 rounded-full border border-border/70 bg-card/95 px-3.5 py-2 text-xs font-semibold text-foreground shadow-xl backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-primary/50 active:scale-95 cursor-pointer"
+				class="group relative flex size-12 items-center justify-center rounded-full border border-border/70 bg-card/95 text-foreground shadow-xl backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-primary/50 active:scale-95 cursor-pointer"
 			>
-				<Sparkles class="size-4 text-primary transition-transform duration-200 group-hover:scale-110" />
-				<span>Asistente</span>
+				<Sparkles class="size-5 text-primary transition-transform duration-200 group-hover:scale-110" />
 				{#if draftCount > 0}
 					<span
-						class="flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground"
+						class="absolute -top-1 -right-1 flex size-4.5 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground shadow-sm"
 					>
 						{draftCount}
 					</span>
 				{/if}
 			</button>
 		{:else}
-			<div class="flex max-w-[calc(100vw-2rem)] items-center gap-2 lg:w-[360px]">
+			<div class="flex max-w-[calc(100vw-2.5rem)] items-center gap-2 lg:w-[360px]">
 				<form
 					class="flex min-w-0 flex-1 items-center rounded-full border border-border/70 bg-card/95 p-1.5 shadow-xl backdrop-blur-md transition-all duration-200"
 					onsubmit={(e) => {
@@ -517,7 +494,7 @@
 					bind:value={inputText}
 					enableShortcuts={true}
 					showSettingsButton={true}
-					popoverPlacement={dockPosition === 'top-center' ? 'bottom' : 'top'}
+					popoverPlacement="top"
 					onSubmit={() => {
 						openDrawer(false);
 						handleSend();
