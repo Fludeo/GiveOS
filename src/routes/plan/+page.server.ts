@@ -32,12 +32,20 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			: Promise.resolve([])
 	]);
 
+	const rawReturnStatus = url.searchParams.get('payment');
+	const paymentReturnStatus =
+		rawReturnStatus === 'success' || rawReturnStatus === 'pending' || rawReturnStatus === 'failure'
+			? rawReturnStatus
+			: null;
+
 	return {
 		user: locals.user,
 		activeBusiness,
 		businesses: businessesForShell,
 		entitlements,
 		catalog,
-		payments
+		payments,
+		mercadoPagoConfigured: Boolean(process.env.MERCADOPAGO_ACCESS_TOKEN?.trim()),
+		paymentReturnStatus
 	};
 };

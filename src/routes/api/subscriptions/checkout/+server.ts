@@ -27,6 +27,7 @@ export const POST: RequestHandler = async ({ request, locals, url }) => {
 		const payment = await subscriptionCheckoutService.createCheckoutOrder({
 			businessId: access.activeBusiness.id,
 			actorUserId: locals.user!.id,
+			actorEmail: locals.user!.email,
 			priceId: parsed.data.priceId,
 			notes: parsed.data.notes,
 			originUrl: process.env.ORIGIN || url.origin

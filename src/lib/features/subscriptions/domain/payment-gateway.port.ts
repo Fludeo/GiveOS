@@ -12,6 +12,8 @@ export interface CreateGatewayCheckoutInput {
 	account: SubscriptionAccount;
 	product: SubscriptionProduct;
 	price: SubscriptionPrice;
+	payerEmail?: string | null;
+	notificationUrl?: string | null;
 	successUrl: string;
 	failureUrl: string;
 	pendingUrl: string;
@@ -26,4 +28,7 @@ export interface CreateGatewayCheckoutResult {
 export interface IPaymentGateway {
 	readonly provider: PaymentProvider;
 	createOneTimeCheckout(input: CreateGatewayCheckoutInput): Promise<CreateGatewayCheckoutResult>;
+	createRecurringCheckout?(input: CreateGatewayCheckoutInput): Promise<CreateGatewayCheckoutResult>;
+	cancelSubscription?(externalSubscriptionId: string): Promise<void>;
+	updateSubscriptionAmount?(externalSubscriptionId: string, unitAmountCents: number): Promise<void>;
 }

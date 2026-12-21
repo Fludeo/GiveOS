@@ -21,16 +21,39 @@
 	import Clock from '@lucide/svelte/icons/clock';
 	import Building2 from '@lucide/svelte/icons/building-2';
 	import Users from '@lucide/svelte/icons/users';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import BellRing from '@lucide/svelte/icons/bell-ring';
+	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import { invalidateAll } from '$app/navigation';
 
 	let { data }: PageProps = $props();
 
 	let requestingPriceId = $state<string | null>(null);
+	let cancelingAutoRenew = $state(false);
+	let selectedBillingMode = $state<'auto_renew' | 'prepaid'>('auto_renew');
 	let selectedDuration = $state<number>(30);
+	let dismissedReturnBanner = $state(false);
 
 	const ent = $derived(data.entitlements);
 	const plans = $derived(data.catalog.filter((c) => c.product.kind === 'plan'));
 	const packs = $derived(data.catalog.filter((c) => c.product.kind === 'credit_pack'));
+
+	const isAutoRenewActive = $derived(
+		Boolean(
+			ent?.subscription?.billingMode === 'auto_renew' &&
+				ent.effectiveState.isPaidAccessActive
+		)
+	);
+	const showRenewalNoticeBanner = $derived(
+		Boolean(
+			ent?.subscription &&
+				ent.subscription.billingMode !== 'auto_renew' &&
+				!ent.plan.isDefaultFree &&
+				(ent.effectiveState.inGracePeriod ||
+					(ent.effectiveState.daysRemaining !== null && ent.effectiveState.daysRemaining <= 7))
+		)
+	);
 
 	const productNameMap = $derived(
 		Object.fromEntries(data.catalog.map((c) => [c.product.id, c.product.name]))
@@ -72,6 +95,57 @@
 	function formatLimit(val: number | null): string {
 		return val === null ? 'Ilimitado' : String(val);
 	}
+
+	async function cancelAutoRenew() {
+		if (cancelingAutoRenew) return;
+		if (
+			typeof window !== 'undefined' &&
+			!window.confirm(
+				'¿Cancelar la renovación automática? Vas a conservar tu plan hasta el final del período ya pagado y después te avisaremos antes de vencer.'
+			)
+		) {
+			return;
+		}
+		cancelingAutoRenew = true;
+		try {
+			const res = await fetch('/api/subscriptions/cancel', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ businessId: data.activeBusiness.id })
+			});
+			const payload = await res.json();
+			if (!res.ok) {
+				toast.error('No se pudo cancelar', payload?.error || 'Intenta nuevamente.');
+				return;
+			}
+			toast.success(
+				'Auto-renovación cancelada',
+				'Conservás tu plan activo hasta la fecha de vencimiento actual.'
+			);
+			await invalidateAll();
+		} catch {
+			toast.error('Error de red', 'No se pudo conectar con el servidor.');
+		} finally {
+			cancelingAutoRenew = false;
+		}
+	}
+
+	function getMatchingPlanPrice(
+		prices: (typeof plans)[number]['prices']
+	) {
+		if (selectedBillingMode === 'auto_renew') {
+			return (
+				prices.find((p) => p.billingMode === 'auto_renew' && (p.durationDays ?? 30) === 30) ??
+				prices.find((p) => p.billingMode === 'auto_renew') ??
+				null
+			);
+		}
+		return (
+			prices.find((p) => p.billingMode === 'prepaid' && p.durationDays === selectedDuration) ??
+			prices.find((p) => p.billingMode === 'prepaid') ??
+			null
+		);
+	}
 </script>
 
 <svelte:head>
@@ -87,6 +161,78 @@
 	description="Administra tu suscripción, límites de sucursales y bolsa de créditos IA"
 >
 	<div class="max-w-5xl space-y-6">
+		{#if data.paymentReturnStatus && !dismissedReturnBanner}
+			<div
+				class="flex items-start justify-between gap-3 rounded-2xl border p-4 text-xs {data.paymentReturnStatus === 'success'
+					? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+					: data.paymentReturnStatus === 'pending'
+						? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+						: 'border-destructive/40 bg-destructive/10 text-destructive'}"
+			>
+				<div class="space-y-0.5">
+					<p class="font-bold">
+						{#if data.paymentReturnStatus === 'success'}
+							¡Pago recibido! Estamos confirmando la acreditación con Mercado Pago.
+						{:else if data.paymentReturnStatus === 'pending'}
+							Tu pago quedó pendiente de acreditación en Mercado Pago.
+						{:else}
+							El pago no se completó o fue cancelado.
+						{/if}
+					</p>
+					<p class="opacity-85">
+						{#if data.paymentReturnStatus === 'success'}
+							En unos segundos se actualizará tu plan y tus créditos automáticamente.
+						{:else if data.paymentReturnStatus === 'pending'}
+							Apenas Mercado Pago acredite el pago, activaremos tu plan o pack automáticamente.
+						{:else}
+							Podés volver a intentarlo eligiendo un plan o pack abajo.
+						{/if}
+					</p>
+				</div>
+				<button
+					type="button"
+					onclick={() => (dismissedReturnBanner = true)}
+					class="shrink-0 rounded-md p-1 opacity-70 hover:opacity-100 cursor-pointer"
+					aria-label="Cerrar aviso"
+				>
+					<X class="size-4" />
+				</button>
+			</div>
+		{/if}
+
+		{#if showRenewalNoticeBanner && ent}
+			<div class="flex flex-col gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-900 dark:text-amber-200 sm:flex-row sm:items-center sm:justify-between">
+				<div class="flex items-start gap-2.5">
+					<AlertTriangle class="size-4.5 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+					<div class="space-y-0.5">
+						<p class="font-bold">
+							{#if ent.effectiveState.inGracePeriod}
+								Tu plan {ent.plan.name} venció y está en período de gracia ({ent.effectiveState.graceDaysRemaining} días restantes)
+							{:else if (ent.effectiveState.daysRemaining ?? 0) === 0}
+								Tu plan {ent.plan.name} venció
+							{:else}
+								Aviso de renovación: tu plan {ent.plan.name} vence en {ent.effectiveState.daysRemaining} días
+							{/if}
+						</p>
+						<p class="opacity-85">
+							Renová un nuevo período o activá la auto-renovación mensual para no perder tus beneficios.
+						</p>
+					</div>
+				</div>
+				<Button
+					type="button"
+					size="sm"
+					variant="outline"
+					onclick={() => {
+						document.getElementById('planes-section')?.scrollIntoView({ behavior: 'smooth' });
+					}}
+					class="shrink-0 border-amber-500/40 bg-background text-xs font-semibold cursor-pointer"
+				>
+					Renovar ahora
+				</Button>
+			</div>
+		{/if}
+
 		{#if ent}
 			<!-- Resumen de suscripción y billetera -->
 			<div class="grid gap-4 md:grid-cols-2">
@@ -134,12 +280,41 @@
 						</div>
 
 						{#if ent.subscription?.currentPeriodEnd}
-							<p class="flex items-center gap-1.5 text-muted-foreground">
-								<Clock class="size-3.5" />
-								<span>
-									Vence el {new Date(ent.subscription.currentPeriodEnd).toLocaleDateString('es-AR')}
-								</span>
-							</p>
+							<div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+								<p class="flex items-center gap-1.5 text-muted-foreground">
+									<Clock class="size-3.5" />
+									<span>
+										{isAutoRenewActive ? 'Próximo débito' : 'Vence el'}{' '}
+										{new Date(ent.subscription.currentPeriodEnd).toLocaleDateString('es-AR')}
+									</span>
+								</p>
+								{#if isAutoRenewActive}
+									<Badge variant="outline" class="gap-1 text-[10px] border-emerald-500/40 text-emerald-700 dark:text-emerald-300">
+										<RefreshCw class="size-2.5" />
+										<span>Auto-renovación activa</span>
+									</Badge>
+								{:else if !ent.plan.isDefaultFree}
+									<Badge variant="outline" class="gap-1 text-[10px]">
+										<BellRing class="size-2.5" />
+										<span>Con aviso de renovación</span>
+									</Badge>
+								{/if}
+							</div>
+						{/if}
+
+						{#if isAutoRenewActive}
+							<div class="pt-1">
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									disabled={cancelingAutoRenew}
+									onclick={cancelAutoRenew}
+									class="h-7 px-2 text-[11px] text-muted-foreground hover:text-destructive cursor-pointer"
+								>
+									{cancelingAutoRenew ? 'Cancelando...' : 'Cancelar renovación automática'}
+								</Button>
+							</div>
 						{/if}
 					</CardContent>
 				</Card>
@@ -183,40 +358,69 @@
 			</div>
 		{/if}
 
-		<!-- Planes por período -->
-		<div class="space-y-3">
-			<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+		<!-- Planes por período y auto-renovación -->
+		<div id="planes-section" class="space-y-4">
+			<div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
 				<div>
-					<h2 class="text-base font-bold text-foreground">Planes por período</h2>
+					<h2 class="text-base font-bold text-foreground">Planes disponibles</h2>
 					<p class="text-xs text-muted-foreground">
-						Precios para {ent?.account.countryCode ?? 'AR'}. Si renovás antes del vencimiento, sumás días sin perder los actuales.
+						Precios para {ent?.account.countryCode ?? 'AR'}. Elegí débito automático mensual o pago por período con aviso antes de vencer.
 					</p>
 				</div>
-				<div class="inline-flex rounded-xl border border-border bg-muted/40 p-1">
-					{#each [
-						{ days: 30, label: '1 mes' },
-						{ days: 90, label: '3 meses (-10%)' },
-						{ days: 365, label: '1 año (-20%)' }
-					] as opt (opt.days)}
+
+				<div class="flex flex-wrap items-center gap-2">
+					<div class="inline-flex rounded-xl border border-border bg-muted/40 p-1">
 						<button
 							type="button"
-							onclick={() => (selectedDuration = opt.days)}
-							class="rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer {selectedDuration ===
-							opt.days
+							onclick={() => (selectedBillingMode = 'auto_renew')}
+							class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer {selectedBillingMode ===
+							'auto_renew'
 								? 'bg-background text-foreground shadow-xs font-semibold'
 								: 'text-muted-foreground hover:text-foreground'}"
 						>
-							{opt.label}
+							<RefreshCw class="size-3" />
+							<span>Auto-renovación</span>
 						</button>
-					{/each}
+						<button
+							type="button"
+							onclick={() => (selectedBillingMode = 'prepaid')}
+							class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer {selectedBillingMode ===
+							'prepaid'
+								? 'bg-background text-foreground shadow-xs font-semibold'
+								: 'text-muted-foreground hover:text-foreground'}"
+						>
+							<BellRing class="size-3" />
+							<span>Por período (con aviso)</span>
+						</button>
+					</div>
+
+					{#if selectedBillingMode === 'prepaid'}
+						<div class="inline-flex rounded-xl border border-border bg-muted/40 p-1">
+							{#each [
+								{ days: 30, label: '1 mes' },
+								{ days: 90, label: '3 meses (-10%)' },
+								{ days: 365, label: '1 año (-20%)' }
+							] as opt (opt.days)}
+								<button
+									type="button"
+									onclick={() => (selectedDuration = opt.days)}
+									class="rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer {selectedDuration ===
+									opt.days
+										? 'bg-background text-foreground shadow-xs font-semibold'
+										: 'text-muted-foreground hover:text-foreground'}"
+								>
+									{opt.label}
+								</button>
+							{/each}
+						</div>
+					{/if}
 				</div>
 			</div>
 
 			<div class="grid gap-4 md:grid-cols-3">
 				{#each plans as item (item.product.id)}
 					{@const isCurrent = ent?.plan.id === item.product.id}
-					{@const matchedPrice =
-						item.prices.find((p) => p.durationDays === selectedDuration) ?? item.prices[0] ?? null}
+					{@const matchedPrice = getMatchingPlanPrice(item.prices)}
 					<Card class="flex flex-col border-border shadow-xs {isCurrent ? 'ring-2 ring-primary/50' : ''}">
 						<CardHeader class="pb-3">
 							<div class="flex items-center justify-between gap-2">
@@ -234,7 +438,11 @@
 										{formatMinorCurrency(matchedPrice.unitAmountCents, matchedPrice.currency)}
 									</p>
 									<p class="text-[11px] text-muted-foreground">
-										por {matchedPrice.durationDays ?? 30} días · pago único por período
+										{#if matchedPrice.billingMode === 'auto_renew'}
+											por mes · débito automático con Mercado Pago
+										{:else}
+											por {matchedPrice.durationDays ?? 30} días · pago único con aviso
+										{/if}
 									</p>
 								{:else}
 									<p class="text-sm text-muted-foreground">Sin precio configurado</p>
@@ -273,6 +481,8 @@
 									{#if requestingPriceId === matchedPrice.id}
 										<LoaderCircle class="size-4 animate-spin mr-1.5" />
 										<span>Generando orden...</span>
+									{:else if matchedPrice.billingMode === 'auto_renew'}
+										<span>{isCurrent && isAutoRenewActive ? 'Auto-renovación activa' : 'Suscribirme con auto-renovación'}</span>
 									{:else}
 										<span>{isCurrent ? 'Extender período' : `Elegir ${item.product.name}`}</span>
 									{/if}
@@ -368,9 +578,20 @@
 										{/if}
 									</p>
 								</div>
-								<span class="font-bold text-foreground tabular-nums">
-									{formatMinorCurrency(pay.amountCents, pay.currency)}
-								</span>
+								<div class="flex items-center gap-3">
+									{#if pay.status === 'pending' && pay.checkoutUrl}
+										<a
+											href={pay.checkoutUrl}
+											class="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+										>
+											<span>Completar pago</span>
+											<ExternalLink class="size-3" />
+										</a>
+									{/if}
+									<span class="font-bold text-foreground tabular-nums">
+										{formatMinorCurrency(pay.amountCents, pay.currency)}
+									</span>
+								</div>
 							</div>
 						{/each}
 					</div>

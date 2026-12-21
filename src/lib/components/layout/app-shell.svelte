@@ -589,36 +589,65 @@
 			? 'w-20'
 			: 'w-64 xl:w-72'}"
 	>
-		<!-- Logo, Nombre y Notificaciones -->
+		<!-- Logo, Nombre, Notificaciones y Comprimir -->
 		<div class="shrink-0 border-b border-border {isCollapsed ? 'px-2 py-3.5' : 'px-5 py-4'}">
 			<div class="flex items-center {isCollapsed ? 'flex-col gap-2' : 'justify-between gap-2'}">
 				<div class="flex items-center gap-2.5 min-w-0">
-					<div
-						class="flex size-9 shrink-0 items-center justify-center text-muted-foreground"
-						title="GiveOS"
-					>
-						<ScanFace class="size-7" />
-					</div>
-					{#if !isCollapsed}
+					{#if isCollapsed}
+						<button
+							type="button"
+							onclick={toggleSidebar}
+							title="Expandir barra lateral"
+							aria-label="Expandir barra lateral"
+							class="group relative flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+						>
+							<ScanFace
+								class="size-7 transition-all duration-200 ease-out opacity-100 scale-100 blur-0 group-hover:opacity-0 group-hover:scale-75 group-hover:blur-[3px] group-focus-visible:opacity-0 group-focus-visible:scale-75 group-focus-visible:blur-[3px]"
+							/>
+							<PanelLeftOpen
+								class="size-5 absolute transition-all duration-200 ease-out opacity-0 scale-75 blur-[3px] group-hover:opacity-100 group-hover:scale-100 group-hover:blur-0 group-focus-visible:opacity-100 group-focus-visible:scale-100 group-focus-visible:blur-0"
+							/>
+						</button>
+					{:else}
+						<div
+							class="flex size-9 shrink-0 items-center justify-center text-muted-foreground"
+							title="GiveOS"
+						>
+							<ScanFace class="size-7" />
+						</div>
 						<p class="truncate text-base font-bold tracking-tight text-foreground">GiveOS</p>
 					{/if}
 				</div>
 
-				<button
-					type="button"
-					onclick={() => (showNotificationsModal = true)}
-					title="Notificaciones"
-					aria-label="Configurar notificaciones"
-					class="relative flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
-				>
-					<Bell class="size-4.5" />
-					{#if pushStore.subscribed}
-						<span
-							class="absolute top-1.5 right-1.5 size-2 rounded-full bg-emerald-500 ring-2 ring-background"
-							title="Notificaciones activas"
-						></span>
+				<div class="flex items-center gap-1 shrink-0">
+					<button
+						type="button"
+						onclick={() => (showNotificationsModal = true)}
+						title="Notificaciones"
+						aria-label="Configurar notificaciones"
+						class="relative flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+					>
+						<Bell class="size-4.5" />
+						{#if pushStore.subscribed}
+							<span
+								class="absolute top-1.5 right-1.5 size-2 rounded-full bg-emerald-500 ring-2 ring-background"
+								title="Notificaciones activas"
+							></span>
+						{/if}
+					</button>
+
+					{#if !isCollapsed}
+						<button
+							type="button"
+							onclick={toggleSidebar}
+							title="Comprimir barra lateral"
+							aria-label="Comprimir barra lateral"
+							class="flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+						>
+							<PanelLeftClose class="size-4.5" />
+						</button>
 					{/if}
-				</button>
+				</div>
 			</div>
 		</div>
 
@@ -890,23 +919,8 @@
 			<SidebarCreditsMeter businessId={activeBusiness.id} collapsed={isCollapsed} />
 		{/if}
 
-		<!-- Pie del Sidebar: Toggle, Configuración, Usuario y Cerrar sesión -->
+		<!-- Pie del Sidebar: Configuración, Usuario y Cerrar sesión -->
 		<div class="shrink-0 border-t border-border {isCollapsed ? 'p-2 space-y-1.5' : 'p-4 space-y-2'}">
-			<button
-				type="button"
-				onclick={toggleSidebar}
-				title={isCollapsed ? 'Expandir barra lateral' : 'Comprimir barra lateral'}
-				class="flex w-full items-center gap-3 rounded-xl py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer {isCollapsed
-					? 'justify-center px-0'
-					: 'px-3.5'}"
-			>
-				{#if isCollapsed}
-					<PanelLeftOpen class="size-4 shrink-0" />
-				{:else}
-					<PanelLeftClose class="size-4 shrink-0" />
-					<span class="truncate flex-1 text-left">Comprimir</span>
-				{/if}
-			</button>
 
 			{#if canSettings}
 				<a

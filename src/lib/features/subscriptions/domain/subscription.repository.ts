@@ -58,6 +58,7 @@ export interface UpsertSubscriptionInput {
 }
 
 export interface CreatePaymentRecordInput {
+	id?: string;
 	accountId: string;
 	subscriptionId?: string | null;
 	productId: string;
@@ -145,10 +146,12 @@ export interface ISubscriptionRepository {
 
 	// Subscriptions
 	findSubscriptionByAccountId(accountId: string): Promise<SubscriptionRecord | null>;
+	findSubscriptionByExternalId(externalSubscriptionId: string): Promise<SubscriptionRecord | null>;
 	upsertSubscription(input: UpsertSubscriptionInput): Promise<SubscriptionRecord>;
 
 	// Payments
 	findPaymentById(paymentId: string): Promise<SubscriptionPayment | null>;
+	findPaymentByExternalId(externalPaymentId: string): Promise<SubscriptionPayment | null>;
 	findPaymentByIdempotencyKey(idempotencyKey: string): Promise<SubscriptionPayment | null>;
 	listPaymentsByAccountId(accountId: string, limit?: number): Promise<SubscriptionPayment[]>;
 	listRecentPaymentsAdmin(limit?: number): Promise<AdminPaymentOverviewRow[]>;

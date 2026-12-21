@@ -16,4 +16,14 @@ export class ManualPaymentGateway implements IPaymentGateway {
 			initialStatus: 'pending'
 		};
 	}
+
+	async createRecurringCheckout(
+		input: CreateGatewayCheckoutInput
+	): Promise<CreateGatewayCheckoutResult> {
+		return {
+			externalPaymentId: `manual_sub_${input.paymentId}`,
+			checkoutUrl: null,
+			initialStatus: 'pending'
+		};
+	}
 }

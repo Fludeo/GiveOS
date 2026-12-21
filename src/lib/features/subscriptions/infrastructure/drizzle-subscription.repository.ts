@@ -392,6 +392,17 @@ export class DrizzleSubscriptionRepository implements ISubscriptionRepository {
 		return row ?? null;
 	}
 
+	async findSubscriptionByExternalId(
+		externalSubscriptionId: string
+	): Promise<SubscriptionRecord | null> {
+		const [row] = await this.db
+			.select()
+			.from(schema.subscriptions)
+			.where(eq(schema.subscriptions.externalSubscriptionId, externalSubscriptionId))
+			.limit(1);
+		return row ?? null;
+	}
+
 	async upsertSubscription(input: UpsertSubscriptionInput): Promise<SubscriptionRecord> {
 		const existing = await this.findSubscriptionByAccountId(input.accountId);
 		const now = new Date();
@@ -451,6 +462,15 @@ export class DrizzleSubscriptionRepository implements ISubscriptionRepository {
 		return row ?? null;
 	}
 
+	async findPaymentByExternalId(externalPaymentId: string): Promise<SubscriptionPayment | null> {
+		const [row] = await this.db
+			.select()
+			.from(schema.subscriptionPayments)
+			.where(eq(schema.subscriptionPayments.externalPaymentId, externalPaymentId))
+			.limit(1);
+		return row ?? null;
+	}
+
 	async findPaymentByIdempotencyKey(idempotencyKey: string): Promise<SubscriptionPayment | null> {
 		const [row] = await this.db
 			.select()
@@ -503,6 +523,7 @@ export class DrizzleSubscriptionRepository implements ISubscriptionRepository {
 		const [created] = await this.db
 			.insert(schema.subscriptionPayments)
 			.values({
+				...(input.id ? { id: input.id } : {}),
 				accountId: input.accountId,
 				subscriptionId: input.subscriptionId ?? null,
 				productId: input.productId,

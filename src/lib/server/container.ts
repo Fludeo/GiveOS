@@ -79,6 +79,7 @@ import type { IPaymentGateway } from '#lib/features/subscriptions/domain/payment
 import type { PaymentProvider } from '#lib/features/subscriptions/domain/subscription.entity';
 import { DrizzleSubscriptionRepository } from '#lib/features/subscriptions/infrastructure/drizzle-subscription.repository';
 import { ManualPaymentGateway } from '#lib/features/subscriptions/infrastructure/manual-payment.gateway';
+import { MercadoPagoPaymentGateway } from '#lib/features/subscriptions/infrastructure/mercadopago-payment.gateway';
 import { SubscriptionCatalogService } from '#lib/features/subscriptions/application/subscription-catalog.service';
 import { CreditWalletService } from '#lib/features/subscriptions/application/credit-wallet.service';
 import { EntitlementService } from '#lib/features/subscriptions/application/entitlement.service';
@@ -200,6 +201,10 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		'manualPaymentGateway',
 		() => new ManualPaymentGateway()
 	);
+	const mercadoPagoGateway = lazy('mercadoPagoGateway', () => {
+		const token = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim();
+		return token ? new MercadoPagoPaymentGateway({ accessToken: token }) : null;
+	});
 	const subscriptionCatalogService = lazy(
 		'subscriptionCatalogService',
 		() => new SubscriptionCatalogService(subscriptionRepository(), transactionRunner())
@@ -219,14 +224,22 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 	);
 	const subscriptionCheckoutService = lazy(
 		'subscriptionCheckoutService',
-		() =>
-			new SubscriptionCheckoutService(
+		() => {
+			const gateways = new Map<PaymentProvider, IPaymentGateway>([
+				['manual', manualPaymentGateway()]
+			]);
+			const mp = mercadoPagoGateway();
+			if (mp) {
+				gateways.set('mercadopago', mp);
+			}
+			return new SubscriptionCheckoutService(
 				subscriptionRepository(),
 				businessRepository(),
 				creditWalletService(),
-				new Map<PaymentProvider, IPaymentGateway>([['manual', manualPaymentGateway()]]),
+				gateways,
 				transactionRunner()
-			)
+			);
+		}
 	);
 	const authRepository = lazy<IAuthRepository>(
 		'authRepository',
@@ -568,6 +581,9 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		},
 		get subscriptionCheckoutService() {
 			return subscriptionCheckoutService();
+		},
+		get mercadoPagoGateway() {
+			return mercadoPagoGateway();
 		}
 	};
 }

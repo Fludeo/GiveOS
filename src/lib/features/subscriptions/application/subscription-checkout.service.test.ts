@@ -69,6 +69,11 @@ function createTestHarness() {
 			id === starterPlan.id ? starterPlan : id === pack5k.id ? pack5k : null
 		),
 		findSubscriptionByAccountId: vi.fn(async () => currentSub),
+		findSubscriptionByExternalId: vi.fn(async (extId) =>
+			currentSub?.externalSubscriptionId === extId ? currentSub : null
+		),
+		findPriceById: vi.fn(async () => null),
+		findAccountByBusinessId: vi.fn(async () => account),
 		upsertSubscription: vi.fn(async (input) => {
 			currentSub = {
 				id: currentSub?.id ?? 'sub-1',
@@ -91,7 +96,7 @@ function createTestHarness() {
 		}),
 		createPayment: vi.fn(async (input) => {
 			const payment: SubscriptionPayment = {
-				id: `pay-${payments.size + 1}`,
+				id: input.id ?? `pay-${payments.size + 1}`,
 				accountId: input.accountId,
 				subscriptionId: input.subscriptionId ?? null,
 				productId: input.productId,
@@ -116,12 +121,28 @@ function createTestHarness() {
 			return payment;
 		}),
 		findPaymentById: vi.fn(async (id) => payments.get(id) ?? null),
+		findPaymentByExternalId: vi.fn(async (extId) => {
+			for (const p of payments.values()) {
+				if (p.externalPaymentId === extId) return p;
+			}
+			return null;
+		}),
+		findPaymentByIdempotencyKey: vi.fn(async (key) => {
+			for (const p of payments.values()) {
+				if (p.idempotencyKey === key) return p;
+			}
+			return null;
+		}),
 		updatePaymentStatus: vi.fn(async (id, input) => {
 			const existing = payments.get(id);
 			if (!existing) return null;
 			const updated = {
 				...existing,
 				status: input.status,
+				externalPaymentId:
+					input.externalPaymentId !== undefined
+						? input.externalPaymentId
+						: existing.externalPaymentId,
 				paidAt: input.paidAt ?? existing.paidAt
 			};
 			payments.set(id, updated);
@@ -148,15 +169,45 @@ function createTestHarness() {
 
 	const runTx = async <T>(fn: () => Promise<T>) => fn();
 	const walletService = new CreditWalletService(repo as ISubscriptionRepository, runTx);
+	const cancelSubscriptionMock = vi.fn(async () => {});
+	const mpGateway: IPaymentGateway = {
+		provider: 'mercadopago',
+		createOneTimeCheckout: vi.fn(async (input) => ({
+			externalPaymentId: `pref_${input.paymentId}`,
+			checkoutUrl: 'https://mp/checkout',
+			initialStatus: 'pending' as const
+		})),
+		createRecurringCheckout: vi.fn(async (input) => ({
+			externalPaymentId: `preapp_${input.paymentId}`,
+			checkoutUrl: 'https://mp/preapproval',
+			initialStatus: 'pending' as const
+		})),
+		cancelSubscription: cancelSubscriptionMock
+	};
+	const businessRepo = {
+		findByIdForUser: vi.fn(async () => ({
+			business: { id: 'biz-1' },
+			role: 'owner',
+			isActive: true
+		}))
+	} as unknown as IBusinessRepository;
+
 	const checkoutService = new SubscriptionCheckoutService(
 		repo as ISubscriptionRepository,
-		{} as IBusinessRepository,
+		businessRepo,
 		walletService,
-		new Map<PaymentProvider, IPaymentGateway>(),
+		new Map<PaymentProvider, IPaymentGateway>([['mercadopago', mpGateway]]),
 		runTx
 	);
 
-	return { checkoutService, grants, payments, getCurrentSub: () => currentSub, repo };
+	return {
+		checkoutService,
+		grants,
+		payments,
+		getCurrentSub: () => currentSub,
+		repo,
+		cancelSubscriptionMock
+	};
 }
 
 describe('SubscriptionCheckoutService', () => {
@@ -202,5 +253,104 @@ describe('SubscriptionCheckoutService', () => {
 		expect(grants[0].source).toBe('one_time_pack');
 		expect(grants[0].expiresAt).toBeNull();
 		expect(grants[0].totalCredits).toBe(5000);
+	});
+
+	it('approves Mercado Pago one-time payment webhook and rejects amount mismatch', async () => {
+		const { checkoutService, grants, repo } = createTestHarness();
+		const created = await (repo as ISubscriptionRepository).createPayment({
+			id: 'pay-mp-1',
+			accountId: 'acc-1',
+			productId: 'prod-pack-5k',
+			kind: 'credit_pack',
+			provider: 'mercadopago',
+			idempotencyKey: 'idem-mp-1',
+			status: 'pending',
+			amountCents: 750000,
+			currency: 'ARS',
+			countryCode: 'AR',
+			creditsAmount: 5000
+		});
+
+		const mismatch = await checkoutService.handleMercadoPagoPaymentEvent({
+			id: 1001,
+			status: 'approved',
+			external_reference: created.id,
+			transaction_amount: 100,
+			currency_id: 'ARS'
+		});
+		expect(mismatch).toEqual({ handled: false, reason: 'amount_or_currency_mismatch' });
+		expect(grants).toHaveLength(0);
+
+		const ok = await checkoutService.handleMercadoPagoPaymentEvent({
+			id: 1002,
+			status: 'approved',
+			external_reference: created.id,
+			transaction_amount: 7500,
+			currency_id: 'ARS'
+		});
+		expect(ok).toEqual({ handled: true });
+		expect(grants).toHaveLength(1);
+		expect(grants[0].totalCredits).toBe(5000);
+	});
+
+	it('handles Mercado Pago Preapproval lifecycle: authorize, recurring charge, and owner cancel', async () => {
+		const { checkoutService, grants, getCurrentSub, repo, cancelSubscriptionMock } =
+			createTestHarness();
+
+		const initial = await (repo as ISubscriptionRepository).createPayment({
+			id: 'pay-sub-init',
+			accountId: 'acc-1',
+			productId: 'prod-starter',
+			kind: 'plan_period',
+			provider: 'mercadopago',
+			idempotencyKey: 'idem-sub-init',
+			status: 'pending',
+			amountCents: 1800000,
+			currency: 'ARS',
+			countryCode: 'AR',
+			durationDays: 30
+		});
+
+		await checkoutService.handleMercadoPagoPreapprovalEvent({
+			id: 'preapp_abc',
+			status: 'authorized',
+			external_reference: initial.id
+		});
+
+		expect(getCurrentSub()?.billingMode).toBe('auto_renew');
+		expect(getCurrentSub()?.externalSubscriptionId).toBe('preapp_abc');
+		expect(grants).toHaveLength(1);
+
+		const firstEnd = getCurrentSub()!.currentPeriodEnd!.getTime();
+
+		// Cobro recurrente del mes 2 (y reintento idempotente)
+		const renewalRes = await checkoutService.handleMercadoPagoAuthorizedPaymentEvent({
+			id: 'auth_pay_2',
+			preapproval_id: 'preapp_abc',
+			status: 'processed',
+			transaction_amount: 18000,
+			currency_id: 'ARS',
+			payment: { id: 'mp_pay_2', status: 'approved' }
+		});
+		expect(renewalRes).toEqual({ handled: true });
+		expect(grants).toHaveLength(2);
+		expect(getCurrentSub()!.currentPeriodEnd!.getTime()).toBeGreaterThan(firstEnd);
+
+		const dupRes = await checkoutService.handleMercadoPagoAuthorizedPaymentEvent({
+			id: 'auth_pay_2',
+			preapproval_id: 'preapp_abc',
+			status: 'processed',
+			transaction_amount: 18000,
+			currency_id: 'ARS'
+		});
+		expect(dupRes).toEqual({ handled: true, duplicate: true });
+		expect(grants).toHaveLength(2);
+
+		// Cancelación por el dueño: conserva los días pagados y pasa a prepaid (con aviso)
+		const canceled = await checkoutService.cancelAutoRenewForBusiness('biz-1', 'owner-1');
+		expect(cancelSubscriptionMock).toHaveBeenCalledWith('preapp_abc');
+		expect(canceled.billingMode).toBe('prepaid');
+		expect(canceled.status).toBe('active');
+		expect(canceled.canceledAt).not.toBeNull();
 	});
 });

@@ -8,8 +8,15 @@ import {
 	DAY_MS,
 	DEFAULT_GRACE_PERIOD_DAYS,
 	type PaymentProvider,
-	type SubscriptionPayment
+	type SubscriptionBillingMode,
+	type SubscriptionPayment,
+	type SubscriptionRecord
 } from '../domain/subscription.entity';
+import type {
+	MercadoPagoAuthorizedPaymentDetails,
+	MercadoPagoPaymentDetails,
+	MercadoPagoPreapprovalDetails
+} from '../infrastructure/mercadopago-payment.gateway';
 import type { ISubscriptionRepository } from '../domain/subscription.repository';
 import type { CreditWalletService } from './credit-wallet.service';
 
@@ -25,6 +32,7 @@ export class SubscriptionCheckoutService {
 	async createCheckoutOrder(input: {
 		businessId: string;
 		actorUserId: string;
+		actorEmail?: string | null;
 		priceId: string;
 		notes?: string | null;
 		originUrl?: string;
@@ -61,20 +69,28 @@ export class SubscriptionCheckoutService {
 		const paymentId = uuidv7();
 		const idempotencyKey = `checkout_${account.id}_${price.id}_${paymentId}`;
 		const origin = (input.originUrl || '').replace(/\/+$/, '');
-		const checkoutResult = await gateway.createOneTimeCheckout({
+		const checkoutInput = {
 			paymentId,
 			idempotencyKey,
 			account,
 			product,
 			price,
+			payerEmail: account.billingEmail || input.actorEmail || null,
+			notificationUrl: origin ? `${origin}/api/webhooks/mercadopago` : null,
 			successUrl: `${origin}/plan?payment=success`,
 			failureUrl: `${origin}/plan?payment=failure`,
 			pendingUrl: `${origin}/plan?payment=pending`
-		});
+		};
+
+		const checkoutResult =
+			price.billingMode === 'auto_renew' && gateway.createRecurringCheckout
+				? await gateway.createRecurringCheckout(checkoutInput)
+				: await gateway.createOneTimeCheckout(checkoutInput);
 
 		const kind = product.kind === 'credit_pack' ? 'credit_pack' : 'plan_period';
 
 		const payment = await this.repo.createPayment({
+			id: paymentId,
 			accountId: account.id,
 			subscriptionId: existingSub?.id ?? null,
 			productId: product.id,
@@ -103,8 +119,13 @@ export class SubscriptionCheckoutService {
 
 	async approveAndApplyPayment(
 		paymentId: string,
-		actorUserId: string,
-		reason?: string | null
+		actorUserId: string | null,
+		reason?: string | null,
+		options?: {
+			externalPaymentId?: string | null;
+			externalSubscriptionId?: string | null;
+			billingModeOverride?: SubscriptionBillingMode;
+		}
 	): Promise<SubscriptionPayment> {
 		return this.runInTransaction(async () => {
 			const payment = await this.repo.findPaymentById(paymentId);
@@ -125,11 +146,20 @@ export class SubscriptionCheckoutService {
 			const now = new Date();
 			const updatedPayment = await this.repo.updatePaymentStatus(payment.id, {
 				status: 'paid',
+				...(options?.externalPaymentId ? { externalPaymentId: options.externalPaymentId } : {}),
 				paidAt: now
 			});
 
 			if (payment.kind === 'plan_period' || payment.kind === 'manual_grant') {
 				const existingSub = await this.repo.findSubscriptionByAccountId(payment.accountId);
+				let effectiveBillingMode: SubscriptionBillingMode = options?.billingModeOverride ?? 'prepaid';
+				if (!options?.billingModeOverride && payment.priceId) {
+					const price = await this.repo.findPriceById(payment.priceId);
+					if (price?.billingMode === 'auto_renew') {
+						effectiveBillingMode = 'auto_renew';
+					}
+				}
+
 				const durationDays = Math.max(1, payment.durationDays ?? 30);
 				const isSamePaidPlan =
 					existingSub &&
@@ -148,7 +178,9 @@ export class SubscriptionCheckoutService {
 					productId: product.id,
 					priceId: payment.priceId ?? null,
 					provider: payment.provider,
-					billingMode: 'prepaid',
+					billingMode: effectiveBillingMode,
+					externalSubscriptionId:
+						options?.externalSubscriptionId ?? existingSub?.externalSubscriptionId ?? null,
 					status: 'active',
 					currentPeriodStart: isSamePaidPlan ? existingSub!.currentPeriodStart : now,
 					currentPeriodEnd: nextEnd,
@@ -199,6 +231,290 @@ export class SubscriptionCheckoutService {
 
 			return updatedPayment ?? payment;
 		});
+	}
+
+	async handleMercadoPagoPaymentEvent(
+		mpPayment: MercadoPagoPaymentDetails
+	): Promise<{ handled: boolean; reason?: string }> {
+		const externalId = String(mpPayment.id);
+		const payment =
+			(mpPayment.external_reference
+				? await this.repo.findPaymentById(mpPayment.external_reference)
+				: null) ?? (await this.repo.findPaymentByExternalId(externalId));
+
+		if (!payment) {
+			return { handled: false, reason: 'payment_not_found' };
+		}
+
+		const expectedMajor = payment.amountCents / 100;
+		const currencyMatches =
+			(mpPayment.currency_id || '').toUpperCase() === payment.currency.toUpperCase();
+		const amountMatches = Math.abs(Number(mpPayment.transaction_amount) - expectedMajor) <= 0.05;
+
+		if (!currencyMatches || !amountMatches) {
+			await this.repo.insertAuditLog({
+				accountId: payment.accountId,
+				action: 'mercadopago_amount_mismatch',
+				entityType: 'subscription_payment',
+				entityId: payment.id,
+				payload: {
+					mpPaymentId: externalId,
+					mpAmount: mpPayment.transaction_amount,
+					mpCurrency: mpPayment.currency_id,
+					expectedAmount: expectedMajor,
+					expectedCurrency: payment.currency
+				}
+			});
+			return { handled: false, reason: 'amount_or_currency_mismatch' };
+		}
+
+		if (mpPayment.status === 'approved') {
+			await this.approveAndApplyPayment(
+				payment.id,
+				null,
+				`Pago aprobado en Mercado Pago (#${externalId})`,
+				{ externalPaymentId: externalId }
+			);
+			return { handled: true };
+		}
+
+		if ((mpPayment.status === 'rejected' || mpPayment.status === 'cancelled') && payment.status === 'pending') {
+			await this.repo.updatePaymentStatus(payment.id, {
+				status: mpPayment.status === 'cancelled' ? 'canceled' : 'failed',
+				externalPaymentId: externalId
+			});
+			return { handled: true };
+		}
+
+		if (mpPayment.status === 'refunded' || mpPayment.status === 'charged_back') {
+			await this.repo.updatePaymentStatus(payment.id, {
+				status: 'refunded',
+				externalPaymentId: externalId
+			});
+			await this.repo.insertAuditLog({
+				accountId: payment.accountId,
+				action: 'payment_refunded',
+				entityType: 'subscription_payment',
+				entityId: payment.id,
+				payload: { mpPaymentId: externalId, status: mpPayment.status }
+			});
+			return { handled: true };
+		}
+
+		return { handled: true, reason: `ignored_status_${mpPayment.status}` };
+	}
+
+	async handleMercadoPagoPreapprovalEvent(
+		preapproval: MercadoPagoPreapprovalDetails
+	): Promise<{ handled: boolean; reason?: string }> {
+		const existingSub = await this.repo.findSubscriptionByExternalId(preapproval.id);
+		const initialPayment = preapproval.external_reference
+			? await this.repo.findPaymentById(preapproval.external_reference)
+			: null;
+
+		if (preapproval.status === 'authorized') {
+			if (initialPayment && initialPayment.status === 'pending') {
+				await this.approveAndApplyPayment(
+					initialPayment.id,
+					null,
+					`Suscripción autorizada en Mercado Pago (${preapproval.id})`,
+					{
+						externalPaymentId: preapproval.id,
+						externalSubscriptionId: preapproval.id,
+						billingModeOverride: 'auto_renew'
+					}
+				);
+				return { handled: true };
+			}
+			if (existingSub) {
+				await this.repo.upsertSubscription({
+					accountId: existingSub.accountId,
+					productId: existingSub.productId,
+					priceId: existingSub.priceId,
+					provider: 'mercadopago',
+					billingMode: 'auto_renew',
+					externalSubscriptionId: preapproval.id,
+					status: 'active',
+					currentPeriodStart: existingSub.currentPeriodStart,
+					currentPeriodEnd: existingSub.currentPeriodEnd,
+					gracePeriodEndsAt: existingSub.gracePeriodEndsAt,
+					canceledAt: null
+				});
+				return { handled: true };
+			}
+			return { handled: false, reason: 'subscription_or_payment_not_found' };
+		}
+
+		if (!existingSub) {
+			return { handled: false, reason: 'subscription_not_found' };
+		}
+
+		const now = new Date();
+		if (preapproval.status === 'cancelled') {
+			const hasRemainingPaidDays = Boolean(
+				existingSub.currentPeriodEnd && existingSub.currentPeriodEnd.getTime() > now.getTime()
+			);
+			await this.repo.upsertSubscription({
+				accountId: existingSub.accountId,
+				productId: existingSub.productId,
+				priceId: existingSub.priceId,
+				provider: existingSub.provider,
+				billingMode: 'prepaid',
+				externalSubscriptionId: preapproval.id,
+				status: hasRemainingPaidDays ? 'active' : 'canceled',
+				currentPeriodStart: existingSub.currentPeriodStart,
+				currentPeriodEnd: existingSub.currentPeriodEnd,
+				gracePeriodEndsAt: existingSub.gracePeriodEndsAt,
+				canceledAt: now
+			});
+			await this.repo.insertAuditLog({
+				accountId: existingSub.accountId,
+				action: 'auto_renew_canceled',
+				entityType: 'subscription',
+				entityId: existingSub.id,
+				payload: { externalSubscriptionId: preapproval.id }
+			});
+			return { handled: true };
+		}
+
+		if (preapproval.status === 'paused') {
+			await this.repo.upsertSubscription({
+				accountId: existingSub.accountId,
+				productId: existingSub.productId,
+				priceId: existingSub.priceId,
+				provider: existingSub.provider,
+				billingMode: existingSub.billingMode,
+				externalSubscriptionId: preapproval.id,
+				status: 'past_due',
+				currentPeriodStart: existingSub.currentPeriodStart,
+				currentPeriodEnd: existingSub.currentPeriodEnd,
+				gracePeriodEndsAt: existingSub.gracePeriodEndsAt,
+				canceledAt: existingSub.canceledAt
+			});
+			await this.repo.insertAuditLog({
+				accountId: existingSub.accountId,
+				action: 'auto_renew_paused',
+				entityType: 'subscription',
+				entityId: existingSub.id,
+				payload: { externalSubscriptionId: preapproval.id }
+			});
+			return { handled: true };
+		}
+
+		return { handled: true, reason: `ignored_status_${preapproval.status}` };
+	}
+
+	async handleMercadoPagoAuthorizedPaymentEvent(
+		authPay: MercadoPagoAuthorizedPaymentDetails
+	): Promise<{ handled: boolean; duplicate?: boolean; reason?: string }> {
+		const sub = await this.repo.findSubscriptionByExternalId(authPay.preapproval_id);
+		if (!sub) {
+			return { handled: false, reason: 'subscription_not_found' };
+		}
+
+		const idempotencyKey = `mp_auth_pay_${authPay.id}`;
+		const existing = await this.repo.findPaymentByIdempotencyKey(idempotencyKey);
+		if (existing?.status === 'paid') {
+			return { handled: true, duplicate: true };
+		}
+
+		const isApproved =
+			authPay.status === 'processed' &&
+			(!authPay.payment?.status || authPay.payment.status === 'approved');
+		if (!isApproved) {
+			return { handled: true, reason: `ignored_status_${authPay.status}` };
+		}
+
+		const linkedPrice = sub.priceId ? await this.repo.findPriceById(sub.priceId) : null;
+		const account = await this.repo.findAccountById(sub.accountId);
+		const durationDays = linkedPrice?.durationDays ?? 30;
+		const payment =
+			existing ??
+			(await this.repo.createPayment({
+				accountId: sub.accountId,
+				subscriptionId: sub.id,
+				productId: sub.productId,
+				priceId: sub.priceId,
+				kind: 'plan_period',
+				provider: 'mercadopago',
+				externalPaymentId: String(authPay.payment?.id ?? authPay.id),
+				idempotencyKey,
+				status: 'pending',
+				amountCents: Math.max(
+					0,
+					Math.round((authPay.transaction_amount ?? (linkedPrice ? linkedPrice.unitAmountCents / 100 : 0)) * 100)
+				),
+				currency: (authPay.currency_id || linkedPrice?.currency || 'ARS').toUpperCase(),
+				countryCode: account?.countryCode || linkedPrice?.countryCode || 'AR',
+				durationDays,
+				notes: `Débito automático Mercado Pago (#${authPay.id})`
+			}));
+
+		await this.approveAndApplyPayment(
+			payment.id,
+			null,
+			`Cobro recurrente Mercado Pago (#${authPay.id})`,
+			{
+				externalPaymentId: String(authPay.payment?.id ?? authPay.id),
+				externalSubscriptionId: sub.externalSubscriptionId,
+				billingModeOverride: 'auto_renew'
+			}
+		);
+
+		return { handled: true };
+	}
+
+	async cancelAutoRenewForBusiness(
+		businessId: string,
+		actorUserId: string
+	): Promise<SubscriptionRecord> {
+		const membership = await this.businessRepo.findByIdForUser(businessId, actorUserId);
+		if (!membership || !membership.isActive || membership.role !== 'owner') {
+			throw new Error('Solo el dueño del negocio puede cancelar la renovación automática.');
+		}
+
+		const account = await this.repo.findAccountByBusinessId(businessId);
+		if (!account) {
+			throw new Error('Cuenta de suscripción no encontrada.');
+		}
+
+		const sub = await this.repo.findSubscriptionByAccountId(account.id);
+		if (!sub || sub.billingMode !== 'auto_renew') {
+			throw new Error('No tienes una suscripción con renovación automática activa.');
+		}
+
+		if (sub.externalSubscriptionId) {
+			const gateway = this.gateways.get(sub.provider);
+			if (gateway?.cancelSubscription) {
+				await gateway.cancelSubscription(sub.externalSubscriptionId);
+			}
+		}
+
+		const now = new Date();
+		const updated = await this.repo.upsertSubscription({
+			accountId: sub.accountId,
+			productId: sub.productId,
+			priceId: sub.priceId,
+			provider: sub.provider,
+			billingMode: 'prepaid',
+			externalSubscriptionId: sub.externalSubscriptionId,
+			status: sub.currentPeriodEnd && sub.currentPeriodEnd > now ? 'active' : 'canceled',
+			currentPeriodStart: sub.currentPeriodStart,
+			currentPeriodEnd: sub.currentPeriodEnd,
+			gracePeriodEndsAt: sub.gracePeriodEndsAt,
+			canceledAt: now
+		});
+
+		await this.repo.insertAuditLog({
+			actorUserId,
+			accountId: account.id,
+			action: 'auto_renew_canceled_by_owner',
+			entityType: 'subscription',
+			entityId: sub.id,
+			payload: { externalSubscriptionId: sub.externalSubscriptionId }
+		});
+
+		return updated;
 	}
 
 	async grantManualPlanPeriod(

@@ -29,7 +29,7 @@ interface SeedProductSpec {
 		countryCode: string;
 		currency: string;
 		provider: 'mercadopago' | 'stripe' | 'manual';
-		billingMode: 'prepaid' | 'one_time';
+		billingMode: 'prepaid' | 'auto_renew' | 'one_time';
 		durationDays: number | null;
 		unitAmountCents: number;
 	}>;
@@ -92,6 +92,14 @@ const DEFAULT_CATALOG_SEED: SeedProductSpec[] = [
 				countryCode: 'AR',
 				currency: 'ARS',
 				provider: 'mercadopago',
+				billingMode: 'auto_renew',
+				durationDays: 30,
+				unitAmountCents: 1800000
+			},
+			{
+				countryCode: 'AR',
+				currency: 'ARS',
+				provider: 'mercadopago',
 				billingMode: 'prepaid',
 				durationDays: 90,
 				unitAmountCents: 4860000
@@ -140,6 +148,14 @@ const DEFAULT_CATALOG_SEED: SeedProductSpec[] = [
 				currency: 'ARS',
 				provider: 'mercadopago',
 				billingMode: 'prepaid',
+				durationDays: 30,
+				unitAmountCents: 3900000
+			},
+			{
+				countryCode: 'AR',
+				currency: 'ARS',
+				provider: 'mercadopago',
+				billingMode: 'auto_renew',
 				durationDays: 30,
 				unitAmountCents: 3900000
 			},
@@ -270,9 +286,17 @@ export async function ensureDefaultSubscriptionCatalogAndAccounts(db: AppDb): Pr
 			});
 		}
 
-		const hasAnyPrice = allExistingPrices.some((p) => p.productId === product!.id);
-		if (!hasAnyPrice && spec.prices.length > 0) {
-			for (const priceSpec of spec.prices) {
+		for (const priceSpec of spec.prices) {
+			const exists = allExistingPrices.some(
+				(p) =>
+					p.productId === product!.id &&
+					p.countryCode.toUpperCase() === priceSpec.countryCode.toUpperCase() &&
+					p.currency.toUpperCase() === priceSpec.currency.toUpperCase() &&
+					p.provider === priceSpec.provider &&
+					p.billingMode === priceSpec.billingMode &&
+					p.durationDays === priceSpec.durationDays
+			);
+			if (!exists) {
 				await repo.createPriceVersion({
 					productId: product.id,
 					...priceSpec
