@@ -5,6 +5,7 @@
 		MEMBER_SECTION_OPTIONS,
 		type MemberSection
 	} from '#lib/features/businesses/domain/permissions';
+	import { ActionMenu } from '#lib/components/ui/action-menu';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
@@ -361,7 +362,7 @@
 				<div class="divide-y divide-border/70">
 					{#each members as member (member.userId)}
 						{@const editable = canModifyTarget(member)}
-						<div class="flex flex-col gap-3 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+						<div class="flex items-start justify-between gap-3 py-3.5 first:pt-0 last:pb-0">
 							<div class="min-w-0 space-y-1.5">
 								<div class="flex flex-wrap items-center gap-2">
 									<span class="text-sm font-semibold text-foreground">{member.name}</span>
@@ -409,53 +410,35 @@
 							</div>
 
 							{#if editable}
-								<div class="flex flex-wrap items-center gap-1.5 shrink-0">
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										onclick={() => openEditModal(member)}
-										class="h-8 gap-1 text-xs cursor-pointer"
-									>
-										<Pencil class="size-3.5" />
-										<span>Permisos</span>
-									</Button>
-									{#if member.isStaffAccount}
-										<Button
-											type="button"
-											variant="outline"
-											size="sm"
-											onclick={() => openResetModal(member)}
-											class="h-8 gap-1 text-xs cursor-pointer"
-											title="Cambiar contraseña"
-										>
-											<KeyRound class="size-3.5" />
-											<span>Clave</span>
-										</Button>
-									{/if}
-									<Button
-										type="button"
-										variant="outline"
-										size="icon"
-										onclick={() => handleToggleActive(member)}
-										class="size-8 cursor-pointer {member.isActive
-											? 'text-muted-foreground hover:text-amber-600'
-											: 'text-emerald-600'}"
-										title={member.isActive ? 'Desactivar acceso' : 'Reactivar acceso'}
-									>
-										<Power class="size-3.5" />
-									</Button>
-									<Button
-										type="button"
-										variant="ghost"
-										size="icon"
-										onclick={() => handleDeleteMember(member)}
-										class="size-8 text-muted-foreground hover:text-destructive cursor-pointer"
-										title="Eliminar miembro"
-									>
-										<Trash2 class="size-3.5" />
-									</Button>
-								</div>
+								<ActionMenu
+									triggerVariant="outline"
+									items={[
+										{
+											label: 'Editar permisos',
+											icon: Pencil,
+											onclick: () => openEditModal(member)
+										},
+										{
+											label: 'Cambiar contraseña',
+											icon: KeyRound,
+											hidden: !member.isStaffAccount,
+											onclick: () => openResetModal(member)
+										},
+										{
+											label: member.isActive ? 'Desactivar acceso' : 'Reactivar acceso',
+											icon: Power,
+											variant: member.isActive ? 'warning' : 'primary',
+											onclick: () => handleToggleActive(member)
+										},
+										{
+											label: 'Eliminar miembro',
+											icon: Trash2,
+											variant: 'destructive',
+											separatorBefore: true,
+											onclick: () => handleDeleteMember(member)
+										}
+									]}
+								/>
 							{/if}
 						</div>
 					{/each}

@@ -6,6 +6,7 @@
 		ORDER_STATUS_LABELS
 	} from '#lib/features/orders/domain/order.entity';
 	import TablePagination from '#lib/components/ui/pagination/table-pagination.svelte';
+	import { ActionMenu, type ActionMenuItem } from '#lib/components/ui/action-menu';
 	import { Button } from '#lib/components/ui/button';
 	import { Badge } from '#lib/components/ui/badge';
 	import { Input } from '#lib/components/ui/input';
@@ -62,6 +63,89 @@
 
 	function isActiveOrder(order: OrderWithItems): boolean {
 		return order.status === 'unconfirmed' || order.status === 'pending';
+	}
+
+	function buildOrderActions(order: OrderWithItems): ActionMenuItem[] {
+		const ready = isOrderReadyToDeliver(order);
+		const inProd = isInProduction(order);
+		const balance = getRemainingBalance(order);
+		const hasBalance = hasOrderPendingBalance(order);
+		const items: ActionMenuItem[] = [];
+
+		if (order.status === 'unconfirmed') {
+			items.push({
+				label: 'Confirmar pedido',
+				icon: Check,
+				variant: 'primary',
+				onclick: () => onConfirmOrder(order)
+			});
+		} else if (inProd && onProduceOrders) {
+			items.push({
+				label: 'Marcar listo',
+				icon: CheckCircle2,
+				variant: 'primary',
+				onclick: () => onProduceOrders([order], order.orderNumber)
+			});
+		} else if (ready || inProd) {
+			items.push({
+				label: hasBalance ? 'Cobrar y entregar' : 'Entregar',
+				icon: PackageCheck,
+				variant: 'primary',
+				onclick: () => onDeliverOrder(order)
+			});
+		} else if (order.status === 'completed' && hasBalance) {
+			items.push({
+				label: `Cobrar saldo (${formatCurrency(balance)})`,
+				icon: DollarSign,
+				variant: 'warning',
+				onclick: () => onPayOrder(order)
+			});
+		}
+
+		if (inProd && onProduceOrders) {
+			items.push({
+				label: 'Entregar directo',
+				icon: PackageCheck,
+				title: 'Entregar sin paso intermedio',
+				onclick: () => onDeliverOrder(order)
+			});
+		}
+
+		if (hasBalance && order.status !== 'completed' && order.status !== 'cancelled') {
+			items.push({
+				label: `Registrar cobro (${formatCurrency(balance)})`,
+				icon: DollarSign,
+				variant: 'warning',
+				onclick: () => onPayOrder(order)
+			});
+		}
+
+		items.push({
+			label: 'Ver detalle',
+			icon: Eye,
+			separatorBefore: items.length > 0,
+			onclick: () => onViewOrder(order)
+		});
+
+		if (order.transactionId) {
+			items.push({
+				label: 'Ver chat',
+				icon: MessageSquare,
+				href: `/messages?chat=${encodeURIComponent(order.transactionId)}`
+			});
+		}
+
+		if (order.status === 'unconfirmed' || order.status === 'pending') {
+			items.push({
+				label: 'Cancelar orden',
+				icon: X,
+				variant: 'destructive',
+				separatorBefore: true,
+				onclick: () => onCancelOrder(order)
+			});
+		}
+
+		return items;
 	}
 
 	function getRemainingBalance(order: OrderWithItems): number {
@@ -412,102 +496,8 @@
 									</td>
 
 									<td class="px-4 py-3 align-middle text-right whitespace-nowrap">
-										<div class="inline-flex items-center justify-end gap-1.5">
-											{#if order.transactionId}
-												<Button
-													type="button"
-													size="sm"
-													variant="outline"
-													href="/messages?chat={encodeURIComponent(order.transactionId)}"
-													class="h-8 gap-1 text-xs"
-													title="Abrir la conversación que originó este pedido"
-												>
-													<MessageSquare class="size-3.5 text-emerald-600" />
-													<span class="hidden sm:inline">Ver chat</span>
-												</Button>
-											{/if}
-											{#if order.status === 'unconfirmed'}
-												<Button
-													type="button"
-													size="sm"
-													variant="secondary"
-													class="h-8 gap-1 text-xs font-semibold"
-													onclick={() => onConfirmOrder(order)}
-												>
-													<Check class="size-3.5" />
-													Confirmar
-												</Button>
-											{:else if inProd && onProduceOrders}
-												<Button
-													type="button"
-													size="sm"
-													variant="default"
-													class="h-8 gap-1 text-xs font-semibold"
-													onclick={() => onProduceOrders([order], order.orderNumber)}
-												>
-													<CheckCircle2 class="size-3.5" />
-													Marcar listo
-												</Button>
-											{:else if ready || inProd}
-												<Button
-													type="button"
-													size="sm"
-													variant="default"
-													class="h-8 gap-1 text-xs font-semibold"
-													onclick={() => onDeliverOrder(order)}
-												>
-													<PackageCheck class="size-3.5" />
-													{hasBalance ? 'Cobrar y entregar' : 'Entregar'}
-												</Button>
-											{:else if order.status === 'completed' && hasBalance}
-												<Button
-													type="button"
-													size="sm"
-													variant="outline"
-													class="h-8 gap-1 border-amber-500/40 text-xs font-semibold text-amber-800 hover:bg-amber-500/10 dark:text-amber-300"
-													onclick={() => onPayOrder(order)}
-												>
-													<DollarSign class="size-3.5" />
-													Cobrar
-												</Button>
-											{/if}
-
-											{#if inProd}
-												<Button
-													type="button"
-													size="icon"
-													variant="ghost"
-													class="size-8 text-muted-foreground hover:text-foreground"
-													title="Entregar directo (sin paso intermedio)"
-													onclick={() => onDeliverOrder(order)}
-												>
-													<PackageCheck class="size-4" />
-												</Button>
-											{/if}
-
-											<Button
-												type="button"
-												size="icon"
-												variant="ghost"
-												class="size-8 text-muted-foreground hover:text-foreground"
-												title="Ver detalle"
-												onclick={() => onViewOrder(order)}
-											>
-												<Eye class="size-4" />
-											</Button>
-
-											{#if order.status === 'unconfirmed' || order.status === 'pending'}
-												<Button
-													type="button"
-													size="icon"
-													variant="ghost"
-													class="size-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-													title="Cancelar orden"
-													onclick={() => onCancelOrder(order)}
-												>
-													<X class="size-4" />
-												</Button>
-											{/if}
+										<div class="inline-flex justify-end">
+											<ActionMenu items={buildOrderActions(order)} />
 										</div>
 									</td>
 								</tr>
@@ -616,98 +606,8 @@
 									{/if}
 								</div>
 
-								<div class="flex items-center gap-1">
-									{#if order.transactionId}
-										<Button
-											type="button"
-											size="icon"
-											variant="ghost"
-											href="/messages?chat={encodeURIComponent(order.transactionId)}"
-											class="size-9 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10"
-											title="Abrir chat del pedido"
-											aria-label="Abrir chat del pedido"
-										>
-											<MessageSquare class="size-4" />
-										</Button>
-									{/if}
-									<Button
-										type="button"
-										size="icon"
-										variant="ghost"
-										class="size-9"
-										title="Ver detalle"
-										aria-label="Ver detalle"
-										onclick={() => onViewOrder(order)}
-									>
-										<Eye class="size-4" />
-									</Button>
-									{#if order.status === 'unconfirmed' || order.status === 'pending'}
-										<Button
-											type="button"
-											size="icon"
-											variant="ghost"
-											class="size-9 text-destructive hover:bg-destructive/10 hover:text-destructive"
-											title="Cancelar orden"
-											aria-label="Cancelar orden"
-											onclick={() => onCancelOrder(order)}
-										>
-											<X class="size-4" />
-										</Button>
-									{/if}
-								</div>
+								<ActionMenu items={buildOrderActions(order)} triggerVariant="outline" />
 							</div>
-
-							{#if order.status === 'unconfirmed'}
-								<Button
-									type="button"
-									variant="secondary"
-									class="h-10 w-full gap-1.5 font-semibold cursor-pointer"
-									onclick={() => onConfirmOrder(order)}
-								>
-									<Check class="size-4" />
-									Confirmar pedido
-								</Button>
-							{:else if inProd && onProduceOrders}
-								<div class="grid grid-cols-[1fr_auto] gap-2">
-									<Button
-										type="button"
-										class="h-10 w-full gap-1.5 font-semibold cursor-pointer"
-										onclick={() => onProduceOrders([order], order.orderNumber)}
-									>
-										<CheckCircle2 class="size-4" />
-										Marcar listo
-									</Button>
-									<Button
-										type="button"
-										variant="outline"
-										class="h-10 gap-1.5 px-3 font-semibold cursor-pointer"
-										title="Entregar directo sin paso intermedio"
-										onclick={() => onDeliverOrder(order)}
-									>
-										<PackageCheck class="size-4" />
-										<span>Entregar</span>
-									</Button>
-								</div>
-							{:else if ready || inProd}
-								<Button
-									type="button"
-									class="h-10 w-full gap-1.5 font-semibold cursor-pointer"
-									onclick={() => onDeliverOrder(order)}
-								>
-									<PackageCheck class="size-4" />
-									{hasBalance ? `Cobrar ${formatCurrency(balance)} y entregar` : 'Entregar'}
-								</Button>
-							{:else if order.status === 'completed' && hasBalance}
-								<Button
-									type="button"
-									variant="outline"
-									class="h-10 w-full gap-1.5 border-amber-500/40 font-semibold text-amber-800 dark:text-amber-300 cursor-pointer"
-									onclick={() => onPayOrder(order)}
-								>
-									<DollarSign class="size-4" />
-									Cobrar saldo ({formatCurrency(balance)})
-								</Button>
-							{/if}
 						</div>
 					{/each}
 				</div>

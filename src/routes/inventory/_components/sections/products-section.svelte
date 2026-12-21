@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
 	import type { Item } from '#lib/features/items/domain/item.entity';
 	import {
 		getProductAvailableStock,
@@ -9,6 +8,7 @@
 	import { hasVariantDirectStockTracking } from '#lib/features/orders/domain/product-options.entity';
 	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
 	import TablePagination from '#lib/components/ui/pagination/table-pagination.svelte';
+	import { ActionMenu, type ActionMenuItem } from '#lib/components/ui/action-menu';
 	import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -58,6 +58,33 @@
 				localStorage.setItem('giveos-sales-view-mode', mode);
 			} catch {}
 		}
+	}
+
+	function buildProductActions(sp: SalesProductWithItems): ActionMenuItem[] {
+		if (!sp.isActive) return [];
+		return [
+			{
+				label: 'Editar producto',
+				icon: Pencil,
+				variant: 'primary',
+				onclick: () => onOpenEditProduct(sp)
+			},
+			{
+				label: sp.isShortcut ? 'Quitar de atajos rápidos' : 'Destacar en mostrador',
+				icon: Star,
+				form: {
+					action: '?/toggleSalesProductShortcut',
+					fields: { businessId, id: sp.id }
+				}
+			},
+			{
+				label: 'Eliminar producto',
+				icon: Trash2,
+				variant: 'destructive',
+				separatorBefore: true,
+				onclick: () => onOpenDeleteProduct(sp)
+			}
+		];
 	}
 
 	$effect(() => {
@@ -210,21 +237,11 @@
 										{sp.code}
 									</span>
 									<div class="flex items-center gap-1.5">
-										{#if sp.isActive}
-											<form method="POST" action="?/toggleSalesProductShortcut" use:enhance class="inline">
-												<input type="hidden" name="businessId" value={businessId} />
-												<input type="hidden" name="id" value={sp.id} />
-												<button
-													type="submit"
-													class="inline-flex size-6 items-center justify-center rounded-full border transition-colors cursor-pointer {sp.isShortcut
-														? 'border-amber-500/40 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:text-amber-400'
-														: 'border-border bg-muted/30 text-muted-foreground hover:bg-muted hover:text-foreground'}"
-													title={sp.isShortcut ? 'Quitar de mostrador / atajo rápido' : 'Destacar en mostrador / atajo rápido'}
-													aria-label={sp.isShortcut ? 'Quitar de mostrador / atajo rápido' : 'Destacar en mostrador / atajo rápido'}
-												>
-													<Star class="size-3.5 {sp.isShortcut ? 'fill-amber-500 text-amber-500' : ''}" />
-												</button>
-											</form>
+										{#if sp.isShortcut}
+											<Badge variant="outline" class="gap-1 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px]">
+												<Star class="size-2.5 fill-amber-500 text-amber-500" />
+												Atajo
+											</Badge>
 										{/if}
 										{#if sp.isCombo}
 											<Badge variant="secondary" class="text-[10px]">
@@ -233,6 +250,9 @@
 										{/if}
 										{#if !sp.isActive}
 											<Badge variant="outline" class="text-[10px]">Archivado</Badge>
+										{/if}
+										{#if sp.isActive}
+											<ActionMenu items={buildProductActions(sp)} size="sm" triggerVariant="outline" />
 										{/if}
 									</div>
 								</div>
@@ -320,31 +340,6 @@
 								</div>
 							</div>
 
-							<!-- Footer con Acciones -->
-							{#if sp.isActive}
-								<div class="mt-3.5 flex items-center justify-end gap-2 border-t border-border/50 pt-3">
-									<div class="flex items-center gap-1.5">
-										<Button
-											variant="ghost"
-											size="sm"
-											class="h-9 sm:h-8 px-2.5 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-											onclick={() => onOpenDeleteProduct(sp)}
-										>
-											<Trash2 class="size-3.5 sm:mr-1" />
-											<span class="hidden sm:inline">Eliminar</span>
-										</Button>
-										<Button
-											variant="outline"
-											size="sm"
-											class="h-9 sm:h-8 px-3 text-xs font-semibold gap-1.5 cursor-pointer"
-											onclick={() => onOpenEditProduct(sp)}
-										>
-											<Pencil class="size-3.5" />
-											<span>Editar</span>
-										</Button>
-									</div>
-								</div>
-							{/if}
 						</div>
 					{/each}
 				</div>
@@ -474,38 +469,8 @@
 
 										<td class="py-4 pr-5 pl-4 text-right align-middle whitespace-nowrap">
 											{#if sp.isActive}
-												<div class="inline-flex items-center justify-end gap-1">
-													<form method="POST" action="?/toggleSalesProductShortcut" use:enhance class="inline">
-														<input type="hidden" name="businessId" value={businessId} />
-														<input type="hidden" name="id" value={sp.id} />
-														<button
-															type="submit"
-															class="inline-flex size-8 items-center justify-center rounded-md hover:bg-muted cursor-pointer {sp.isShortcut ? 'text-amber-500' : 'text-muted-foreground/40 hover:text-muted-foreground'}"
-															title={sp.isShortcut ? 'Quitar de atajos rápidos' : 'Marcar como atajo rápido en ventas'}
-														>
-															<Star class="size-4 {sp.isShortcut ? 'fill-amber-500' : ''}" />
-														</button>
-													</form>
-													<Button
-														type="button"
-														size="icon"
-														variant="ghost"
-														class="size-8 text-muted-foreground hover:text-foreground cursor-pointer"
-														title="Editar producto de venta"
-														onclick={() => onOpenEditProduct(sp)}
-													>
-														<Pencil class="size-4" />
-													</Button>
-													<Button
-														type="button"
-														size="icon"
-														variant="ghost"
-														class="size-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-														title="Eliminar producto de venta"
-														onclick={() => onOpenDeleteProduct(sp)}
-													>
-														<Trash2 class="size-4" />
-													</Button>
+												<div class="inline-flex justify-end">
+													<ActionMenu items={buildProductActions(sp)} />
 												</div>
 											{:else}
 												<span class="text-xs text-muted-foreground">—</span>

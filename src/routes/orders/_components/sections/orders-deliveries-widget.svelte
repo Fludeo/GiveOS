@@ -5,6 +5,7 @@
 		type OrderWithItems
 	} from '#lib/features/orders/domain/order.entity';
 	import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '#lib/components/ui/card';
+	import { ActionMenu, type ActionMenuItem } from '#lib/components/ui/action-menu';
 	import { Button } from '#lib/components/ui/button';
 	import { Badge } from '#lib/components/ui/badge';
 	import CalendarClock from '@lucide/svelte/icons/calendar-clock';
@@ -46,6 +47,54 @@
 	let selectedTab = $state<SelectedTab>(0);
 	let viewMode = $state<'table' | 'cards'>('table');
 	let selectedOrderIds = $state<string[]>([]);
+
+	function buildDeliveryActions(order: OrderWithItems): ActionMenuItem[] {
+		const canProduce =
+			order.status === 'pending' && order.items.some((i) => i.status === 'pending_delivery');
+		const items: ActionMenuItem[] = [];
+
+		if (order.status === 'unconfirmed') {
+			items.push({
+				label: 'Confirmar pedido',
+				icon: Zap,
+				variant: 'warning',
+				onclick: () => onConfirmOrder(order)
+			});
+		}
+		if (order.status === 'pending' && canProduce && onProduceOrders) {
+			items.push({
+				label: 'Marcar listo',
+				icon: Factory,
+				variant: 'primary',
+				title: 'Marcar pedido como Listo y descontar insumos',
+				onclick: () => onProduceOrders([order], order.orderNumber)
+			});
+		}
+		if (order.status === 'pending') {
+			items.push({
+				label: 'Entregar',
+				icon: Check,
+				variant: 'primary',
+				onclick: () => onDeliverOrder(order)
+			});
+		}
+		if (order.paymentStatus !== 'paid' && order.status !== 'completed') {
+			items.push({
+				label: 'Registrar cobro',
+				icon: DollarSign,
+				variant: 'warning',
+				onclick: () => onPayOrder(order)
+			});
+		}
+		items.push({
+			label: 'Ver detalle',
+			icon: Eye,
+			separatorBefore: items.length > 0,
+			onclick: () => onViewOrder(order)
+		});
+
+		return items;
+	}
 
 	$effect(() => {
 		void selectedTab;
@@ -783,62 +832,8 @@
 
 									<!-- Acciones Rápidas -->
 									<td class="py-3 px-3 align-top text-right whitespace-nowrap">
-										<div class="flex items-center justify-end gap-1.5">
-											{#if order.status === 'unconfirmed'}
-												<Button
-													size="sm"
-													variant="outline"
-													class="h-7 px-2 text-xs border-amber-500/30 text-amber-700 hover:bg-amber-500/10"
-													onclick={() => onConfirmOrder(order)}
-												>
-													<Zap class="size-3 mr-1" />
-													Confirmar
-												</Button>
-											{:else if order.status === 'pending'}
-												{#if canProduce && onProduceOrders}
-													<Button
-														size="sm"
-														variant="outline"
-														class="h-7 px-2 text-xs border-primary/30 text-primary hover:bg-primary/10"
-														title="Marcar pedido como Listo y descontar insumos ahora"
-														onclick={() => onProduceOrders([order], order.orderNumber)}
-													>
-														<Factory class="size-3 mr-1" />
-														Listo
-													</Button>
-												{/if}
-												<Button
-													size="sm"
-													variant="default"
-													class="h-7 px-2 text-xs"
-													onclick={() => onDeliverOrder(order)}
-												>
-													<Check class="size-3 mr-1" />
-													Entregar
-												</Button>
-											{/if}
-
-											{#if order.paymentStatus !== 'paid' && order.status !== 'completed'}
-												<Button
-													size="sm"
-													variant="outline"
-													class="h-7 w-7 p-0"
-													title="Registrar Cobro"
-													onclick={() => onPayOrder(order)}
-												>
-													<DollarSign class="size-3.5 text-muted-foreground" />
-												</Button>
-											{/if}
-
-											<Button
-												size="sm"
-												variant="ghost"
-												class="h-7 w-7 p-0"
-												title="Ver Detalle"
-												onclick={() => onViewOrder(order)}
-											>
-												<Eye class="size-3.5 text-muted-foreground" />
-											</Button>
+										<div class="inline-flex justify-end">
+											<ActionMenu items={buildDeliveryActions(order)} size="sm" />
 										</div>
 									</td>
 								</tr>
@@ -942,86 +937,27 @@
 							</div>
 
 							<!-- Pie de la Tarjeta: Pago, Total y Acciones -->
-							<div class="pt-2 border-t border-border/40 space-y-2">
-								<div class="flex items-center justify-between">
-									<div>
-										{#if order.status === 'completed' || order.paymentStatus === 'paid'}
-											<Badge variant="outline" class="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-success/90 text-[10px]">
-												Pagado
-											</Badge>
-										{:else if order.paymentStatus === 'partially_paid'}
-											<Badge variant="outline" class="border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400 text-[10px]">
-												Pago Parcial
-											</Badge>
-										{:else}
-											<Badge variant="outline" class="border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400 text-[10px]">
-												Pendiente
-											</Badge>
-										{/if}
-									</div>
+							<div class="pt-2 border-t border-border/40 flex items-center justify-between gap-2">
+								<div>
+									{#if order.status === 'completed' || order.paymentStatus === 'paid'}
+										<Badge variant="outline" class="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-success/90 text-[10px]">
+											Pagado
+										</Badge>
+									{:else if order.paymentStatus === 'partially_paid'}
+										<Badge variant="outline" class="border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400 text-[10px]">
+											Pago Parcial
+										</Badge>
+									{:else}
+										<Badge variant="outline" class="border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400 text-[10px]">
+											Pendiente
+										</Badge>
+									{/if}
+								</div>
+								<div class="flex items-center gap-2">
 									<div class="font-mono font-bold text-sm text-foreground">
 										{formatCurrency(order.totalAmount)}
 									</div>
-								</div>
-
-								<div class="flex items-center justify-end gap-1.5 pt-1">
-									{#if order.status === 'unconfirmed'}
-										<Button
-											size="sm"
-											variant="outline"
-											class="h-7 px-2.5 text-xs flex-1 border-amber-500/30 text-amber-700 hover:bg-amber-500/10 truncate gap-1"
-											onclick={() => onConfirmOrder(order)}
-										>
-											<Zap class="size-3 shrink-0" />
-											<span>Confirmar</span>
-										</Button>
-									{:else if order.status === 'pending'}
-										{#if canProduce && onProduceOrders}
-											<Button
-												size="sm"
-												variant="outline"
-												class="h-7 px-2 text-xs border-primary/30 text-primary hover:bg-primary/10 shrink-0 gap-1"
-												title="Marcar pedido como Listo y descontar insumos"
-												onclick={() => onProduceOrders([order], order.orderNumber)}
-											>
-												<Factory class="size-3.5 shrink-0" />
-												<span class="hidden sm:inline">Listo</span>
-											</Button>
-										{/if}
-										<Button
-											size="sm"
-											variant="default"
-											class="h-7 px-2.5 text-xs flex-1 truncate gap-1"
-											onclick={() => onDeliverOrder(order)}
-										>
-											<Check class="size-3.5 shrink-0" />
-											<span>Entregar</span>
-										</Button>
-									{/if}
-
-									{#if order.paymentStatus !== 'paid' && order.status !== 'completed'}
-										<Button
-											size="sm"
-											variant="outline"
-											class="h-7 px-2 text-xs shrink-0 gap-1"
-											title="Registrar Cobro"
-											onclick={() => onPayOrder(order)}
-										>
-											<DollarSign class="size-3.5 shrink-0" />
-											<span class="hidden sm:inline">Cobrar</span>
-										</Button>
-									{/if}
-
-									<Button
-										size="sm"
-										variant="ghost"
-										class="h-7 w-7 p-0 shrink-0"
-										title="Ver Detalle"
-										aria-label="Ver detalle"
-										onclick={() => onViewOrder(order)}
-									>
-										<Eye class="size-3.5 text-muted-foreground" />
-									</Button>
+									<ActionMenu items={buildDeliveryActions(order)} size="sm" triggerVariant="outline" />
 								</div>
 							</div>
 						</div>

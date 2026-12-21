@@ -5,6 +5,7 @@
 		type PaymentProvider,
 		type SubscriptionBillingMode
 	} from '../domain/subscription.entity';
+	import { ActionMenu } from '#lib/components/ui/action-menu';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
@@ -161,16 +162,17 @@
 										{formatMinorCurrency(price.unitAmountCents, price.currency)}
 									</span>
 									{#if price.status === 'active'}
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon"
-											class="size-7 text-muted-foreground hover:text-destructive cursor-pointer"
-											title="Archivar versión"
-											onclick={() => handleArchive(price.id)}
-										>
-											<Archive class="size-3.5" />
-										</Button>
+										<ActionMenu
+											size="sm"
+											items={[
+												{
+													label: 'Archivar versión',
+													icon: Archive,
+													variant: 'destructive',
+													onclick: () => handleArchive(price.id)
+												}
+											]}
+										/>
 									{/if}
 								</div>
 							</div>

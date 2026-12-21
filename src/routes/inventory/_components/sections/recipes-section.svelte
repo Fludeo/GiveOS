@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
 	import {
 		getShelfLifePolicy,
 		getShelfLifeValue,
@@ -10,6 +9,7 @@
 	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
 	import RecipeTreeRow from '#lib/features/recipes/ui/recipe-tree-row.svelte';
 	import TablePagination from '#lib/components/ui/pagination/table-pagination.svelte';
+	import { ActionMenu } from '#lib/components/ui/action-menu';
 	import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -586,19 +586,19 @@
 												</Button>
 											{/if}
 											{#if direct}
-												<form method="POST" action="?/removeRecipeLine" use:enhance>
-													<input type="hidden" name="businessId" value={businessId} />
-													<input type="hidden" name="lineId" value={current.lineId} />
-													<Button
-														type="submit"
-														variant="ghost"
-														size="icon"
-														class="size-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
-														title="Quitar ingrediente de la receta"
-													>
-														<Trash2 class="size-4" />
-													</Button>
-												</form>
+												<ActionMenu
+													items={[
+														{
+															label: 'Quitar ingrediente',
+															icon: Trash2,
+															variant: 'destructive',
+															form: {
+																action: '?/removeRecipeLine',
+																fields: { businessId, lineId: current.lineId }
+															}
+														}
+													]}
+												/>
 											{:else}
 												<span class="text-[10px] text-muted-foreground">Nivel {current.depth + 1}</span>
 											{/if}

@@ -4,7 +4,7 @@
 		formatMinorCurrency,
 		type SubscriptionAuditLog
 	} from '../domain/subscription.entity';
-	import { Button } from '#lib/components/ui/button';
+	import { ActionMenu } from '#lib/components/ui/action-menu';
 	import { Badge } from '#lib/components/ui/badge';
 	import { Card, CardContent, CardHeader, CardTitle } from '#lib/components/ui/card';
 	import { toast } from '#lib/components/ui/toast/toast.svelte';
@@ -57,7 +57,7 @@
 			{:else}
 				<div class="divide-y divide-border/70 text-xs">
 					{#each payments as pay (pay.id)}
-						<div class="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+						<div class="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0">
 							<div class="space-y-0.5">
 								<div class="flex flex-wrap items-center gap-2">
 									<span class="font-bold text-foreground">{pay.accountName}</span>
@@ -82,16 +82,19 @@
 									{formatMinorCurrency(pay.amountCents, pay.currency)}
 								</span>
 								{#if pay.status === 'pending'}
-									<Button
-										type="button"
+									<ActionMenu
 										size="sm"
-										disabled={approvingId === pay.id}
-										onclick={() => approvePayment(pay.id)}
-										class="h-8 gap-1 text-xs cursor-pointer"
-									>
-										<Check class="size-3.5" />
-										<span>{approvingId === pay.id ? 'Aprobando...' : 'Aprobar'}</span>
-									</Button>
+										triggerVariant="outline"
+										items={[
+											{
+												label: approvingId === pay.id ? 'Aprobando...' : 'Aprobar pago',
+												icon: Check,
+												variant: 'primary',
+												disabled: approvingId === pay.id,
+												onclick: () => approvePayment(pay.id)
+											}
+										]}
+									/>
 								{/if}
 							</div>
 						</div>

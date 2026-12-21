@@ -13,6 +13,7 @@
 	} from '#lib/features/items/domain/item.entity';
 	import ItemTypeBadge from '#lib/features/items/ui/item-type-badge.svelte';
 	import TablePagination from '#lib/components/ui/pagination/table-pagination.svelte';
+	import { ActionMenu, type ActionMenuItem } from '#lib/components/ui/action-menu';
 	import { Card, CardHeader, CardContent } from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -93,6 +94,56 @@
 				localStorage.setItem('giveos-stock-view-mode', mode);
 			} catch {}
 		}
+	}
+
+	function buildStockActions(item: Item, isImmediate: boolean): ActionMenuItem[] {
+		const actions: ActionMenuItem[] = [];
+		if (!isImmediate) {
+			actions.push({
+				label: 'Cargar stock',
+				icon: PackagePlus,
+				variant: 'primary',
+				onclick: () => onOpenAddStock(item)
+			});
+		} else {
+			actions.push({
+				label: 'Se produce al momento',
+				icon: Sparkles,
+				disabled: true,
+				title: 'No requiere carga manual de stock'
+			});
+		}
+
+		if (item.type === 'prepared') {
+			actions.push({
+				label: 'Ver receta',
+				icon: BookOpen,
+				onclick: () => onViewRecipe(item.id)
+			});
+		}
+
+		if (!isImmediate && onOpenDiscard) {
+			actions.push({
+				label: 'Descartar stock',
+				icon: PackageX,
+				variant: 'warning',
+				disabled: item.currentStock <= 0,
+				title:
+					item.currentStock > 0
+						? 'Descartar stock como merma'
+						: 'Sin stock disponible para descartar',
+				onclick: () => onOpenDiscard?.(item)
+			});
+		}
+
+		actions.push({
+			label: 'Ajustar ítem',
+			icon: Pencil,
+			separatorBefore: true,
+			onclick: () => onOpenAdjust(item)
+		});
+
+		return actions;
 	}
 
 	$effect(() => {
@@ -502,6 +553,11 @@
 											</span>
 										{/if}
 										<ItemTypeBadge type={item.type} short={true} />
+										<ActionMenu
+											items={buildStockActions(item, isImmediate)}
+											size="sm"
+											triggerVariant="outline"
+										/>
 									</div>
 								</div>
 
@@ -649,70 +705,6 @@
 								</div>
 							</div>
 
-							<div class="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-border/50 pt-3">
-								{#if isImmediate}
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										disabled
-										class="h-9 sm:h-8 flex-1 sm:flex-none text-xs font-medium gap-1.5 opacity-65"
-										title="Se produce al momento (no requiere carga manual de stock)"
-									>
-										<Sparkles class="size-3.5 text-secondary" />
-										<span>Se produce al momento</span>
-									</Button>
-								{:else}
-									<Button
-										type="button"
-										variant={isLow ? 'default' : 'secondary'}
-										size="sm"
-										class="h-9 sm:h-8 flex-1 sm:flex-none text-xs font-semibold gap-1.5 cursor-pointer"
-										onclick={() => onOpenAddStock(item)}
-									>
-										<PackagePlus class="size-3.5" />
-										<span>Cargar</span>
-									</Button>
-									{#if onOpenDiscard}
-										<Button
-											type="button"
-											variant="outline"
-											size="sm"
-											disabled={item.currentStock <= 0}
-											class="h-9 sm:h-8 px-2.5 text-xs gap-1 cursor-pointer {item.currentStock > 0
-												? 'border-amber-500/35 text-amber-700 hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive dark:text-amber-400'
-												: 'text-muted-foreground opacity-50'}"
-											title={item.currentStock > 0 ? 'Descartar stock como merma' : 'Sin stock disponible para descartar'}
-											onclick={() => onOpenDiscard?.(item)}
-										>
-											<PackageX class="size-3.5" />
-											<span class="hidden sm:inline">Descartar</span>
-										</Button>
-									{/if}
-								{/if}
-								{#if item.type === 'prepared'}
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										class="h-9 sm:h-8 text-xs gap-1.5 cursor-pointer"
-										onclick={() => onViewRecipe(item.id)}
-									>
-										<BookOpen class="size-3.5 text-secondary" />
-										<span>Receta</span>
-									</Button>
-								{/if}
-								<Button
-									type="button"
-									variant="outline"
-									size="sm"
-									class="h-9 sm:h-8 text-xs gap-1 text-muted-foreground hover:text-foreground cursor-pointer sm:ml-auto"
-									onclick={() => onOpenAdjust(item)}
-								>
-									<Pencil class="size-3.5" />
-									<span>Ajustar</span>
-								</Button>
-							</div>
 						</div>
 					{/each}
 				</div>
@@ -892,83 +884,8 @@
 										</td>
 
 										<td class="py-4 pr-5 pl-4 text-right align-middle whitespace-nowrap">
-											<div class="inline-flex items-center justify-end gap-1.5">
-												{#if item.type === 'raw_material'}
-													<Button
-														type="button"
-														size="sm"
-														variant="outline"
-														class="h-8 gap-1.5 px-2.5 text-xs"
-														title="Cargar stock"
-														onclick={() => onOpenAddStock(item)}
-													>
-														<PackagePlus class="size-3.5 text-yellow-600 dark:text-yellow-400" />
-														<span>Cargar Stock</span>
-													</Button>
-												{:else}
-													{#if isImmediate}
-														<Button
-															type="button"
-															size="sm"
-															variant="outline"
-															disabled
-															class="h-8 gap-1.5 px-2.5 text-xs opacity-65"
-															title="Se produce al momento (no requiere carga manual de stock)"
-														>
-															<Sparkles class="size-3.5 text-secondary" />
-															<span>Al momento</span>
-														</Button>
-													{:else}
-														<Button
-															type="button"
-															size="sm"
-															variant="outline"
-															class="h-8 gap-1.5 px-2.5 text-xs"
-															title="Cargar stock elaborado"
-															onclick={() => onOpenAddStock(item)}
-														>
-															<PackagePlus class="size-3.5 text-secondary" />
-															<span>Cargar Stock</span>
-														</Button>
-													{/if}
-													<Button
-														type="button"
-														size="sm"
-														variant="outline"
-														class="h-8 gap-1.5 px-2.5 text-xs"
-														title="Ver receta"
-														onclick={() => onViewRecipe(item.id)}
-													>
-														<BookOpen class="size-3.5 text-secondary" />
-														<span>Receta</span>
-													</Button>
-												{/if}
-												{#if !isImmediate && onOpenDiscard}
-													<Button
-														type="button"
-														size="sm"
-														variant="outline"
-														disabled={item.currentStock <= 0}
-														class="h-8 gap-1 px-2 text-xs cursor-pointer {item.currentStock > 0
-															? 'border-amber-500/35 text-amber-700 hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive dark:text-amber-400'
-															: 'text-muted-foreground opacity-50'}"
-														title={item.currentStock > 0 ? 'Descartar stock como merma' : 'Sin stock disponible para descartar'}
-														onclick={() => onOpenDiscard?.(item)}
-													>
-														<PackageX class="size-3.5" />
-														<span>Descartar</span>
-													</Button>
-												{/if}
-												<Button
-													type="button"
-													size="icon"
-													variant="outline"
-													class="size-8 text-muted-foreground hover:text-foreground"
-													title="Ajustar ítem"
-													onclick={() => onOpenAdjust(item)}
-												>
-													<Pencil class="size-3.5" />
-												</Button>
+											<div class="inline-flex justify-end">
+												<ActionMenu items={buildStockActions(item, isImmediate)} />
 											</div>
 										</td>
 									</tr>

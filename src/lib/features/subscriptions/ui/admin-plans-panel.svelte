@@ -6,6 +6,7 @@
 		type PlanFeatures
 	} from '../domain/plan-features';
 	import type { SubscriptionProduct, SubscriptionProductKind } from '../domain/subscription.entity';
+	import { ActionMenu } from '#lib/components/ui/action-menu';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
@@ -129,15 +130,16 @@
 							</div>
 							<CardDescription class="text-xs mt-1">{p.description}</CardDescription>
 						</div>
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon"
-							class="size-8 shrink-0 cursor-pointer"
-							onclick={() => openEdit(p)}
-						>
-							<Pencil class="size-3.5" />
-						</Button>
+						<ActionMenu
+							size="sm"
+							items={[
+								{
+									label: 'Editar plan / pack',
+									icon: Pencil,
+									onclick: () => openEdit(p)
+								}
+							]}
+						/>
 					</div>
 				</CardHeader>
 				<CardContent class="space-y-2 text-xs">

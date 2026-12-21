@@ -2,6 +2,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import type { PageProps } from './$types';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
+	import { ActionMenu } from '#lib/components/ui/action-menu';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
@@ -206,33 +207,24 @@
 										</div>
 									{/if}
 								</div>
-								<div class="flex items-center gap-1 shrink-0">
-									<Button
-										type="button"
-										variant="ghost"
-										size="icon"
-										class="size-8 text-muted-foreground hover:text-foreground"
-										onclick={() => openEditModal(customer)}
-										aria-label="Editar cliente"
-									>
-										<Pencil class="size-3.5" />
-									</Button>
-									<Button
-										type="button"
-										variant="ghost"
-										size="icon"
-										class="size-8 text-muted-foreground hover:text-destructive"
-										disabled={deletingId === customer.id}
-										onclick={() => handleDelete(customer)}
-										aria-label="Eliminar cliente"
-									>
-										{#if deletingId === customer.id}
-											<Loader2 class="size-3.5 animate-spin" />
-										{:else}
-											<Trash2 class="size-3.5" />
-										{/if}
-									</Button>
-								</div>
+								<ActionMenu
+									size="sm"
+									items={[
+										{
+											label: 'Editar cliente',
+											icon: Pencil,
+											onclick: () => openEditModal(customer)
+										},
+										{
+											label: deletingId === customer.id ? 'Eliminando...' : 'Eliminar cliente',
+											icon: deletingId === customer.id ? Loader2 : Trash2,
+											variant: 'destructive',
+											disabled: deletingId === customer.id,
+											separatorBefore: true,
+											onclick: () => handleDelete(customer)
+										}
+									]}
+								/>
 							</div>
 
 							{#if customer.notes}

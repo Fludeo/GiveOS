@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { AdminAccountOverviewRow } from '../domain/subscription.repository';
 	import type { CatalogProductWithPrices } from '../application/subscription-catalog.service';
+	import { ActionMenu } from '#lib/components/ui/action-menu';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
@@ -107,7 +108,7 @@
 		{:else}
 			<div class="divide-y divide-border/70 text-xs">
 				{#each accounts as row (row.account.id)}
-					<div class="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+					<div class="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0">
 						<div class="space-y-1">
 							<div class="flex flex-wrap items-center gap-2">
 								<span class="font-bold text-foreground">{row.account.name}</span>
@@ -125,32 +126,25 @@
 							</p>
 						</div>
 
-						<div class="flex items-center gap-1.5 shrink-0">
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								onclick={() => openGrantModal(row)}
-								class="h-8 gap-1 text-xs cursor-pointer"
-							>
-								<Gift class="size-3.5" />
-								<span>Asignar plan</span>
-							</Button>
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								onclick={() => {
-									creditsTarget = row;
-									creditsAmount = 5000;
-									creditsReason = 'Bono de créditos IA';
-								}}
-								class="h-8 gap-1 text-xs cursor-pointer"
-							>
-								<Sparkles class="size-3.5" />
-								<span>+Créditos</span>
-							</Button>
-						</div>
+						<ActionMenu
+							triggerVariant="outline"
+							items={[
+								{
+									label: 'Asignar plan',
+									icon: Gift,
+									onclick: () => openGrantModal(row)
+								},
+								{
+									label: 'Sumar créditos',
+									icon: Sparkles,
+									onclick: () => {
+										creditsTarget = row;
+										creditsAmount = 5000;
+										creditsReason = 'Bono de créditos IA';
+									}
+								}
+							]}
+						/>
 					</div>
 				{/each}
 			</div>
