@@ -37,7 +37,7 @@
 	let { open = $bindable(), formData, item, businessId, onClose, onRequestDelete }: Props = $props();
 
 	// svelte-ignore state_referenced_locally
-	const { form, errors, enhance, submitting, reset } = superForm(formData, {
+	const { form, errors, enhance, submitting, message, reset } = superForm(formData, {
 		onResult({ result }) {
 			if (result.type === 'success') {
 				handleClose();
@@ -120,6 +120,14 @@
 			>
 				<input type="hidden" name="businessId" value={$form.businessId} />
 				<input type="hidden" name="id" value={$form.id} />
+
+				{#if $message}
+					<div class="flex items-center gap-2.5 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-destructive">
+						<AlertTriangle class="size-4 shrink-0" />
+						<p class="text-xs font-semibold">{$message}</p>
+					</div>
+				{/if}
+
 				<div class="space-y-1.5">
 					<Label for="adjust-item-mode" class="font-semibold text-foreground">¿Cómo se obtiene?</Label>
 					<select
@@ -132,6 +140,15 @@
 							<option value={m}>{REPLENISHMENT_MODE_LABELS[m]}</option>
 						{/each}
 					</select>
+					<p class="text-[11px] text-muted-foreground leading-snug">
+						{#if $form.replenishmentMode === 'make'}
+							Se fabrica internamente usando receta, rendimiento y regla de loteo.
+						{:else if $form.replenishmentMode === 'both'}
+							Puede comprarse hecho o producirse internamente según convenga en cada planificación MRP.
+						{:else}
+							Se adquiere a proveedores (no requiere receta).
+						{/if}
+					</p>
 				</div>
 				<input type="hidden" name="lotSizingMode" value={$form.lotSizingMode ?? 'batch_multiple'} />
 				<input type="hidden" name="batchStep" value={$form.batchStep ?? ''} />
@@ -195,7 +212,15 @@
 				</div>
 
 				<!-- Alerta de Stock Mínimo -->
-				{#if isImmediateShelfLife(item)}
+				{#if isPhantomItem(item)}
+					<input type="hidden" name="minStock" value="0" />
+					<div class="rounded-xl border border-secondary/30 bg-secondary/5 p-3 text-xs text-muted-foreground">
+						<p class="font-semibold text-foreground">Sub-receta al vuelo (sin stock físico)</p>
+						<p class="mt-0.5 text-[11px] leading-relaxed">
+							Sus ingredientes pasan directo a la orden del producto que la usa, por lo que no guarda existencias ni alertas de stock mínimo.
+						</p>
+					</div>
+				{:else if isImmediateShelfLife(item)}
 					<input type="hidden" name="minStock" value="0" />
 					<div class="rounded-xl border border-secondary/30 bg-secondary/5 p-3 text-xs text-muted-foreground">
 						<p class="font-semibold text-foreground">Elaboración de uso inmediato (sin stock físico)</p>

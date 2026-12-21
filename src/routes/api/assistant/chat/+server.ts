@@ -92,6 +92,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		const output = await chatService.processMessage({
 			businessId,
 			sessionId: draftSessionId,
+			userId: locals.user.id,
 			messageText: messageText.trim(),
 			currentRoute: typeof currentRoute === 'string' ? currentRoute.slice(0, 200) : null,
 			chatHistory,

@@ -150,7 +150,7 @@
 			label:
 				key === 'manual'
 					? 'Órdenes individuales'
-					: `Lote ${key.slice(0, 8).toUpperCase()}`,
+					: `Lote ${key.slice(-6).toUpperCase()}`,
 			orders: list
 		}));
 	});
@@ -455,7 +455,7 @@
 					onclick={() => (batchFilter = null)}
 					class="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary cursor-pointer"
 				>
-					<span>Lote: {batchFilter.slice(0, 8).toUpperCase()}</span>
+					<span>Lote: {batchFilter.slice(-6).toUpperCase()}</span>
 					<X class="size-3" />
 				</button>
 			{/if}
@@ -692,6 +692,9 @@
 	{/snippet}
 
 	{#if activeTab === 'queue'}
+		<p class="text-[11px] text-muted-foreground">
+			Ordenado de bases/sub-ensambles (<strong>N1</strong>) a productos finales (<strong>N2+</strong>). El semáforo es informativo: podés iniciar o completar aunque figure falta de stock.
+		</p>
 		{#if filteredOpenOrders.length === 0}
 			<Card>
 				<CardContent class="py-12 text-center">
@@ -1012,6 +1015,9 @@
 								{/if}
 							</div>
 						</div>
+						<p class="text-[11px] text-muted-foreground">
+							Ajustá lo realmente usado antes de cerrar (por ejemplo, si al fraccionar una tanda usaste una unidad entera).
+						</p>
 						<div class="rounded-xl border border-border overflow-x-auto">
 							<table class="w-full text-left text-xs">
 								<thead class="bg-muted/50 border-b border-border">

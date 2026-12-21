@@ -1,6 +1,8 @@
 import {
 	formatShelfLifeLabel,
+	LOT_SIZING_MODE_LABELS,
 	SHELF_LIFE_POLICIES,
+	type LotSizingMode,
 	type ShelfLifePolicy
 } from '#lib/features/items/domain/item.entity';
 import {
@@ -60,6 +62,10 @@ const FIELD_LABELS: Record<string, string> = {
 	minStock: 'Stock mínimo',
 	prepTimeMinutes: 'Preparación (min)',
 	passiveTimeMinutes: 'Cocción / reposo (min)',
+	lotSizingMode: 'Regla de loteo',
+	batchStep: 'Paso de lote',
+	minBatchQuantity: 'Mínimo inicial',
+	isPhantom: 'Sub-receta al vuelo',
 	batchMode: 'Modalidad de lote',
 	shelfLifePolicy: 'Vida útil / Conservación',
 	shelfLifeValue: 'Duración de vida útil',
@@ -84,7 +90,7 @@ const FIELD_LABELS: Record<string, string> = {
 	productRef: 'Producto',
 	unitPrice: 'Precio unitario',
 	fulfillmentType: 'Modalidad',
-	itemRef: 'Insumo / Receta'
+	itemRef: 'Artículo / Receta'
 };
 
 const PAYMENT_STATUS_LABELS: Record<string, string> = {
@@ -327,6 +333,16 @@ export function formatDraftEntryFields(
 				label,
 				kind: 'badge',
 				text: REPLENISHMENT_MODE_LABELS[String(value)] || String(value)
+			});
+			continue;
+		}
+
+		if (key === 'lotSizingMode') {
+			results.push({
+				key,
+				label,
+				kind: 'badge',
+				text: LOT_SIZING_MODE_LABELS[String(value) as LotSizingMode] || String(value)
 			});
 			continue;
 		}

@@ -20,6 +20,7 @@
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import CirclePile from '@lucide/svelte/icons/circle-pile';
 	import Check from '@lucide/svelte/icons/check';
+	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 
 	interface Props {
 		open: boolean;
@@ -33,7 +34,7 @@
 	let { open = $bindable(), formData, item, businessId, onClose, onRequestDelete }: Props = $props();
 
 	// svelte-ignore state_referenced_locally
-	const { form, errors, enhance, submitting, reset } = superForm(formData, {
+	const { form, errors, enhance, submitting, message, reset } = superForm(formData, {
 		onResult({ result }) {
 			if (result.type === 'success') {
 				handleClose();
@@ -125,7 +126,14 @@
 				<input type="hidden" name="minStock" value={$form.minStock} />
 				<input type="hidden" name="prepTimeMinutes" value={$form.prepTimeMinutes} />
 				<input type="hidden" name="passiveTimeMinutes" value={$form.passiveTimeMinutes} />
-				<input type="hidden" name="isPrepTimeScalable" value={$form.isPrepTimeScalable ? 'true' : ''} />
+				<input type="hidden" name="isPrepTimeScalable" value={$form.lotSizingMode === 'exact' ? 'true' : ''} />
+
+				{#if $message}
+					<div class="flex items-center gap-2.5 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-destructive">
+						<AlertTriangle class="size-4 shrink-0" />
+						<p class="text-xs font-semibold">{$message}</p>
+					</div>
+				{/if}
 
 				<!-- Nombre -->
 				<div class="space-y-1.5">
@@ -142,7 +150,7 @@
 
 				<!-- Regla de loteo y sub-receta al vuelo -->
 				<div class="rounded-xl border border-border bg-muted/20 p-3.5 space-y-3">
-					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+					<div class="grid grid-cols-1 {$form.lotSizingMode === 'exact' ? '' : 'sm:grid-cols-2'} gap-3">
 						<div class="space-y-1">
 							<Label for="edit-lot-mode" class="text-xs font-semibold">Regla de loteo</Label>
 							<select
@@ -155,20 +163,31 @@
 								{/each}
 							</select>
 						</div>
-						<div class="space-y-1">
-							<Label for="edit-batch-step" class="text-xs font-semibold">Paso de lote (opcional)</Label>
-							<Input
-								id="edit-batch-step"
-								name="batchStep"
-								type="number"
-								step="any"
-								min="0.0001"
-								bind:value={$form.batchStep}
-								placeholder={String($form.yieldQuantity || 1)}
-								class="h-9 font-mono text-xs"
-							/>
-						</div>
+						{#if $form.lotSizingMode === 'batch_multiple' || $form.lotSizingMode === 'min_plus_step'}
+							<div class="space-y-1">
+								<Label for="edit-batch-step" class="text-xs font-semibold">Paso de lote (opcional)</Label>
+								<Input
+									id="edit-batch-step"
+									name="batchStep"
+									type="number"
+									step="any"
+									min="0.0001"
+									bind:value={$form.batchStep}
+									placeholder={String($form.yieldQuantity || 1)}
+									class="h-9 font-mono text-xs"
+								/>
+							</div>
+						{/if}
 					</div>
+					<p class="text-[11px] text-muted-foreground leading-snug">
+						{#if $form.lotSizingMode === 'exact'}
+							Sugiere exactamente la cantidad faltante, sin redondear a tandas.
+						{:else if $form.lotSizingMode === 'min_plus_step'}
+							Arranca en un mínimo inicial y luego suma de a pasos fijos.
+						{:else}
+							Redondea hacia arriba en tandas completas (ej. si faltan 5 y el paso es 12, sugiere 12).
+						{/if}
+					</p>
 					{#if $form.lotSizingMode === 'min_plus_step'}
 						<div class="space-y-1">
 							<Label for="edit-min-batch" class="text-xs font-semibold">Cantidad mínima inicial</Label>
@@ -192,14 +211,14 @@
 						/>
 						<div>
 							<p class="text-xs font-semibold text-foreground">Sub-receta al vuelo (phantom)</p>
-							<p class="text-[11px] text-muted-foreground">
-								No guarda stock ni genera orden propia; baja sus ingredientes directo al padre.
+							<p class="text-[11px] text-muted-foreground leading-snug">
+								No guarda stock ni crea orden de producción propia; sus ingredientes pasan directo a la orden del producto que la usa (ej. un almíbar o relleno rápido).
 							</p>
 						</div>
 					</label>
 				</div>
 
-				<!-- Parámetros de Receta: Rendimiento y Modalidad -->
+				<!-- Parámetros de Receta: Rendimiento -->
 				<div class="space-y-1.5">
 					<Label for="edit-yieldQuantity" class="flex items-center gap-1.5 font-semibold text-foreground">
 						<CirclePile class="size-3.5 text-secondary" />
@@ -219,58 +238,25 @@
 						<p class="text-xs text-destructive">{$errors.yieldQuantity}</p>
 					{/if}
 					<p class="text-[11px] text-muted-foreground">
-						Cantidad producida por cada tanda completa de la fórmula.
+						Base matemática de la receta (no bloquea producir cantidades menores o exactas).
 					</p>
 				</div>
 
-				<!-- Modalidad de Lote: Tanda Fija vs Divisible por Unidad -->
-				<div class="space-y-1.5">
-					<Label class="font-semibold text-foreground text-xs">
-						Modalidad de Producción del Lote
-					</Label>
-					<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-						<button
-							type="button"
-							onclick={() => ($form.isPrepTimeScalable = false)}
-							class="flex flex-col items-start justify-start rounded-xl border p-3 text-left transition-all cursor-pointer {!$form.isPrepTimeScalable
-								? 'border-secondary bg-secondary/10 ring-1 ring-secondary/30'
-								: 'border-border bg-card hover:bg-muted/40'}"
-						>
-							<div class="text-xs font-bold text-foreground">
-								Por Tanda Fija ({$form.yieldQuantity || 1} {item.baseUnit === 'unit' ? 'un' : item.baseUnit})
-							</div>
-							<p class="mt-0.5 text-[11px] text-muted-foreground leading-snug">
-								Siempre llena el horno/batidora con el lote entero. Si otra receta pide menos, fabrica la tanda completa y guarda el sobrante en stock.
-							</p>
-						</button>
-
-						<button
-							type="button"
-							onclick={() => ($form.isPrepTimeScalable = true)}
-							class="flex flex-col items-start justify-start rounded-xl border p-3 text-left transition-all cursor-pointer {$form.isPrepTimeScalable
-								? 'border-secondary bg-secondary/10 ring-1 ring-secondary/30'
-								: 'border-border bg-card hover:bg-muted/40'}"
-						>
-							<div class="text-xs font-bold text-foreground">
-								Divisible por Unidad (1 a 1)
-							</div>
-							<p class="mt-0.5 text-[11px] text-muted-foreground leading-snug">
-								Aunque la fórmula rinda {$form.yieldQuantity || 1}, se puede fabricar de uno en uno (o la cantidad exacta que necesites), descontando los ingredientes de forma proporcional.
-							</p>
-						</button>
-					</div>
-				</div>
-
 				<!-- Vida útil / Conservación -->
-				<ShelfLifeSelector
-					policy={$form.shelfLifePolicy}
-					value={$form.shelfLifeValue ?? null}
-					onPolicyChange={(nextPolicy) => ($form.shelfLifePolicy = nextPolicy)}
-					onValueChange={(nextValue) => ($form.shelfLifeValue = nextValue)}
-					policyError={$errors.shelfLifePolicy}
-					valueError={$errors.shelfLifeValue}
-					idPrefix="edit-recipe-shelf-life"
-				/>
+				{#if $form.isPhantom}
+					<input type="hidden" name="shelfLifePolicy" value="none" />
+					<input type="hidden" name="shelfLifeValue" value="" />
+				{:else}
+					<ShelfLifeSelector
+						policy={$form.shelfLifePolicy}
+						value={$form.shelfLifeValue ?? null}
+						onPolicyChange={(nextPolicy) => ($form.shelfLifePolicy = nextPolicy)}
+						onValueChange={(nextValue) => ($form.shelfLifeValue = nextValue)}
+						policyError={$errors.shelfLifePolicy}
+						valueError={$errors.shelfLifeValue}
+						idPrefix="edit-recipe-shelf-life"
+					/>
+				{/if}
 
 				<!-- Notas -->
 				<div class="space-y-1.5">

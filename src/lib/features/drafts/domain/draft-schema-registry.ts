@@ -18,9 +18,9 @@ export const draftInlineIngredientSchema = z
 	.object({
 		componentRef: z
 			.string()
-			.min(1, 'Debes indicar el insumo o sub-receta componente')
+			.min(1, 'Debes indicar el artículo o sub-receta componente')
 			.describe(
-				'ID, código (ej: INS-001), nombre o entryId en el borrador (ej: "harina") del ingrediente que lleva la receta'
+				'ID, código (ej: ART-001), nombre o entryId en el borrador (ej: "harina") del ingrediente que lleva la receta'
 			),
 		quantity: z
 			.number({ error: 'Falta definir la cantidad del ingrediente en la receta' })
@@ -98,14 +98,31 @@ export const draftItemCreateSchema = z
 		lotSizingMode: z
 			.enum(LOT_SIZING_MODES)
 			.optional()
-			.describe('Regla de loteo: "batch_multiple", "exact" o "min_plus_step"'),
-		batchStep: z.number().positive().nullable().optional().describe('Paso de lote opcional'),
-		minBatchQuantity: z.number().positive().nullable().optional().describe('Cantidad mínima de lote opcional'),
-		isPhantom: z.boolean().optional().describe('Si true, sub-receta al vuelo sin stock propio'),
+			.describe(
+				'Regla de loteo al planificar producción: "batch_multiple" (múltiplo de tanda), "exact" (cantidad exacta) o "min_plus_step" (mínimo inicial + paso)'
+			),
+		batchStep: z
+			.number()
+			.positive('El paso de lote debe ser mayor a 0')
+			.nullable()
+			.optional()
+			.describe('Paso de lote opcional (si se omite usa yieldQuantity)'),
+		minBatchQuantity: z
+			.number()
+			.positive('La cantidad mínima de lote debe ser mayor a 0')
+			.nullable()
+			.optional()
+			.describe('Cantidad mínima inicial opcional (solo para "min_plus_step")'),
+		isPhantom: z
+			.boolean()
+			.optional()
+			.describe(
+				'Si true, sub-receta al vuelo: no guarda stock ni crea orden de producción propia; sus ingredientes pasan directo a la orden del padre'
+			),
 		batchMode: z
 			.enum(RECIPE_BATCH_MODES)
 			.optional()
-			.describe('Compatibilidad legacy: "fixed_batch" o "divisible"'),
+			.describe('Compatibilidad legacy: "fixed_batch" o "divisible" (preferir lotSizingMode)'),
 		shelfLifePolicy: z
 			.enum(SHELF_LIFE_POLICIES)
 			.optional()
@@ -158,7 +175,11 @@ export const draftItemCreateSchema = z
 
 export const draftItemUpdateSchema = z
 	.object({
-		name: z.string().min(1).optional().describe('Nuevo nombre del ítem'),
+		name: z.string().min(1).optional().describe('Nuevo nombre del artículo'),
+		replenishmentMode: z
+			.enum(REPLENISHMENT_MODES)
+			.optional()
+			.describe('Nuevo modo de obtención: "buy" (compra), "make" (producción) o "both" (ambos)'),
 		baseUnit: z.enum(UNITS_OF_MEASURE).optional().describe('Nueva unidad de medida base'),
 		referenceCost: z.number().min(0).optional().describe('Nuevo costo de compra de referencia'),
 		purchaseQuantity: z.number().positive().optional().describe('Nueva cantidad de referencia de compra'),
@@ -167,10 +188,30 @@ export const draftItemUpdateSchema = z
 		minStock: z.number().min(0).optional().describe('Nuevo stock mínimo de alerta'),
 		prepTimeMinutes: z.number().min(0).optional().describe('Minutos de trabajo activo'),
 		passiveTimeMinutes: z.number().min(0).optional().describe('Minutos de tiempo pasivo/horno'),
+		lotSizingMode: z
+			.enum(LOT_SIZING_MODES)
+			.optional()
+			.describe('Nueva regla de loteo: "batch_multiple", "exact" o "min_plus_step"'),
+		batchStep: z
+			.number()
+			.positive('El paso de lote debe ser mayor a 0')
+			.nullable()
+			.optional()
+			.describe('Nuevo paso de lote opcional'),
+		minBatchQuantity: z
+			.number()
+			.positive('La cantidad mínima de lote debe ser mayor a 0')
+			.nullable()
+			.optional()
+			.describe('Nueva cantidad mínima inicial (solo para "min_plus_step")'),
+		isPhantom: z
+			.boolean()
+			.optional()
+			.describe('Si true, sub-receta al vuelo sin stock ni orden de producción propia'),
 		batchMode: z
 			.enum(RECIPE_BATCH_MODES)
 			.optional()
-			.describe('Modalidad de lote: "fixed_batch" (tanda fija) o "divisible" (proporcional por unidad)'),
+			.describe('Compatibilidad legacy: "fixed_batch" o "divisible" (preferir lotSizingMode)'),
 		shelfLifePolicy: z
 			.enum(SHELF_LIFE_POLICIES)
 			.optional()
@@ -214,7 +255,7 @@ export const draftRecipeLineCreateSchema = z
 			.enum(UNITS_OF_MEASURE, {
 				error: 'Falta la unidad de medida del ingrediente ("g", "kg", "ml", "l", "unit")'
 			})
-			.describe('Unidad de medida de la cantidad en la receta (debe ser compatible con la unidad del insumo)'),
+			.describe('Unidad de medida de la cantidad en la receta (debe ser compatible con la unidad del artículo)'),
 		notes: z.string().optional().nullable().describe('Notas de preparación para este ingrediente')
 	})
 	.describe('Esquema para agregar un ingrediente a una Elaboración / Receta');

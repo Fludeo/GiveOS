@@ -291,7 +291,10 @@
 					</div>
 				</div>
 
-				<label class="flex items-center gap-2 pb-2 text-xs font-medium cursor-pointer">
+				<label
+					class="flex items-center gap-2 pb-2 text-xs font-medium cursor-pointer"
+					title="Repone artículos bajo su stock mínimo aunque hoy no tengan encargos ni forecast"
+				>
 					<input
 						type="checkbox"
 						bind:checked={includeZeroDemandMinStock}
@@ -581,13 +584,13 @@
 							<thead class="border-b border-border bg-muted/50 uppercase tracking-wider text-muted-foreground">
 								<tr>
 									<th class="py-2.5 px-3">Artículo</th>
-									<th class="py-2.5 px-3 text-right">Demanda</th>
-									<th class="py-2.5 px-3 text-right">Mín. ef.</th>
-									<th class="py-2.5 px-3 text-right">Stock útil</th>
-									<th class="py-2.5 px-3 text-right">En curso</th>
-									<th class="py-2.5 px-3 text-right">Faltante exacto</th>
-									<th class="py-2.5 px-3 text-right">Sugerido</th>
-									<th class="py-2.5 px-3 text-right">A planificar</th>
+									<th class="py-2.5 px-3 text-right" title="Demanda total (forecast + encargos + sub-recetas)">Demanda</th>
+									<th class="py-2.5 px-3 text-right" title="Stock mínimo aplicado; es 0 si toda la demanda viene de productos JIT">Mín. ef.</th>
+									<th class="py-2.5 px-3 text-right" title="Stock disponible descontando reservas de órdenes de producción abiertas">Stock útil</th>
+									<th class="py-2.5 px-3 text-right" title="Cantidad ya planificada o en curso en órdenes abiertas">En curso</th>
+									<th class="py-2.5 px-3 text-right" title="Faltante matemático exacto antes de redondear a tandas">Faltante exacto</th>
+									<th class="py-2.5 px-3 text-right" title="Cantidad sugerida aplicando la regla de loteo del artículo">Sugerido</th>
+									<th class="py-2.5 px-3 text-right" title="Cantidad final que se enviará a producir al confirmar">A planificar</th>
 									<th class="py-2.5 px-3 text-right">Atajos</th>
 								</tr>
 							</thead>
@@ -684,6 +687,9 @@
 							</tbody>
 						</table>
 					</div>
+					<p class="text-[11px] text-muted-foreground">
+						<strong>Faltante exacto</strong> es lo que falta antes de redondear; <strong>Sugerido</strong> aplica la regla de loteo del artículo. Usá <strong>Exacto ↔ Tanda</strong> para alternar rápido en cada fila.
+					</p>
 				{/if}
 
 				{#if mrpPlan.phantomRows.length > 0}
@@ -703,6 +709,9 @@
 								<ChevronDown class="size-3.5" />
 							{/if}
 						</button>
+						<p class="mt-1 text-[10px] text-muted-foreground">
+							No generan orden propia: sus ingredientes ya se sumaron arriba.
+						</p>
 						{#if phantomsExpanded}
 							<ul class="mt-2 space-y-1 text-[11px] font-mono text-muted-foreground">
 								{#each mrpPlan.phantomRows as p (p.itemId)}
@@ -756,7 +765,11 @@
 										<td class="py-2.5 px-3 text-right font-mono font-bold">
 											{formatNum(row.purchaseQuantity)} {unit}
 											{#if roundedUp}
-												<Badge variant="outline" class="ml-1 text-[9px] py-0 px-1">↑ un.</Badge>
+												<Badge
+													variant="outline"
+													class="ml-1 text-[9px] py-0 px-1"
+													title="Redondeado a unidades enteras solo para comprar."
+												>↑ un.</Badge>
 											{/if}
 										</td>
 										{#if capabilities.canViewCosts}

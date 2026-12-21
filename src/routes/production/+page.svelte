@@ -46,6 +46,7 @@
 		bind:open={showViewRecipeModal}
 		item={viewingRecipeItem}
 		recipeSummary={viewingRecipeItem ? data.recipeSummaries[viewingRecipeItem.id] : undefined}
+		showCosts={data.capabilities.canViewCosts}
 		onClose={() => {
 			viewingRecipeItemId = null;
 		}}

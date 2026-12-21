@@ -26,21 +26,39 @@ export const ASSISTANT_SECTIONS: AssistantSection[] = [
 		suggestions: ['Cargar pedido', 'Registrar venta en mostrador', 'Consultar un pedido']
 	},
 	{
+		prefix: '/planning',
+		label: 'Planificación MRP',
+		suggestions: [
+			'Calcular plan MRP para hoy',
+			'Ver lista de compras para mañana',
+			'Pre-llenar forecast con promedio histórico'
+		]
+	},
+	{
+		prefix: '/production',
+		label: 'Órdenes de Producción',
+		suggestions: [
+			'Ver cola de producción activa',
+			'Crear orden de producción manual',
+			'Completar una orden en curso'
+		]
+	},
+	{
 		prefix: '/inventory',
 		label: 'Inventario',
-		suggestions: ['Cargar insumo', 'Crear una receta', 'Crear producto de venta']
+		suggestions: ['Cargar artículo', 'Crear una receta', 'Crear producto de venta']
 	},
 	{
 		prefix: '/dashboard',
 		label: 'Panel principal',
-		suggestions: ['Cargar pedido', 'Cargar insumo', 'Crear producto de venta']
+		suggestions: ['Cargar pedido', 'Cargar artículo', 'Calcular plan MRP para hoy']
 	}
 ];
 
 const FALLBACK_SECTION: AssistantSection = {
 	prefix: '/',
 	label: 'General',
-	suggestions: ['Cargar pedido', 'Cargar insumo', 'Crear producto de venta']
+	suggestions: ['Cargar pedido', 'Cargar artículo', 'Ver cola de producción activa']
 };
 
 export function resolveAssistantSection(pathname: string | null | undefined): AssistantSection {

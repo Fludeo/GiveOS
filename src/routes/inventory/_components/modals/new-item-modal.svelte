@@ -281,21 +281,31 @@
 										<p class="text-[10px] text-muted-foreground">Base matemática de la receta.</p>
 									</div>
 
-									<div class="space-y-1.5">
-										<Label for="new-item-lot-mode" class="text-xs font-semibold">
-											Regla de loteo
-										</Label>
-										<select
-											id="new-item-lot-mode"
-											bind:value={$form.lotSizingMode}
-											class="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-xs"
-										>
-											{#each LOT_SIZING_MODES as lm}
-												<option value={lm}>{LOT_SIZING_MODE_LABELS[lm]}</option>
-											{/each}
-										</select>
-									</div>
+								<div class="space-y-1.5">
+									<Label for="new-item-lot-mode" class="text-xs font-semibold">
+										Regla de loteo
+									</Label>
+									<select
+										id="new-item-lot-mode"
+										bind:value={$form.lotSizingMode}
+										class="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-xs"
+									>
+										{#each LOT_SIZING_MODES as lm}
+											<option value={lm}>{LOT_SIZING_MODE_LABELS[lm]}</option>
+										{/each}
+									</select>
 								</div>
+							</div>
+
+							<p class="text-[11px] text-muted-foreground -mt-2 leading-snug">
+								{#if $form.lotSizingMode === 'exact'}
+									Sugiere exactamente la cantidad faltante, sin redondear a tandas.
+								{:else if $form.lotSizingMode === 'min_plus_step'}
+									Arranca en un mínimo inicial y luego suma de a pasos fijos.
+								{:else}
+									Redondea hacia arriba en tandas completas (ej. si faltan 5 y el paso es 12, sugiere 12).
+								{/if}
+							</p>
 
 								{#if $form.lotSizingMode === 'batch_multiple' || $form.lotSizingMode === 'min_plus_step'}
 									<div class="grid grid-cols-2 gap-3">
@@ -345,21 +355,26 @@
 											Sub-receta al vuelo (phantom)
 										</p>
 										<p class="text-[11px] text-muted-foreground leading-snug">
-											No guarda stock ni genera orden de producción propia; sus componentes bajan directo a la orden del padre.
+											No guarda stock ni crea orden de producción propia; sus ingredientes pasan directo a la orden del producto que la usa (ej. un almíbar o relleno rápido).
 										</p>
 									</div>
 								</label>
 
-								<ShelfLifeSelector
-									policy={$form.shelfLifePolicy}
-									value={$form.shelfLifeValue}
-									onPolicyChange={(next) => {
-										$form.shelfLifePolicy = next;
-									}}
-									onValueChange={(next) => {
-										$form.shelfLifeValue = next;
-									}}
-								/>
+								{#if $form.isPhantom}
+									<input type="hidden" name="shelfLifePolicy" value="none" />
+									<input type="hidden" name="shelfLifeValue" value="" />
+								{:else}
+									<ShelfLifeSelector
+										policy={$form.shelfLifePolicy}
+										value={$form.shelfLifeValue}
+										onPolicyChange={(next) => {
+											$form.shelfLifePolicy = next;
+										}}
+										onValueChange={(next) => {
+											$form.shelfLifeValue = next;
+										}}
+									/>
+								{/if}
 							{/if}
 
 							{#if canBuy}

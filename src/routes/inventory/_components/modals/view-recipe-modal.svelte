@@ -15,11 +15,19 @@
 		open: boolean;
 		item: Item | null;
 		recipeSummary?: { nodes: RecipeTreeNode[] };
+		showCosts?: boolean;
 		onClose: () => void;
 		onOpenRecipeStructure?: (itemId: string) => void;
 	}
 
-	let { open = $bindable(), item, recipeSummary, onClose, onOpenRecipeStructure }: Props = $props();
+	let {
+		open = $bindable(),
+		item,
+		recipeSummary,
+		showCosts = true,
+		onClose,
+		onOpenRecipeStructure
+	}: Props = $props();
 
 	let recipeModalPage = $state(1);
 	let recipeModalPageSize = $state(5);
@@ -96,8 +104,10 @@
 								<tr>
 									<th class="py-3 pr-3 pl-4 font-semibold">Ingrediente / Sub-ensamble</th>
 									<th class="px-3 py-3 text-right font-semibold">Cantidad</th>
-									<th class="px-3 py-3 text-right font-semibold">Costo Unit.</th>
-									<th class="py-3 pr-4 pl-3 text-right font-semibold">Subtotal</th>
+									{#if showCosts}
+										<th class="px-3 py-3 text-right font-semibold">Costo Unit.</th>
+										<th class="py-3 pr-4 pl-3 text-right font-semibold">Subtotal</th>
+									{/if}
 								</tr>
 							</thead>
 							<tbody class="divide-y divide-border/60">
@@ -114,12 +124,14 @@
 										<td class="px-3 py-3 text-right font-mono text-xs font-semibold">
 											{node.quantity} {node.unit}
 										</td>
-										<td class="px-3 py-3 text-right font-mono text-xs text-muted-foreground">
-											{formatCurrency(node.componentUnitCost)} / {node.component.baseUnit}
-										</td>
-										<td class="py-3 pr-4 pl-3 text-right font-mono text-xs font-semibold text-foreground">
-											{formatCurrency(node.estimatedLineCost)}
-										</td>
+										{#if showCosts}
+											<td class="px-3 py-3 text-right font-mono text-xs text-muted-foreground">
+												{formatCurrency(node.componentUnitCost)} / {node.component.baseUnit}
+											</td>
+											<td class="py-3 pr-4 pl-3 text-right font-mono text-xs font-semibold text-foreground">
+												{formatCurrency(node.estimatedLineCost)}
+											</td>
+										{/if}
 									</tr>
 								{/each}
 							</tbody>
@@ -143,20 +155,22 @@
 				{/if}
 			</div>
 
-			<div class="flex items-center justify-between gap-3 border-t border-border bg-muted/20 px-6 py-4">
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					onclick={() => {
-						const currentId = item.id;
-						handleClose();
-						if (onOpenRecipeStructure) onOpenRecipeStructure(currentId);
-					}}
-				>
-					<Layers class="size-3.5" />
-					<span>Abrir en Pestaña Estructura de Recetas</span>
-				</Button>
+			<div class="flex items-center {onOpenRecipeStructure ? 'justify-between' : 'justify-end'} gap-3 border-t border-border bg-muted/20 px-6 py-4">
+				{#if onOpenRecipeStructure}
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onclick={() => {
+							const currentId = item.id;
+							handleClose();
+							onOpenRecipeStructure(currentId);
+						}}
+					>
+						<Layers class="size-3.5" />
+						<span>Abrir en Pestaña Estructura de Recetas</span>
+					</Button>
+				{/if}
 				<Button type="button" size="sm" onclick={handleClose}>
 					Cerrar
 				</Button>

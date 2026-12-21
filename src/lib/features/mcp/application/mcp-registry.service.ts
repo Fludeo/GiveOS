@@ -43,6 +43,18 @@ import {
 	normalizeNotificationTopic,
 	slugifyTopicName
 } from '#lib/features/notifications/domain/notification-topic.entity';
+import {
+	getLotSizingMode,
+	isPhantomItem,
+	type Item
+} from '#lib/features/items/domain/item.entity';
+import {
+	STOCK_LOSS_REASONS,
+	type StockLossReason
+} from '#lib/features/items/domain/stock-loss.entity';
+import type { SalesProductWithItems } from '#lib/features/orders/domain/order.entity';
+import type { MrpOverride } from '#lib/features/production/domain/mrp-engine';
+import type { ProductionOrderStatus } from '#lib/features/production/domain/production-order.entity';
 
 const stateLifecycleActionSchema = z.discriminatedUnion('type', [
 	z.object({
@@ -264,6 +276,148 @@ function throwIfInvalid(errors: string[]) {
 	}
 }
 
+function parseTargetDate(raw: string | undefined, endOfDay = true): Date {
+	if (!raw || !raw.trim()) {
+		const now = new Date();
+		if (endOfDay) {
+			now.setHours(23, 59, 59, 999);
+		}
+		return now;
+	}
+	const trimmed = raw.trim();
+	const candidate = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+		? new Date(`${trimmed}T${endOfDay ? '23:59:59' : '12:00:00'}`)
+		: new Date(trimmed);
+	if (Number.isNaN(candidate.getTime())) {
+		throw new Error(`Fecha inválida: "${raw}". Usa formato YYYY-MM-DD.`);
+	}
+	return candidate;
+}
+
+function resolveItemByRef(items: Item[], ref: string): Item {
+	const needle = ref.trim().toLowerCase();
+	const exact = items.find(
+		(i) =>
+			i.id.toLowerCase() === needle ||
+			i.code.toLowerCase() === needle ||
+			i.name.trim().toLowerCase() === needle
+	);
+	if (exact) return exact;
+
+	const [search] = searchCandidatesBulk(
+		[ref],
+		items.map((i) => ({ id: i.id, entityType: 'item' as const, code: i.code, name: i.name })),
+		3
+	);
+	const suggestions =
+		search?.matches?.map((m) => `"${m.name}" (${m.code})`).join(', ') || 'ninguno parecido';
+	throw new Error(`No se encontró el artículo "${ref}". Coincidencias cercanas: ${suggestions}.`);
+}
+
+function resolveProductByRef(products: SalesProductWithItems[], ref: string): SalesProductWithItems {
+	const needle = ref.trim().toLowerCase();
+	const exact = products.find(
+		(p) =>
+			p.id.toLowerCase() === needle ||
+			p.code.toLowerCase() === needle ||
+			p.name.trim().toLowerCase() === needle
+	);
+	if (exact) return exact;
+
+	const [search] = searchCandidatesBulk(
+		[ref],
+		products.map((p) => ({
+			id: p.id,
+			entityType: 'sales_product' as const,
+			code: p.code,
+			name: p.name
+		})),
+		3
+	);
+	const suggestions =
+		search?.matches?.map((m) => `"${m.name}" (${m.code})`).join(', ') || 'ninguno parecido';
+	throw new Error(`No se encontró el producto "${ref}". Coincidencias cercanas: ${suggestions}.`);
+}
+
+const mrpPlanInputSchema = z.object({
+	targetDate: z
+		.string()
+		.optional()
+		.describe('Fecha objetivo YYYY-MM-DD (por defecto hoy al final del día).'),
+	ephemeralForecast: z
+		.array(
+			z.object({
+				productRef: z
+					.string()
+					.min(1)
+					.describe('ID, código (ej. PRD-001) o nombre exacto del producto de venta'),
+				quantity: z.number().positive().describe('Cantidad estimada adicional a producir/vender')
+			})
+		)
+		.optional()
+		.describe('Forecast efímero adicional por producto (no se guarda en base de datos).'),
+	includeZeroDemandMinStock: z
+		.boolean()
+		.optional()
+		.describe('Si true, repone artículos bajo su stock mínimo aunque no tengan demanda hoy.'),
+	overrides: z
+		.array(
+			z.object({
+				itemRef: z.string().min(1).describe('ID, código o nombre exacto del artículo'),
+				quantity: z
+					.number()
+					.min(0)
+					.nullable()
+					.optional()
+					.describe('Pisa la cantidad sugerida (ej. fabricar exacto en lugar de tanda completa).'),
+				mode: z
+					.enum(['buy', 'make'])
+					.optional()
+					.describe('Solo para artículos "both": alterna entre comprar ("buy") o producir ("make").')
+			})
+		)
+		.optional()
+		.describe('Ajustes manuales indexados por artículo; recalculan toda la rama descendente.')
+});
+
+async function resolveMrpParams(
+	businessId: string,
+	input: z.infer<typeof mrpPlanInputSchema>
+) {
+	const { itemService, orderService } = getServices();
+	const targetDate = parseTargetDate(input.targetDate, true);
+	const [items, products] = await Promise.all([
+		input.overrides && input.overrides.length > 0
+			? itemService.listItems(businessId)
+			: Promise.resolve([]),
+		input.ephemeralForecast && input.ephemeralForecast.length > 0
+			? orderService.listSalesProducts(businessId)
+			: Promise.resolve([])
+	]);
+
+	const ephemeralForecast: Record<string, number> = {};
+	for (const entry of input.ephemeralForecast ?? []) {
+		const product = resolveProductByRef(products, entry.productRef);
+		ephemeralForecast[product.id] = (ephemeralForecast[product.id] ?? 0) + entry.quantity;
+	}
+
+	const overrides: Record<string, MrpOverride> = {};
+	for (const ov of input.overrides ?? []) {
+		const item = resolveItemByRef(items, ov.itemRef);
+		overrides[item.id] = {
+			...(ov.quantity !== undefined ? { quantity: ov.quantity } : {}),
+			...(ov.mode !== undefined ? { mode: ov.mode } : {})
+		};
+	}
+
+	return {
+		targetDate,
+		ephemeralForecast,
+		includeZeroDemandMinStock: Boolean(input.includeZeroDemandMinStock),
+		overrides
+	};
+}
+
 const singleEntryInputSchema = z.object({
 	entryId: z
 		.string()
@@ -397,7 +551,10 @@ export class McpRegistryService {
 						meta: {
 							replenishmentMode: item.replenishmentMode,
 							baseUnit: item.baseUnit,
-							currentStock: item.currentStock
+							currentStock: item.currentStock,
+							minStock: item.minStock,
+							lotSizingMode: getLotSizingMode(item),
+							isPhantom: isPhantomItem(item)
 						}
 					});
 				}
@@ -479,10 +636,10 @@ export class McpRegistryService {
 		{
 			name: 'list_existing_entities',
 			description:
-				'Consulta los registros actuales en la base de datos del negocio (insumos, elaboraciones/recetas, productos de venta del catálogo u órdenes).',
+				'Consulta los registros actuales en la base de datos del negocio (artículos de inventario, productos de venta, órdenes, clientes u órdenes de producción).',
 			schema: z.object({
 				category: z
-					.enum(['items', 'sales_products', 'orders', 'customers', 'all'])
+					.enum(['items', 'sales_products', 'orders', 'customers', 'production_orders', 'all'])
 					.default('all')
 					.describe('Categoría de datos existentes a consultar en el negocio actual'),
 				limit: z
@@ -494,7 +651,7 @@ export class McpRegistryService {
 					.describe('Máximo de registros por categoría (para buscar uno puntual usa search_entities)')
 			}),
 			execute: async (ctx, args) => {
-				const { itemService, orderService, customerService } = getServices();
+				const { itemService, orderService, customerService, productionOrderService } = getServices();
 				const category = args?.category || 'all';
 				const limit = Math.min(50, Math.max(1, Number(args?.limit ?? 15)));
 				const result: Record<string, any> = {};
@@ -511,7 +668,12 @@ export class McpRegistryService {
 						referenceCost: i.referenceCost,
 						purchaseQuantity: i.purchaseQuantity,
 						yieldQuantity: i.yieldQuantity,
-						currentStock: i.currentStock
+						currentStock: i.currentStock,
+						minStock: i.minStock,
+						lotSizingMode: getLotSizingMode(i),
+						batchStep: i.recipeConfig?.batchStep ?? null,
+						minBatchQuantity: i.recipeConfig?.minBatchQuantity ?? null,
+						isPhantom: isPhantomItem(i)
 					}));
 				}
 
@@ -558,6 +720,29 @@ export class McpRegistryService {
 						name: c.name,
 						phone: c.phone,
 						phoneLast4: getPhoneLastDigits(c.phone, 4)
+					}));
+				}
+
+				if (category === 'production_orders' || category === 'all') {
+					const productionOrders = await productionOrderService.listProductionOrdersWithReadiness(
+						ctx.businessId
+					);
+					result.productionOrdersTotal = productionOrders.length;
+					result.productionOrders = productionOrders.slice(0, limit).map((po) => ({
+						id: po.id,
+						itemId: po.itemId,
+						itemCode: po.item?.code ?? null,
+						itemName: po.item?.name ?? null,
+						baseUnit: po.item?.baseUnit ?? null,
+						plannedQuantity: po.plannedQuantity,
+						producedQuantity: po.producedQuantity,
+						status: po.status,
+						source: po.source,
+						bomDepth: po.bomDepth,
+						readiness: po.readiness,
+						scheduledFor: po.scheduledFor,
+						planningBatchId: po.planningBatchId,
+						parentProductionOrderId: po.parentProductionOrderId
 					}));
 				}
 
@@ -1094,6 +1279,399 @@ export class McpRegistryService {
 				});
 				if (!published) throw new Error('No se pudo publicar el flujo.');
 				return { published: true, flow: summarizeFlow(published), warnings };
+			}
+		},
+		{
+			name: 'get_historical_forecast_prefill',
+			description:
+				'Calcula el promedio histórico de ventas por producto para el mismo día de la semana que targetDate, útil para pre-llenar el forecast efímero del MRP.',
+			schema: z.object({
+				targetDate: z
+					.string()
+					.optional()
+					.describe('Fecha objetivo YYYY-MM-DD (por defecto hoy).'),
+				lookbackWeeks: z
+					.number()
+					.int()
+					.min(1)
+					.max(52)
+					.default(8)
+					.describe('Cantidad de semanas hacia atrás a promediar (por defecto 8).')
+			}),
+			execute: async (ctx, args) => {
+				const parsed = parseOrThrow(
+					z.object({
+						targetDate: z.string().optional(),
+						lookbackWeeks: z.number().int().min(1).max(52).default(8)
+					}),
+					args
+				);
+				const targetDate = parseTargetDate(parsed.targetDate, false);
+				const { productionOrderService, orderService } = getServices();
+				const [averages, products] = await Promise.all([
+					productionOrderService.getHistoricalForecastPrefill(
+						ctx.businessId,
+						targetDate,
+						parsed.lookbackWeeks
+					),
+					orderService.listSalesProducts(ctx.businessId)
+				]);
+				const productsById = new Map(products.map((p) => [p.id, p]));
+				return {
+					targetDate: targetDate.toISOString().slice(0, 10),
+					lookbackWeeks: parsed.lookbackWeeks,
+					suggestions: Object.entries(averages).map(([salesProductId, averageQuantity]) => {
+						const prod = productsById.get(salesProductId);
+						return {
+							salesProductId,
+							code: prod?.code ?? null,
+							name: prod?.name ?? salesProductId,
+							averageQuantity
+						};
+					})
+				};
+			}
+		},
+		{
+			name: 'calculate_mrp_plan',
+			description:
+				'Simula el plan MRP (solo lectura, no modifica la base de datos) combinando forecast efímero, encargos confirmados, stock útil (menos reservas abiertas) y órdenes de producción en curso. Devuelve qué producir, qué comprar y sub-recetas al vuelo propagadas.',
+			schema: mrpPlanInputSchema,
+			execute: async (ctx, args) => {
+				const parsed = parseOrThrow(mrpPlanInputSchema, args);
+				const params = await resolveMrpParams(ctx.businessId, parsed);
+				const { productionOrderService } = getServices();
+				const plan = await productionOrderService.calculateMrpPlan(ctx.businessId, params);
+				return {
+					targetDate: params.targetDate.toISOString().slice(0, 10),
+					productionRows: plan.productionRows,
+					shoppingList: plan.shoppingList,
+					phantomRows: plan.phantomRows,
+					totalEstimatedPurchaseCost: plan.totalEstimatedPurchaseCost
+				};
+			}
+		},
+		{
+			name: 'confirm_mrp_plan',
+			description:
+				'Confirma un plan MRP: crea en una transacción todas las órdenes de producción faltantes compartiendo planningBatchId y devuelve la lista de compras estimada. Confirma siempre con el usuario antes de ejecutarla.',
+			schema: mrpPlanInputSchema.extend({
+				notes: z.string().optional().describe('Notas opcionales para las órdenes creadas.')
+			}),
+			execute: async (ctx, args) => {
+				const parsed = parseOrThrow(
+					mrpPlanInputSchema.extend({ notes: z.string().optional() }),
+					args
+				);
+				const params = await resolveMrpParams(ctx.businessId, parsed);
+				const { productionOrderService } = getServices();
+				const res = await productionOrderService.confirmMrpPlan(ctx.businessId, {
+					...params,
+					notes: parsed.notes?.trim() || null
+				});
+				return {
+					confirmed: true,
+					planningBatchId: res.planningBatchId,
+					createdOrdersCount: res.createdOrders.length,
+					createdOrders: res.createdOrders.map((po) => ({
+						id: po.id,
+						itemId: po.itemId,
+						plannedQuantity: po.plannedQuantity,
+						status: po.status,
+						source: po.source,
+						scheduledFor: po.scheduledFor
+					})),
+					shoppingList: res.shoppingList,
+					totalEstimatedPurchaseCost: res.totalEstimatedPurchaseCost
+				};
+			}
+		},
+		{
+			name: 'list_production_orders',
+			description:
+				'Lista la cola de órdenes de producción ordenada Bottom-Up (bases/sub-ensambles primero, productos finales al último) con su semáforo informativo de disponibilidad de componentes.',
+			schema: z.object({
+				status: z
+					.enum(['open', 'planned', 'in_progress', 'completed', 'cancelled', 'all'])
+					.default('open')
+					.describe('"open" (default) muestra planned e in_progress.'),
+				planningBatchId: z
+					.string()
+					.optional()
+					.describe('Filtrar por el planningBatchId devuelto al confirmar un plan MRP.'),
+				limit: z.number().int().min(1).max(100).default(30)
+			}),
+			execute: async (ctx, args) => {
+				const parsed = parseOrThrow(
+					z.object({
+						status: z
+							.enum(['open', 'planned', 'in_progress', 'completed', 'cancelled', 'all'])
+							.default('open'),
+						planningBatchId: z.string().optional(),
+						limit: z.number().int().min(1).max(100).default(30)
+					}),
+					args
+				);
+				const { productionOrderService } = getServices();
+				const all = await productionOrderService.listProductionOrdersWithReadiness(ctx.businessId);
+				const filtered = all.filter((po) => {
+					if (parsed.planningBatchId && po.planningBatchId !== parsed.planningBatchId) return false;
+					if (parsed.status === 'all') return true;
+					if (parsed.status === 'open') {
+						return po.status === 'planned' || po.status === 'in_progress';
+					}
+					return po.status === (parsed.status as ProductionOrderStatus);
+				});
+				return {
+					total: filtered.length,
+					orders: filtered.slice(0, parsed.limit).map((po) => ({
+						id: po.id,
+						itemId: po.itemId,
+						itemCode: po.item?.code ?? null,
+						itemName: po.item?.name ?? null,
+						baseUnit: po.item?.baseUnit ?? null,
+						plannedQuantity: po.plannedQuantity,
+						producedQuantity: po.producedQuantity,
+						status: po.status,
+						source: po.source,
+						bomDepth: po.bomDepth,
+						readiness: po.readiness,
+						scheduledFor: po.scheduledFor,
+						planningBatchId: po.planningBatchId,
+						parentProductionOrderId: po.parentProductionOrderId,
+						notes: po.notes
+					}))
+				};
+			}
+		},
+		{
+			name: 'create_production_order',
+			description:
+				'Previsualiza (previewOnly: true) o crea una orden de producción manual. Calcula automáticamente sub-ensambles y compras faltantes; por defecto genera también las sub-órdenes faltantes enlazadas al padre. Confirma con el usuario antes de crear.',
+			schema: z.object({
+				itemRef: z.string().min(1).describe('ID, código o nombre exacto del artículo a producir'),
+				quantity: z.number().positive().describe('Cantidad a producir en la unidad base del artículo'),
+				scheduledFor: z
+					.string()
+					.optional()
+					.describe('Fecha programada YYYY-MM-DD (por defecto hoy).'),
+				generateSubOrders: z
+					.boolean()
+					.default(true)
+					.describe('Si true (default), crea también las sub-órdenes faltantes detectadas.'),
+				previewOnly: z
+					.boolean()
+					.default(false)
+					.describe('Si true, solo calcula el desglose de faltantes sin crear nada en la base de datos.'),
+				notes: z.string().optional()
+			}),
+			execute: async (ctx, args) => {
+				const parsed = parseOrThrow(
+					z.object({
+						itemRef: z.string().min(1),
+						quantity: z.number().positive(),
+						scheduledFor: z.string().optional(),
+						generateSubOrders: z.boolean().default(true),
+						previewOnly: z.boolean().default(false),
+						notes: z.string().optional()
+					}),
+					args
+				);
+				const { itemService, productionOrderService } = getServices();
+				const items = await itemService.listItems(ctx.businessId);
+				const targetItem = resolveItemByRef(items, parsed.itemRef);
+				const scheduledFor = parseTargetDate(parsed.scheduledFor, true);
+
+				if (parsed.previewOnly) {
+					const preview = await productionOrderService.previewManualProductionOrder(
+						ctx.businessId,
+						{
+							itemId: targetItem.id,
+							quantity: parsed.quantity,
+							scheduledFor
+						}
+					);
+					return {
+						previewOnly: true,
+						item: {
+							id: targetItem.id,
+							code: targetItem.code,
+							name: targetItem.name,
+							baseUnit: targetItem.baseUnit
+						},
+						requestedQuantity: parsed.quantity,
+						subOrders: preview.subOrders,
+						shoppingList: preview.shoppingList,
+						totalEstimatedPurchaseCost: preview.totalEstimatedPurchaseCost
+					};
+				}
+
+				const created = await productionOrderService.createManualProductionOrder(ctx.businessId, {
+					itemId: targetItem.id,
+					quantity: parsed.quantity,
+					scheduledFor,
+					generateSubOrders: parsed.generateSubOrders,
+					notes: parsed.notes?.trim() || null
+				});
+				return {
+					created: true,
+					parentOrder: {
+						id: created.parentOrder.id,
+						itemId: created.parentOrder.itemId,
+						plannedQuantity: created.parentOrder.plannedQuantity,
+						status: created.parentOrder.status
+					},
+					subOrders: created.subOrders.map((po) => ({
+						id: po.id,
+						itemId: po.itemId,
+						plannedQuantity: po.plannedQuantity,
+						parentProductionOrderId: po.parentProductionOrderId
+					}))
+				};
+			}
+		},
+		{
+			name: 'manage_production_order',
+			description:
+				'Inicia ("start"), completa atómicamente ("complete") o cancela ("cancel") una orden de producción. Al completar, si no se pasan actualConsumptions, usa el consumo teórico prorrateado. Confirma siempre con el usuario antes de completar o cancelar.',
+			schema: z.object({
+				action: z.enum(['start', 'complete', 'cancel']),
+				productionOrderId: z.string().min(1).describe('ID de la orden de producción'),
+				producedQuantity: z
+					.number()
+					.positive()
+					.optional()
+					.describe('Solo para "complete": cantidad real producida (por defecto el remanente planificado).'),
+				actualConsumptions: z
+					.array(
+						z.object({
+							itemRef: z.string().min(1).describe('ID, código o nombre exacto del componente consumido'),
+							quantity: z.number().min(0).describe('Cantidad real consumida en unidad base del componente')
+						})
+					)
+					.optional()
+					.describe('Solo para "complete": consumos reales ajustados; si se omite usa los teóricos.'),
+				scraps: z
+					.array(
+						z.object({
+							itemRef: z.string().min(1).describe('ID, código o nombre exacto del artículo descartado'),
+							quantity: z.number().positive(),
+							reason: z.enum(STOCK_LOSS_REASONS),
+							notes: z.string().optional()
+						})
+					)
+					.optional()
+					.describe('Solo para "complete": descartes/mermas opcionales a registrar.'),
+				notes: z.string().optional()
+			}),
+			execute: async (ctx, args) => {
+				const parsed = parseOrThrow(
+					z.object({
+						action: z.enum(['start', 'complete', 'cancel']),
+						productionOrderId: z.string().min(1),
+						producedQuantity: z.number().positive().optional(),
+						actualConsumptions: z
+							.array(z.object({ itemRef: z.string().min(1), quantity: z.number().min(0) }))
+							.optional(),
+						scraps: z
+							.array(
+								z.object({
+									itemRef: z.string().min(1),
+									quantity: z.number().positive(),
+									reason: z.enum(STOCK_LOSS_REASONS),
+									notes: z.string().optional()
+								})
+							)
+							.optional(),
+						notes: z.string().optional()
+					}),
+					args
+				);
+				const { productionOrderService, productionOrderRepository, itemService } = getServices();
+
+				if (parsed.action === 'start') {
+					const updated = await productionOrderService.startProductionOrder(
+						ctx.businessId,
+						parsed.productionOrderId
+					);
+					return { started: true, productionOrder: updated };
+				}
+
+				if (parsed.action === 'cancel') {
+					const updated = await productionOrderService.cancelProductionOrder(
+						ctx.businessId,
+						parsed.productionOrderId
+					);
+					return { cancelled: true, productionOrder: updated };
+				}
+
+				const order = await productionOrderRepository.findById(
+					parsed.productionOrderId,
+					ctx.businessId
+				);
+				if (!order) {
+					throw new Error(`No se encontró la orden de producción "${parsed.productionOrderId}".`);
+				}
+				const producedQuantity =
+					parsed.producedQuantity ??
+					Math.max(0.0001, order.plannedQuantity - order.producedQuantity);
+
+				const items =
+					(parsed.actualConsumptions && parsed.actualConsumptions.length > 0) ||
+					(parsed.scraps && parsed.scraps.length > 0)
+						? await itemService.listItems(ctx.businessId)
+						: [];
+
+				const actualConsumptions =
+					parsed.actualConsumptions && parsed.actualConsumptions.length > 0
+						? parsed.actualConsumptions.map((c) => ({
+								itemId: resolveItemByRef(items, c.itemRef).id,
+								quantity: c.quantity
+							}))
+						: (
+								await productionOrderService.getTheoreticalConsumption(
+									ctx.businessId,
+									parsed.productionOrderId,
+									producedQuantity
+								)
+							).map((line) => ({
+								itemId: line.itemId,
+								quantity: line.theoreticalQuantity
+							}));
+
+				const scraps = (parsed.scraps ?? []).map((s) => ({
+					itemId: resolveItemByRef(items, s.itemRef).id,
+					quantity: s.quantity,
+					reason: s.reason as StockLossReason,
+					notes: s.notes
+				}));
+
+				const completed = await productionOrderService.completeProductionOrder(ctx.businessId, {
+					productionOrderId: parsed.productionOrderId,
+					producedQuantity,
+					actualConsumptions,
+					scraps,
+					recordedByUserId: ctx.userId ?? null,
+					notes: parsed.notes?.trim() || null
+				});
+				return {
+					completed: true,
+					productionOrder: {
+						id: completed.productionOrder.id,
+						status: completed.productionOrder.status,
+						producedQuantity: completed.productionOrder.producedQuantity,
+						generatedBatchId: completed.productionOrder.generatedBatchId,
+						consumedSnapshot: completed.productionOrder.consumedSnapshot
+					},
+					targetItem: {
+						id: completed.targetItem.id,
+						code: completed.targetItem.code,
+						name: completed.targetItem.name,
+						currentStock: completed.targetItem.currentStock,
+						baseUnit: completed.targetItem.baseUnit
+					},
+					generatedBatch: completed.generatedBatch
+				};
 			}
 		}
 	];

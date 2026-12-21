@@ -929,16 +929,109 @@ export class DraftService {
 				// Si ya existe un ítem con exactamente el mismo nombre, lo actualizamos (upsert amigable)
 				const existingByName = itemRefMap.get(String(d.name).trim().toLowerCase());
 				if (existingByName) {
+					const effectiveMode = d.replenishmentMode ?? existingByName.replenishmentMode;
+					const hasRecipeFields =
+						d.yieldQuantity !== undefined ||
+						d.lotSizingMode !== undefined ||
+						d.batchStep !== undefined ||
+						d.minBatchQuantity !== undefined ||
+						d.isPhantom !== undefined ||
+						d.batchMode !== undefined ||
+						d.shelfLifePolicy !== undefined ||
+						d.shelfLifeValue !== undefined ||
+						d.prepTimeMinutes !== undefined ||
+						d.passiveTimeMinutes !== undefined;
+					const nextYield =
+						d.yieldQuantity !== undefined && Number(d.yieldQuantity) > 0
+							? Number(d.yieldQuantity)
+							: existingByName.yieldQuantity > 0
+								? existingByName.yieldQuantity
+								: 1;
+					const resolvedLotSizingMode =
+						d.lotSizingMode ??
+						(d.batchMode !== undefined
+							? d.batchMode === 'divisible'
+								? 'exact'
+								: 'batch_multiple'
+							: existingByName.recipeConfig?.lotSizingMode ??
+								(existingByName.recipeConfig?.isScalable ? 'exact' : 'batch_multiple'));
+					const nextIsPhantom =
+						d.isPhantom !== undefined
+							? Boolean(d.isPhantom)
+							: Boolean(existingByName.recipeConfig?.isPhantom);
+					const nextShelfLifePolicy = nextIsPhantom
+						? 'none'
+						: ((d.shelfLifePolicy ?? existingByName.recipeConfig?.shelfLifePolicy ?? 'none') as
+								| 'immediate'
+								| 'hours'
+								| 'end_of_day'
+								| 'days'
+								| 'none');
+					const rawShelfVal =
+						d.shelfLifeValue !== undefined
+							? d.shelfLifeValue
+							: (existingByName.recipeConfig?.shelfLifeValue ?? null);
+					const nextShelfLifeValue =
+						(nextShelfLifePolicy === 'hours' || nextShelfLifePolicy === 'days') &&
+						Number(rawShelfVal) > 0
+							? Number(rawShelfVal)
+							: null;
+					const nextIsDivisible = resolvedLotSizingMode === 'exact';
+					const nextBatchMode = nextIsDivisible ? ('divisible' as const) : ('fixed_batch' as const);
+
 					const updated = await this.itemService.updateItem(existingByName.id, businessId, {
 						name: d.name,
+						replenishmentMode: effectiveMode,
 						baseUnit: d.baseUnit,
 						referenceCost: d.referenceCost ?? existingByName.referenceCost,
 						purchaseQuantity: d.purchaseQuantity ?? existingByName.purchaseQuantity,
-						yieldQuantity: d.yieldQuantity ?? existingByName.yieldQuantity,
-						currentStock: d.currentStock ?? existingByName.currentStock,
-						minStock: d.minStock ?? existingByName.minStock,
+						yieldQuantity: nextYield,
+						currentStock:
+							nextIsPhantom || nextShelfLifePolicy === 'immediate'
+								? 0
+								: (d.currentStock ?? existingByName.currentStock),
+						minStock:
+							nextIsPhantom || nextShelfLifePolicy === 'immediate'
+								? 0
+								: (d.minStock ?? existingByName.minStock),
 						prepTimeMinutes: d.prepTimeMinutes ?? existingByName.prepTimeMinutes,
 						passiveTimeMinutes: d.passiveTimeMinutes ?? existingByName.passiveTimeMinutes,
+						isPrepTimeScalable: nextIsDivisible,
+						...(hasRecipeFields && effectiveMode !== 'buy'
+							? {
+									recipeConfig: {
+										yieldQuantity: nextYield,
+										activeTimeMinutes:
+											d.prepTimeMinutes !== undefined
+												? Math.max(0, Number(d.prepTimeMinutes))
+												: (existingByName.recipeConfig?.activeTimeMinutes ??
+													existingByName.prepTimeMinutes ??
+													0),
+										passiveTimeMinutes:
+											d.passiveTimeMinutes !== undefined
+												? Math.max(0, Number(d.passiveTimeMinutes))
+												: (existingByName.recipeConfig?.passiveTimeMinutes ??
+													existingByName.passiveTimeMinutes ??
+													0),
+										lotSizingMode: resolvedLotSizingMode,
+										batchStep:
+											d.batchStep !== undefined
+												? d.batchStep
+												: (existingByName.recipeConfig?.batchStep ?? null),
+										minBatchQuantity:
+											d.minBatchQuantity !== undefined
+												? d.minBatchQuantity
+												: (existingByName.recipeConfig?.minBatchQuantity ?? null),
+										isPhantom: nextIsPhantom,
+										batchMode: nextBatchMode,
+										isScalable: nextIsDivisible,
+										shelfLifePolicy: nextShelfLifePolicy,
+										shelfLifeValue: nextShelfLifeValue,
+										operationalCosts: existingByName.recipeConfig?.operationalCosts ?? [],
+										notes: d.notes ?? existingByName.notes
+									}
+								}
+							: {}),
 						notes: d.notes ?? existingByName.notes
 					});
 					registerItemRef(updated, entry.entryId);
@@ -959,8 +1052,12 @@ export class DraftService {
 					const yieldQty = Number(d.yieldQuantity ?? 1) > 0 ? Number(d.yieldQuantity ?? 1) : 1;
 					const activeMins = Math.max(0, Number(d.prepTimeMinutes ?? 0));
 					const passiveMins = Math.max(0, Number(d.passiveTimeMinutes ?? 0));
-					const batchMode = d.batchMode === 'divisible' ? ('divisible' as const) : ('fixed_batch' as const);
-					const shelfLifePolicy = (d.shelfLifePolicy ?? 'none') as
+					const isPhantom = Boolean(d.isPhantom);
+					const resolvedLotSizingMode =
+						d.lotSizingMode ?? (d.batchMode === 'divisible' ? 'exact' : 'batch_multiple');
+					const isDivisible = resolvedLotSizingMode === 'exact';
+					const batchMode = isDivisible ? ('divisible' as const) : ('fixed_batch' as const);
+					const shelfLifePolicy = (isPhantom ? 'none' : (d.shelfLifePolicy ?? 'none')) as
 						| 'immediate'
 						| 'hours'
 						| 'end_of_day'
@@ -981,28 +1078,28 @@ export class DraftService {
 						purchaseQuantity: Number(d.purchaseQuantity ?? 1),
 						yieldQuantity: yieldQty,
 						currentStock:
-							shelfLifePolicy === 'immediate' || Boolean(d.isPhantom)
+							shelfLifePolicy === 'immediate' || isPhantom
 								? 0
 								: Number(d.currentStock ?? 0),
 						minStock:
-							shelfLifePolicy === 'immediate' || Boolean(d.isPhantom)
+							shelfLifePolicy === 'immediate' || isPhantom
 								? 0
 								: Number(d.minStock ?? 0),
 						prepTimeMinutes: activeMins,
 						passiveTimeMinutes: passiveMins,
-						isPrepTimeScalable: batchMode === 'divisible',
+						isPrepTimeScalable: isDivisible,
 						recipeConfig:
 							d.replenishmentMode === 'make' || d.replenishmentMode === 'both'
 								? {
 										yieldQuantity: yieldQty,
 										activeTimeMinutes: activeMins,
 										passiveTimeMinutes: passiveMins,
-										lotSizingMode: d.lotSizingMode ?? (batchMode === 'divisible' ? 'exact' : 'batch_multiple'),
+										lotSizingMode: resolvedLotSizingMode,
 										batchStep: d.batchStep ?? null,
 										minBatchQuantity: d.minBatchQuantity ?? null,
-										isPhantom: Boolean(d.isPhantom),
+										isPhantom,
 										batchMode,
-										isScalable: batchMode === 'divisible',
+										isScalable: isDivisible,
 										shelfLifePolicy,
 										shelfLifeValue,
 										operationalCosts: [],
@@ -1036,6 +1133,10 @@ export class DraftService {
 				const {
 					ingredients,
 					batchMode,
+					lotSizingMode,
+					batchStep,
+					minBatchQuantity,
+					isPhantom,
 					shelfLifePolicy,
 					shelfLifeValue,
 					prepTimeMinutes,
@@ -1043,8 +1144,13 @@ export class DraftService {
 					...itemFields
 				} = entry.data || {};
 
+				const effectiveMode = itemFields.replenishmentMode ?? target.replenishmentMode;
 				const hasRecipeConfigUpdate =
 					batchMode !== undefined ||
+					lotSizingMode !== undefined ||
+					batchStep !== undefined ||
+					minBatchQuantity !== undefined ||
+					isPhantom !== undefined ||
 					shelfLifePolicy !== undefined ||
 					shelfLifeValue !== undefined ||
 					prepTimeMinutes !== undefined ||
@@ -1052,20 +1158,30 @@ export class DraftService {
 					itemFields.yieldQuantity !== undefined;
 
 				const updatePayload: Record<string, any> = { ...itemFields };
-				if (hasRecipeConfigUpdate && target.replenishmentMode !== 'buy') {
+				if (hasRecipeConfigUpdate && effectiveMode !== 'buy') {
 					const nextYield =
 						itemFields.yieldQuantity !== undefined && Number(itemFields.yieldQuantity) > 0
 							? Number(itemFields.yieldQuantity)
 							: target.yieldQuantity > 0
 								? target.yieldQuantity
 								: 1;
-					const nextBatchMode =
-						batchMode === 'divisible' || batchMode === 'fixed_batch'
-							? batchMode
-							: target.recipeConfig?.batchMode ??
-								(target.recipeConfig?.isScalable ? 'divisible' : 'fixed_batch');
-					const nextShelfLifePolicy =
-						shelfLifePolicy !== undefined
+					const nextLotSizingMode =
+						lotSizingMode ??
+						(batchMode === 'divisible'
+							? 'exact'
+							: batchMode === 'fixed_batch'
+								? 'batch_multiple'
+								: (target.recipeConfig?.lotSizingMode ??
+									(target.recipeConfig?.isScalable ? 'exact' : 'batch_multiple')));
+					const nextIsDivisible = nextLotSizingMode === 'exact';
+					const nextBatchMode = nextIsDivisible ? ('divisible' as const) : ('fixed_batch' as const);
+					const nextIsPhantom =
+						isPhantom !== undefined
+							? Boolean(isPhantom)
+							: Boolean(target.recipeConfig?.isPhantom);
+					const nextShelfLifePolicy = nextIsPhantom
+						? 'none'
+						: shelfLifePolicy !== undefined
 							? shelfLifePolicy
 							: (target.recipeConfig?.shelfLifePolicy ?? 'none');
 					const rawShelfVal =
@@ -1078,6 +1194,11 @@ export class DraftService {
 							? Number(rawShelfVal)
 							: null;
 
+					if (nextIsPhantom || nextShelfLifePolicy === 'immediate') {
+						updatePayload.minStock = 0;
+					}
+					updatePayload.isPrepTimeScalable = nextIsDivisible;
+
 					updatePayload.recipeConfig = {
 						yieldQuantity: nextYield,
 						activeTimeMinutes:
@@ -1088,8 +1209,18 @@ export class DraftService {
 							passiveTimeMinutes !== undefined
 								? Math.max(0, Number(passiveTimeMinutes))
 								: target.recipeConfig?.passiveTimeMinutes ?? target.passiveTimeMinutes ?? 0,
+						lotSizingMode: nextLotSizingMode,
+						batchStep:
+							batchStep !== undefined
+								? batchStep
+								: (target.recipeConfig?.batchStep ?? null),
+						minBatchQuantity:
+							minBatchQuantity !== undefined
+								? minBatchQuantity
+								: (target.recipeConfig?.minBatchQuantity ?? null),
+						isPhantom: nextIsPhantom,
 						batchMode: nextBatchMode,
-						isScalable: nextBatchMode === 'divisible',
+						isScalable: nextIsDivisible,
 						shelfLifePolicy: nextShelfLifePolicy,
 						shelfLifeValue: nextShelfLifeValue,
 						operationalCosts: target.recipeConfig?.operationalCosts ?? [],

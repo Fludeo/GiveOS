@@ -134,6 +134,7 @@ function compactDraftEntriesForModel(entries: any[]): any[] {
 export interface AssistantChatInput {
 	businessId: string;
 	sessionId?: string | null;
+	userId?: string | null;
 	messageText: string;
 	/** Ruta actual de la app (solo como pista de contexto, no limita lo que puede hacer). */
 	currentRoute?: string | null;
@@ -304,7 +305,8 @@ ${input.messageText}`;
 						call.name,
 						{
 							businessId: input.businessId,
-							sessionId: input.sessionId
+							sessionId: input.sessionId,
+							userId: input.userId ?? null
 						},
 						call.arguments || {}
 					);
