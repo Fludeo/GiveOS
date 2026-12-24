@@ -25,6 +25,7 @@
 	import AgentFlowCanvas from './_components/agent-flow-canvas.svelte';
 	import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
+	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
 	import { Badge } from '#lib/components/ui/badge';
@@ -62,7 +63,6 @@
 	let newFlowDescription = $state('');
 	let newFlowSourceId = $state('');
 	let isCreatingFlow = $state(false);
-	let deletingFlow = $state<AgentFlow | null>(null);
 
 	function openNewFlowModal() {
 		newFlowMode = 'blank';
@@ -1062,106 +1062,39 @@
 							</Button>
 						</form>
 
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							class="text-xs text-destructive hover:bg-destructive/10 hover:text-destructive gap-1.5 cursor-pointer"
-							onclick={() => (deletingFlow = selectedFlow)}
+						<form
+							method="POST"
+							action="?/deleteFlow"
+							use:enhance={() => {
+								isDeletingFlow = true;
+								return async ({ result, update }) => {
+									await update();
+									isDeletingFlow = false;
+									if (result.type === 'success') {
+										showFlowSettings = false;
+									}
+								};
+							}}
 						>
-							<Trash2 class="size-3.5" />
-							<span>Eliminar flujo</span>
-						</Button>
+							<input type="hidden" name="businessId" value={data.activeBusiness.id} />
+							<input type="hidden" name="flowId" value={selectedFlow.id} />
+							<HoldConfirmButton
+								submit
+								variant="ghost"
+								size="sm"
+								disabled={isDeletingFlow}
+								loading={isDeletingFlow}
+								class="text-xs gap-1.5"
+								title="Mantené presionado para eliminar este flujo y sus estados"
+							>
+								<Trash2 class="size-3.5" />
+								<span>{isDeletingFlow ? 'Eliminando...' : 'Eliminar flujo'}</span>
+							</HoldConfirmButton>
+						</form>
 					</div>
 					{/if}
 				</div>
 			{/if}
-		</div>
-	{/if}
-
-	{#if deletingFlow}
-		{@const targetFlow = deletingFlow}
-		<div
-			class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
-			role="dialog"
-			aria-modal="true"
-			aria-labelledby="delete-flow-modal-title"
-		>
-			<div class="w-full max-w-full sm:max-w-md overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl">
-				<div class="flex items-start justify-between gap-3 border-b border-border p-5">
-					<div class="flex items-start gap-3">
-						<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-destructive/10 text-destructive">
-							<AlertTriangle class="size-5" />
-						</div>
-						<div class="space-y-1">
-							<h2 id="delete-flow-modal-title" class="text-base font-bold text-foreground">
-								Eliminar flujo
-							</h2>
-							<p class="text-xs text-muted-foreground">
-								Esta acción no se puede deshacer.
-							</p>
-						</div>
-					</div>
-					<Button
-						type="button"
-						size="icon"
-						variant="ghost"
-						class="size-8 text-muted-foreground hover:text-foreground"
-						onclick={() => (deletingFlow = null)}
-						disabled={isDeletingFlow}
-					>
-						<X class="size-4" />
-					</Button>
-				</div>
-
-				<div class="p-5 space-y-2 text-sm text-foreground">
-					<p>
-						¿Seguro que deseas eliminar el flujo <strong class="font-bold">"{targetFlow.name}"</strong>?
-					</p>
-					<p class="text-xs text-muted-foreground">
-						Se eliminarán sus {targetFlow.states.length} {targetFlow.states.length === 1 ? 'estado' : 'estados'} y todas sus transiciones configuradas.
-					</p>
-				</div>
-
-				<div class="flex items-center justify-end gap-2 border-t border-border bg-muted/20 px-5 py-3.5">
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						onclick={() => (deletingFlow = null)}
-						disabled={isDeletingFlow}
-						class="cursor-pointer"
-					>
-						Cancelar
-					</Button>
-					<form
-						method="POST"
-						action="?/deleteFlow"
-						use:enhance={() => {
-							isDeletingFlow = true;
-							return async ({ update }) => {
-								await update();
-								isDeletingFlow = false;
-								deletingFlow = null;
-								showFlowSettings = false;
-							};
-						}}
-					>
-						<input type="hidden" name="businessId" value={data.activeBusiness.id} />
-						<input type="hidden" name="flowId" value={targetFlow.id} />
-						<Button
-							type="submit"
-							variant="destructive"
-							size="sm"
-							disabled={isDeletingFlow}
-							class="gap-1.5 cursor-pointer"
-						>
-							<Trash2 class="size-3.5" />
-							<span>{isDeletingFlow ? 'Eliminando...' : 'Sí, eliminar flujo'}</span>
-						</Button>
-					</form>
-				</div>
-			</div>
 		</div>
 	{/if}
 	</div>

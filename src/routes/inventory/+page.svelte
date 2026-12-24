@@ -25,7 +25,6 @@
 	import AddStockModal from './_components/modals/add-stock-modal.svelte';
 	import DiscardStockModal from './_components/modals/discard-stock-modal.svelte';
 	import AdjustItemModal from './_components/modals/adjust-item-modal.svelte';
-	import DeleteItemModal from './_components/modals/delete-item-modal.svelte';
 	import NewItemModal from './_components/modals/new-item-modal.svelte';
 	import AddRecipeLineModal from './_components/modals/add-recipe-line-modal.svelte';
 	import EditRecipeItemModal from './_components/modals/edit-recipe-item-modal.svelte';
@@ -33,7 +32,6 @@
 	import ViewRecipeModal from './_components/modals/view-recipe-modal.svelte';
 	import NewSalesProductModal from './_components/modals/new-sales-product-modal.svelte';
 	import EditSalesProductModal from './_components/modals/edit-sales-product-modal.svelte';
-	import DeleteSalesProductModal from './_components/modals/delete-sales-product-modal.svelte';
 
 	type InventoryTab = 'stock' | 'recipes' | 'costs' | 'products' | 'losses';
 	type MonthlyLossSummary = { totalLossCost: number; count: number; periodKey: string };
@@ -131,14 +129,7 @@
 		showAdjustItemModal = true;
 	}
 
-	// 4. Eliminar ítem
-	let showDeleteItemModal = $state(false);
-	let deletingItemId = $state<string | null>(null);
-	const deletingItem = $derived(
-		deletingItemId ? (data.items.find((i) => i.id === deletingItemId) ?? null) : null
-	);
-
-	// 5. Ver receta rápida desde la vista de stock
+	// 4. Ver receta rápida desde la vista de stock
 	let showViewRecipeModal = $state(false);
 	let viewingRecipeItemId = $state<string | null>(null);
 	const viewingRecipeItem = $derived(
@@ -186,17 +177,10 @@
 	let showNewSalesProductModal = $state(false);
 	let showEditSalesProductModal = $state(false);
 	let editingSalesProduct = $state<SalesProductWithItems | null>(null);
-	let showDeleteSalesProductModal = $state(false);
-	let deletingSalesProduct = $state<SalesProductWithItems | null>(null);
 
 	function openEditSalesProduct(product: SalesProductWithItems) {
 		editingSalesProduct = product;
 		showEditSalesProductModal = true;
-	}
-
-	function openDeleteSalesProduct(product: SalesProductWithItems) {
-		deletingSalesProduct = product;
-		showDeleteSalesProductModal = true;
 	}
 
 	const linkableItems = $derived(data.items);
@@ -322,7 +306,6 @@
 			businessId={data.activeBusiness.id}
 			onOpenNewProduct={() => (showNewSalesProductModal = true)}
 			onOpenEditProduct={openEditSalesProduct}
-			onOpenDeleteProduct={openDeleteSalesProduct}
 			onSelectCatalogItem={selectCatalogItem}
 		/>
 	{:else if currentTab === 'losses'}
@@ -381,19 +364,6 @@
 		onClose={() => {
 			adjustItemId = null;
 		}}
-		onRequestDelete={(item) => {
-			deletingItemId = item.id;
-			showDeleteItemModal = true;
-		}}
-	/>
-
-	<DeleteItemModal
-		bind:open={showDeleteItemModal}
-		item={deletingItem}
-		businessId={data.activeBusiness.id}
-		onClose={() => {
-			deletingItemId = null;
-		}}
 	/>
 
 	<ViewRecipeModal
@@ -422,10 +392,6 @@
 		item={selectedRoot}
 		businessId={data.activeBusiness.id}
 		onClose={() => {}}
-		onRequestDelete={(item) => {
-			deletingItemId = item.id;
-			showDeleteItemModal = true;
-		}}
 	/>
 
 	<EditRecipeCostsModal
@@ -462,15 +428,6 @@
 		recipeSummaries={data.recipeSummaries}
 		onClose={() => {
 			editingSalesProduct = null;
-		}}
-	/>
-
-	<DeleteSalesProductModal
-		bind:open={showDeleteSalesProductModal}
-		product={deletingSalesProduct}
-		businessId={data.activeBusiness.id}
-		onClose={() => {
-			deletingSalesProduct = null;
 		}}
 	/>
 </AppShell>

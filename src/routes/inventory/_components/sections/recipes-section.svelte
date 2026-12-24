@@ -609,6 +609,7 @@
 															label: 'Quitar ingrediente',
 															icon: Trash2,
 															variant: 'destructive',
+															holdToConfirm: true,
 															form: {
 																action: '?/removeRecipeLine',
 																fields: { businessId, lineId: current.lineId }

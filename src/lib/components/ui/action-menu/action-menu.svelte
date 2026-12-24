@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { cn } from '#lib/utils';
 	import { Button } from '#lib/components/ui/button';
+	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Popover, PopoverTrigger, PopoverContent } from '#lib/components/ui/popover';
 	import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical';
 	import type { ActionMenuItem } from './types';
@@ -75,6 +76,12 @@
 			<div class="flex flex-col" role="menu">
 				{#each visibleItems as item, index (`${index}-${item.label}`)}
 					{@const variantClass = variantClasses[item.variant ?? 'default']}
+					{@const holdTone =
+						item.variant === 'warning'
+							? 'warning'
+							: item.variant === 'destructive'
+								? 'destructive'
+								: 'default'}
 					{@const Icon = item.icon}
 					{#if item.separatorBefore && index > 0}
 						<div class="my-1 h-px bg-border/60" role="separator"></div>
@@ -102,18 +109,36 @@
 							{#each Object.entries(item.form.fields) as [fieldName, fieldValue] (fieldName)}
 								<input type="hidden" name={fieldName} value={fieldValue} />
 							{/each}
-							<button
-								type="submit"
-								role="menuitem"
-								disabled={item.disabled}
-								title={item.title}
-								class={cn(baseItemClass, variantClass)}
-							>
-								{#if Icon}
-									<Icon class="size-3.5 shrink-0" />
-								{/if}
-								<span class="truncate">{item.label}</span>
-							</button>
+							{#if item.holdToConfirm}
+								<HoldConfirmButton
+									variant="menuItem"
+									submit={true}
+									tone={holdTone}
+									durationMs={item.holdDurationMs}
+									hintLabel={item.holdHintLabel ?? 'Mantené presionado'}
+									disabled={item.disabled}
+									title={item.title ?? `${item.label} (mantené presionado)`}
+									role="menuitem"
+								>
+									{#if Icon}
+										<Icon class="size-3.5 shrink-0" />
+									{/if}
+									<span class="truncate">{item.label}</span>
+								</HoldConfirmButton>
+							{:else}
+								<button
+									type="submit"
+									role="menuitem"
+									disabled={item.disabled}
+									title={item.title}
+									class={cn(baseItemClass, variantClass)}
+								>
+									{#if Icon}
+										<Icon class="size-3.5 shrink-0" />
+									{/if}
+									<span class="truncate">{item.label}</span>
+								</button>
+							{/if}
 						</form>
 					{:else if item.href}
 						<a
@@ -139,6 +164,25 @@
 							{/if}
 							<span class="truncate">{item.label}</span>
 						</a>
+					{:else if item.holdToConfirm}
+						<HoldConfirmButton
+							variant="menuItem"
+							tone={holdTone}
+							durationMs={item.holdDurationMs}
+							hintLabel={item.holdHintLabel ?? 'Mantené presionado'}
+							disabled={item.disabled}
+							title={item.title ?? `${item.label} (mantené presionado)`}
+							role="menuitem"
+							onConfirm={() => {
+								open = false;
+								item.onclick?.();
+							}}
+						>
+							{#if Icon}
+								<Icon class="size-3.5 shrink-0" />
+							{/if}
+							<span class="truncate">{item.label}</span>
+						</HoldConfirmButton>
 					{:else}
 						<button
 							type="button"

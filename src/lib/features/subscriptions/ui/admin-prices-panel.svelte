@@ -169,6 +169,7 @@
 													label: 'Archivar versión',
 													icon: Archive,
 													variant: 'destructive',
+													holdToConfirm: true,
 													onclick: () => handleArchive(price.id)
 												}
 											]}

@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button';
+	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
+	import { ActionMenu } from '#lib/components/ui/action-menu';
 	import { Badge } from '#lib/components/ui/badge';
 	import * as Card from '#lib/components/ui/card';
 	import { Input } from '#lib/components/ui/input';
@@ -388,6 +390,91 @@
 						<Clock class="size-4" />
 						<span>En Procesamiento...</span>
 					</Button>
+				</div>
+			</div>
+
+			<!-- Confirmación por Hold (Estándar Destructivo) -->
+			<div class="space-y-3">
+				<div>
+					<h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Confirmación por Hold (Estándar Destructivo)</h3>
+					<p class="mt-0.5 text-xs text-muted-foreground">
+						Mantené presionado cada botón hasta llenar la barra (~1.2s) para confirmar. Un toque corto muestra un aviso sin ejecutar la acción.
+					</p>
+				</div>
+				<div class="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-5">
+					<HoldConfirmButton
+						variant="ghost"
+						size="sm"
+						onConfirm={() => {
+							toast.success('Eliminación confirmada (Ghost)');
+						}}
+					>
+						<Trash2 class="size-3.5" />
+						<span>Eliminar (Ghost)</span>
+					</HoldConfirmButton>
+					<HoldConfirmButton
+						variant="outline"
+						size="sm"
+						onConfirm={() => {
+							toast.success('Eliminación confirmada (Outline)');
+						}}
+					>
+						<Trash2 class="size-3.5" />
+						<span>Eliminar (Outline)</span>
+					</HoldConfirmButton>
+					<HoldConfirmButton
+						variant="destructive"
+						size="sm"
+						onConfirm={() => {
+							toast.success('Eliminación confirmada (Destructive)');
+						}}
+					>
+						<Trash2 class="size-3.5" />
+						<span>Eliminar (Destructive)</span>
+					</HoldConfirmButton>
+					<HoldConfirmButton
+						variant="subtle"
+						size="icon"
+						title="Mantené presionado para eliminar"
+						aria-label="Eliminar ítem de prueba"
+						onConfirm={() => {
+							toast.success('Ítem eliminado (Icon Subtle)');
+						}}
+					>
+						<Trash2 class="size-4" />
+					</HoldConfirmButton>
+					<HoldConfirmButton
+						variant="outline"
+						size="sm"
+						tone="warning"
+						onConfirm={() => {
+							toast.success('Acción advertencia confirmada');
+						}}
+					>
+						<AlertTriangle class="size-3.5" />
+						<span>Advertencia (Hold)</span>
+					</HoldConfirmButton>
+					<div class="flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-1">
+						<span class="text-xs text-muted-foreground">En ActionMenu:</span>
+						<ActionMenu
+							size="sm"
+							items={[
+								{
+									label: 'Ver detalle',
+									icon: Info,
+									onclick: () => toast.info('Acción normal ejecutada')
+								},
+								{
+									label: 'Eliminar demo',
+									icon: Trash2,
+									variant: 'destructive',
+									holdToConfirm: true,
+									separatorBefore: true,
+									onclick: () => toast.success('Confirmado desde ActionMenu')
+								}
+							]}
+						/>
+					</div>
 				</div>
 			</div>
 		</section>

@@ -10,6 +10,9 @@ export interface ActionMenuItem {
 		fields: Record<string, string>;
 	};
 	variant?: 'default' | 'primary' | 'warning' | 'destructive';
+	holdToConfirm?: boolean;
+	holdDurationMs?: number;
+	holdHintLabel?: string;
 	disabled?: boolean;
 	hidden?: boolean;
 	separatorBefore?: boolean;

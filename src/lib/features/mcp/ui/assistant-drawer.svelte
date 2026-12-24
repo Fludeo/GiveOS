@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { tick, untrack } from 'svelte';
 	import { Button } from '#lib/components/ui/button';
+	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Input } from '#lib/components/ui/input';
 	import { Badge } from '#lib/components/ui/badge';
 	import { toast } from '#lib/components/ui/toast';
@@ -608,15 +609,18 @@
 									>
 										{sess.title}
 									</button>
-									<button
-										type="button"
-										onclick={() => deleteSession(sess.id)}
-										class="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive cursor-pointer"
-										title="Eliminar"
+									<HoldConfirmButton
+										size="icon"
+										variant="subtle"
+										durationMs={1000}
+										stopPropagation
+										class="size-7 shrink-0 sm:opacity-0 sm:group-hover:opacity-100 data-[holding=true]:opacity-100"
+										title="Mantené presionado para eliminar conversación"
 										aria-label="Eliminar conversación"
+										onConfirm={() => deleteSession(sess.id)}
 									>
 										<Trash2 class="size-3.5" />
-									</button>
+									</HoldConfirmButton>
 								</div>
 							{/each}
 						{/if}

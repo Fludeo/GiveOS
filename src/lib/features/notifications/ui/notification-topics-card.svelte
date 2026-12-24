@@ -7,6 +7,7 @@
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import WandSparkles from '@lucide/svelte/icons/wand-sparkles';
 	import { Button } from '#lib/components/ui/button';
+	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Input } from '#lib/components/ui/input';
 	import { toast } from '#lib/components/ui/toast';
 	import {
@@ -217,14 +218,17 @@
 							<span>Activa</span>
 						</label>
 
-						<button
-							type="button"
-							onclick={() => handleRemoveTopic(topic.id)}
-							class="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-							title="Eliminar categoría"
+						<HoldConfirmButton
+							size="icon"
+							variant="subtle"
+							durationMs={1000}
+							class="size-7"
+							title="Mantené presionado para eliminar categoría"
+							aria-label="Eliminar categoría"
+							onConfirm={() => handleRemoveTopic(topic.id)}
 						>
 							<Trash2 class="size-3.5" />
-						</button>
+						</HoldConfirmButton>
 					</div>
 				</div>
 

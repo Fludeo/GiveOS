@@ -145,6 +145,7 @@
 											label: 'Eliminar recurso',
 											icon: Trash2,
 											variant: 'destructive',
+											holdToConfirm: true,
 											onclick: () => removeOperationalCost(idx)
 										}
 									]}
@@ -193,6 +194,7 @@
 												label: 'Eliminar recurso',
 												icon: Trash2,
 												variant: 'destructive',
+												holdToConfirm: true,
 												onclick: () => removeOperationalCost(idx)
 											}
 										]}

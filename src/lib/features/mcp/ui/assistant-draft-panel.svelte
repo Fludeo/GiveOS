@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button';
+	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Badge } from '#lib/components/ui/badge';
 	import type { DraftSummaryStatus } from '#lib/features/drafts/domain/draft.entity';
 	import OrderDraftCard from '#lib/features/drafts/ui/order-draft-card.svelte';
@@ -309,17 +310,19 @@
 	</div>
 
 	<div class="flex shrink-0 items-center gap-2 border-t border-border/60 bg-background/80 p-3.5">
-		<Button
-			type="button"
+		<HoldConfirmButton
 			variant="outline"
 			size="sm"
-			class="h-9 text-xs cursor-pointer"
-			onclick={() => onAction('clear')}
+			durationMs={1000}
+			hintLabel="Mantené..."
+			class="h-9 text-xs gap-1"
+			title="Mantené presionado para vaciar el borrador"
+			onConfirm={() => onAction('clear')}
 			disabled={committingDraft}
 		>
-			<Trash2 class="size-3.5 mr-1" />
-			Vaciar
-		</Button>
+			<Trash2 class="size-3.5" />
+			<span>Vaciar</span>
+		</HoldConfirmButton>
 		<Button
 			type="button"
 			size="sm"

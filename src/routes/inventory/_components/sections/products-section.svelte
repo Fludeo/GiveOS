@@ -31,7 +31,6 @@
 		businessId: string;
 		onOpenNewProduct: () => void;
 		onOpenEditProduct: (p: SalesProductWithItems) => void;
-		onOpenDeleteProduct: (p: SalesProductWithItems) => void;
 		onSelectCatalogItem: (itemId: string) => void;
 	}
 
@@ -41,7 +40,6 @@
 		businessId,
 		onOpenNewProduct,
 		onOpenEditProduct,
-		onOpenDeleteProduct,
 		onSelectCatalogItem
 	}: Props = $props();
 
@@ -81,8 +79,12 @@
 				label: 'Eliminar producto',
 				icon: Trash2,
 				variant: 'destructive',
+				holdToConfirm: true,
 				separatorBefore: true,
-				onclick: () => onOpenDeleteProduct(sp)
+				form: {
+					action: '?/deleteSalesProduct',
+					fields: { businessId, id: sp.id }
+				}
 			}
 		];
 	}

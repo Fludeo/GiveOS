@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { enhance as nativeEnhance } from '$app/forms';
 	import { superForm } from 'sveltekit-superforms';
 	import type { SuperValidated, Infer } from 'sveltekit-superforms';
 	import type { UpdateItemSchema } from '#lib/schemas/item.schema';
@@ -14,6 +15,7 @@
 	import ReplenishmentModeBadge from '#lib/features/items/ui/replenishment-mode-badge.svelte';
 	import ShelfLifeSelector from '../shelf-life-selector.svelte';
 	import { Button } from '#lib/components/ui/button';
+	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
 	import X from '@lucide/svelte/icons/x';
@@ -28,10 +30,11 @@
 		item: Item | null;
 		businessId: string;
 		onClose: () => void;
-		onRequestDelete: (item: Item) => void;
 	}
 
-	let { open = $bindable(), formData, item, businessId, onClose, onRequestDelete }: Props = $props();
+	let { open = $bindable(), formData, item, businessId, onClose }: Props = $props();
+
+	let isDeleting = $state(false);
 
 	// svelte-ignore state_referenced_locally
 	const { form, errors, enhance, submitting, message, reset } = superForm(formData, {
@@ -45,6 +48,7 @@
 	$effect(() => {
 		if (open && item) {
 			reset();
+			isDeleting = false;
 			$form.id = item.id;
 			$form.businessId = businessId;
 			$form.replenishmentMode = item.replenishmentMode;
@@ -68,6 +72,7 @@
 	});
 
 	function handleClose() {
+		isDeleting = false;
 		open = false;
 		onClose();
 	}
@@ -273,20 +278,43 @@
 
 			<!-- Footer -->
 			<div class="flex items-center justify-between border-t border-border bg-muted/20 px-6 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:py-4">
-				<Button
-					type="button"
-					variant="ghost"
-					size="sm"
-					class="text-destructive hover:bg-destructive/10 hover:text-destructive text-xs gap-1.5 cursor-pointer"
-					onclick={() => {
-						const currentItem = item;
-						handleClose();
-						if (currentItem) onRequestDelete(currentItem);
+				<form
+					method="POST"
+					action="?/deleteItem"
+					use:nativeEnhance={({ action }) => {
+						isDeleting = true;
+						if (typeof window !== 'undefined') {
+							const currentUrl = new URL(window.location.href);
+							for (const [k, v] of currentUrl.searchParams.entries()) {
+								if (!action.searchParams.has(k)) {
+									action.searchParams.set(k, v);
+								}
+							}
+						}
+						return async ({ result, update }) => {
+							await update({ navigate: false, reset: false });
+							isDeleting = false;
+							if (result.type === 'success') {
+								handleClose();
+							}
+						};
 					}}
 				>
-					<Trash2 class="size-3.5" />
-					<span>Eliminar Elaboración</span>
-				</Button>
+					<input type="hidden" name="businessId" value={businessId} />
+					<input type="hidden" name="id" value={item.id} />
+					<HoldConfirmButton
+						submit
+						variant="ghost"
+						size="sm"
+						disabled={$submitting || isDeleting}
+						loading={isDeleting}
+						class="text-xs gap-1.5"
+						title="Mantené presionado para eliminar esta elaboración"
+					>
+						<Trash2 class="size-3.5" />
+						<span>{isDeleting ? 'Eliminando...' : 'Eliminar Elaboración'}</span>
+					</HoldConfirmButton>
+				</form>
 
 				<div class="flex items-center gap-2">
 					<Button

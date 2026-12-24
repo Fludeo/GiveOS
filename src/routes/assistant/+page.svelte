@@ -2,6 +2,7 @@
 	import type { PageProps } from './$types';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import { Button } from '#lib/components/ui/button';
+	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Input } from '#lib/components/ui/input';
 	import VoiceHoldButton from '#lib/components/ui/voice-hold-button.svelte';
 	import { Badge } from '#lib/components/ui/badge';
@@ -759,17 +760,19 @@
 							</Button>
 						{/if}
 						{#if draftSummary.totalEntries > 0}
-							<Button
+							<HoldConfirmButton
 								variant="ghost"
 								size="icon"
-								onclick={handleClearDraft}
+								durationMs={1000}
+								onConfirm={handleClearDraft}
 								disabled={isMutatingDraft}
-								class="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-								title="Vaciar borrador"
+								class="size-8"
+								title="Mantené presionado para vaciar borrador"
 								aria-label="Vaciar borrador"
+								hintToastMessage="Mantené presionado el ícono hasta llenar la barra para vaciar el borrador."
 							>
 								<Trash2 class="size-4" />
-							</Button>
+							</HoldConfirmButton>
 						{/if}
 					</div>
 				</div>

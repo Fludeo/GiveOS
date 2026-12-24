@@ -12,24 +12,16 @@
 	import ProductsSection from '../inventory/_components/sections/products-section.svelte';
 	import NewSalesProductModal from '../inventory/_components/modals/new-sales-product-modal.svelte';
 	import EditSalesProductModal from '../inventory/_components/modals/edit-sales-product-modal.svelte';
-	import DeleteSalesProductModal from '../inventory/_components/modals/delete-sales-product-modal.svelte';
 
 	let { data }: PageProps = $props();
 
 	let showNewSalesProductModal = $state(false);
 	let showEditSalesProductModal = $state(false);
 	let editingSalesProduct = $state<SalesProductWithItems | null>(null);
-	let showDeleteSalesProductModal = $state(false);
-	let deletingSalesProduct = $state<SalesProductWithItems | null>(null);
 
 	function openEditSalesProduct(product: SalesProductWithItems) {
 		editingSalesProduct = product;
 		showEditSalesProductModal = true;
-	}
-
-	function openDeleteSalesProduct(product: SalesProductWithItems) {
-		deletingSalesProduct = product;
-		showDeleteSalesProductModal = true;
 	}
 
 	function selectCatalogItem(itemId: string) {
@@ -70,7 +62,6 @@
 		businessId={data.activeBusiness.id}
 		onOpenNewProduct={() => (showNewSalesProductModal = true)}
 		onOpenEditProduct={openEditSalesProduct}
-		onOpenDeleteProduct={openDeleteSalesProduct}
 		onSelectCatalogItem={selectCatalogItem}
 	/>
 
@@ -94,15 +85,6 @@
 		recipeSummaries={data.recipeSummaries}
 		onClose={() => {
 			editingSalesProduct = null;
-		}}
-	/>
-
-	<DeleteSalesProductModal
-		bind:open={showDeleteSalesProductModal}
-		product={deletingSalesProduct}
-		businessId={data.activeBusiness.id}
-		onClose={() => {
-			deletingSalesProduct = null;
 		}}
 	/>
 </AppShell>

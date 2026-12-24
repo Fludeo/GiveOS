@@ -32,6 +32,7 @@
 		type ProductionOrderWithDetails
 	} from '#lib/features/production/domain/production-order.entity';
 	import { Button } from '#lib/components/ui/button';
+	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Input } from '#lib/components/ui/input';
 	import { Badge } from '#lib/components/ui/badge';
 	import { toast } from '#lib/components/ui/toast';
@@ -1327,14 +1328,17 @@
 										>
 											<input type="hidden" name="businessId" value={businessId} />
 											<input type="hidden" name="id" value={order.id} />
-											<Button
-												type="submit"
-												size="sm"
+											<HoldConfirmButton
+												submit
 												variant="ghost"
-												class="h-7 px-1.5 text-[11px] text-destructive hover:text-destructive cursor-pointer"
+												size="sm"
+												durationMs={1100}
+												hintLabel="Mantené..."
+												class="h-7 px-2 text-[11px]"
+												title="Mantené presionado para cancelar esta orden"
 											>
 												Cancelar
-											</Button>
+											</HoldConfirmButton>
 										</form>
 									{/if}
 								</div>

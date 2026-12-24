@@ -4,6 +4,7 @@
 		AgentFlowTransitionMatchType
 	} from '#lib/features/ai/domain/agent-flow.entity';
 	import { Button } from '#lib/components/ui/button';
+	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Label } from '#lib/components/ui/label';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import GitBranch from '@lucide/svelte/icons/git-branch';
@@ -140,16 +141,17 @@
 			<h4 class="text-sm font-bold text-foreground">Bloque de Transición</h4>
 		</div>
 		<div class="flex items-center gap-1">
-			<Button
-				type="button"
+			<HoldConfirmButton
 				size="icon"
-				variant="ghost"
-				class="size-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
-				title="Eliminar transición"
-				onclick={() => onDeleteBlock(block.id)}
+				variant="subtle"
+				durationMs={1000}
+				class="size-7"
+				title="Mantené presionado para eliminar transición"
+				aria-label="Eliminar transición"
+				onConfirm={() => onDeleteBlock(block.id)}
 			>
 				<Trash2 class="size-3.5" />
-			</Button>
+			</HoldConfirmButton>
 			<Button
 				type="button"
 				size="icon"
@@ -562,16 +564,17 @@
 	</div>
 
 	<div class="flex items-center justify-between gap-2 border-t border-border bg-muted/20 px-4 py-3">
-		<Button
-			type="button"
+		<HoldConfirmButton
 			size="sm"
 			variant="ghost"
-			class="h-8 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive gap-1 cursor-pointer"
-			onclick={() => onDeleteBlock(block.id)}
+			durationMs={1000}
+			class="h-8 text-xs gap-1"
+			title="Mantené presionado para eliminar este bloque"
+			onConfirm={() => onDeleteBlock(block.id)}
 		>
 			<Trash2 class="size-3.5" />
 			<span>Eliminar bloque</span>
-		</Button>
+		</HoldConfirmButton>
 		<Button type="button" size="sm" variant="outline" class="h-8 text-xs cursor-pointer" onclick={onClose}>
 			Listo
 		</Button>

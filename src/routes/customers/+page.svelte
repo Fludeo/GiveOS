@@ -219,6 +219,7 @@
 											label: deletingId === customer.id ? 'Eliminando...' : 'Eliminar cliente',
 											icon: deletingId === customer.id ? Loader2 : Trash2,
 											variant: 'destructive',
+											holdToConfirm: true,
 											disabled: deletingId === customer.id,
 											separatorBefore: true,
 											onclick: () => handleDelete(customer)

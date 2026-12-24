@@ -259,9 +259,6 @@
 
 	async function handleDeleteMember(member: BusinessTeamMember) {
 		const label = member.staffUsername ? `@${member.staffUsername}` : member.name;
-		if (!confirm(`¿Eliminar a ${label} del equipo? Esta acción no se puede deshacer.`)) {
-			return;
-		}
 		try {
 			const res = await fetch(`/api/team/${encodeURIComponent(member.userId)}`, {
 				method: 'DELETE',
@@ -434,6 +431,7 @@
 											label: 'Eliminar miembro',
 											icon: Trash2,
 											variant: 'destructive',
+											holdToConfirm: true,
 											separatorBefore: true,
 											onclick: () => handleDeleteMember(member)
 										}

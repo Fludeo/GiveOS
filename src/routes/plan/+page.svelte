@@ -4,6 +4,7 @@
 	import { formatMinorCurrency } from '#lib/features/subscriptions/domain/subscription.entity';
 	import { PLAN_FEATURE_DEFINITIONS } from '#lib/features/subscriptions/domain/plan-features';
 	import { Button } from '#lib/components/ui/button';
+	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Badge } from '#lib/components/ui/badge';
 	import {
 		Card,
@@ -98,14 +99,6 @@
 
 	async function cancelAutoRenew() {
 		if (cancelingAutoRenew) return;
-		if (
-			typeof window !== 'undefined' &&
-			!window.confirm(
-				'¿Cancelar la renovación automática? Vas a conservar tu plan hasta el final del período ya pagado y después te avisaremos antes de vencer.'
-			)
-		) {
-			return;
-		}
 		cancelingAutoRenew = true;
 		try {
 			const res = await fetch('/api/subscriptions/cancel', {
@@ -304,16 +297,18 @@
 
 						{#if isAutoRenewActive}
 							<div class="pt-1">
-								<Button
-									type="button"
-									variant="ghost"
+								<HoldConfirmButton
+									variant="subtle"
 									size="sm"
+									durationMs={1400}
 									disabled={cancelingAutoRenew}
-									onclick={cancelAutoRenew}
-									class="h-7 px-2 text-[11px] text-muted-foreground hover:text-destructive cursor-pointer"
+									loading={cancelingAutoRenew}
+									onConfirm={cancelAutoRenew}
+									title="Mantené presionado para cancelar la renovación automática. Conservarás tu plan hasta el final del período ya pagado."
+									class="h-7 px-2 text-[11px]"
 								>
 									{cancelingAutoRenew ? 'Cancelando...' : 'Cancelar renovación automática'}
-								</Button>
+								</HoldConfirmButton>
 							</div>
 						{/if}
 					</CardContent>

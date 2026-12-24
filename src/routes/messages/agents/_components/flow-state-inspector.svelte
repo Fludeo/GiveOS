@@ -15,6 +15,7 @@
 	} from '#lib/features/notifications/domain/notification-topic.entity';
 	import { toast } from '#lib/components/ui/toast';
 	import { Button } from '#lib/components/ui/button';
+	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
 	import { Badge } from '#lib/components/ui/badge';
@@ -301,16 +302,17 @@
 				</Button>
 			{/if}
 			{#if states.length > 1}
-				<Button
-					type="button"
+				<HoldConfirmButton
 					size="icon"
-					variant="ghost"
-					class="size-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
-					onclick={() => onRemoveState(flowState.id)}
-					title="Eliminar estado"
+					variant="subtle"
+					durationMs={1000}
+					class="size-7"
+					title="Mantené presionado para eliminar estado"
+					aria-label="Eliminar estado"
+					onConfirm={() => onRemoveState(flowState.id)}
 				>
 					<Trash2 class="size-3.5" />
-				</Button>
+				</HoldConfirmButton>
 			{/if}
 			<Button
 				type="button"

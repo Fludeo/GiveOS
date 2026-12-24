@@ -48,9 +48,16 @@ El proyecto sigue la convención de componentes atómicos de **shadcn**, organiz
 
 ```text
 src/lib/components/ui/
+├── action-menu/
+│   ├── action-menu.svelte  # Menú desplegable de acciones con soporte holdToConfirm
+│   ├── types.ts
+│   └── index.ts
 ├── button/
 │   ├── button.svelte    # Componente con variantes y slot/render snippet
 │   └── index.ts         # Exportación pública y tipado de variantes
+├── hold-confirm-button/
+│   ├── hold-confirm-button.svelte # Botón de confirmación por hold (barra de progreso)
+│   └── index.ts
 ├── card/
 │   ├── card.svelte      # Contenedor raíz
 │   ├── card-header.svelte
@@ -164,3 +171,8 @@ Cada componente primitivo adopta la estructura clásica de shadcn adaptada a Sve
 3. **Manejo de Formularios:** Usar siempre pares `<Label>` e `<Input>` / selectores con estilos coherentes basados en tokens de `--input` y foco `--ring`.
 4. **Interactividad y Modales:** Mantener el estado en runas de Svelte 5 (`$state(...)`), separando la vista en componentes modales independientes ubicados en carpetas `_components/modals/`.
 5. **Catálogo de Referencia:** Cualquier nuevo componente base o variación debe reflejarse en la ruta [`/ui-design`](file:///c:/Users/noah1/OneDrive/Documentos/GitHub/cakes/src/routes/ui-design/+page.svelte) como playground de verificación.
+6. **Confirmación por Hold (Estándar Destructivo):**
+   - Toda acción de eliminación o cancelación simple **debe** usar `<HoldConfirmButton>` (de `#lib/components/ui/hold-confirm-button`) o `ActionMenuItem` con `holdToConfirm: true`, manteniendo presionado ~1.2s hasta completar la barra de progreso.
+   - **Prohibido** usar `window.confirm()`, `confirm()` nativo o modales genéricos de solo *"¿Estás seguro?"*.
+   - **Cuándo sí usar modal de confirmación:** exclusivamente cuando la acción requiera decisiones adicionales del usuario (ej. checkboxes u opciones como descartar stock elaborado al cancelar un pedido) o necesite advertir sobre efectos secundarios operativos/contables complejos (ej. revertir un lote restaurando insumos y recalculando costo promedio, o desvincular WhatsApp Business).
+
