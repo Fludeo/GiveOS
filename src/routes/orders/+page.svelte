@@ -13,7 +13,6 @@
 	import OrdersSummaryCards from './_components/sections/orders-summary-cards.svelte';
 	import OrdersListSection from './_components/sections/orders-list-section.svelte';
 	import OrdersCommerceLoop from './_components/sections/orders-commerce-loop.svelte';
-	import NewOrderModal from './_components/modals/new-order-modal.svelte';
 	import ViewOrderModal from './_components/modals/view-order-modal.svelte';
 	import PayOrderModal from './_components/modals/pay-order-modal.svelte';
 	import CancelOrderModal from './_components/modals/cancel-order-modal.svelte';
@@ -22,40 +21,20 @@
 	import ProduceOrdersModal from './_components/modals/produce-orders-modal.svelte';
 	import ViewRecipeModal from '../inventory/_components/modals/view-recipe-modal.svelte';
 	import AddStockModal from '../inventory/_components/modals/add-stock-modal.svelte';
+	import Plus from '@lucide/svelte/icons/plus';
 
 	let { data }: PageProps = $props();
-
-	interface ProductAvailabilityInfo {
-		shelfStock: number;
-		maxProducibleNow: number;
-		hasImmediateComponent: boolean;
-		atpWarningMaterials: string[];
-	}
-
-	interface RawMaterialAtpInfo {
-		activeStock: number;
-		committedQty: number;
-		availableToPromise: number;
-	}
 
 	const ordersPageData = $derived(
 		data as typeof data & {
 			monthlyLossesByPeriod?: Record<string, number>;
 			totalAllTimeLosses?: number;
-			productAvailabilityMap?: Record<string, ProductAvailabilityInfo>;
-			rawMaterialAtpMap?: Record<string, RawMaterialAtpInfo>;
 		}
 	);
 	const monthlyLossesByPeriod = $derived<Record<string, number>>(
 		ordersPageData.monthlyLossesByPeriod ?? {}
 	);
 	const totalAllTimeLosses = $derived<number>(ordersPageData.totalAllTimeLosses ?? 0);
-	const productAvailabilityMap = $derived<Record<string, ProductAvailabilityInfo>>(
-		ordersPageData.productAvailabilityMap ?? {}
-	);
-	const rawMaterialAtpMap = $derived<Record<string, RawMaterialAtpInfo>>(
-		ordersPageData.rawMaterialAtpMap ?? {}
-	);
 
 	type TabType = 'orders' | 'loop';
 	// Pestaña activa: 'orders' | 'loop'
@@ -98,19 +77,15 @@
 				`¡Orden ${data.createdOrderNumber} registrada con éxito!`,
 				'Los productos y cobros han sido actualizados en el sistema.'
 			);
-			replaceState('/orders', {});
-		}
-	});
-
-	$effect(() => {
-		if (data.openNewModalOnLoad) {
-			showNewOrderModal = true;
-			replaceState('/orders', {});
+			if (typeof window !== 'undefined') {
+				const url = new URL(window.location.href);
+				url.searchParams.delete('created');
+				replaceState(url, {});
+			}
 		}
 	});
 
 	// Modales
-	let showNewOrderModal = $state(false);
 	let viewingOrderId = $state<string | null>(null);
 	let payingOrderId = $state<string | null>(null);
 	let cancellingOrderId = $state<string | null>(null);
@@ -173,6 +148,15 @@
 	hideMobileDock={currentTab === 'loop'}
 	hideMobileHeader={currentTab === 'loop'}
 >
+	{#snippet headerActions()}
+		{#if currentTab !== 'loop'}
+			<Button href="/orders/new" size="sm" variant="tertiary" class="h-8 gap-1.5 text-xs font-semibold cursor-pointer">
+				<Plus class="size-3.5" />
+				<span>Nueva Orden</span>
+			</Button>
+		{/if}
+	{/snippet}
+
 	{#if currentTab === 'loop'}
 		<OrdersCommerceLoop
 			businessId={data.activeBusiness.id}
@@ -220,15 +204,6 @@
 	{/if}
 
 	<!-- 3. Modales Modulares -->
-	<NewOrderModal
-		bind:open={showNewOrderModal}
-		formData={data.newOrderForm}
-		salesProducts={data.salesProducts}
-		{productAvailabilityMap}
-		businessId={data.activeBusiness.id}
-		onClose={() => (showNewOrderModal = false)}
-	/>
-
 	<ViewOrderModal
 		order={viewingOrder}
 		businessId={data.activeBusiness.id}

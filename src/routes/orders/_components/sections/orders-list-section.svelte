@@ -24,6 +24,8 @@
 	import DollarSign from '@lucide/svelte/icons/dollar-sign';
 	import Layers from '@lucide/svelte/icons/layers';
 	import { formatCurrency, formatDateTime } from '../utils';
+	import { formatFullDateTime } from '#lib/utils/format-date';
+	import { readUrlParam, syncUrlParams } from '#lib/utils/url-params';
 	import {
 		normalizeCustomerPhone,
 		phonesMatchCustomer
@@ -50,12 +52,28 @@
 	}: Props = $props();
 
 	type SimpleFilter = 'active' | 'unconfirmed' | 'production' | 'ready' | 'unpaid' | 'history';
+	const VALID_FILTERS: readonly SimpleFilter[] = [
+		'active',
+		'unconfirmed',
+		'production',
+		'ready',
+		'unpaid',
+		'history'
+	];
 
-	let searchQuery = $state('');
-	let activeFilter = $state<SimpleFilter>('active');
-	let includeCancelledInHistory = $state(false);
-	let currentPage = $state(1);
+	function parseInitialFilter(): SimpleFilter {
+		const raw = readUrlParam('filter');
+		return raw && (VALID_FILTERS as readonly string[]).includes(raw)
+			? (raw as SimpleFilter)
+			: 'active';
+	}
+
+	let searchQuery = $state(readUrlParam('q') ?? '');
+	let activeFilter = $state<SimpleFilter>(parseInitialFilter());
+	let includeCancelledInHistory = $state(readUrlParam('cancelled') === '1');
+	let currentPage = $state(Math.max(1, Number(readUrlParam('page') ?? '1') || 1));
 	let pageSize = $state(15);
+	let initializedFilterKey = $state(false);
 
 	function isInProduction(order: OrderWithItems): boolean {
 		return order.status === 'pending' && !isOrderReadyToDeliver(order);
@@ -250,7 +268,23 @@
 		void searchQuery;
 		void activeFilter;
 		void includeCancelledInHistory;
-		currentPage = 1;
+		if (initializedFilterKey) {
+			currentPage = 1;
+		} else {
+			initializedFilterKey = true;
+		}
+	});
+
+	$effect(() => {
+		syncUrlParams(
+			{
+				filter: activeFilter,
+				q: searchQuery.trim() || null,
+				cancelled: activeFilter === 'history' && includeCancelledInHistory ? '1' : null,
+				page: currentPage > 1 ? currentPage : null
+			},
+			{ filter: 'active', page: '1' }
+		);
 	});
 
 	const paginatedOrders = $derived(
@@ -265,7 +299,7 @@
 			<div class="flex items-center gap-1.5 overflow-x-auto pb-1 lg:flex-wrap lg:pb-0">
 				<Button
 					size="sm"
-					class="shrink-0 whitespace-nowrap"
+					class="h-9 sm:h-8 shrink-0 whitespace-nowrap"
 					variant={activeFilter === 'active' ? 'default' : 'outline'}
 					onclick={() => (activeFilter = 'active')}
 				>
@@ -276,7 +310,7 @@
 					<Button
 						size="sm"
 						variant={activeFilter === 'unconfirmed' ? 'default' : 'outline'}
-						class="shrink-0 whitespace-nowrap {activeFilter !== 'unconfirmed'
+						class="h-9 sm:h-8 shrink-0 whitespace-nowrap {activeFilter !== 'unconfirmed'
 							? 'border-secondary/40 bg-secondary/10 text-secondary'
 							: ''}"
 						onclick={() => (activeFilter = 'unconfirmed')}
@@ -287,7 +321,7 @@
 
 				<Button
 					size="sm"
-					class="shrink-0 whitespace-nowrap"
+					class="h-9 sm:h-8 shrink-0 whitespace-nowrap"
 					variant={activeFilter === 'production' ? 'default' : 'outline'}
 					onclick={() => (activeFilter = 'production')}
 				>
@@ -296,7 +330,7 @@
 
 				<Button
 					size="sm"
-					class="shrink-0 whitespace-nowrap {activeFilter !== 'ready' && readyCount > 0
+					class="h-9 sm:h-8 shrink-0 whitespace-nowrap {activeFilter !== 'ready' && readyCount > 0
 						? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
 						: ''}"
 					variant={activeFilter === 'ready' ? 'default' : 'outline'}
@@ -308,7 +342,7 @@
 
 				<Button
 					size="sm"
-					class="shrink-0 whitespace-nowrap {activeFilter !== 'unpaid' && unpaidCount > 0
+					class="h-9 sm:h-8 shrink-0 whitespace-nowrap {activeFilter !== 'unpaid' && unpaidCount > 0
 						? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300'
 						: ''}"
 					variant={activeFilter === 'unpaid' ? 'default' : 'outline'}
@@ -320,7 +354,7 @@
 
 				<Button
 					size="sm"
-					class="shrink-0 whitespace-nowrap"
+					class="h-9 sm:h-8 shrink-0 whitespace-nowrap"
 					variant={activeFilter === 'history' ? 'default' : 'outline'}
 					onclick={() => (activeFilter = 'history')}
 				>
@@ -394,22 +428,28 @@
 								{@const hasPartialProgress = inProd && doneLinesCount > 0 && doneLinesCount < order.items.length}
 								<tr class="transition-colors hover:bg-muted/20">
 									<td class="px-4 py-3 align-middle">
-										<div class="flex items-center gap-2">
-											<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground">
-												{order.orderNumber}
-											</span>
-											<span class="font-semibold text-foreground">{order.customerName}</span>
-											{#if order.customerPhone}
-												<span class="font-mono text-[11px] text-muted-foreground">
-													· {order.customerPhone}
+										<button
+											type="button"
+											onclick={() => onViewOrder(order)}
+											class="group text-left cursor-pointer"
+										>
+											<div class="flex items-center gap-2">
+												<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground group-hover:bg-primary/10 group-hover:text-primary transition-colors">
+													{order.orderNumber}
 												</span>
+												<span class="font-semibold text-foreground group-hover:text-primary transition-colors">{order.customerName}</span>
+												{#if order.customerPhone}
+													<span class="font-mono text-[11px] text-muted-foreground">
+														· {order.customerPhone}
+													</span>
+												{/if}
+											</div>
+											{#if order.notes}
+												<p class="mt-0.5 max-w-xs truncate text-xs text-muted-foreground">
+													{order.notes}
+												</p>
 											{/if}
-										</div>
-										{#if order.notes}
-											<p class="mt-0.5 max-w-xs truncate text-xs text-muted-foreground">
-												{order.notes}
-											</p>
-										{/if}
+										</button>
 									</td>
 
 									<td class="px-4 py-3 align-middle">
@@ -430,7 +470,10 @@
 
 									<td class="px-4 py-3 align-middle whitespace-nowrap text-xs">
 										{#if order.deliveryDate}
-											<span class="inline-flex items-center gap-1.5 font-medium text-foreground">
+											<span
+												class="inline-flex items-center gap-1.5 font-medium text-foreground"
+												title={formatFullDateTime(order.deliveryDate)}
+											>
 												<Calendar class="size-3.5 text-primary" />
 												{formatDateTime(order.deliveryDate)}
 											</span>
@@ -506,7 +549,7 @@
 					</table>
 				</div>
 
-				<!-- MOBILE: Tarjetas compactas -->
+				<!-- MOBILE: Tarjetas compactas accionables en 1 toque -->
 				<div class="grid grid-cols-1 gap-3 md:hidden">
 					{#each paginatedOrders as order (order.id)}
 						{@const ready = isOrderReadyToDeliver(order)}
@@ -515,90 +558,96 @@
 						{@const hasBalance = hasOrderPendingBalance(order)}
 						{@const doneLinesCount = order.items.filter((i) => i.status === 'ready' || i.status === 'delivered').length}
 						{@const hasPartialProgress = inProd && doneLinesCount > 0 && doneLinesCount < order.items.length}
-						<div class="rounded-xl border border-border bg-card p-4 space-y-3">
-							<div class="flex items-start justify-between gap-2">
-								<div class="min-w-0">
-									<div class="flex items-center gap-2">
-										<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground">
-											{order.orderNumber}
-										</span>
-										<h3 class="truncate text-sm font-bold text-foreground">
-											{order.customerName}
-										</h3>
-									</div>
-									{#if order.customerPhone}
-										<p class="mt-0.5 font-mono text-[11px] text-muted-foreground">
-											{order.customerPhone}
-										</p>
-									{/if}
-									<p class="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-										{#if order.deliveryDate}
-											<Calendar class="size-3.5 text-primary shrink-0" />
-											<span>{formatDateTime(order.deliveryDate)}</span>
-										{:else}
-											<Zap class="size-3.5 shrink-0" />
-											<span>Entrega inmediata</span>
+						<div class="rounded-xl border border-border bg-card p-3.5 space-y-3 shadow-2xs">
+							<button
+								type="button"
+								onclick={() => onViewOrder(order)}
+								class="block w-full text-left space-y-2.5 cursor-pointer active:opacity-80"
+							>
+								<div class="flex items-start justify-between gap-2">
+									<div class="min-w-0">
+										<div class="flex items-center gap-2">
+											<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground">
+												{order.orderNumber}
+											</span>
+											<h3 class="truncate text-sm font-bold text-foreground">
+												{order.customerName}
+											</h3>
+										</div>
+										{#if order.customerPhone}
+											<p class="mt-0.5 font-mono text-[11px] text-muted-foreground">
+												{order.customerPhone}
+											</p>
 										{/if}
-									</p>
+										<p class="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+											{#if order.deliveryDate}
+												<Calendar class="size-3.5 text-primary shrink-0" />
+												<span>{formatDateTime(order.deliveryDate)}</span>
+											{:else}
+												<Zap class="size-3.5 shrink-0" />
+												<span>Entrega inmediata</span>
+											{/if}
+										</p>
+									</div>
+
+									{#if order.status === 'unconfirmed'}
+										<Badge variant="outline" class="shrink-0 border-secondary/40 bg-secondary/10 text-secondary text-[11px]">
+											{ORDER_STATUS_LABELS.unconfirmed}
+										</Badge>
+									{:else if ready}
+										<Badge variant="outline" class="shrink-0 border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px]">
+											Lista
+										</Badge>
+									{:else if order.status === 'pending'}
+										<div class="flex flex-col items-end gap-1 shrink-0">
+											<Badge variant="outline" class="shrink-0 border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-[11px]">
+												{ORDER_STATUS_LABELS.pending}
+											</Badge>
+											{#if hasPartialProgress}
+												<span class="text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+													{doneLinesCount}/{order.items.length} avanzados
+												</span>
+											{/if}
+										</div>
+									{:else if order.status === 'completed'}
+										<Badge variant="outline" class="shrink-0 border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px]">
+											{ORDER_STATUS_LABELS.completed}
+										</Badge>
+									{:else}
+										<Badge variant="outline" class="shrink-0 border-destructive/40 bg-destructive/10 text-destructive text-[11px]">
+											{ORDER_STATUS_LABELS.cancelled}
+										</Badge>
+									{/if}
 								</div>
 
-								{#if order.status === 'unconfirmed'}
-									<Badge variant="outline" class="shrink-0 border-secondary/40 bg-secondary/10 text-secondary text-[11px]">
-										{ORDER_STATUS_LABELS.unconfirmed}
-									</Badge>
-								{:else if ready}
-									<Badge variant="outline" class="shrink-0 border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px]">
-										Lista
-									</Badge>
-								{:else if order.status === 'pending'}
-									<div class="flex flex-col items-end gap-1 shrink-0">
-										<Badge variant="outline" class="shrink-0 border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-[11px]">
-											{ORDER_STATUS_LABELS.pending}
-										</Badge>
-										{#if hasPartialProgress}
-											<span class="text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
-												{doneLinesCount}/{order.items.length} avanzados
-											</span>
-										{/if}
-									</div>
-								{:else if order.status === 'completed'}
-									<Badge variant="outline" class="shrink-0 border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px]">
-										{ORDER_STATUS_LABELS.completed}
-									</Badge>
-								{:else}
-									<Badge variant="outline" class="shrink-0 border-destructive/40 bg-destructive/10 text-destructive text-[11px]">
-										{ORDER_STATUS_LABELS.cancelled}
-									</Badge>
-								{/if}
-							</div>
+								<div class="space-y-1 border-t border-border/60 pt-2 text-xs">
+									{#each order.items as line (line.id)}
+										<div class="flex items-baseline gap-1.5">
+											<span class="font-mono font-bold text-foreground">{line.quantity}×</span>
+											<span class="text-foreground">{line.productName}</span>
+										</div>
+									{/each}
+									{#if order.notes}
+										<p class="pt-0.5 text-[11px] italic text-muted-foreground">"{order.notes}"</p>
+									{/if}
+								</div>
+							</button>
 
-							<div class="space-y-1 border-t border-border/60 pt-2 text-xs">
-								{#each order.items as line (line.id)}
-									<div class="flex items-baseline gap-1.5">
-										<span class="font-mono font-bold text-foreground">{line.quantity}×</span>
-										<span class="text-foreground">{line.productName}</span>
-									</div>
-								{/each}
-								{#if order.notes}
-									<p class="pt-0.5 text-[11px] italic text-muted-foreground">"{order.notes}"</p>
-								{/if}
-							</div>
-
-							<div class="flex items-center justify-between border-t border-border/60 pt-2.5">
-								<div>
+							<div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+								<div class="min-w-0">
 									<span class="font-mono text-sm font-bold text-foreground">
 										{formatCurrency(order.totalAmount)}
 									</span>
 									{#if order.status !== 'cancelled'}
 										{#if !hasBalance}
-											<span class="ml-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+											<span class="ml-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
 												Pagado
 											</span>
 										{:else}
 											<button
 												type="button"
 												onclick={() => onPayOrder(order)}
-												class="ml-2 text-xs font-semibold text-amber-700 underline dark:text-amber-400"
+												class="ml-1.5 text-xs font-semibold text-amber-700 underline dark:text-amber-400 cursor-pointer"
 											>
 												Debe {formatCurrency(balance)}
 											</button>
@@ -606,7 +655,53 @@
 									{/if}
 								</div>
 
-								<ActionMenu items={buildOrderActions(order)} triggerVariant="outline" />
+								<div class="flex items-center gap-1.5 shrink-0">
+									{#if order.status === 'unconfirmed'}
+										<Button
+											type="button"
+											size="sm"
+											class="h-9 gap-1 px-3 text-xs font-semibold cursor-pointer"
+											onclick={() => onConfirmOrder(order)}
+										>
+											<Check class="size-3.5" />
+											<span>Confirmar</span>
+										</Button>
+									{:else if inProd && onProduceOrders}
+										<Button
+											type="button"
+											size="sm"
+											variant="secondary"
+											class="h-9 gap-1 px-3 text-xs font-semibold cursor-pointer"
+											onclick={() => onProduceOrders([order], order.orderNumber)}
+										>
+											<CheckCircle2 class="size-3.5" />
+											<span>Listo</span>
+										</Button>
+									{:else if ready || inProd}
+										<Button
+											type="button"
+											size="sm"
+											class="h-9 gap-1 px-3 text-xs font-semibold cursor-pointer"
+											onclick={() => onDeliverOrder(order)}
+										>
+											<PackageCheck class="size-3.5" />
+											<span>{hasBalance ? 'Cobrar y entregar' : 'Entregar'}</span>
+										</Button>
+									{:else if order.status === 'completed' && hasBalance}
+										<Button
+											type="button"
+											size="sm"
+											variant="outline"
+											class="h-9 gap-1 px-3 text-xs font-semibold border-amber-500/40 text-amber-800 dark:text-amber-300 cursor-pointer"
+											onclick={() => onPayOrder(order)}
+										>
+											<DollarSign class="size-3.5" />
+											<span>Cobrar</span>
+										</Button>
+									{/if}
+
+									<ActionMenu items={buildOrderActions(order)} triggerVariant="outline" />
+								</div>
 							</div>
 						</div>
 					{/each}

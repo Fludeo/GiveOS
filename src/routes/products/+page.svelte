@@ -48,7 +48,7 @@
 	{#snippet headerActions()}
 		<Button
 			size="sm"
-			class="h-8 gap-1.5 text-xs font-semibold cursor-pointer"
+			class="h-9 sm:h-8 gap-1.5 text-xs font-semibold cursor-pointer"
 			onclick={() => (showNewSalesProductModal = true)}
 		>
 			<Plus class="size-3.5" />
@@ -60,6 +60,7 @@
 		salesProducts={data.salesProducts}
 		items={data.items}
 		businessId={data.activeBusiness.id}
+		hideNewButton={true}
 		onOpenNewProduct={() => (showNewSalesProductModal = true)}
 		onOpenEditProduct={openEditSalesProduct}
 		onSelectCatalogItem={selectCatalogItem}

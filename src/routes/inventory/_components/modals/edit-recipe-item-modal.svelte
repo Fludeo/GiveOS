@@ -85,9 +85,15 @@
 		aria-modal="true"
 		aria-labelledby="edit-item-modal-title"
 	>
-		<div class="flex max-h-[92vh] sm:max-h-[90vh] w-full max-w-full sm:max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl">
+		<button
+			type="button"
+			class="fixed inset-0 cursor-default"
+			aria-label="Cerrar edición de receta"
+			onclick={handleClose}
+		></button>
+		<div class="relative z-10 flex max-h-[92dvh] sm:max-h-[90vh] w-full max-w-full sm:max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl">
 			<!-- Header -->
-			<div class="flex items-start justify-between gap-4 border-b border-border p-6 pb-4">
+			<div class="flex items-start justify-between gap-4 border-b border-border p-5 sm:p-6 pb-4">
 				<div class="space-y-1">
 					<div class="flex items-center gap-2">
 						<span class="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-tight bg-muted text-muted-foreground">
@@ -95,18 +101,18 @@
 						</span>
 						<ReplenishmentModeBadge mode={item.replenishmentMode} short={true} />
 					</div>
-					<h2 id="edit-item-modal-title" class="text-xl font-bold text-foreground">
+					<h2 id="edit-item-modal-title" class="text-lg sm:text-xl font-bold text-foreground">
 						Editar Receta: {item.name}
 					</h2>
 					<p class="text-xs text-muted-foreground">
-						Ajusta los parámetros de producción (rendimiento y tiempo) de esta elaboración.
+						Ajusta rendimiento, regla de loteo, vida útil y alerta de stock de esta elaboración.
 					</p>
 				</div>
 				<Button
 					type="button"
 					size="icon"
 					variant="ghost"
-					class="size-8 text-muted-foreground hover:text-foreground"
+					class="size-9 sm:size-8 text-muted-foreground hover:text-foreground"
 					onclick={handleClose}
 				>
 					<X class="size-4" />
@@ -117,7 +123,7 @@
 				id="edit-recipe-item-form"
 				method="POST"
 				action="?/updateItem"
-				class="flex-1 space-y-4 overflow-y-auto p-6"
+				class="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6"
 				use:enhance
 			>
 				<input type="hidden" name="businessId" value={$form.businessId} />
@@ -128,7 +134,9 @@
 				<input type="hidden" name="baseUnit" value={$form.baseUnit} />
 				<input type="hidden" name="referenceCost" value={$form.referenceCost} />
 				<input type="hidden" name="purchaseQuantity" value={$form.purchaseQuantity} />
-				<input type="hidden" name="minStock" value={$form.minStock} />
+				{#if $form.isPhantom || $form.shelfLifePolicy === 'immediate'}
+					<input type="hidden" name="minStock" value="0" />
+				{/if}
 				<input type="hidden" name="prepTimeMinutes" value={$form.prepTimeMinutes} />
 				<input type="hidden" name="passiveTimeMinutes" value={$form.passiveTimeMinutes} />
 				<input type="hidden" name="isPrepTimeScalable" value={$form.lotSizingMode === 'exact' ? 'true' : ''} />
@@ -148,7 +156,7 @@
 						name="name"
 						bind:value={$form.name}
 						placeholder="Ej. Plancha de Bizcochuelo"
-						class="h-10 text-sm font-medium"
+						class="h-10 text-base sm:text-sm font-medium"
 						required
 					/>
 				</div>
@@ -161,7 +169,7 @@
 							<select
 								id="edit-lot-mode"
 								bind:value={$form.lotSizingMode}
-								class="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-xs"
+								class="flex h-10 sm:h-9 w-full rounded-md border border-input bg-background px-2.5 text-base sm:text-xs shadow-xs"
 							>
 								{#each LOT_SIZING_MODES as lm}
 									<option value={lm}>{LOT_SIZING_MODE_LABELS[lm]}</option>
@@ -179,7 +187,7 @@
 									min="0.0001"
 									bind:value={$form.batchStep}
 									placeholder={String($form.yieldQuantity || 1)}
-									class="h-9 font-mono text-xs"
+									class="h-10 sm:h-9 font-mono text-base sm:text-xs"
 								/>
 							</div>
 						{/if}
@@ -204,7 +212,7 @@
 								min="0.0001"
 								bind:value={$form.minBatchQuantity}
 								placeholder={String($form.yieldQuantity || 1)}
-								class="h-9 font-mono text-xs"
+								class="h-10 sm:h-9 font-mono text-base sm:text-xs"
 							/>
 						</div>
 					{/if}
@@ -223,28 +231,45 @@
 					</label>
 				</div>
 
-				<!-- Parámetros de Receta: Rendimiento -->
-				<div class="space-y-1.5">
-					<Label for="edit-yieldQuantity" class="flex items-center gap-1.5 font-semibold text-foreground">
-						<CirclePile class="size-3.5 text-secondary" />
-						<span>Rendimiento Base ({item.baseUnit === 'unit' ? 'un' : item.baseUnit})</span>
-					</Label>
-					<Input
-						id="edit-yieldQuantity"
-						name="yieldQuantity"
-						type="number"
-						step="any"
-						min="0"
-						bind:value={$form.yieldQuantity}
-						class="h-10 font-mono text-sm"
-						required
-					/>
-					{#if $errors.yieldQuantity}
-						<p class="text-xs text-destructive">{$errors.yieldQuantity}</p>
+				<!-- Parámetros de Receta: Rendimiento y Stock Mínimo -->
+				<div class="grid grid-cols-1 {!$form.isPhantom && $form.shelfLifePolicy !== 'immediate' ? 'sm:grid-cols-2' : ''} gap-3">
+					<div class="space-y-1.5">
+						<Label for="edit-yieldQuantity" class="flex items-center gap-1.5 font-semibold text-foreground">
+							<CirclePile class="size-3.5 text-secondary" />
+							<span>Rendimiento Base ({item.baseUnit === 'unit' ? 'un' : item.baseUnit})</span>
+						</Label>
+						<Input
+							id="edit-yieldQuantity"
+							name="yieldQuantity"
+							type="number"
+							step="any"
+							min="0"
+							bind:value={$form.yieldQuantity}
+							class="h-10 font-mono text-base sm:text-sm"
+							required
+						/>
+						{#if $errors.yieldQuantity}
+							<p class="text-xs text-destructive">{$errors.yieldQuantity}</p>
+						{/if}
+					</div>
+
+					{#if !$form.isPhantom && $form.shelfLifePolicy !== 'immediate'}
+						<div class="space-y-1.5">
+							<Label for="edit-minStock" class="flex items-center gap-1.5 font-semibold text-foreground">
+								<AlertTriangle class="size-3.5 text-destructive" />
+								<span>Stock Mínimo ({item.baseUnit === 'unit' ? 'un' : item.baseUnit})</span>
+							</Label>
+							<Input
+								id="edit-minStock"
+								name="minStock"
+								type="number"
+								step="any"
+								min="0"
+								bind:value={$form.minStock}
+								class="h-10 font-mono text-base sm:text-sm"
+							/>
+						</div>
 					{/if}
-					<p class="text-[11px] text-muted-foreground">
-						Base matemática de la receta (no bloquea producir cantidades menores o exactas).
-					</p>
 				</div>
 
 				<!-- Vida útil / Conservación -->
@@ -271,7 +296,7 @@
 						name="notes"
 						bind:value={$form.notes}
 						placeholder="Ej. Hornear a 180°C durante 40 min, usar molde redondo 24cm"
-						class="h-10 text-sm"
+						class="h-10 text-base sm:text-sm"
 					/>
 				</div>
 			</form>

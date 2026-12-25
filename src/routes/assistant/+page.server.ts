@@ -1,6 +1,7 @@
 import { dev } from '$app/env';
 import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
+import { canAccessSection } from '#lib/features/businesses/domain/permissions';
 import { getDefaultAiProviderType } from '#lib/features/ai/application/ai-provider-factory';
 import { getAllDraftEntityJsonSchemas } from '#lib/features/drafts/domain/draft-schema-registry';
 import { getMcpRegistry } from '#lib/features/mcp/application/mcp-registry.service';
@@ -14,12 +15,13 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	}
 
 	const businessIdParam = url.searchParams.get('business');
-	const { activeBusiness, businessesForShell } = await resolveBusinessOrRedirect(
+	const { activeBusiness, activeMembership, businessesForShell } = await resolveBusinessOrRedirect(
 		locals.user.id,
 		businessIdParam,
 		{ requiredSection: 'assistant', isStaffAccount: locals.user.isStaffAccount }
 	);
 	const businesses = businessesForShell;
+	const canManageIntegrations = canAccessSection(activeMembership, 'integrations');
 
 	const { draftService } = getServices();
 	const [initialDraftSummary, mcpKeyStatus] = await Promise.all([
@@ -32,6 +34,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		user: locals.user,
 		activeBusiness,
 		businesses,
+		canManageIntegrations,
 		initialDraftSummary,
 		mcpKeyStatus,
 		mcpTools: mcpRegistry.getMcpProtocolToolsList(),

@@ -1,8 +1,7 @@
 import { redirect } from '@sveltejs/kit';
-import type { Actions, PageServerLoad } from './$types';
+import type { PageServerLoad } from './$types';
 import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
-import * as dashboardActions from './_actions';
 
 export const load: PageServerLoad = async ({ url, locals }) => {
 	if (!locals.user) {
@@ -38,8 +37,4 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		salesProducts: salesProducts.filter((p) => p.isActive),
 		orders
 	};
-};
-
-export const actions: Actions = {
-	...dashboardActions
 };

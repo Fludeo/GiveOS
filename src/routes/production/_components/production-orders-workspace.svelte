@@ -39,6 +39,7 @@
 	import Copy from '@lucide/svelte/icons/copy';
 	import Package from '@lucide/svelte/icons/package';
 	import { formatCurrency, formatDate, formatQuantity } from '../../inventory/_components/utils';
+	import { readUrlParam, syncUrlParams } from '#lib/utils/url-params';
 	import ManualProductionOrderModal from './manual-production-order-modal.svelte';
 	import CompleteProductionOrderModal from './complete-production-order-modal.svelte';
 
@@ -79,12 +80,22 @@
 		return map;
 	});
 
-	// Estado de navegación y filtros
-	let activeTab = $state<'queue' | 'components' | 'history'>('queue');
-	let searchQuery = $state('');
-	let statusFilter = $state<'all' | 'ready' | 'in_progress' | 'waiting'>('all');
-	let groupByBatch = $state(false);
-	let batchFilter = $state<string | null>(null);
+	function parseInitialTab(): 'queue' | 'components' | 'history' {
+		const raw = readUrlParam('tab');
+		return raw === 'components' || raw === 'history' ? raw : 'queue';
+	}
+
+	function parseInitialStatus(): 'all' | 'ready' | 'in_progress' | 'waiting' {
+		const raw = readUrlParam('status');
+		return raw === 'ready' || raw === 'in_progress' || raw === 'waiting' ? raw : 'all';
+	}
+
+	// Estado de navegación y filtros (sincronizados con URL)
+	let activeTab = $state<'queue' | 'components' | 'history'>(parseInitialTab());
+	let searchQuery = $state(readUrlParam('q') ?? '');
+	let statusFilter = $state<'all' | 'ready' | 'in_progress' | 'waiting'>(parseInitialStatus());
+	let groupByBatch = $state(readUrlParam('grouped') === '1');
+	let batchFilter = $state<string | null>(readUrlParam('batch'));
 	let lastInitializedBatch = $state<string | null>(null);
 	let panelMode = $state<'required' | 'quick_stock'>('required');
 	let quickStockQuery = $state('');
@@ -94,6 +105,19 @@
 			lastInitializedBatch = initialBatchFilter;
 			batchFilter = initialBatchFilter;
 		}
+	});
+
+	$effect(() => {
+		syncUrlParams(
+			{
+				tab: activeTab,
+				status: statusFilter,
+				q: searchQuery.trim() || null,
+				grouped: groupByBatch ? '1' : null,
+				batch: batchFilter || null
+			},
+			{ tab: 'queue', status: 'all' }
+		);
 	});
 
 	const openOrdersAll = $derived(
@@ -114,10 +138,14 @@
 		openOrdersAll.filter((o) => o.readiness.status === 'waiting_components').length
 	);
 	const completedTodayCount = $derived.by(() => {
-		const todayKey = new Date().toISOString().slice(0, 10);
+		const now = new Date();
+		const todayY = now.getFullYear();
+		const todayM = now.getMonth();
+		const todayD = now.getDate();
 		return closedOrdersAll.filter((o) => {
 			if (o.status !== 'completed' || !o.completedAt) return false;
-			return new Date(o.completedAt).toISOString().slice(0, 10) === todayKey;
+			const d = new Date(o.completedAt);
+			return d.getFullYear() === todayY && d.getMonth() === todayM && d.getDate() === todayD;
 		}).length;
 	});
 
@@ -257,7 +285,7 @@
 		showManualModal = true;
 	}
 
-	(() => {
+	$effect(() => {
 		if (
 			initialNewItemId &&
 			initialNewItemId !== handledInitialNewItem &&
@@ -352,24 +380,24 @@
 
 	<!-- Toolbar -->
 	<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-		<div class="inline-flex flex-wrap rounded-xl border border-border bg-card p-1 w-fit">
+		<div class="inline-flex flex-wrap rounded-xl border border-border bg-card p-1 w-full sm:w-fit">
 			<button
 				type="button"
 				onclick={() => (activeTab = 'queue')}
-				class="rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer {activeTab === 'queue'
+				class="flex-1 sm:flex-none h-9 sm:h-8 rounded-lg px-3 text-xs font-semibold transition-colors cursor-pointer {activeTab === 'queue'
 					? 'bg-primary text-primary-foreground shadow-xs'
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
-				Cola activa ({openOrdersAll.length})
+				Cola ({openOrdersAll.length})
 			</button>
 			<button
 				type="button"
 				onclick={() => (activeTab = 'components')}
-				class="xl:hidden inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer {activeTab === 'components'
+				class="xl:hidden flex-1 sm:flex-none h-9 sm:h-8 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors cursor-pointer {activeTab === 'components'
 					? 'bg-primary text-primary-foreground shadow-xs'
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
-				<span>Componentes</span>
+				<span>Insumos</span>
 				{#if uncoveredShortageCount > 0}
 					<span
 						class="inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 font-mono text-[10px] font-bold {activeTab === 'components'
@@ -383,7 +411,7 @@
 			<button
 				type="button"
 				onclick={() => (activeTab = 'history')}
-				class="rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer {activeTab === 'history'
+				class="flex-1 sm:flex-none h-9 sm:h-8 rounded-lg px-3 text-xs font-semibold transition-colors cursor-pointer {activeTab === 'history'
 					? 'bg-primary text-primary-foreground shadow-xs'
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
@@ -391,25 +419,17 @@
 			</button>
 		</div>
 
-		<div class="flex flex-wrap items-center gap-2">
-			{#if capabilities.canPlanMrp}
-				<Button href="/planning" variant="outline" size="sm" class="h-9 gap-1.5 text-xs cursor-pointer">
-					<Boxes class="size-3.5" />
-					Planificación MRP
-				</Button>
-			{/if}
-			{#if capabilities.canCreateManualProductionOrder}
-				<Button
-					onclick={() => openManualModal()}
-					size="sm"
-					class="h-9 gap-1.5 text-xs cursor-pointer"
-					disabled={makableItems.length === 0}
-				>
-					<Plus class="size-4" />
-					<span>Nueva orden manual</span>
-				</Button>
-			{/if}
-		</div>
+		{#if capabilities.canCreateManualProductionOrder}
+			<Button
+				onclick={() => openManualModal()}
+				size="sm"
+				class="h-10 sm:h-9 gap-1.5 text-xs cursor-pointer"
+				disabled={makableItems.length === 0}
+			>
+				<Plus class="size-4" />
+				<span>Nueva orden manual</span>
+			</Button>
+		{/if}
 	</div>
 
 	{#snippet orderRowActions(order: ProductionOrderWithDetails)}
@@ -419,7 +439,7 @@
 					type="button"
 					size="sm"
 					variant="ghost"
-					class="h-8 gap-1 text-xs cursor-pointer"
+					class="h-9 sm:h-8 gap-1 text-xs cursor-pointer"
 					onclick={() => onViewRecipe(order.itemId)}
 					title="Ver receta"
 				>
@@ -444,7 +464,7 @@
 				>
 					<input type="hidden" name="businessId" value={businessId} />
 					<input type="hidden" name="id" value={order.id} />
-					<Button type="submit" size="sm" variant="outline" class="h-8 gap-1 text-xs cursor-pointer">
+					<Button type="submit" size="sm" variant="outline" class="h-9 sm:h-8 gap-1 text-xs cursor-pointer">
 						<Play class="size-3" />
 						Iniciar
 					</Button>
@@ -454,7 +474,7 @@
 				<Button
 					type="button"
 					size="sm"
-					class="h-8 gap-1 text-xs cursor-pointer"
+					class="h-9 sm:h-8 gap-1 text-xs cursor-pointer"
 					onclick={() => openCompleteModal(order)}
 				>
 					<CheckCircle2 class="size-3" />
@@ -484,7 +504,7 @@
 						size="sm"
 						durationMs={1100}
 						hintLabel="Mantené..."
-						class="h-8 text-xs"
+						class="h-9 sm:h-8 text-xs"
 						title="Mantené presionado para cancelar esta orden"
 					>
 						Cancelar
@@ -573,7 +593,7 @@
 									<button
 										type="button"
 										onclick={() => onOpenAddStock?.(missingItem, missing.shortageQuantity)}
-										class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-background px-2 py-0.5 text-[11px] font-medium text-foreground hover:border-primary hover:bg-primary/5 hover:text-primary transition-colors cursor-pointer"
+										class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:border-primary hover:bg-primary/5 hover:text-primary transition-colors cursor-pointer"
 										title="Cargar stock de este componente"
 									>
 										<PackagePlus class="size-3 text-primary" />
@@ -586,7 +606,7 @@
 									<button
 										type="button"
 										onclick={() => openManualModal(missingItem.id, missing.shortageQuantity)}
-										class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-background px-2 py-0.5 text-[11px] font-medium text-foreground hover:border-secondary hover:bg-secondary/5 hover:text-secondary transition-colors cursor-pointer"
+										class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:border-secondary hover:bg-secondary/5 hover:text-secondary transition-colors cursor-pointer"
 										title="Crear orden de producción para este sub-ensamble"
 									>
 										<Factory class="size-3 text-secondary" />
@@ -641,7 +661,7 @@
 								type="button"
 								variant="outline"
 								size="sm"
-								class="h-7 px-2 gap-1 text-[11px] cursor-pointer"
+								class="h-8 sm:h-7 px-2 gap-1 text-[11px] cursor-pointer"
 								onclick={copyMissingComponents}
 								title="Copiar lista de componentes faltantes"
 							>
@@ -666,7 +686,7 @@
 						<button
 							type="button"
 							onclick={() => (panelMode = 'required')}
-							class="rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer {panelMode === 'required'
+							class="h-8 sm:h-7 rounded-lg px-2 text-[11px] font-semibold transition-colors cursor-pointer {panelMode === 'required'
 								? 'bg-background text-foreground shadow-2xs'
 								: 'text-muted-foreground hover:text-foreground'}"
 						>
@@ -675,7 +695,7 @@
 						<button
 							type="button"
 							onclick={() => (panelMode = 'quick_stock')}
-							class="rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer {panelMode === 'quick_stock'
+							class="h-8 sm:h-7 rounded-lg px-2 text-[11px] font-semibold transition-colors cursor-pointer {panelMode === 'quick_stock'
 								? 'bg-background text-foreground shadow-2xs'
 								: 'text-muted-foreground hover:text-foreground'}"
 						>
@@ -698,7 +718,7 @@
 							</p>
 						</div>
 					{:else}
-						<div class="space-y-2 max-h-[560px] overflow-y-auto pr-0.5">
+						<div class="space-y-2 xl:max-h-[560px] xl:overflow-y-auto pr-0.5">
 							{#each consolidatedComponents as row (row.itemId)}
 								{@const unit = formatUnit(row.item.baseUnit)}
 								{@const isShort = row.status === 'shortage'}
@@ -746,7 +766,7 @@
 													type="button"
 													size="sm"
 													variant="outline"
-													class="h-7 px-2 gap-1 text-[11px] font-semibold cursor-pointer"
+													class="h-8 sm:h-7 px-2 gap-1 text-[11px] font-semibold cursor-pointer"
 													onclick={() => openManualModal(row.item.id, row.uncoveredShortage)}
 													title="Crear sub-orden de producción"
 												>
@@ -759,7 +779,7 @@
 													type="button"
 													size="sm"
 													variant={isShort ? 'default' : 'outline'}
-													class="h-7 px-2 gap-1 text-[11px] font-semibold cursor-pointer"
+													class="h-8 sm:h-7 px-2 gap-1 text-[11px] font-semibold cursor-pointer"
 													onclick={() =>
 														onOpenAddStock?.(
 															row.item,
@@ -816,10 +836,10 @@
 							<Input
 								bind:value={quickStockQuery}
 								placeholder="Buscar artículo o código..."
-								class="h-8 pl-8 text-xs"
+								class="h-10 sm:h-8 pl-8 text-base sm:text-xs"
 							/>
 						</div>
-						<div class="flex flex-wrap gap-1">
+						<div class="flex flex-wrap gap-1.5">
 							{#each [
 								{ id: 'all', label: 'Todos' },
 								{ id: 'low', label: 'Bajo stock' },
@@ -829,7 +849,7 @@
 								<button
 									type="button"
 									onclick={() => (quickStockFilter = f.id as typeof quickStockFilter)}
-									class="rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer {quickStockFilter === f.id
+									class="h-8 sm:h-6 rounded-full border px-2.5 sm:px-2 text-[11px] sm:text-[10px] font-semibold transition-colors cursor-pointer {quickStockFilter === f.id
 										? 'border-primary bg-primary text-primary-foreground'
 										: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
 								>
@@ -844,7 +864,7 @@
 								<p class="mt-2 text-xs font-semibold text-foreground">Sin artículos coincidentes</p>
 							</div>
 						{:else}
-							<div class="space-y-1.5 max-h-[500px] overflow-y-auto pr-0.5">
+							<div class="space-y-1.5 xl:max-h-[500px] xl:overflow-y-auto pr-0.5">
 								{#each quickStockItems as stockItem (stockItem.id)}
 									{@const usable = getActiveUsableStock(stockItem)}
 									{@const unit = formatUnit(stockItem.baseUnit)}
@@ -871,11 +891,11 @@
 													type="button"
 													size="sm"
 													variant="ghost"
-													class="h-7 px-1.5 text-[10px] gap-0.5 cursor-pointer"
+													class="h-8 sm:h-7 px-2 sm:px-1.5 text-[10px] gap-0.5 cursor-pointer"
 													onclick={() => openManualModal(stockItem.id)}
 													title="Crear orden de producción"
 												>
-													<Factory class="size-3 text-secondary" />
+													<Factory class="size-3.5 sm:size-3 text-secondary" />
 												</Button>
 											{/if}
 											{#if canItemBeBought(stockItem)}
@@ -883,7 +903,7 @@
 													type="button"
 													size="sm"
 													variant={isBelowMin ? 'default' : 'outline'}
-													class="h-7 px-2 gap-1 text-[11px] font-semibold cursor-pointer"
+													class="h-8 sm:h-7 px-2 gap-1 text-[11px] font-semibold cursor-pointer"
 													onclick={() => onOpenAddStock?.(stockItem, 0)}
 												>
 													<PackagePlus class="size-3" />
@@ -909,11 +929,11 @@
 							<Input
 								bind:value={searchQuery}
 								placeholder="Buscar orden o código..."
-								class="h-9 pl-8 text-xs"
+								class="h-10 sm:h-9 pl-8 text-base sm:text-xs"
 							/>
 						</div>
 
-						<div class="flex flex-wrap items-center gap-1">
+						<div class="flex flex-wrap items-center gap-1.5">
 							{#each [
 								{ id: 'all', label: 'Todas' },
 								{ id: 'ready', label: 'Listas' },
@@ -923,7 +943,7 @@
 								<button
 									type="button"
 									onclick={() => (statusFilter = chip.id as typeof statusFilter)}
-									class="rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer {statusFilter === chip.id
+									class="h-8 sm:h-7 rounded-full border px-3 sm:px-2.5 text-xs sm:text-[11px] font-semibold transition-colors cursor-pointer {statusFilter === chip.id
 										? 'border-primary bg-primary text-primary-foreground'
 										: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
 								>
@@ -936,7 +956,7 @@
 							<button
 								type="button"
 								onclick={() => (batchFilter = null)}
-								class="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary cursor-pointer"
+								class="inline-flex h-8 sm:h-7 items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 text-[11px] font-semibold text-primary cursor-pointer"
 							>
 								<span>Lote: {batchFilter.slice(-6).toUpperCase()}</span>
 								<X class="size-3" />
@@ -948,7 +968,7 @@
 						type="button"
 						variant={groupByBatch ? 'secondary' : 'outline'}
 						size="sm"
-						class="h-8 gap-1.5 text-xs cursor-pointer"
+						class="h-9 sm:h-8 gap-1.5 text-xs cursor-pointer"
 						onclick={() => (groupByBatch = !groupByBatch)}
 					>
 						<Layers class="size-3.5" />
@@ -998,7 +1018,7 @@
 			<Input
 				bind:value={searchQuery}
 				placeholder="Buscar en el historial..."
-				class="h-9 pl-8 text-xs"
+				class="h-10 sm:h-9 pl-8 text-base sm:text-xs"
 			/>
 		</div>
 		<Card>
@@ -1011,7 +1031,46 @@
 						Sin órdenes completadas o canceladas para los filtros actuales.
 					</p>
 				{:else}
-					<div class="overflow-x-auto rounded-xl border border-border">
+					<!-- Mobile cards -->
+					<div class="space-y-2.5 md:hidden">
+						{#each filteredClosedOrders.slice(0, 50) as order (order.id)}
+							{@const unit = formatUnit(order.item?.baseUnit)}
+							<div class="rounded-xl border border-border p-3.5 space-y-2">
+								<div class="flex items-start justify-between gap-2">
+									<div class="min-w-0">
+										<p class="text-sm font-semibold text-foreground truncate">
+											{order.item?.name ?? 'Artículo'}
+										</p>
+										<p class="text-[11px] font-mono text-muted-foreground">
+											{formatDate(new Date(order.completedAt ?? order.updatedAt).toISOString())}
+										</p>
+									</div>
+									<Badge variant={order.status === 'completed' ? 'default' : 'outline'} class="shrink-0 text-[10px]">
+										{PRODUCTION_ORDER_STATUS_LABELS[order.status]}
+									</Badge>
+								</div>
+								<div class="flex items-center justify-between text-xs border-t border-border/60 pt-2">
+									<span class="text-muted-foreground">Plan / Real</span>
+									<span class="font-mono font-semibold text-foreground">
+										{formatQuantity(order.plannedQuantity)} / <strong>{formatQuantity(order.producedQuantity)}</strong> {unit}
+									</span>
+								</div>
+								{#if order.consumedSnapshot && order.consumedSnapshot.length > 0}
+									<p class="text-[11px] text-muted-foreground leading-relaxed">
+										{order.consumedSnapshot
+											.map((c) => {
+												const base = `${c.itemName}: ${formatQuantity(c.actualQuantity)} ${formatUnit(c.baseUnit)}`;
+												return capabilities.canViewCosts ? `${base} (${formatCurrency(c.totalCost)})` : base;
+											})
+											.join(' · ')}
+									</p>
+								{/if}
+							</div>
+						{/each}
+					</div>
+
+					<!-- Desktop table -->
+					<div class="hidden md:block overflow-x-auto rounded-xl border border-border">
 						<table class="w-full text-left text-xs">
 							<thead class="border-b border-border bg-muted/50 uppercase tracking-wider text-muted-foreground">
 								<tr>

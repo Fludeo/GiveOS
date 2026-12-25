@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { dev } from '$app/env';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Badge } from '#lib/components/ui/badge';
@@ -87,6 +88,7 @@
 	// svelte-ignore state_referenced_locally
 	let selectedProvider = $state<'ollama' | 'gemini'>(defaultProvider);
 	let selectedTestFlowId = $state<string>('');
+	let mobileTab = $state<'chat' | 'state'>('chat');
 	let messages = $state<ChatMessageItem[]>([]);
 	let inputText = $state('');
 	let isSending = $state(false);
@@ -100,6 +102,7 @@
 	$effect(() => {
 		if (open && !wasOpen) {
 			wasOpen = true;
+			mobileTab = 'chat';
 			const preferred =
 				(initialFlowId && flows.some((f) => f.id === initialFlowId) ? initialFlowId : null) ??
 				flows.find((f) => f.isDefault)?.id ??
@@ -268,32 +271,38 @@
 </script>
 
 {#if open}
+	<!-- svelte-ignore a11y_click_events_have_key_events -->
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="fixed inset-0 z-50 flex justify-end bg-foreground/40 backdrop-blur-[1px]"
 		role="dialog"
 		aria-modal="true"
+		tabindex="-1"
 		aria-label="Probar Agente"
+		onclick={(e) => {
+			if (e.target === e.currentTarget) onClose();
+		}}
 	>
-		<div class="flex h-full w-full max-w-4xl flex-col border-l border-border bg-card shadow-2xl">
+		<div class="flex h-full w-full max-w-4xl flex-col border-l border-border bg-card shadow-2xl pt-[env(safe-area-inset-top)] sm:pt-0">
 			<!-- Header -->
-			<div class="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+			<div class="flex items-center justify-between gap-3 border-b border-border px-4 sm:px-5 py-3.5 sm:py-4">
 				<div class="flex items-center gap-2.5 min-w-0">
 					<div class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
 						<Bot class="size-5" />
 					</div>
 					<div class="min-w-0">
-						<div class="flex flex-wrap items-center gap-2">
+						<div class="flex flex-wrap items-center gap-1.5">
 							<h2 class="text-sm font-bold text-foreground truncate">Simulador del Agente</h2>
-							<Badge variant="outline" class="text-[10px] border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+							<Badge variant="outline" class="hidden sm:inline-flex text-[10px] border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
 								Simulación · sin afectar producción
 							</Badge>
 							{#if hasUnsavedDraft && draftFlowOverride && selectedTestFlowId === draftFlowOverride.id}
 								<Badge variant="outline" class="text-[10px] border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300">
-									Probando cambios sin guardar
+									Borrador
 								</Badge>
 							{/if}
 						</div>
-						<p class="text-[11px] text-muted-foreground truncate">
+						<p class="hidden sm:block text-[11px] text-muted-foreground truncate">
 							Prueba tus flujos, estados, tools y consumo real de tokens
 						</p>
 					</div>
@@ -303,53 +312,55 @@
 						type="button"
 						variant="outline"
 						size="sm"
-						class="h-8 gap-1 text-xs cursor-pointer"
+						class="h-9 sm:h-8 gap-1 text-xs cursor-pointer"
 						onclick={resetTestSession}
 						disabled={isResetting || isSending}
 					>
 						<RotateCcw class="size-3.5" />
-						<span>Reiniciar</span>
+						<span class="hidden sm:inline">Reiniciar</span>
 					</Button>
-					<Button type="button" variant="ghost" size="icon" class="size-8" onclick={onClose}>
+					<Button type="button" variant="ghost" size="icon" class="size-9 sm:size-8" onclick={onClose} aria-label="Cerrar">
 						<X class="size-4" />
 					</Button>
 				</div>
 			</div>
 
-			<!-- Selector de Proveedor + Estado Activo -->
-			<div class="border-b border-border bg-muted/25 px-5 py-3 space-y-2.5">
+			<!-- Selector de Flujo / Proveedor (solo dev) + Tabs mobile -->
+			<div class="border-b border-border bg-muted/25 px-4 sm:px-5 py-2.5 sm:py-3 space-y-2">
 				<div class="flex flex-wrap items-center justify-between gap-2">
-					<div class="inline-flex items-center gap-1 rounded-lg border border-border bg-background p-0.5">
-						<button
-							type="button"
-							onclick={() => (selectedProvider = 'ollama')}
-							class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer {selectedProvider === 'ollama'
-								? 'bg-primary text-primary-foreground'
-								: 'text-muted-foreground hover:text-foreground'}"
-						>
-							<Cpu class="size-3" />
-							<span>Ollama (Local)</span>
-						</button>
-						<button
-							type="button"
-							onclick={() => (selectedProvider = 'gemini')}
-							class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer {selectedProvider === 'gemini'
-								? 'bg-primary text-primary-foreground'
-								: 'text-muted-foreground hover:text-foreground'}"
-						>
-							<Sparkles class="size-3" />
-							<span>Gemini</span>
-						</button>
-					</div>
+					{#if dev}
+						<div class="inline-flex items-center gap-1 rounded-lg border border-border bg-background p-0.5">
+							<button
+								type="button"
+								onclick={() => (selectedProvider = 'ollama')}
+								class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer {selectedProvider === 'ollama'
+									? 'bg-primary text-primary-foreground'
+									: 'text-muted-foreground hover:text-foreground'}"
+							>
+								<Cpu class="size-3" />
+								<span>Ollama</span>
+							</button>
+							<button
+								type="button"
+								onclick={() => (selectedProvider = 'gemini')}
+								class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer {selectedProvider === 'gemini'
+									? 'bg-primary text-primary-foreground'
+									: 'text-muted-foreground hover:text-foreground'}"
+							>
+								<Sparkles class="size-3" />
+								<span>Gemini</span>
+							</button>
+						</div>
+					{/if}
 
 					{#if flows.length > 0}
-						<div class="flex items-center gap-1.5">
-							<span class="text-[11px] font-medium text-muted-foreground">Flujo:</span>
+						<div class="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial">
+							<span class="text-[11px] font-medium text-muted-foreground shrink-0">Flujo:</span>
 							<select
 								aria-label="Flujo a probar en simulación"
 								value={selectedTestFlowId}
 								onchange={(e) => handleChangeTestFlow(e.currentTarget.value)}
-								class="h-7 max-w-[220px] rounded-lg border border-input bg-background px-2 text-[11px] font-semibold text-foreground shadow-2xs"
+								class="h-9 sm:h-7 flex-1 sm:max-w-[220px] rounded-lg border border-input bg-background px-2 text-base sm:text-[11px] font-semibold text-foreground shadow-2xs"
 							>
 								{#each flows as fl (fl.id)}
 									<option value={fl.id}>
@@ -360,31 +371,47 @@
 						</div>
 					{/if}
 
-					{#if lastModel}
-						<span class="rounded-md bg-muted px-2 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
-							{lastModel}
-						</span>
-					{/if}
-
 					{#if lastFlowTrace}
 						{@const activeFlow = lastFlowTrace.transitionedTo?.flowName ?? lastFlowTrace.flowName}
 						{@const activeState = lastFlowTrace.transitionedTo?.stateName ?? lastFlowTrace.stateName}
-						<Badge variant="outline" class="text-[11px] border-secondary/40 bg-secondary/10 text-secondary font-medium">
+						<Badge variant="outline" class="text-[11px] border-secondary/40 bg-secondary/10 text-secondary font-medium truncate max-w-full">
 							{activeFlow} · {activeState}
 						</Badge>
 					{:else}
-						<span class="text-[11px] text-muted-foreground">Estado inicial al enviar</span>
+						<span class="hidden sm:inline text-[11px] text-muted-foreground">Estado inicial al enviar</span>
 					{/if}
 				</div>
 
-				<!-- Medidor Acumulado de Tokens y Costo -->
-				<div class="grid grid-cols-5 gap-1.5 rounded-xl border border-border bg-card p-2 text-center">
+				<!-- Tabs mobile (< lg): Chat vs Estado y Borrador -->
+				<div class="grid grid-cols-2 gap-1 rounded-xl border border-border bg-background p-0.5 lg:hidden">
+					<button
+						type="button"
+						onclick={() => (mobileTab = 'chat')}
+						class="h-8 rounded-lg text-xs font-semibold transition-colors cursor-pointer {mobileTab === 'chat'
+							? 'bg-primary text-primary-foreground shadow-2xs'
+							: 'text-muted-foreground hover:text-foreground'}"
+					>
+						Chat ({messages.length})
+					</button>
+					<button
+						type="button"
+						onclick={() => (mobileTab = 'state')}
+						class="h-8 rounded-lg text-xs font-semibold transition-colors cursor-pointer {mobileTab === 'state'
+							? 'bg-primary text-primary-foreground shadow-2xs'
+							: 'text-muted-foreground hover:text-foreground'}"
+					>
+						Estado{liveDraft ? ` · Borrador (${liveDraft.items.length})` : ''}
+					</button>
+				</div>
+
+				<!-- Medidor Acumulado de Tokens (visible en desktop o en tab Estado en mobile) -->
+				<div class="{mobileTab === 'state' ? 'grid' : 'hidden lg:grid'} grid-cols-5 gap-1.5 rounded-xl border border-border bg-card p-2 text-center">
 					<div>
-						<span class="block text-[9px] uppercase tracking-wider text-muted-foreground">In (no cache)</span>
+						<span class="block text-[9px] uppercase tracking-wider text-muted-foreground">In</span>
 						<span class="font-mono text-xs font-bold text-foreground">{formatNum(totals.uncachedIn)}</span>
 					</div>
 					<div>
-						<span class="block text-[9px] uppercase tracking-wider text-muted-foreground">In (cache)</span>
+						<span class="block text-[9px] uppercase tracking-wider text-muted-foreground">Cache</span>
 						<span class="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">{formatNum(totals.cachedIn)}</span>
 					</div>
 					<div>
@@ -396,7 +423,7 @@
 						<span class="font-mono text-xs font-bold text-primary">{formatNum(totals.total)}</span>
 					</div>
 					<div>
-						<span class="block text-[9px] uppercase tracking-wider text-muted-foreground">Costo est.</span>
+						<span class="block text-[9px] uppercase tracking-wider text-muted-foreground">Costo</span>
 						<span class="font-mono text-xs font-bold text-foreground">
 							${totals.costUsd.toFixed(4)}
 						</span>
@@ -405,11 +432,11 @@
 			</div>
 
 			<!-- Cuerpo principal: Chat (izquierda) + Estado y Borrador en vivo (derecha) -->
-			<div class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12">
+			<div class="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12">
 				<!-- Columna Izquierda: Chat -->
-				<div class="lg:col-span-7 flex flex-col min-h-0">
+				<div class="{mobileTab === 'chat' ? 'flex' : 'hidden lg:flex'} flex-1 lg:col-span-7 flex-col min-h-0">
 					<!-- Conversación -->
-					<div class="flex-1 overflow-y-auto p-5 space-y-3 bg-muted/10">
+					<div class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 bg-muted/10">
 						{#if messages.length === 0}
 							<div class="flex flex-col items-center justify-center h-full text-center py-10 space-y-2">
 								<Bot class="size-8 text-muted-foreground/50" />
@@ -471,68 +498,75 @@
 						{#if isSending}
 							<div class="flex items-start">
 								<div class="rounded-2xl border border-border bg-card px-3.5 py-2 text-xs text-muted-foreground">
-									Pensando con {selectedProvider === 'ollama' ? 'Ollama' : 'Gemini'}...
+									Pensando...
 								</div>
 							</div>
 						{/if}
 					</div>
 
-					<!-- Input -->
-					<form
-						onsubmit={(e) => {
-							e.preventDefault();
-							sendMessage();
-						}}
-						class="flex items-center gap-1.5 border-t border-border bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
-					>
-						<Button
-							type="button"
-							variant="outline"
-							size="icon"
-							class="size-10 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
-							title="Simular envío de imagen (ej. comprobante)"
-							disabled={isSending}
-							onclick={() => sendMessage({ imageCount: 1 })}
+					<!-- Input responsivo sin desborde en 360px -->
+					<div class="border-t border-border bg-card p-3 sm:p-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] space-y-2">
+						<div class="flex items-center gap-1.5 overflow-x-auto">
+							<span class="text-[10px] font-semibold text-muted-foreground shrink-0">Simular adjunto:</span>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								class="h-7 px-2 text-[11px] gap-1 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
+								disabled={isSending}
+								onclick={() => sendMessage({ imageCount: 1 })}
+							>
+								<ImageIcon class="size-3.5" />
+								<span>Imagen</span>
+							</Button>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								class="h-7 px-2 text-[11px] gap-1 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
+								disabled={isSending}
+								onclick={() => sendMessage({ audioCount: 1 })}
+							>
+								<Mic class="size-3.5" />
+								<span>Audio</span>
+							</Button>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								class="h-7 px-2 text-[11px] gap-1 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
+								disabled={isSending}
+								onclick={() => sendMessage({ videoCount: 1 })}
+							>
+								<Video class="size-3.5" />
+								<span>Video</span>
+							</Button>
+						</div>
+
+						<form
+							onsubmit={(e) => {
+								e.preventDefault();
+								sendMessage();
+							}}
+							class="flex items-center gap-2"
 						>
-							<ImageIcon class="size-4" />
-						</Button>
-						<Button
-							type="button"
-							variant="outline"
-							size="icon"
-							class="size-10 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
-							title="Simular envío de audio"
-							disabled={isSending}
-							onclick={() => sendMessage({ audioCount: 1 })}
-						>
-							<Mic class="size-4" />
-						</Button>
-						<Button
-							type="button"
-							variant="outline"
-							size="icon"
-							class="size-10 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
-							title="Simular envío de video"
-							disabled={isSending}
-							onclick={() => sendMessage({ videoCount: 1 })}
-						>
-							<Video class="size-4" />
-						</Button>
-						<Input
-							bind:value={inputText}
-							placeholder="Escribe un mensaje de prueba..."
-							class="h-10 text-xs flex-1"
-							disabled={isSending}
-						/>
-						<Button type="submit" size="sm" class="h-10 px-4 gap-1.5 cursor-pointer" disabled={isSending || !inputText.trim()}>
-							<Send class="size-3.5" />
-							<span>Enviar</span>
-						</Button>
-					</form>
+							<Input
+								bind:value={inputText}
+								placeholder="Escribe un mensaje de prueba..."
+								enterkeyhint="send"
+								class="h-11 sm:h-10 text-base sm:text-xs flex-1"
+								disabled={isSending}
+							/>
+							<Button type="submit" size="sm" class="h-11 sm:h-10 px-4 gap-1.5 shrink-0 cursor-pointer" disabled={isSending || !inputText.trim()} aria-label="Enviar">
+								<Send class="size-4 sm:size-3.5" />
+								<span class="hidden sm:inline">Enviar</span>
+							</Button>
+						</form>
+					</div>
 				</div>
 
 				<!-- Columna Derecha: Borrador y Estado en Vivo -->
-				<div class="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-border bg-muted/15 overflow-y-auto p-4 space-y-4 max-h-64 lg:max-h-none">
+				<div class="{mobileTab === 'state' ? 'flex flex-col flex-1' : 'hidden lg:block'} lg:col-span-5 lg:border-l border-border bg-muted/15 overflow-y-auto p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] lg:pb-4 space-y-4">
 					<!-- Estado y variables del flujo -->
 					<div class="rounded-xl border border-border bg-card p-3.5 space-y-2 text-xs">
 						<div class="flex items-center justify-between gap-2">

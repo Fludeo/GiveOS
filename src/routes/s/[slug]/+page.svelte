@@ -1,9 +1,11 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import type { PageProps } from './$types';
 	import {
 		calculateEffectiveUnitPrice,
 		type PriceTier
 	} from '#lib/features/orders/domain/order.entity';
+	import { readUrlParam, syncUrlParams } from '#lib/utils/url-params';
 	import Store from '@lucide/svelte/icons/store';
 	import Clock from '@lucide/svelte/icons/clock';
 	import MessageCircle from '@lucide/svelte/icons/message-circle';
@@ -27,12 +29,82 @@
 
 	let { data }: PageProps = $props();
 
-	let searchQuery = $state('');
-	let filterCombos = $state<'all' | 'combos'>('all');
+	let searchQuery = $state<string>(readUrlParam('q') ?? '');
+	let filterCombos = $state<'all' | 'combos'>(
+		readUrlParam('filter') === 'combos' ? 'combos' : 'all'
+	);
 	let copied = $state(false);
 	let showScheduleModal = $state(false);
 	let showCartSheet = $state(false);
 	let cartQuantities = $state<Record<string, number>>({});
+	let cartHydrated = $state(false);
+	let customerName = $state('');
+	let fulfillmentMode = $state<'' | 'pickup' | 'delivery'>('');
+	let orderNote = $state('');
+	let orderSentBanner = $state(false);
+
+	const cartStorageKey = $derived(`giveos_store_cart_${data.store.slug}`);
+	const customerNameStorageKey = 'giveos_store_customer_name';
+
+	onMount(() => {
+		try {
+			const rawCart = localStorage.getItem(cartStorageKey);
+			if (rawCart) {
+				const parsed = JSON.parse(rawCart);
+				if (parsed && typeof parsed === 'object') {
+					const validIds = new Set(data.products.map((p) => p.id));
+					const cleaned: Record<string, number> = {};
+					for (const [id, qty] of Object.entries(parsed)) {
+						const safeQty = Math.floor(Number(qty));
+						if (validIds.has(id) && safeQty > 0) {
+							cleaned[id] = safeQty;
+						}
+					}
+					cartQuantities = cleaned;
+				}
+			}
+			const savedName = localStorage.getItem(customerNameStorageKey);
+			if (savedName) customerName = savedName;
+		} catch {
+			// Ignorar errores de almacenamiento (modo privado / cuota)
+		} finally {
+			cartHydrated = true;
+		}
+	});
+
+	$effect(() => {
+		if (!cartHydrated || typeof localStorage === 'undefined') return;
+		try {
+			if (Object.keys(cartQuantities).length === 0) {
+				localStorage.removeItem(cartStorageKey);
+			} else {
+				localStorage.setItem(cartStorageKey, JSON.stringify(cartQuantities));
+			}
+		} catch {
+			// Ignorar
+		}
+	});
+
+	$effect(() => {
+		if (!cartHydrated || typeof localStorage === 'undefined') return;
+		try {
+			const trimmed = customerName.trim();
+			if (trimmed) {
+				localStorage.setItem(customerNameStorageKey, trimmed);
+			} else {
+				localStorage.removeItem(customerNameStorageKey);
+			}
+		} catch {
+			// Ignorar
+		}
+	});
+
+	$effect(() => {
+		syncUrlParams({
+			q: searchQuery.trim() || null,
+			filter: filterCombos !== 'all' ? filterCombos : null
+		});
+	});
 
 	const currency = $derived(data.store.currencySymbol || '$');
 	const whatsappDigits = $derived(data.store.whatsapp.replace(/\D/g, ''));
@@ -66,6 +138,7 @@
 
 	function setCartQty(productId: string, nextQty: number) {
 		const safeQty = Math.max(0, Math.floor(nextQty));
+		orderSentBanner = false;
 		if (safeQty === 0) {
 			const next = { ...cartQuantities };
 			delete next[productId];
@@ -80,6 +153,14 @@
 
 	function clearCart() {
 		cartQuantities = {};
+		orderNote = '';
+		fulfillmentMode = '';
+		orderSentBanner = false;
+		showCartSheet = false;
+	}
+
+	function handleWhatsAppOrderSent() {
+		orderSentBanner = true;
 		showCartSheet = false;
 	}
 
@@ -123,14 +204,29 @@
 			const discountNote = item.discountPct > 0 ? ` (-${item.discountPct}%)` : '';
 			return `• ${item.quantity}× ${item.product.name}${discountNote}: ${formatPrice(item.subtotal)}`;
 		});
-		const message = [
+		const extraDetails: string[] = [];
+		if (customerName.trim()) {
+			extraDetails.push(`Nombre: ${customerName.trim()}`);
+		}
+		if (fulfillmentMode === 'pickup') {
+			extraDetails.push('Modalidad: Retiro en local');
+		} else if (fulfillmentMode === 'delivery') {
+			extraDetails.push('Modalidad: Envío a domicilio');
+		}
+		if (orderNote.trim()) {
+			extraDetails.push(`Nota: ${orderNote.trim()}`);
+		}
+		const messageParts = [
 			`¡Hola ${data.store.name}! Quisiera hacer este pedido:`,
 			'',
 			...lines,
 			'',
 			`Total estimado: ${formatPrice(cartTotalAmount)}`
-		].join('\n');
-		return buildWhatsAppLink(message);
+		];
+		if (extraDetails.length > 0) {
+			messageParts.push('', ...extraDetails);
+		}
+		return buildWhatsAppLink(messageParts.join('\n'));
 	});
 
 	const filteredProducts = $derived.by(() => {
@@ -232,6 +328,43 @@
 	</header>
 
 	<main class="mx-auto max-w-3xl space-y-6 sm:space-y-8 px-3.5 pt-5 sm:px-6 sm:pt-10">
+		{#if orderSentBanner && cartItems.length > 0}
+			<div
+				role="status"
+				class="flex flex-col gap-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-4 sm:flex-row sm:items-center sm:justify-between"
+			>
+				<div class="space-y-0.5">
+					<p class="text-sm font-semibold text-emerald-800 dark:text-emerald-200">
+						¿Ya enviaste tu pedido por WhatsApp?
+					</p>
+					<p class="text-xs text-emerald-700/90 dark:text-emerald-300/90">
+						Conservamos tus {cartTotalUnits} {cartTotalUnits === 1 ? 'producto' : 'productos'} por si necesitas reenviarlo o ajustarlo.
+					</p>
+				</div>
+				<div class="flex items-center gap-2 shrink-0">
+					<Button
+						type="button"
+						size="sm"
+						variant="outline"
+						class="h-9 border-emerald-500/40 bg-background text-xs cursor-pointer"
+						onclick={clearCart}
+					>
+						<Trash2 class="size-3.5 mr-1.5" />
+						Vaciar carrito
+					</Button>
+					<Button
+						type="button"
+						size="sm"
+						variant="ghost"
+						class="h-9 text-xs text-emerald-800 dark:text-emerald-200 cursor-pointer"
+						onclick={() => (orderSentBanner = false)}
+					>
+						Listo
+					</Button>
+				</div>
+			</div>
+		{/if}
+
 		<!-- Hero de Identidad del Negocio -->
 		<section class="rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-8">
 			<div class="flex items-start gap-3.5 sm:gap-4">
@@ -739,46 +872,93 @@
 					</div>
 				</div>
 
-				<div class="flex-1 min-h-0 overflow-y-auto divide-y divide-border px-5">
-					{#each cartItems as item (item.product.id)}
-						<div class="py-3.5 flex items-center justify-between gap-3">
-							<div class="min-w-0 flex-1">
-								<p class="text-sm font-semibold text-foreground truncate">{item.product.name}</p>
-								<p class="text-xs text-muted-foreground font-mono">
-									{formatPrice(item.unitPrice)} c/u
-									{#if item.discountPct > 0}
-										<span class="text-emerald-700 dark:text-emerald-400 font-semibold">
-											(-{item.discountPct}%)
-										</span>
-									{/if}
-								</p>
-							</div>
+				<div class="flex-1 min-h-0 overflow-y-auto px-5">
+					<div class="divide-y divide-border">
+						{#each cartItems as item (item.product.id)}
+							<div class="py-3.5 flex items-center justify-between gap-3">
+								<div class="min-w-0 flex-1">
+									<p class="text-sm font-semibold text-foreground truncate">{item.product.name}</p>
+									<p class="text-xs text-muted-foreground font-mono">
+										{formatPrice(item.unitPrice)} c/u
+										{#if item.discountPct > 0}
+											<span class="text-emerald-700 dark:text-emerald-400 font-semibold">
+												(-{item.discountPct}%)
+											</span>
+										{/if}
+									</p>
+								</div>
 
-							<div class="flex items-center gap-1.5 shrink-0">
-								<button
-									type="button"
-									onclick={() => setCartQty(item.product.id, item.quantity - 1)}
-									class="inline-flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-muted cursor-pointer"
-									aria-label="Restar 1 unidad"
-								>
-									<Minus class="size-3.5" />
-								</button>
-								<span class="w-6 text-center font-mono text-xs font-bold">{item.quantity}</span>
-								<button
-									type="button"
-									onclick={() => setCartQty(item.product.id, item.quantity + 1)}
-									class="inline-flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-muted cursor-pointer"
-									aria-label="Sumar 1 unidad"
-								>
-									<Plus class="size-3.5" />
-								</button>
-							</div>
+								<div class="flex items-center gap-1.5 shrink-0">
+									<button
+										type="button"
+										onclick={() => setCartQty(item.product.id, item.quantity - 1)}
+										class="inline-flex size-9 sm:size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-muted cursor-pointer"
+										aria-label="Restar 1 unidad"
+									>
+										<Minus class="size-3.5" />
+									</button>
+									<span class="w-6 text-center font-mono text-xs font-bold">{item.quantity}</span>
+									<button
+										type="button"
+										onclick={() => setCartQty(item.product.id, item.quantity + 1)}
+										class="inline-flex size-9 sm:size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-muted cursor-pointer"
+										aria-label="Sumar 1 unidad"
+									>
+										<Plus class="size-3.5" />
+									</button>
+								</div>
 
-							<span class="font-mono text-sm font-bold text-foreground shrink-0 min-w-[4.5rem] text-right">
-								{formatPrice(item.subtotal)}
-							</span>
+								<span class="font-mono text-sm font-bold text-foreground shrink-0 min-w-[4.5rem] text-right">
+									{formatPrice(item.subtotal)}
+								</span>
+							</div>
+						{/each}
+					</div>
+
+					<!-- Datos opcionales para incluir en el mensaje de WhatsApp -->
+					<div class="border-t border-border py-4 space-y-3">
+						<p class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+							Datos para el pedido (opcional)
+						</p>
+
+						<div class="grid grid-cols-2 gap-2">
+							<button
+								type="button"
+								onclick={() => (fulfillmentMode = fulfillmentMode === 'pickup' ? '' : 'pickup')}
+								class="h-10 sm:h-9 rounded-xl border px-3 text-xs font-semibold transition-colors cursor-pointer {fulfillmentMode ===
+								'pickup'
+									? 'border-primary bg-primary/10 text-primary'
+									: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+							>
+								Retiro en local
+							</button>
+							<button
+								type="button"
+								onclick={() => (fulfillmentMode = fulfillmentMode === 'delivery' ? '' : 'delivery')}
+								class="h-10 sm:h-9 rounded-xl border px-3 text-xs font-semibold transition-colors cursor-pointer {fulfillmentMode ===
+								'delivery'
+									? 'border-primary bg-primary/10 text-primary'
+									: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+							>
+								Envío a domicilio
+							</button>
 						</div>
-					{/each}
+
+						<Input
+							type="text"
+							placeholder="Tu nombre"
+							autocomplete="name"
+							bind:value={customerName}
+							class="h-10 sm:h-9 text-base sm:text-sm"
+						/>
+
+						<Input
+							type="text"
+							placeholder="Aclaraciones (fecha, dirección, sabores...)"
+							bind:value={orderNote}
+							class="h-10 sm:h-9 text-base sm:text-sm"
+						/>
+					</div>
 				</div>
 
 				<div
@@ -797,6 +977,7 @@
 						href={cartWhatsAppUrl}
 						target="_blank"
 						rel="noopener noreferrer"
+						onclick={handleWhatsAppOrderSent}
 						class="h-11 w-full gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm"
 					>
 						<MessageCircle class="size-4" />
@@ -841,6 +1022,7 @@
 						href={cartWhatsAppUrl}
 						target="_blank"
 						rel="noopener noreferrer"
+						onclick={handleWhatsAppOrderSent}
 						class="h-11 px-4 gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm shrink-0"
 					>
 						<MessageCircle class="size-4" />

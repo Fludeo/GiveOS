@@ -4,11 +4,12 @@
 	import OrderDraftEditorPanel from '#lib/features/drafts/ui/order-draft-editor-panel.svelte';
 	import { extractDraftLineDisplay } from '#lib/features/drafts/domain/draft-display';
 	import type { ChatOrderDraftSummary } from '#lib/features/messaging/domain/chat.entity';
-	import { formatSmartDateTime } from '#lib/utils/format-date';
+	import { formatSmartDateTime, formatFullDateTime } from '#lib/utils/format-date';
 	import Calendar from '@lucide/svelte/icons/calendar';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CircleX from '@lucide/svelte/icons/circle-x';
+	import FilePenLine from '@lucide/svelte/icons/file-pen-line';
 	import ReceiptText from '@lucide/svelte/icons/receipt-text';
 	import ShoppingBag from '@lucide/svelte/icons/shopping-bag';
 	import X from '@lucide/svelte/icons/x';
@@ -50,9 +51,40 @@
 		onDraftConverted,
 		onDraftDiscarded
 	}: Props = $props();
+
+	type SideTab = 'pending' | 'draft' | 'history';
+	let selectedTab = $state<SideTab>('pending');
+	let lastPhone = $state('');
+
+	const availableTabs = $derived.by<Array<{ id: SideTab; label: string }>>(() => {
+		const tabs: Array<{ id: SideTab; label: string }> = [];
+		if (activeUnconfirmedOrder) {
+			tabs.push({ id: 'pending', label: 'Por confirmar' });
+		}
+		if (activeDraft) {
+			tabs.push({ id: 'draft', label: `Borrador (${activeDraft.items.length})` });
+		}
+		if (activeChatOrders.length > 0) {
+			tabs.push({ id: 'history', label: `Pedidos (${activeChatOrders.length})` });
+		}
+		return tabs;
+	});
+
+	$effect(() => {
+		const phone = activeConversationPhone;
+		const ids = availableTabs.map((t) => t.id);
+		if (phone !== lastPhone) {
+			lastPhone = phone;
+			if (ids.length > 0) selectedTab = ids[0];
+			return;
+		}
+		if (ids.length > 0 && !ids.includes(selectedTab)) {
+			selectedTab = ids[0];
+		}
+	});
 </script>
 
-{#if open && (activeUnconfirmedOrder || activeDraft || activeChatOrders.length > 0)}
+{#if open && availableTabs.length > 0}
 	<div class="fixed inset-0 z-50 flex flex-col justify-end xl:static xl:z-auto xl:block xl:h-full xl:w-96 xl:shrink-0">
 		<!-- Backdrop solo visible en < xl -->
 		<button
@@ -63,8 +95,35 @@
 		></button>
 
 		<div class="relative z-10 flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-3xl border-t border-border bg-card shadow-2xl pb-[env(safe-area-inset-bottom)] xl:max-h-none xl:h-full xl:rounded-none xl:border-t-0 xl:border-l xl:pb-0 xl:shadow-xs">
-			{#if activeUnconfirmedOrder}
-				<div class="w-full flex flex-col h-full overflow-hidden">
+			{#if availableTabs.length > 1}
+				<div class="flex items-center gap-1 border-b border-border bg-muted/30 px-3 py-2 shrink-0">
+					<div class="grid flex-1 gap-1 rounded-xl border border-border bg-background p-0.5 {availableTabs.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}">
+						{#each availableTabs as tab (tab.id)}
+							<button
+								type="button"
+								onclick={() => (selectedTab = tab.id)}
+								class="h-8 sm:h-7 rounded-lg px-2 text-[11px] font-semibold truncate transition-colors cursor-pointer {selectedTab === tab.id
+									? 'bg-primary text-primary-foreground shadow-2xs'
+									: 'text-muted-foreground hover:text-foreground'}"
+							>
+								{tab.label}
+							</button>
+						{/each}
+					</div>
+					<button
+						type="button"
+						class="flex size-8 items-center justify-center text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted cursor-pointer shrink-0"
+						onclick={onClose}
+						title="Ocultar panel lateral"
+						aria-label="Ocultar panel lateral"
+					>
+						<X class="size-4" />
+					</button>
+				</div>
+			{/if}
+
+			{#if selectedTab === 'pending' && activeUnconfirmedOrder}
+				<div class="w-full flex flex-col flex-1 min-h-0 overflow-hidden">
 					<div class="p-3 sm:px-4 border-b border-border flex items-center justify-between bg-muted/20 shrink-0">
 						<div class="flex items-center gap-2">
 							<div class="flex size-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
@@ -84,14 +143,16 @@
 							<Badge variant="outline" class="text-[10px] border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 font-semibold">
 								No confirmado
 							</Badge>
-							<button
-								type="button"
-								class="p-1 text-muted-foreground hover:text-foreground rounded-md hover:bg-muted cursor-pointer"
-								onclick={onClose}
-								title="Ocultar panel lateral"
-							>
-								<X class="size-4" />
-							</button>
+							{#if availableTabs.length === 1}
+								<button
+									type="button"
+									class="p-1.5 text-muted-foreground hover:text-foreground rounded-md hover:bg-muted cursor-pointer"
+									onclick={onClose}
+									title="Ocultar panel lateral"
+								>
+									<X class="size-4" />
+								</button>
+							{/if}
 						</div>
 					</div>
 
@@ -122,7 +183,10 @@
 								{#if activeUnconfirmedOrder.deliveryDate}
 									<div class="flex items-center justify-between">
 										<span class="text-muted-foreground">Fecha solicitada:</span>
-										<span class="font-semibold text-foreground">
+										<span
+											class="font-semibold text-foreground"
+											title={formatFullDateTime(activeUnconfirmedOrder.deliveryDate)}
+										>
 											{formatSmartDateTime(activeUnconfirmedOrder.deliveryDate)}
 										</span>
 									</div>
@@ -187,7 +251,7 @@
 							<Button
 								type="button"
 								variant="outline"
-								class="h-9 text-xs border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive font-semibold gap-1.5 cursor-pointer"
+								class="h-10 sm:h-9 text-xs border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive font-semibold gap-1.5 cursor-pointer"
 								onclick={() => onOpenRejectOrderModal(activeUnconfirmedOrder)}
 							>
 								<CircleX class="size-4" />
@@ -196,7 +260,7 @@
 
 							<Button
 								type="button"
-								class="h-9 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 cursor-pointer shadow-xs"
+								class="h-10 sm:h-9 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 cursor-pointer shadow-xs"
 								onclick={() => onOpenConfirmOrderModal(activeUnconfirmedOrder)}
 							>
 								<CircleCheck class="size-4" />
@@ -205,19 +269,21 @@
 						</div>
 					</div>
 				</div>
-			{:else if activeDraft}
-				<OrderDraftEditorPanel
-					{businessId}
-					draft={activeDraft}
-					{catalogProducts}
-					{currencySymbol}
-					{onClose}
-					onUpdated={onDraftUpdated}
-					onConverted={onDraftConverted}
-					onDiscarded={onDraftDiscarded}
-				/>
+			{:else if selectedTab === 'draft' && activeDraft}
+				<div class="flex-1 min-h-0 flex flex-col overflow-hidden">
+					<OrderDraftEditorPanel
+						{businessId}
+						draft={activeDraft}
+						{catalogProducts}
+						{currencySymbol}
+						{onClose}
+						onUpdated={onDraftUpdated}
+						onConverted={onDraftConverted}
+						onDiscarded={onDraftDiscarded}
+					/>
+				</div>
 			{:else if activeChatOrders.length > 0}
-				<div class="w-full flex flex-col h-full overflow-hidden">
+				<div class="w-full flex flex-col flex-1 min-h-0 overflow-hidden">
 					<div class="p-3 sm:px-4 border-b border-border flex items-center justify-between bg-muted/20 shrink-0">
 						<div class="flex items-center gap-2">
 							<div class="flex size-7 items-center justify-center rounded-lg bg-primary/15 text-primary">
@@ -232,14 +298,16 @@
 								</span>
 							</div>
 						</div>
-						<button
-							type="button"
-							class="p-1 text-muted-foreground hover:text-foreground rounded-md hover:bg-muted cursor-pointer"
-							onclick={onClose}
-							title="Ocultar panel lateral"
-						>
-							<X class="size-4" />
-						</button>
+						{#if availableTabs.length === 1}
+							<button
+								type="button"
+								class="p-1.5 text-muted-foreground hover:text-foreground rounded-md hover:bg-muted cursor-pointer"
+								onclick={onClose}
+								title="Ocultar panel lateral"
+							>
+								<X class="size-4" />
+							</button>
+						{/if}
 					</div>
 
 					<div class="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3 text-xs">
@@ -255,7 +323,10 @@
 								</div>
 
 								{#if ord.deliveryDate}
-									<div class="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+									<div
+										class="flex items-center gap-1.5 text-[11px] text-muted-foreground"
+										title={formatFullDateTime(ord.deliveryDate)}
+									>
 										<Calendar class="size-3 shrink-0" />
 										<span>{formatSmartDateTime(ord.deliveryDate)}</span>
 									</div>
@@ -289,7 +360,7 @@
 										<Button
 											type="button"
 											size="sm"
-											class="h-6.5 text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
+											class="h-8 sm:h-6.5 text-[11px] sm:text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
 											onclick={() => onOpenConfirmOrderModal(ord)}
 										>
 											Confirmar

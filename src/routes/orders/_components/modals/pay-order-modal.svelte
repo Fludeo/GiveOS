@@ -46,10 +46,16 @@
 		role="dialog"
 		aria-modal="true"
 	>
+		<button
+			type="button"
+			class="fixed inset-0 cursor-default"
+			aria-label="Cerrar pago"
+			onclick={onClose}
+		></button>
 		<div
-			class="w-full max-w-full sm:max-w-md overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl"
+			class="relative z-10 w-full max-w-full sm:max-w-md max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl"
 		>
-			<div class="flex items-start justify-between gap-4 border-b border-border p-6">
+			<div class="flex items-start justify-between gap-4 border-b border-border p-5 sm:p-6">
 				<div class="space-y-1">
 					<span
 						class="rounded bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary"
@@ -68,7 +74,7 @@
 					type="button"
 					size="icon"
 					variant="ghost"
-					class="size-8"
+					class="size-9 sm:size-8"
 					onclick={onClose}
 				>
 					<X class="size-4" />
@@ -80,7 +86,7 @@
 				action="?/updatePayment"
 				use:enhance
 			>
-				<div class="space-y-4 p-6">
+				<div class="space-y-4 p-5 sm:p-6">
 					<input type="hidden" name="businessId" value={$form.businessId} />
 					<input type="hidden" name="orderId" value={$form.orderId} />
 
@@ -94,7 +100,7 @@
 								if ($form.paymentStatus === 'paid') $form.paidAmount = order.totalAmount;
 								else if ($form.paymentStatus === 'pending') $form.paidAmount = 0;
 							}}
-							class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs"
+							class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm shadow-xs"
 						>
 							<option value="paid">Pagado Total ({formatCurrency(order.totalAmount)})</option>
 							<option value="partially_paid">Pago Parcial</option>
@@ -125,7 +131,7 @@
 				</div>
 
 				<div
-					class="flex items-center justify-end gap-3 border-t border-border bg-muted/20 px-6 py-4"
+					class="flex items-center justify-end gap-3 border-t border-border bg-muted/20 px-5 sm:px-6 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:py-4"
 				>
 					<Button type="button" variant="outline" onclick={onClose} disabled={$submitting}>
 						Cancelar

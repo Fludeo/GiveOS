@@ -24,11 +24,13 @@
 	import Link2 from '@lucide/svelte/icons/link-2';
 	import Archive from '@lucide/svelte/icons/archive';
 	import { formatCurrency, formatQuantity } from '../utils';
+	import { readUrlParam, syncUrlParams } from '#lib/utils/url-params';
 
 	interface Props {
 		salesProducts: SalesProductWithItems[];
 		items: Item[];
 		businessId: string;
+		hideNewButton?: boolean;
 		onOpenNewProduct: () => void;
 		onOpenEditProduct: (p: SalesProductWithItems) => void;
 		onSelectCatalogItem: (itemId: string) => void;
@@ -38,16 +40,23 @@
 		salesProducts,
 		items,
 		businessId,
+		hideNewButton = false,
 		onOpenNewProduct,
 		onOpenEditProduct,
 		onSelectCatalogItem
 	}: Props = $props();
 
-	let salesProductSearch = $state('');
-	let salesStatusFilter = $state<'active' | 'archived'>('active');
-	let salesProductPage = $state(1);
+	let salesProductSearch = $state(readUrlParam('q') ?? '');
+	let salesStatusFilter = $state<'active' | 'archived'>(
+		readUrlParam('status') === 'archived' ? 'archived' : 'active'
+	);
+	const initialSalesPage = Number(readUrlParam('page') ?? '1');
+	let salesProductPage = $state(
+		Number.isFinite(initialSalesPage) && initialSalesPage >= 1 ? Math.floor(initialSalesPage) : 1
+	);
 	let salesProductPageSize = $state(10);
 	let salesViewMode = $state<'cards' | 'table'>('cards');
+	let filtersInitialized = false;
 
 	function toggleSalesView(mode: 'cards' | 'table') {
 		salesViewMode = mode;
@@ -59,7 +68,16 @@
 	}
 
 	function buildProductActions(sp: SalesProductWithItems): ActionMenuItem[] {
-		if (!sp.isActive) return [];
+		if (!sp.isActive) {
+			return [
+				{
+					label: 'Editar / Reactivar producto',
+					icon: Pencil,
+					variant: 'primary',
+					onclick: () => onOpenEditProduct(sp)
+				}
+			];
+		}
 		return [
 			{
 				label: 'Editar producto',
@@ -124,7 +142,22 @@
 	$effect(() => {
 		void salesProductSearch;
 		void salesStatusFilter;
-		salesProductPage = 1;
+		if (filtersInitialized) {
+			salesProductPage = 1;
+		} else {
+			filtersInitialized = true;
+		}
+	});
+
+	$effect(() => {
+		syncUrlParams(
+			{
+				q: salesProductSearch.trim() || null,
+				status: salesStatusFilter,
+				page: salesProductPage > 1 ? String(salesProductPage) : null
+			},
+			{ status: 'active' }
+		);
 	});
 
 	const paginatedSalesProducts = $derived(
@@ -154,7 +187,7 @@
 						type="button"
 						variant={salesStatusFilter === 'active' ? 'default' : 'ghost'}
 						size="sm"
-						class="h-7 px-2.5 text-xs gap-1.5"
+						class="h-9 sm:h-7 px-3 sm:px-2.5 text-xs gap-1.5"
 						onclick={() => (salesStatusFilter = 'active')}
 					>
 						<span>Activos</span>
@@ -164,7 +197,7 @@
 						type="button"
 						variant={salesStatusFilter === 'archived' ? 'default' : 'ghost'}
 						size="sm"
-						class="h-7 px-2.5 text-xs gap-1.5"
+						class="h-9 sm:h-7 px-3 sm:px-2.5 text-xs gap-1.5"
 						onclick={() => (salesStatusFilter = 'archived')}
 					>
 						<Archive class="size-3.5" />
@@ -173,7 +206,7 @@
 					</Button>
 				</div>
 
-				<div class="relative flex-1 sm:w-64">
+				<div class="relative flex-1 min-w-[180px] sm:w-64">
 					<Search class="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground" />
 					<Input
 						type="search"
@@ -208,15 +241,17 @@
 					</Button>
 				</div>
 
-				<Button
-					variant="secondary"
-					onclick={onOpenNewProduct}
-					class="h-10 shrink-0 gap-1.5 px-3 sm:px-4 font-semibold shadow-xs cursor-pointer"
-				>
-					<Plus class="size-4" />
-					<span class="sm:hidden">Nuevo</span>
-					<span class="hidden sm:inline">Nuevo Producto</span>
-				</Button>
+				{#if !hideNewButton}
+					<Button
+						variant="secondary"
+						onclick={onOpenNewProduct}
+						class="h-10 shrink-0 gap-1.5 px-3 sm:px-4 font-semibold shadow-xs cursor-pointer"
+					>
+						<Plus class="size-4" />
+						<span class="sm:hidden">Nuevo</span>
+						<span class="hidden sm:inline">Nuevo Producto</span>
+					</Button>
+				{/if}
 			</div>
 		</div>
 	</CardHeader>
@@ -230,15 +265,21 @@
 						{@const margin = sp.salePrice - sp.estimatedRecipeCost}
 						{@const marginPct =
 							sp.salePrice > 0 ? Math.round((margin / sp.salePrice) * 100) : 0}
+						<!-- svelte-ignore a11y_click_events_have_key_events -->
+						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div
-							class="flex flex-col justify-between rounded-2xl border border-border bg-card p-4 transition-all shadow-2xs hover:border-border/80"
+							onclick={() => onOpenEditProduct(sp)}
+							class="flex flex-col justify-between rounded-2xl border border-border bg-card p-4 transition-all shadow-2xs hover:border-primary/40 cursor-pointer"
 						>
 							<div>
 								<div class="flex items-center justify-between gap-2">
 									<span class="rounded-md bg-primary/10 px-2 py-0.5 font-mono text-xs font-semibold text-primary">
 										{sp.code}
 									</span>
-									<div class="flex items-center gap-1.5">
+									<div
+										class="flex items-center gap-1.5"
+										onclick={(e) => e.stopPropagation()}
+									>
 										{#if sp.isShortcut}
 											<Badge variant="outline" class="gap-1 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px]">
 												<Star class="size-2.5 fill-amber-500 text-amber-500" />
@@ -253,9 +294,7 @@
 										{#if !sp.isActive}
 											<Badge variant="outline" class="text-[10px]">Archivado</Badge>
 										{/if}
-										{#if sp.isActive}
-											<ActionMenu items={buildProductActions(sp)} size="sm" triggerVariant="outline" />
-										{/if}
+										<ActionMenu items={buildProductActions(sp)} size="sm" triggerVariant="outline" />
 									</div>
 								</div>
 
@@ -271,11 +310,18 @@
 									<div class="mt-3 flex flex-wrap gap-1.5">
 										{#each sp.components as comp (comp.id)}
 											{#if comp.item}
-												<span class="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-foreground">
+												<button
+													type="button"
+													onclick={(e) => {
+														e.stopPropagation();
+														onSelectCatalogItem(comp.item!.id);
+													}}
+													class="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-foreground hover:bg-primary/10 hover:text-primary transition-colors cursor-pointer"
+												>
 													<span class="font-mono text-muted-foreground">[{comp.item.code}]</span>
 													<span class="truncate max-w-[120px]">{comp.item.name}</span>
 													<span class="font-bold text-primary">×{comp.quantity}</span>
-												</span>
+												</button>
 											{/if}
 										{/each}
 										<span class="inline-flex items-center rounded-md bg-emerald-500/10 px-2 py-1 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
@@ -371,7 +417,13 @@
 												<span class="rounded-md bg-primary/10 px-2 py-0.5 font-mono text-xs font-semibold text-primary">
 													{sp.code}
 												</span>
-												<span class="font-semibold text-foreground">{sp.name}</span>
+												<button
+													type="button"
+													onclick={() => onOpenEditProduct(sp)}
+													class="font-semibold text-foreground hover:text-primary hover:underline text-left cursor-pointer"
+												>
+													{sp.name}
+												</button>
 												{#if sp.isShortcut}
 													<Badge variant="outline" class="gap-1 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px]">
 														<Star class="size-2.5 fill-amber-500 text-amber-500" />
@@ -470,13 +522,9 @@
 										</td>
 
 										<td class="py-4 pr-5 pl-4 text-right align-middle whitespace-nowrap">
-											{#if sp.isActive}
-												<div class="inline-flex justify-end">
-													<ActionMenu items={buildProductActions(sp)} />
-												</div>
-											{:else}
-												<span class="text-xs text-muted-foreground">—</span>
-											{/if}
+											<div class="inline-flex justify-end">
+												<ActionMenu items={buildProductActions(sp)} />
+											</div>
 										</td>
 									</tr>
 								{/each}

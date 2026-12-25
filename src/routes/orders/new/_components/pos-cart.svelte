@@ -185,7 +185,7 @@
 		</p>
 	</div>
 {:else}
-	<div class="max-h-72 overflow-y-auto space-y-2.5 pr-1">
+	<div class="{isMobileDrawer ? 'space-y-2.5' : 'max-h-72 overflow-y-auto space-y-2.5 pr-1'}">
 		{#each draftLines as line, idx (line.key)}
 			<div class="rounded-xl border border-border bg-muted/20 p-3 space-y-2 transition-all hover:border-primary/40">
 				<div class="flex items-start justify-between gap-2">
@@ -202,7 +202,7 @@
 									type="button"
 									onclick={() => onToggleLineFulfillment(idx)}
 									title="Cambiar entre Stock disponible y JIT (a pedido)"
-									class="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold transition-all cursor-pointer {line.fulfillmentType === 'immediate'
+									class="inline-flex items-center gap-1 rounded border px-2 py-1 sm:px-1.5 sm:py-0.5 text-[11px] sm:text-[10px] font-bold transition-all cursor-pointer {line.fulfillmentType === 'immediate'
 										? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300'
 										: 'border-amber-500/30 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300'}"
 								>
@@ -249,11 +249,11 @@
 							size="icon"
 							onclick={() => onChangeLineQuantity(idx, -1)}
 							aria-label="Restar 1 unidad"
-							class="size-9 sm:size-8 rounded-r-none border-r-0 p-0 text-foreground cursor-pointer"
+							class="size-10 sm:size-8 rounded-r-none border-r-0 p-0 text-foreground cursor-pointer"
 						>
 							<Minus class="size-3.5" />
 						</Button>
-						<span class="flex h-9 sm:h-8 min-w-10 items-center justify-center border border-input bg-background px-2 font-mono text-xs font-bold">
+						<span class="flex h-10 sm:h-8 min-w-10 items-center justify-center border border-input bg-background px-2 font-mono text-xs font-bold">
 							{line.quantity}
 						</span>
 						<Button
@@ -264,7 +264,7 @@
 							onclick={() => onChangeLineQuantity(idx, 1)}
 							aria-label="Sumar 1 unidad"
 							title={canIncrementLine && !canIncrementLine(idx) ? 'Stock máximo en mostrador alcanzado' : 'Sumar 1 unidad'}
-							class="size-9 sm:size-8 rounded-l-none border-l-0 p-0 text-foreground cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+							class="size-10 sm:size-8 rounded-l-none border-l-0 p-0 text-foreground cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
 						>
 							<Plus class="size-3.5" />
 						</Button>
@@ -275,7 +275,7 @@
 						variant="ghost"
 						size="icon"
 						aria-label="Quitar producto de la orden"
-						class="size-9 sm:size-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+						class="size-10 sm:size-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
 						onclick={() => onRemoveLine(idx)}
 					>
 						<Trash2 class="size-4" />
@@ -286,29 +286,6 @@
 	</div>
 {/if}
 
-{#if onChangeSaleMode}
-	<div class="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/30 p-0.5">
-		<button
-			type="button"
-			onclick={() => onChangeSaleMode('order')}
-			class="rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all cursor-pointer {saleMode === 'order'
-				? 'bg-background text-foreground shadow-2xs'
-				: 'text-muted-foreground hover:text-foreground'}"
-		>
-			Pedido / Encargo
-		</button>
-		<button
-			type="button"
-			onclick={() => onChangeSaleMode('immediate')}
-			class="rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all cursor-pointer {saleMode === 'immediate'
-				? 'bg-emerald-600 text-white shadow-2xs'
-				: 'text-muted-foreground hover:text-foreground'}"
-		>
-			Venta Inmediata
-		</button>
-	</div>
-{/if}
-
 <!-- Datos del Cliente -->
 <div class="border-t border-border pt-4">
 	<CustomerPicker
@@ -316,7 +293,7 @@
 		bind:customerId={draftCustomerId}
 		bind:customerName={draftCustomerName}
 		bind:customerPhone={draftCustomerPhone}
-		inputId="pos-customer"
+		inputId={isMobileDrawer ? 'pos-mobile-customer' : 'pos-desktop-customer'}
 	/>
 </div>
 
@@ -358,7 +335,7 @@
 	{/if}
 
 	{#if draftHasPreorder}
-		<div class="grid grid-cols-2 gap-2">
+		<div class="grid {draftIsMixed ? 'grid-cols-2' : 'grid-cols-3'} gap-2">
 			<button
 				type="button"
 				onclick={() => {
@@ -370,7 +347,7 @@
 					: 'border-border bg-card hover:bg-muted'}"
 			>
 				<span class="block text-xs font-bold text-foreground">Total</span>
-				<span class="block font-mono text-[11px] text-emerald-600">
+				<span class="block font-mono text-[11px] text-emerald-600 truncate">
 					{formatCurrency(draftTotalAmount)}
 				</span>
 			</button>
@@ -388,12 +365,30 @@
 					: 'border-border bg-card hover:bg-muted'}"
 			>
 				<span class="block text-xs font-bold text-foreground">
-					{draftIsMixed ? 'Venta + Seña' : 'Seña Parcial'}
+					{draftIsMixed ? 'Venta + Seña' : 'Seña'}
 				</span>
-				<span class="block font-mono text-[11px] text-sky-600">
-					{draftIsMixed ? 'Venta + Anticipo' : 'Anticipo'}
+				<span class="block font-mono text-[11px] text-sky-600 truncate">
+					{draftIsMixed ? 'Anticipo' : 'Parcial'}
 				</span>
 			</button>
+
+			{#if !draftIsMixed}
+				<button
+					type="button"
+					onclick={() => {
+						draftPaymentStatus = 'pending';
+						draftPaidAmount = 0;
+					}}
+					class="rounded-xl border p-2.5 text-center transition-all cursor-pointer active:scale-95 {draftPaymentStatus === 'pending'
+						? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500'
+						: 'border-border bg-card hover:bg-muted'}"
+				>
+					<span class="block text-xs font-bold text-foreground">Al retirar</span>
+					<span class="block font-mono text-[11px] text-amber-600 dark:text-amber-400">
+						$ 0
+					</span>
+				</button>
+			{/if}
 		</div>
 	{:else}
 		<div class="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-center">
@@ -406,7 +401,7 @@
 		</div>
 	{/if}
 
-	{#if draftHasPreorder && draftPaymentStatus === 'partially_paid' && draftPaidAmount < draftTotalAmount}
+	{#if draftHasPreorder && draftPaymentStatus === 'partially_paid'}
 		<div class="rounded-xl border border-sky-500/30 bg-sky-500/5 p-3.5 space-y-3">
 			<Label class="text-xs font-semibold text-foreground">
 				{draftIsMixed ? 'Ajuste de Seña sobre el Encargo' : 'Ajuste de Seña'}
@@ -482,11 +477,11 @@
 <div class="space-y-3 border-t border-border pt-4">
 	<div class="space-y-1.5">
 		<div class="flex items-center justify-between">
-			<Label for="pos-transaction" class="text-xs font-semibold">ID de Transacción / Comprobante</Label>
+			<Label for={isMobileDrawer ? 'pos-mobile-transaction' : 'pos-desktop-transaction'} class="text-xs font-semibold">ID de Transacción / Comprobante</Label>
 			<span class="text-[10px] text-muted-foreground">Opcional</span>
 		</div>
 		<Input
-			id="pos-transaction"
+			id={isMobileDrawer ? 'pos-mobile-transaction' : 'pos-desktop-transaction'}
 			bind:value={draftTransactionId}
 			placeholder="Ej. TRANS-12345, Ticket #, etc."
 			class="h-10 sm:h-9 text-base sm:text-xs font-mono"

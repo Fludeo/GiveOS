@@ -62,8 +62,14 @@
 		role="dialog"
 		aria-modal="true"
 	>
+		<button
+			type="button"
+			class="fixed inset-0 cursor-default"
+			aria-label="Cerrar entrega"
+			onclick={onClose}
+		></button>
 		<div
-			class="flex max-h-[92vh] w-full max-w-full sm:max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl"
+			class="relative z-10 flex max-h-[92dvh] w-full max-w-full sm:max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl"
 		>
 			<div class="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
 				<div class="flex items-start gap-3">

@@ -1,4 +1,5 @@
 import { getDirectUnitCost, type Item } from '#lib/features/items/domain/item.entity';
+import { formatSmartDateTime } from '#lib/utils/format-date';
 
 export function formatCurrency(val: number): string {
 	return `$ ${new Intl.NumberFormat('es-AR', {
@@ -8,15 +9,7 @@ export function formatCurrency(val: number): string {
 }
 
 export function formatDate(iso: string): string {
-	try {
-		const d = new Date(iso);
-		return new Intl.DateTimeFormat('es-AR', {
-			dateStyle: 'short',
-			timeStyle: 'short'
-		}).format(d);
-	} catch {
-		return iso;
-	}
+	return formatSmartDateTime(iso, { fallback: iso });
 }
 
 export function getDaysAgo(iso: string): string {

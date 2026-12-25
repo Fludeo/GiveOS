@@ -327,7 +327,9 @@
 			}
 			if (data.output?.draftSummary) {
 				draftSummary = data.output.draftSummary;
-				if ((data.output.draftSummary?.totalEntries ?? 0) > 0) {
+				const isWideDesktopFullscreen =
+					isFullscreen && typeof window !== 'undefined' && window.innerWidth >= 1024;
+				if ((data.output.draftSummary?.totalEntries ?? 0) > 0 && isWideDesktopFullscreen) {
 					showDraftPanel = true;
 				}
 			}
@@ -461,7 +463,7 @@
 		aria-label="Asistente global"
 	>
 		<!-- Barra superior minimalista -->
-		<header class="flex h-14 shrink-0 items-center justify-between px-4 sm:px-6">
+		<header class="flex min-h-14 shrink-0 items-center justify-between px-4 pt-[env(safe-area-inset-top)] sm:px-6 lg:pt-0">
 			<div class="flex items-center gap-2">
 				<Sparkles class="size-4 text-primary" />
 				<span class="text-sm font-bold tracking-tight text-foreground">Asistente</span>
@@ -709,7 +711,22 @@
 
 				<!-- Píldora inferior flotante (estilo Preguntame) -->
 				<div class="shrink-0 px-4 sm:px-6 pt-2 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-					<div class="mx-auto w-full max-w-2xl">
+					<div class="mx-auto w-full max-w-2xl space-y-2">
+						{#if hasDraft && !showDraftPanel}
+							<button
+								type="button"
+								onclick={() => (showDraftPanel = true)}
+								class="flex w-full items-center justify-between gap-2 rounded-2xl border border-primary/35 bg-primary/10 px-3.5 py-2.5 text-xs font-semibold text-primary shadow-2xs transition hover:bg-primary/15 cursor-pointer"
+							>
+								<span class="flex items-center gap-2 truncate">
+									<Layers class="size-4 shrink-0" />
+									<span class="truncate">
+										Borrador listo ({draftCount} {draftCount === 1 ? 'cambio' : 'cambios'})
+									</span>
+								</span>
+								<span class="shrink-0 font-bold">Revisar →</span>
+							</button>
+						{/if}
 						<form
 							class="flex items-center gap-2 rounded-full border border-border/90 bg-card px-4 py-1.5 shadow-md transition-all focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/10"
 							onsubmit={(e) => {
@@ -724,7 +741,7 @@
 									if (e.key === 'Escape') closeDrawer();
 								}}
 								placeholder="Preguntame"
-								class="h-10 flex-1 border-0 bg-transparent px-1 text-sm shadow-none focus-visible:ring-0"
+								class="h-10 flex-1 border-0 bg-transparent px-1 text-base sm:text-sm shadow-none focus-visible:ring-0"
 							/>
 
 							{#if inputText.trim()}

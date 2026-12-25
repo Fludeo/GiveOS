@@ -53,8 +53,11 @@
 		}
 	});
 
+	let editTab = $state<'general' | 'pricing' | 'options'>('general');
+
 	$effect(() => {
 		if (open && product) {
+			editTab = 'general';
 			reset();
 			$form.id = product.id;
 			$form.businessId = businessId;
@@ -120,8 +123,6 @@
 				: 0
 	);
 
-	let editTab = $state<'general' | 'pricing' | 'options'>('general');
-
 	function handleDirectCostInput(rawValue: string) {
 		const trimmed = rawValue.trim();
 		if (!trimmed) {
@@ -132,8 +133,16 @@
 		$form.directCost = Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 	}
 
-	function addEditPricingTier() {
+	function addEditPricingTier(preset?: { minQuantity: number; value: number }) {
 		const current = $form.pricingTiers ?? [];
+		if (preset) {
+			if (current.some((t) => t.minQuantity === preset.minQuantity)) return;
+			$form.pricingTiers = [
+				...current,
+				{ minQuantity: preset.minQuantity, type: 'percentage', value: preset.value }
+			];
+			return;
+		}
 		const maxQty = current.reduce((acc, t) => Math.max(acc, t.minQuantity || 0), 0);
 		const nextMinQty = maxQty >= 2 ? maxQty + 3 : 6;
 		$form.pricingTiers = [
@@ -155,15 +164,21 @@
 </script>
 
 {#if open && product}
+	<!-- svelte-ignore a11y_click_events_have_key_events -->
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
 		role="dialog"
 		aria-modal="true"
+		tabindex="-1"
+		onclick={(e) => {
+			if (e.target === e.currentTarget && !$submitting) handleClose();
+		}}
 	>
-		<div class="w-full max-w-full {editTab === 'options' ? 'sm:max-w-3xl' : 'sm:max-w-lg'} max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl transition-all">
-			<div class="border-b border-border px-6 pt-5 pb-3">
-				<div class="flex items-start justify-between gap-4">
-					<div class="space-y-1">
+		<div class="w-full max-w-full {editTab === 'options' ? 'sm:max-w-3xl' : 'sm:max-w-lg'} max-h-[92dvh] sm:max-h-[90vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl transition-all">
+			<div class="border-b border-border px-4 sm:px-6 pt-4 sm:pt-5 pb-3">
+				<div class="flex items-start justify-between gap-3">
+					<div class="space-y-1 min-w-0">
 						<div class="flex items-center gap-2">
 							<Badge variant="secondary" class="font-mono text-xs">
 								{product.code}
@@ -172,50 +187,51 @@
 								<Badge variant="outline" class="text-xs">Combo</Badge>
 							{/if}
 						</div>
-						<h2 class="text-lg font-bold text-foreground">
-							Editar Producto de Venta "{product.name}"
+						<h2 class="text-base sm:text-lg font-bold text-foreground truncate">
+							Editar "{product.name}"
 						</h2>
 					</div>
 					<Button
 						type="button"
 						size="icon"
 						variant="ghost"
-						class="size-8"
+						class="size-9 sm:size-8 shrink-0"
 						onclick={handleClose}
+						aria-label="Cerrar"
 					>
 						<X class="size-4" />
 					</Button>
 				</div>
 
-				<div class="mt-3 flex items-center gap-1 rounded-xl border border-border bg-muted/30 p-0.5">
+				<div class="mt-3 grid grid-cols-3 gap-1 rounded-xl border border-border bg-muted/30 p-0.5">
 					<Button
 						type="button"
 						variant={editTab === 'general' ? 'default' : 'ghost'}
 						size="sm"
-						class="h-7 flex-1 text-xs"
+						class="h-10 sm:h-8 px-2 text-xs font-semibold"
 						onclick={() => (editTab = 'general')}
 					>
-						General y Precio base
+						General
 					</Button>
 					<Button
 						type="button"
 						variant={editTab === 'pricing' ? 'default' : 'ghost'}
 						size="sm"
-						class="h-7 flex-1 text-xs gap-1.5"
+						class="h-10 sm:h-8 px-2 text-xs font-semibold gap-1"
 						onclick={() => (editTab = 'pricing')}
 					>
-						<Layers class="size-3.5" />
-						<span>Precios por cantidad ({($form.pricingTiers ?? []).length})</span>
+						<Layers class="size-3.5 shrink-0" />
+						<span class="truncate">Escalas ({($form.pricingTiers ?? []).length})</span>
 					</Button>
 					<Button
 						type="button"
 						variant={editTab === 'options' ? 'default' : 'ghost'}
 						size="sm"
-						class="h-7 flex-1 text-xs gap-1.5"
+						class="h-10 sm:h-8 px-2 text-xs font-semibold gap-1"
 						onclick={() => (editTab = 'options')}
 					>
-						<SlidersHorizontal class="size-3.5" />
-						<span>Opciones ({($form.optionGroups ?? []).length})</span>
+						<SlidersHorizontal class="size-3.5 shrink-0" />
+						<span class="truncate">Opciones ({($form.optionGroups ?? []).length})</span>
 					</Button>
 				</div>
 			</div>
@@ -224,8 +240,9 @@
 				method="POST"
 				action="?/updateSalesProduct"
 				use:enhance
+				class="flex min-h-0 flex-1 flex-col"
 			>
-				<div class="max-h-[65vh] space-y-4 overflow-y-auto p-6">
+				<div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
 					{#if editTab === 'general'}
 					<div class="space-y-2">
 						<Label for="edit-sp-name">Nombre Comercial</Label>
@@ -251,23 +268,23 @@
 								type="button"
 								variant="outline"
 								size="sm"
-								class="h-7 px-2 text-xs"
+								class="h-9 sm:h-7 px-2.5 sm:px-2 text-xs"
 								onclick={addEditSalesComponentLine}
 							>
 								<Plus class="size-3.5" />
-								<span>Agregar otro ítem</span>
+								<span>Agregar ítem</span>
 							</Button>
 						</div>
 
 						<div class="space-y-2">
 							{#each $form.components as comp, idx (idx)}
 								{@const selectedItem = linkableItems.find((i) => i.id === comp.itemId)}
-								<div class="flex items-center gap-2 rounded-lg border border-border bg-background p-2">
-									<div class="min-w-0 flex-1">
+								<div class="flex flex-wrap sm:flex-nowrap items-center gap-2 rounded-lg border border-border bg-background p-2">
+									<div class="min-w-[160px] flex-1">
 										<select
 											aria-label="Producto Final {idx + 1}"
 											bind:value={comp.itemId}
-											class="flex h-9 w-full rounded-md border border-input bg-background px-2.5 py-1 text-xs shadow-2xs"
+											class="flex h-10 sm:h-9 w-full rounded-md border border-input bg-background px-2.5 py-1 text-base sm:text-xs shadow-2xs"
 											required
 										>
 											{#each linkableItems as candidate (candidate.id)}
@@ -278,32 +295,31 @@
 										</select>
 									</div>
 
-									<div class="flex items-center gap-1.5">
+									<div class="flex items-center gap-1.5 w-full sm:w-auto">
 										<Input
 											type="number"
 											step="any"
 											min="0"
 											bind:value={comp.quantity}
-											class="h-9 w-20 text-right font-mono text-xs"
+											class="h-10 sm:h-9 flex-1 sm:w-20 text-right font-mono text-base sm:text-xs"
 											required
 										/>
 										<span class="w-8 text-[11px] text-muted-foreground">
 											{selectedItem?.baseUnit === 'unit' ? 'un' : (selectedItem?.baseUnit ?? 'un')}
 										</span>
+										<HoldConfirmButton
+											size="icon"
+											variant="subtle"
+											durationMs={900}
+											class="size-10 sm:size-8 shrink-0"
+											title="Mantené presionado para quitar asociación"
+											aria-label="Quitar asociación"
+											hintToastMessage="Mantené presionado para quitar la asociación con este ítem."
+											onConfirm={() => removeEditSalesComponentLine(idx)}
+										>
+											<Trash2 class="size-4 sm:size-3.5" />
+										</HoldConfirmButton>
 									</div>
-
-									<HoldConfirmButton
-										size="icon"
-										variant="subtle"
-										durationMs={900}
-										class="size-8 shrink-0"
-										title="Mantené presionado para quitar asociación"
-										aria-label="Quitar asociación"
-										hintToastMessage="Mantené presionado para quitar la asociación con este ítem."
-										onConfirm={() => removeEditSalesComponentLine(idx)}
-									>
-										<Trash2 class="size-3.5" />
-									</HoldConfirmButton>
 								</div>
 							{/each}
 						</div>
@@ -325,7 +341,7 @@
 									<button
 										type="button"
 										onclick={() => ($form.defaultFulfillmentMode = 'stock')}
-										class="rounded-lg border px-3 py-2 text-left text-xs transition-all cursor-pointer {$form.defaultFulfillmentMode === 'stock'
+										class="rounded-lg border px-3 py-2.5 text-left text-xs transition-all cursor-pointer {$form.defaultFulfillmentMode === 'stock'
 											? 'border-primary bg-primary/10 font-semibold text-foreground'
 											: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
 									>
@@ -335,7 +351,7 @@
 									<button
 										type="button"
 										onclick={() => ($form.defaultFulfillmentMode = 'jit')}
-										class="rounded-lg border px-3 py-2 text-left text-xs transition-all cursor-pointer {$form.defaultFulfillmentMode === 'jit'
+										class="rounded-lg border px-3 py-2.5 text-left text-xs transition-all cursor-pointer {$form.defaultFulfillmentMode === 'jit'
 											? 'border-primary bg-primary/10 font-semibold text-foreground'
 											: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
 									>
@@ -379,7 +395,7 @@
 										step="any"
 										min="0"
 										bind:value={$form.directStock}
-										class="h-9 w-28 text-right font-mono text-sm"
+										class="h-10 sm:h-9 w-28 text-right font-mono text-base sm:text-sm"
 										required
 									/>
 									<span class="text-xs text-muted-foreground">un</span>
@@ -398,7 +414,7 @@
 								step="any"
 								min="0"
 								bind:value={$form.salePrice}
-								class="h-10"
+								class="h-10 font-mono"
 								required
 							/>
 							{#if $errors.salePrice}
@@ -435,7 +451,7 @@
 								onchange={(e) => {
 									$form.isActive = e.currentTarget.value === 'true';
 								}}
-								class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm"
+								class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm shadow-sm"
 							>
 								<option value="true">Activo para Órdenes</option>
 								<option value="false">Pausado</option>
@@ -496,7 +512,7 @@
 								</span>
 							</div>
 
-							<div class="flex items-center justify-between gap-2">
+							<div class="flex flex-wrap items-center justify-between gap-2">
 								<div>
 									<p class="text-xs font-semibold text-foreground">
 										Precios por volumen / cantidad
@@ -509,12 +525,30 @@
 									type="button"
 									variant="outline"
 									size="sm"
-									class="h-8 shrink-0 gap-1 px-2.5 text-xs"
-									onclick={addEditPricingTier}
+									class="h-9 sm:h-8 shrink-0 gap-1 px-2.5 text-xs"
+									onclick={() => addEditPricingTier()}
 								>
 									<Plus class="size-3.5" />
 									<span>Agregar precio</span>
 								</Button>
+							</div>
+
+							<div class="flex flex-wrap items-center gap-1.5">
+								<span class="text-[11px] text-muted-foreground">Atajos rápidos:</span>
+								<button
+									type="button"
+									onclick={() => addEditPricingTier({ minQuantity: 6, value: 10 })}
+									class="h-8 sm:h-7 rounded-lg border border-border bg-muted/30 px-2.5 text-xs font-medium text-foreground hover:border-primary/40 hover:bg-primary/5 transition-colors cursor-pointer"
+								>
+									+ 6u (-10%)
+								</button>
+								<button
+									type="button"
+									onclick={() => addEditPricingTier({ minQuantity: 12, value: 15 })}
+									class="h-8 sm:h-7 rounded-lg border border-border bg-muted/30 px-2.5 text-xs font-medium text-foreground hover:border-primary/40 hover:bg-primary/5 transition-colors cursor-pointer"
+								>
+									+ 12u (-15%)
+								</button>
 							</div>
 
 							{#if ($form.pricingTiers ?? []).length === 0}
@@ -532,29 +566,29 @@
 									{#each $form.pricingTiers as tier, idx (idx)}
 										{@const previewUnit = getEditTierPreviewUnitPrice(tier)}
 										<div class="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
-											<div class="grid grid-cols-12 items-end gap-2">
-												<div class="col-span-3 space-y-1">
+											<div class="grid grid-cols-2 sm:grid-cols-12 items-end gap-2">
+												<div class="sm:col-span-3 space-y-1">
 													<Label class="text-[11px] text-muted-foreground">Desde (un.)</Label>
 													<Input
 														type="number"
 														min="2"
 														step="1"
 														bind:value={tier.minQuantity}
-														class="h-9 font-mono text-xs text-right"
+														class="h-10 sm:h-9 font-mono text-base sm:text-xs text-right"
 														required
 													/>
 												</div>
-												<div class="col-span-4 space-y-1">
+												<div class="sm:col-span-4 space-y-1">
 													<Label class="text-[11px] text-muted-foreground">Tipo</Label>
 													<select
 														bind:value={tier.type}
-														class="flex h-9 w-full rounded-md border border-input bg-background px-2 py-1 text-xs shadow-2xs"
+														class="flex h-10 sm:h-9 w-full rounded-md border border-input bg-background px-2 py-1 text-base sm:text-xs shadow-2xs"
 													>
 														<option value="percentage">% Descuento</option>
 														<option value="fixed_price">Precio fijo c/u</option>
 													</select>
 												</div>
-												<div class="col-span-3 space-y-1">
+												<div class="sm:col-span-3 space-y-1">
 													<Label class="text-[11px] text-muted-foreground">
 														{tier.type === 'percentage' ? 'Desc. (%)' : 'Precio ($)'}
 													</Label>
@@ -564,20 +598,20 @@
 														max={tier.type === 'percentage' ? 100 : undefined}
 														step="any"
 														bind:value={tier.value}
-														class="h-9 font-mono text-xs text-right"
+														class="h-10 sm:h-9 font-mono text-base sm:text-xs text-right"
 														required
 													/>
 												</div>
-												<div class="col-span-2 flex justify-end">
+												<div class="sm:col-span-2 flex justify-end">
 													<Button
 														type="button"
 														size="icon"
 														variant="ghost"
-														class="size-9 text-destructive hover:bg-destructive/10 hover:text-destructive"
+														class="size-10 sm:size-9 text-destructive hover:bg-destructive/10 hover:text-destructive"
 														title="Eliminar escala"
 														onclick={() => removeEditPricingTier(idx)}
 													>
-														<Trash2 class="size-3.5" />
+														<Trash2 class="size-4 sm:size-3.5" />
 													</Button>
 												</div>
 											</div>
@@ -600,7 +634,7 @@
 					{/if}
 				</div>
 
-				<div class="flex items-center justify-end gap-3 border-t border-border bg-muted/20 px-6 py-4">
+				<div class="flex items-center justify-end gap-3 border-t border-border bg-muted/20 px-5 sm:px-6 pt-3.5 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:py-4">
 					<Button type="button" variant="outline" onclick={handleClose} disabled={$submitting}>
 						Cancelar
 					</Button>

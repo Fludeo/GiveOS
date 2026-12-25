@@ -37,7 +37,14 @@
 	import { Switch } from '#lib/components/ui/switch';
 	import { toast } from '#lib/components/ui/toast';
 	import { renderSimpleMarkdown } from '#lib/utils/simple-markdown';
-	import { formatSmartDateTime, formatRelativeDistance } from '#lib/utils/format-date';
+	import {
+		formatSmartDate,
+		formatSmartDateTime,
+		formatConversationTime,
+		formatFullDateTime,
+		formatRelativeDistance
+	} from '#lib/utils/format-date';
+	import { readUrlParam, syncUrlParams } from '#lib/utils/url-params';
 	import { formatWeeklyScheduleSummary } from '#lib/features/businesses/domain/business.entity';
 	import ChatOrderSidePanel from './_components/chat-order-side-panel.svelte';
 	import ChatActionModals from './_components/chat-action-modals.svelte';
@@ -79,7 +86,7 @@
 	let replyText = $state('');
 	let selectedRecipient = $state<string>('');
 	let lastAppliedChatParam = $state<string>('');
-	let contactSearch = $state<string>('');
+	let contactSearch = $state<string>(readUrlParam('q') ?? '');
 	let showNewChatInput = $state(false);
 	let newChatPhone = $state('');
 
@@ -103,7 +110,15 @@
 	>([]);
 	let nowMs = $state(Date.now());
 	let pauseMenuOpen = $state(false);
-	let conversationFilter = $state<'all' | 'alerts' | 'paused' | 'drafts' | 'orders'>('all');
+	const initialMsgFilter = readUrlParam('filter');
+	let conversationFilter = $state<'all' | 'alerts' | 'paused' | 'drafts' | 'orders'>(
+		initialMsgFilter === 'alerts' ||
+			initialMsgFilter === 'paused' ||
+			initialMsgFilter === 'drafts' ||
+			initialMsgFilter === 'orders'
+			? initialMsgFilter
+			: 'all'
+	);
 	let isTogglingBotControl = $state(false);
 	let isResettingFlowState = $state(false);
 	let isAdvancingFlow = $state<string | null>(null);
@@ -256,7 +271,7 @@
 				const msg = payload.message as WhatsAppMessage;
 				if (!messages.some((m) => m.id === msg.id)) {
 					messages = [msg, ...messages];
-					if (!msg.fromMe && !selectedRecipient) {
+					if (!msg.fromMe && !selectedRecipient && isDesktopViewport()) {
 						selectedRecipient = msg.from;
 					}
 				}
@@ -639,6 +654,28 @@
 	const draftsCount = $derived(
 		conversations.filter((c) => !!getConversationDraft(c.phone)).length
 	);
+	const ordersAttentionCount = $derived(
+		conversations.filter((c) => !!getConversationAttention(c)).length
+	);
+
+	$effect(() => {
+		syncUrlParams(
+			{
+				filter: conversationFilter,
+				q: contactSearch.trim() || null
+			},
+			{ filter: 'all' }
+		);
+	});
+
+	function isDesktopViewport(): boolean {
+		return typeof window !== 'undefined' && window.innerWidth >= 768;
+	}
+
+	function getLocalDayKey(timestamp: number): string {
+		const d = new Date(timestamp);
+		return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+	}
 
 	function normalizeSearchText(text: string): string {
 		return text
@@ -722,10 +759,29 @@
 		if (isWideDesktop()) showOrderPanel = true;
 	}
 
-	// Conversación actualmente seleccionada
-	const activeConversation = $derived<Conversation | null>(
-		conversations.find((c) => c.phone === selectedRecipient) ?? conversations[0] ?? null
-	);
+	// Conversación actualmente seleccionada (si el destinatario es nuevo y no tiene mensajes, sintetiza un hilo vacío en lugar de caer al chat de otro cliente)
+	const activeConversation = $derived.by<Conversation | null>(() => {
+		if (!selectedRecipient) return null;
+		const existing = conversations.find((c) => phonesMatch(c.phone, selectedRecipient));
+		if (existing) return existing;
+		const customName = customContactNames[selectedRecipient];
+		const linkedCustomer = getCustomerForPhone(selectedRecipient);
+		return {
+			phone: selectedRecipient,
+			channel: 'whatsapp',
+			contactName: customName || linkedCustomer?.name || formatPhoneNumber(selectedRecipient),
+			lastMessage: {
+				id: '',
+				from: selectedRecipient,
+				text: '',
+				fromMe: true,
+				timestamp: Date.now(),
+				isRead: true
+			} as WhatsAppMessage,
+			unreadCount: 0,
+			messages: []
+		};
+	});
 
 	const activeAlert = $derived(
 		activeConversation ? getConversationTopicAlert(activeConversation.phone) : null
@@ -897,18 +953,19 @@
 		};
 	}
 
-	// Mantener sincronizado selectedRecipient si hay conversaciones
+	// Seleccionar automáticamente la primera conversación SOLO en desktop (>= md) para no marcar leídos en mobile sin abrir el chat
 	$effect(() => {
-		if (!selectedRecipient && conversations.length > 0) {
+		if (!selectedRecipient && conversations.length > 0 && isDesktopViewport()) {
 			selectedRecipient = conversations[0].phone;
 		}
 	});
 
-	// Auto-marcar como leído cuando se abre o selecciona una conversación con mensajes pendientes
+	// Auto-marcar como leído solo cuando el chat está efectivamente visible (desktop o mobileView === 'chat')
 	$effect(() => {
 		const targetRecipient = selectedRecipient;
-		if (!targetRecipient) return;
-		const conv = conversations.find((c) => c.phone === targetRecipient);
+		const isChatOpen = mobileView === 'chat' || isDesktopViewport();
+		if (!targetRecipient || !isChatOpen) return;
+		const conv = conversations.find((c) => phonesMatch(c.phone, targetRecipient));
 		if (conv && conv.unreadCount > 0) {
 			handleMarkAllAsRead(conv);
 		}
@@ -1394,6 +1451,7 @@
 	title="Mensajes"
 	description="Atención por WhatsApp y pedidos en tiempo real."
 	unconfirmedOrdersCount={unconfirmedCount}
+	hideMobileHeader={mobileView === 'chat' && Boolean(activeConversation)}
 	hideMobileDock={mobileView === 'chat' && Boolean(activeConversation)}
 	fullBleed={true}
 >
@@ -1545,31 +1603,33 @@
 						<span class="sm:hidden text-[11px] font-semibold text-emerald-700 dark:text-success/90">En línea</span>
 					</div>
 
-					<div class="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-full bg-muted/60 border border-border text-xs">
-						<Bot class="size-3.5 {botEnabled ? 'text-primary' : 'text-muted-foreground'}" />
-						<span class="text-[11px] font-semibold text-foreground">
-							Bot {botEnabled ? 'ON' : 'OFF'}
-						</span>
-						<Switch
-							checked={botEnabled}
-							disabled={isSavingBotSettings}
-							onCheckedChange={handleToggleBot}
-							aria-label="Activar o pausar bot de WhatsApp"
-						/>
-					</div>
+					{#if data.canManageIntegrations}
+						<div class="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-full bg-muted/60 border border-border text-xs">
+							<Bot class="size-3.5 {botEnabled ? 'text-primary' : 'text-muted-foreground'}" />
+							<span class="text-[11px] font-semibold text-foreground">
+								Bot {botEnabled ? 'ON' : 'OFF'}
+							</span>
+							<Switch
+								checked={botEnabled}
+								disabled={isSavingBotSettings}
+								onCheckedChange={handleToggleBot}
+								aria-label="Activar o pausar bot de WhatsApp"
+							/>
+						</div>
 
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						href="/settings?tab=integrations"
-						class="text-xs h-8 px-2 text-muted-foreground hover:text-foreground gap-1"
-						title="Configuración de WhatsApp"
-						aria-label="Configuración de WhatsApp"
-					>
-						<Settings2 class="size-4 sm:size-3.5" />
-						<span class="hidden xl:inline">Ajustes</span>
-					</Button>
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							href="/settings?tab=integrations"
+							class="text-xs h-8 px-2 text-muted-foreground hover:text-foreground gap-1"
+							title="Configuración de WhatsApp"
+							aria-label="Configuración de WhatsApp"
+						>
+							<Settings2 class="size-4 sm:size-3.5" />
+							<span class="hidden xl:inline">Ajustes</span>
+						</Button>
+					{/if}
 				</div>
 			{:else if status === 'connecting' || isResolvingStatus}
 				<div class="flex items-center gap-2 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-xs">
@@ -1614,16 +1674,18 @@
 					</p>
 				</div>
 
-				<div class="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
-					<Button
-						href="/settings?tab=integrations"
-						class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-2 h-10 px-5 shadow-xs cursor-pointer"
-					>
-						<Settings2 class="size-4" />
-						<span>Ir a Configurar WhatsApp</span>
-						<ArrowRight class="size-4" />
-					</Button>
-				</div>
+				{#if data.canManageIntegrations}
+					<div class="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+						<Button
+							href="/settings?tab=integrations"
+							class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-2 h-10 px-5 shadow-xs cursor-pointer"
+						>
+							<Settings2 class="size-4" />
+							<span>Ir a Configurar WhatsApp</span>
+							<ArrowRight class="size-4" />
+						</Button>
+					</div>
+				{/if}
 			</div>
 		</div>
 	{:else}
@@ -1699,7 +1761,7 @@
 										<button
 											type="button"
 											onclick={() => openCustomerChat(cust)}
-											class="w-full px-2.5 py-1.5 text-left hover:bg-muted/50 transition-colors flex items-center justify-between gap-2 cursor-pointer"
+											class="w-full px-2.5 py-2 sm:py-1.5 text-left hover:bg-muted/50 transition-colors flex items-center justify-between gap-2 cursor-pointer"
 										>
 											<span class="text-xs font-semibold text-foreground truncate">{cust.name}</span>
 											<span class="text-[10px] font-mono text-muted-foreground shrink-0">
@@ -1711,50 +1773,62 @@
 							{/if}
 						</div>
 					{/if}
-					{#if alertsCount > 0 || pausedCount > 0 || draftsCount > 0}
-						<div class="flex items-center gap-1 flex-wrap pt-1">
+					{#if alertsCount > 0 || ordersAttentionCount > 0 || pausedCount > 0 || draftsCount > 0 || conversationFilter !== 'all'}
+						<div class="flex items-center gap-1.5 flex-wrap pt-1">
 							<button
 								type="button"
 								onclick={() => (conversationFilter = 'all')}
-								class="px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer {conversationFilter === 'all'
+								class="h-8 sm:h-6.5 px-2.5 rounded-full text-[11px] sm:text-[10px] font-semibold transition-colors cursor-pointer {conversationFilter === 'all'
 									? 'bg-foreground text-background'
 									: 'bg-muted text-muted-foreground hover:text-foreground'}"
 							>
 								Todos
 							</button>
-							{#if alertsCount > 0}
+							{#if ordersAttentionCount > 0 || conversationFilter === 'orders'}
+								<button
+									type="button"
+									onclick={() => (conversationFilter = conversationFilter === 'orders' ? 'all' : 'orders')}
+									class="h-8 sm:h-6.5 px-2.5 rounded-full text-[11px] sm:text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1 {conversationFilter === 'orders'
+										? 'bg-amber-600 text-white'
+										: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25'}"
+								>
+									<ReceiptText class="size-3 sm:size-2.5" />
+									<span>Pedidos ({ordersAttentionCount})</span>
+								</button>
+							{/if}
+							{#if alertsCount > 0 || conversationFilter === 'alerts'}
 								<button
 									type="button"
 									onclick={() => (conversationFilter = conversationFilter === 'alerts' ? 'all' : 'alerts')}
-									class="px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1 {conversationFilter === 'alerts'
+									class="h-8 sm:h-6.5 px-2.5 rounded-full text-[11px] sm:text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1 {conversationFilter === 'alerts'
 										? 'bg-rose-600 text-white'
 										: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 hover:bg-rose-500/25'}"
 								>
-									<CircleAlert class="size-2.5" />
+									<CircleAlert class="size-3 sm:size-2.5" />
 									<span>Alertas ({alertsCount})</span>
 								</button>
 							{/if}
-							{#if pausedCount > 0}
+							{#if pausedCount > 0 || conversationFilter === 'paused'}
 								<button
 									type="button"
 									onclick={() => (conversationFilter = conversationFilter === 'paused' ? 'all' : 'paused')}
-									class="px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1 {conversationFilter === 'paused'
+									class="h-8 sm:h-6.5 px-2.5 rounded-full text-[11px] sm:text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1 {conversationFilter === 'paused'
 										? 'bg-indigo-600 text-white'
 										: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/25'}"
 								>
-									<Hand class="size-2.5" />
+									<Hand class="size-3 sm:size-2.5" />
 									<span>Pausados ({pausedCount})</span>
 								</button>
 							{/if}
-							{#if draftsCount > 0}
+							{#if draftsCount > 0 || conversationFilter === 'drafts'}
 								<button
 									type="button"
 									onclick={() => (conversationFilter = conversationFilter === 'drafts' ? 'all' : 'drafts')}
-									class="px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1 {conversationFilter === 'drafts'
+									class="h-8 sm:h-6.5 px-2.5 rounded-full text-[11px] sm:text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1 {conversationFilter === 'drafts'
 										? 'bg-primary text-primary-foreground'
 										: 'bg-primary/15 text-primary hover:bg-primary/25'}"
 								>
-									<FilePenLine class="size-2.5" />
+									<FilePenLine class="size-3 sm:size-2.5" />
 									<span>Borradores ({draftsCount})</span>
 								</button>
 							{/if}
@@ -1788,14 +1862,14 @@
 										handleMarkAllAsRead(conv);
 									}
 								}}
-								class="w-full text-left p-3 transition-colors flex items-start gap-3 cursor-pointer {isSelected
+								class="w-full text-left p-3.5 sm:p-3 transition-colors flex items-start gap-3 cursor-pointer {isSelected
 									? 'bg-muted/80 border-l-3 border-tertiary'
 									: 'hover:bg-muted/40'} {attention?.hasProofSubmitted ? 'bg-amber-500/5' : ''}"
 							>
 								<!-- Avatar con Iniciales y Badge Flotante de Atención -->
 								<div class="relative shrink-0">
 									<div
-										class="flex size-9 items-center justify-center rounded-full {attention?.hasProofSubmitted ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400 font-bold' : 'bg-muted text-foreground font-bold'} text-xs"
+										class="flex size-10 sm:size-9 items-center justify-center rounded-full {attention?.hasProofSubmitted ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400 font-bold' : 'bg-muted text-foreground font-bold'} text-xs"
 									>
 										{conv.contactName.charAt(0).toUpperCase()}
 									</div>
@@ -1837,8 +1911,11 @@
 												? formatPhoneNumber(conv.phone)
 												: conv.contactName}
 										</span>
-										<span class="text-[10px] text-muted-foreground whitespace-nowrap">
-											{formatTime(conv.lastMessage.timestamp)}
+										<span
+											class="text-[10px] text-muted-foreground whitespace-nowrap"
+											title={formatFullDateTime(conv.lastMessage.timestamp)}
+										>
+											{formatConversationTime(conv.lastMessage.timestamp)}
 										</span>
 									</div>
 
@@ -1936,135 +2013,254 @@
 					<!-- SUB-COLUMNA DEL CHAT (flex-1) -->
 					<div class="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
 						<!-- Header del Chat Activo (shrink-0) -->
-						<div class="p-2.5 sm:px-4 border-b border-border flex items-center justify-between gap-2 bg-muted/20 shrink-0">
-							<div class="flex items-center gap-2 min-w-0">
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon"
-									class="size-9 shrink-0 md:hidden cursor-pointer"
-									onclick={() => {
-										mobileView = 'list';
-										showOrderPanel = false;
-									}}
-									aria-label="Volver a conversaciones"
-									title="Volver a conversaciones"
-								>
-									<ArrowLeft class="size-4.5" />
-								</Button>
-								<div
-									class="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 font-bold text-xs text-emerald-700 dark:text-success/90"
-								>
-									{activeConversation.contactName.charAt(0).toUpperCase()}
-								</div>
-								<div class="min-w-0">
-									<div class="flex items-center gap-1.5">
-										<span class="text-xs font-bold text-foreground truncate">
-											{activeConversation.contactName}
-										</span>
-										<button
-											type="button"
-											class="text-muted-foreground hover:text-foreground cursor-pointer p-0.5 rounded"
-											onclick={openRenameModal}
-											title="Editar nombre del contacto"
-										>
-											<Pencil class="size-3" />
-										</button>
-									</div>
-									<p class="text-[10px] text-muted-foreground font-mono truncate">
-										{formatPhoneNumber(activeConversation.phone)}
-									</p>
-								</div>
-							</div>
-
-							<div class="flex items-center gap-1.5 shrink-0">
-								{#if activeAlert}
-									{@const activeAlertStyle = NOTIFICATION_TOPIC_COLOR_STYLES[activeAlert.topic.color]}
-									{#if activeAlert.acknowledged}
-										<button
-											type="button"
-											disabled={isAcknowledgingAlert}
-											onclick={() => handleAcknowledgeAlert(false)}
-											class="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer disabled:opacity-50"
-											title="Atendida · Clic para marcar nuevamente como sin atender"
-										>
-											<Check class="size-2.5" />
-											<span class="truncate max-w-[100px]">{activeAlert.topic.name}</span>
-										</button>
-									{:else}
-										<button
-											type="button"
-											disabled={isAcknowledgingAlert}
-											onclick={() => handleAcknowledgeAlert(true)}
-											class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-opacity hover:opacity-80 cursor-pointer disabled:opacity-50 {activeAlertStyle.badge}"
-											title="Clic para marcar como atendida"
-										>
-											<span class="size-1.5 rounded-full {activeAlertStyle.dot}"></span>
-											<span class="truncate max-w-[100px]">{activeAlert.topic.name}</span>
-											<Check class="size-3 ml-0.5 opacity-75" />
-										</button>
-									{/if}
-								{/if}
-
-								{#if displayedFlowState}
-									<div
-										class="hidden sm:flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-md border border-border/70 bg-background/70 max-w-[210px]"
-										title={`Flujo: ${displayedFlowState.flowName} · Estado: ${displayedFlowState.stateName}${!activeFlowState ? ' (Inicio por defecto)' : ''}`}
-									>
-										<div class="flex flex-col items-end justify-center min-w-0">
-											<span class="text-[11px] font-semibold text-foreground leading-tight truncate max-w-full">
-												{displayedFlowState.stateName}
-											</span>
-											<span class="text-[9px] text-muted-foreground/60 leading-none truncate max-w-full">
-												{displayedFlowState.flowName}
-											</span>
-										</div>
-										<button
-											type="button"
-											disabled={isResettingFlowState || !activeFlowState}
-											onclick={handleResetFlowState}
-											class="p-1 rounded text-muted-foreground/70 hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-default"
-											title={activeFlowState
-												? 'Reiniciar estado del flujo al inicio'
-												: 'Ya está en el estado inicial del flujo principal'}
-											aria-label="Reiniciar estado del flujo al inicio"
-										>
-											<RefreshCw class="size-3 {isResettingFlowState ? 'animate-spin' : ''}" />
-										</button>
-									</div>
-								{/if}
-
-								{#if activeConversation && activeConversation.unreadCount > 0}
+						<div class="border-b border-border bg-muted/20 shrink-0">
+							<div class="p-2.5 sm:px-4 flex items-center justify-between gap-2">
+								<div class="flex items-center gap-2 min-w-0">
 									<Button
 										type="button"
-										variant="outline"
-										size="sm"
-										class="h-8 text-xs gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
+										variant="ghost"
+										size="icon"
+										class="size-9 shrink-0 md:hidden cursor-pointer"
 										onclick={() => {
-											handleMarkAllAsRead(activeConversation);
-											toast.success(
-												'Leídos',
-												`Mensajes de ${activeConversation.contactName} marcados como vistos.`
-											);
+											mobileView = 'list';
+											showOrderPanel = false;
 										}}
+										aria-label="Volver a conversaciones"
+										title="Volver a conversaciones"
 									>
-										<CheckCheck class="size-3.5" />
-										<span class="hidden sm:inline">Marcar leído</span>
+										<ArrowLeft class="size-4.5" />
 									</Button>
-								{/if}
+									<div
+										class="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 font-bold text-xs text-emerald-700 dark:text-success/90"
+									>
+										{activeConversation.contactName.charAt(0).toUpperCase()}
+									</div>
+									<div class="min-w-0">
+										<div class="flex items-center gap-1.5">
+											<span class="text-xs font-bold text-foreground truncate">
+												{activeConversation.contactName}
+											</span>
+											<button
+												type="button"
+												class="text-muted-foreground hover:text-foreground cursor-pointer p-0.5 rounded"
+												onclick={openRenameModal}
+												title="Editar nombre del contacto"
+											>
+												<Pencil class="size-3" />
+											</button>
+										</div>
+										<p class="text-[10px] text-muted-foreground font-mono truncate">
+											{formatPhoneNumber(activeConversation.phone)}
+										</p>
+									</div>
+								</div>
 
-								<Button
-									type="button"
-									variant="ghost"
-									size="sm"
-									class="h-8 px-2 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 gap-1 cursor-pointer"
-									onclick={() => (showClearChatModal = true)}
-									title="Vaciar mensajes de este chat"
-								>
-									<Trash2 class="size-3.5" />
-									<span class="hidden sm:inline">Vaciar</span>
-								</Button>
+								<div class="flex items-center gap-1.5 shrink-0">
+									<!-- Controles rápidos visibles en mobile/tablet (< lg) cuando AppShell oculta su header -->
+									<div class="flex items-center gap-1 lg:hidden">
+										{#if isActiveChatBotPaused}
+											<Button
+												type="button"
+												variant="outline"
+												size="sm"
+												disabled={isTogglingBotControl}
+												onclick={() => setActiveChatBotPause(false)}
+												class="h-8 px-2 text-[11px] gap-1 font-semibold bg-indigo-500/15 border-indigo-500/40 text-indigo-700 dark:text-indigo-300 cursor-pointer"
+												title="Reanudar bot en este chat"
+											>
+												<Play class="size-3.5 shrink-0" />
+												<span>Reanudar</span>
+											</Button>
+										{:else}
+											<Button
+												type="button"
+												variant="outline"
+												size="icon"
+												disabled={isTogglingBotControl}
+												onclick={() =>
+													setActiveChatBotPause(true, {
+														mode: 'minutes',
+														durationMinutes: manualPauseQuickMinutes
+													})}
+												class="size-8 border-border text-muted-foreground hover:text-foreground cursor-pointer"
+												title="Pausar bot {manualPauseQuickMinutes} min"
+												aria-label="Pausar bot {manualPauseQuickMinutes} minutos"
+											>
+												<Hand class="size-3.5" />
+											</Button>
+										{/if}
+
+										{#if activeUnconfirmedOrder}
+											<Button
+												type="button"
+												variant="outline"
+												size="sm"
+												class="h-8 px-2 text-[11px] gap-1 font-semibold border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300 cursor-pointer"
+												onclick={() => (showOrderPanel = !showOrderPanel)}
+											>
+												<ReceiptText class="size-3.5 shrink-0" />
+												<span>Pedido</span>
+											</Button>
+										{:else if activeDraft}
+											<Button
+												type="button"
+												variant="outline"
+												size="sm"
+												class="h-8 px-2 text-[11px] gap-1 font-semibold border-primary/40 bg-primary/10 text-primary cursor-pointer"
+												onclick={() => (showOrderPanel = !showOrderPanel)}
+											>
+												<FilePenLine class="size-3.5 shrink-0" />
+												<span>{activeDraft.items.length}</span>
+											</Button>
+										{:else if activeChatOrders.length > 0}
+											<Button
+												type="button"
+												variant="outline"
+												size="sm"
+												class="h-8 px-2 text-[11px] gap-1 font-semibold cursor-pointer"
+												onclick={() => (showOrderPanel = !showOrderPanel)}
+											>
+												<ShoppingBag class="size-3.5 shrink-0" />
+												<span>{activeChatOrders.length}</span>
+											</Button>
+										{/if}
+									</div>
+
+									{#if activeAlert}
+										{@const activeAlertStyle = NOTIFICATION_TOPIC_COLOR_STYLES[activeAlert.topic.color]}
+										{#if activeAlert.acknowledged}
+											<button
+												type="button"
+												disabled={isAcknowledgingAlert}
+												onclick={() => handleAcknowledgeAlert(false)}
+												class="hidden sm:inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer disabled:opacity-50"
+												title="Atendida · Clic para marcar nuevamente como sin atender"
+											>
+												<Check class="size-2.5" />
+												<span class="truncate max-w-[100px]">{activeAlert.topic.name}</span>
+											</button>
+										{:else}
+											<button
+												type="button"
+												disabled={isAcknowledgingAlert}
+												onclick={() => handleAcknowledgeAlert(true)}
+												class="hidden sm:inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-opacity hover:opacity-80 cursor-pointer disabled:opacity-50 {activeAlertStyle.badge}"
+												title="Clic para marcar como atendida"
+											>
+												<span class="size-1.5 rounded-full {activeAlertStyle.dot}"></span>
+												<span class="truncate max-w-[100px]">{activeAlert.topic.name}</span>
+												<Check class="size-3 ml-0.5 opacity-75" />
+											</button>
+										{/if}
+									{/if}
+
+									{#if displayedFlowState}
+										<div
+											class="hidden sm:flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-md border border-border/70 bg-background/70 max-w-[210px]"
+											title={`Flujo: ${displayedFlowState.flowName} · Estado: ${displayedFlowState.stateName}${!activeFlowState ? ' (Inicio por defecto)' : ''}`}
+										>
+											<div class="flex flex-col items-end justify-center min-w-0">
+												<span class="text-[11px] font-semibold text-foreground leading-tight truncate max-w-full">
+													{displayedFlowState.stateName}
+												</span>
+												<span class="text-[9px] text-muted-foreground/60 leading-none truncate max-w-full">
+													{displayedFlowState.flowName}
+												</span>
+											</div>
+											<button
+												type="button"
+												disabled={isResettingFlowState || !activeFlowState}
+												onclick={handleResetFlowState}
+												class="p-1 rounded text-muted-foreground/70 hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-default"
+												title={activeFlowState
+													? 'Reiniciar estado del flujo al inicio'
+													: 'Ya está en el estado inicial del flujo principal'}
+												aria-label="Reiniciar estado del flujo al inicio"
+											>
+												<RefreshCw class="size-3 {isResettingFlowState ? 'animate-spin' : ''}" />
+											</button>
+										</div>
+									{/if}
+
+									{#if activeConversation && activeConversation.unreadCount > 0}
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											class="h-8 text-xs gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
+											onclick={() => {
+												handleMarkAllAsRead(activeConversation);
+												toast.success(
+													'Leídos',
+													`Mensajes de ${activeConversation.contactName} marcados como vistos.`
+												);
+											}}
+										>
+											<CheckCheck class="size-3.5" />
+											<span class="hidden sm:inline">Marcar leído</span>
+										</Button>
+									{/if}
+
+									{#if activeConversation.messages.length > 0}
+										<Button
+											type="button"
+											variant="ghost"
+											size="sm"
+											class="h-8 px-2 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 gap-1 cursor-pointer"
+											onclick={() => (showClearChatModal = true)}
+											title="Vaciar mensajes de este chat"
+										>
+											<Trash2 class="size-3.5" />
+											<span class="hidden sm:inline">Vaciar</span>
+										</Button>
+									{/if}
+								</div>
 							</div>
+
+							<!-- Barra compacta de estado de flujo y alerta visible en mobile (< sm) -->
+							{#if displayedFlowState || activeAlert}
+								<div class="flex sm:hidden items-center justify-between gap-2 border-t border-border/50 bg-background/60 px-3 py-1.5 text-[11px]">
+									{#if displayedFlowState}
+										<div class="flex items-center gap-1.5 min-w-0">
+											<span class="text-muted-foreground shrink-0">Flujo:</span>
+											<span class="font-semibold text-foreground truncate">
+												{displayedFlowState.stateName}
+											</span>
+											<button
+												type="button"
+												disabled={isResettingFlowState || !activeFlowState}
+												onclick={handleResetFlowState}
+												class="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-35 cursor-pointer shrink-0"
+												title="Reiniciar flujo al inicio"
+												aria-label="Reiniciar flujo al inicio"
+											>
+												<RefreshCw class="size-3 {isResettingFlowState ? 'animate-spin' : ''}" />
+											</button>
+										</div>
+									{:else}
+										<div></div>
+									{/if}
+
+									{#if activeAlert}
+										{@const mobileAlertStyle = NOTIFICATION_TOPIC_COLOR_STYLES[activeAlert.topic.color]}
+										<button
+											type="button"
+											disabled={isAcknowledgingAlert}
+											onclick={() => handleAcknowledgeAlert(!activeAlert.acknowledged)}
+											class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium shrink-0 cursor-pointer {activeAlert.acknowledged
+												? 'border-border bg-muted/60 text-muted-foreground'
+												: mobileAlertStyle.badge}"
+										>
+											{#if activeAlert.acknowledged}
+												<Check class="size-2.5" />
+											{:else}
+												<span class="size-1.5 rounded-full {mobileAlertStyle.dot}"></span>
+											{/if}
+											<span class="truncate max-w-[110px]">{activeAlert.topic.name}</span>
+										</button>
+									{/if}
+								</div>
+							{/if}
 						</div>
 
 						<!-- Área de Mensajes del Chat con Scroll (flex-1 min-h-0 overflow-y-auto) -->
@@ -2072,7 +2268,34 @@
 							bind:this={chatScrollContainer}
 							class="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 bg-muted/5 flex flex-col"
 						>
+							{#if activeConversation.messages.length === 0}
+								<div class="flex flex-1 flex-col items-center justify-center py-12 text-center space-y-2 text-muted-foreground">
+									<div class="flex size-12 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+										<MessageSquare class="size-6" />
+									</div>
+									<p class="text-sm font-semibold text-foreground">
+										Nuevo chat con {activeConversation.contactName}
+									</p>
+									<p class="text-xs max-w-xs">
+										Aún no hay mensajes con este número ({formatPhoneNumber(activeConversation.phone)}). Escribe abajo para iniciar la conversación.
+									</p>
+								</div>
+							{/if}
 							{#each activeConversation.messages as msg, i (`${msg.id}_${i}`)}
+								{@const showDayDivider =
+									i === 0 ||
+									getLocalDayKey(activeConversation.messages[i - 1].timestamp) !==
+										getLocalDayKey(msg.timestamp)}
+								{#if showDayDivider}
+									<div class="flex justify-center py-1">
+										<span
+											class="rounded-full border border-border/60 bg-background/90 px-3 py-0.5 text-[10px] font-semibold text-muted-foreground shadow-2xs"
+											title={formatFullDateTime(msg.timestamp)}
+										>
+											{formatSmartDate(msg.timestamp)}
+										</span>
+									</div>
+								{/if}
 								{@const attachments = getMessageAttachments(msg)}
 								{@const hasImageAttachment = attachments.some((a) => a.type === 'image' || a.type === 'sticker')}
 								<div class="flex flex-col {msg.fromMe ? 'items-end' : 'items-start'}">
@@ -2173,7 +2396,7 @@
 													: 'text-tertiary-foreground/75'
 												: 'text-muted-foreground'}"
 										>
-											<span>{formatTime(msg.timestamp)}</span>
+											<span title={formatFullDateTime(msg.timestamp)}>{formatTime(msg.timestamp)}</span>
 											{#if msg.fromMe}
 												<CheckCheck class="size-3.5 {msg.isBot ? 'text-zinc-400' : 'text-tertiary-foreground/80'}" />
 											{:else if !msg.isRead}
@@ -2224,7 +2447,7 @@
 												type="button"
 												size="sm"
 												variant="outline"
-												class="h-8 sm:h-7 px-3 text-xs sm:text-[11px] font-semibold cursor-pointer"
+												class="h-9 sm:h-7 px-3 text-xs sm:text-[11px] font-semibold cursor-pointer"
 												onclick={() => (showOrderPanel = true)}
 											>
 												Editar borrador
@@ -2248,7 +2471,7 @@
 											disabled={isAdvancingFlow !== null}
 											onclick={() => openOrAdvanceManualTransition(tr)}
 											title={`Avanzar a "${tr.targetName}"`}
-											class="inline-flex items-center gap-1 rounded-full border border-violet-500/40 bg-violet-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-violet-700 transition-colors cursor-pointer disabled:opacity-50"
+											class="inline-flex h-8 sm:h-6 items-center gap-1 rounded-full border border-violet-500/40 bg-violet-600 px-3 sm:px-2.5 text-xs sm:text-[11px] font-semibold text-white hover:bg-violet-700 transition-colors cursor-pointer disabled:opacity-50"
 										>
 											{#if isAdvancingFlow === tr.id}
 												<Loader2 class="size-3 animate-spin" />
@@ -2266,7 +2489,7 @@
 								<span class="text-[10px] font-semibold shrink-0">Atajos:</span>
 								<button
 									type="button"
-									class="px-2.5 py-1 rounded-full border border-border bg-muted/30 hover:bg-muted text-foreground cursor-pointer shrink-0 transition-colors"
+									class="h-8 sm:h-7 px-2.5 rounded-full border border-border bg-muted/30 hover:bg-muted text-foreground cursor-pointer shrink-0 transition-colors"
 									onclick={() =>
 										(replyText = '¡Hola! Te paso los datos para realizar la transferencia bancaria y enviarnos el comprobante por aquí.')
 									}
@@ -2275,7 +2498,7 @@
 								</button>
 								<button
 									type="button"
-									class="px-2.5 py-1 rounded-full border border-border bg-muted/30 hover:bg-muted text-foreground cursor-pointer shrink-0 transition-colors"
+									class="h-8 sm:h-7 px-2.5 rounded-full border border-border bg-muted/30 hover:bg-muted text-foreground cursor-pointer shrink-0 transition-colors"
 									onclick={() => {
 										const formattedHours = formatWeeklyScheduleSummary(
 											data.activeBusiness?.openingHours || ''
@@ -2287,7 +2510,7 @@
 								</button>
 								<button
 									type="button"
-									class="px-2.5 py-1 rounded-full border border-border bg-muted/30 hover:bg-muted text-foreground cursor-pointer shrink-0 transition-colors"
+									class="h-8 sm:h-7 px-2.5 rounded-full border border-border bg-muted/30 hover:bg-muted text-foreground cursor-pointer shrink-0 transition-colors"
 									onclick={() => (replyText = '¡Hola! Con gusto te paso nuestro catálogo disponible de productos y servicios.')}
 								>
 									🛍️ Catálogo
@@ -2394,10 +2617,18 @@
 />
 
 {#if pendingManualTransition}
+	<!-- svelte-ignore a11y_click_events_have_key_events -->
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
 		role="dialog"
 		aria-modal="true"
+		tabindex="-1"
+		onclick={(e) => {
+			if (e.target === e.currentTarget && isAdvancingFlow === null) {
+				pendingManualTransition = null;
+			}
+		}}
 	>
 		<form
 			onsubmit={async (e) => {
@@ -2412,7 +2643,7 @@
 					manualTransitionValues = {};
 				}
 			}}
-			class="w-full max-w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl overflow-hidden"
+			class="w-full max-w-full sm:max-w-md max-h-[92dvh] flex flex-col rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl overflow-hidden"
 		>
 			<div class="flex items-center justify-between gap-2 border-b border-border px-5 py-4">
 				<div>
@@ -2425,14 +2656,15 @@
 					type="button"
 					variant="ghost"
 					size="icon"
-					class="size-8"
+					class="size-9 sm:size-8"
 					onclick={() => (pendingManualTransition = null)}
+					aria-label="Cerrar"
 				>
 					<X class="size-4" />
 				</Button>
 			</div>
 
-			<div class="p-5 space-y-3">
+			<div class="flex-1 overflow-y-auto p-5 space-y-3">
 				{#each pendingManualTransition.inputFields ?? [] as field (field.key)}
 					<div class="space-y-1">
 						<label
@@ -2465,11 +2697,12 @@
 				{/each}
 			</div>
 
-			<div class="flex items-center justify-end gap-2 border-t border-border bg-muted/20 px-5 py-3.5">
+			<div class="flex items-center justify-end gap-2 border-t border-border bg-muted/20 px-5 pt-3.5 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:py-3.5">
 				<Button
 					type="button"
 					variant="outline"
 					size="sm"
+					class="h-10 sm:h-8"
 					disabled={isAdvancingFlow !== null}
 					onclick={() => (pendingManualTransition = null)}
 				>
@@ -2479,7 +2712,7 @@
 					type="submit"
 					size="sm"
 					disabled={isAdvancingFlow !== null}
-					class="bg-violet-600 hover:bg-violet-700 text-white"
+					class="h-10 sm:h-8 bg-violet-600 hover:bg-violet-700 text-white"
 				>
 					{#if isAdvancingFlow === pendingManualTransition.id}
 						<Loader2 class="size-3.5 mr-1.5 animate-spin" />

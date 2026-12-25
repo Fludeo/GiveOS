@@ -32,8 +32,14 @@
 		role="dialog"
 		aria-modal="true"
 	>
+		<button
+			type="button"
+			class="fixed inset-0 cursor-default"
+			aria-label="Cerrar cancelación"
+			onclick={onClose}
+		></button>
 		<div
-			class="w-full max-w-full sm:max-w-md overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl"
+			class="relative z-10 w-full max-w-full sm:max-w-md overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl"
 		>
 			<form
 				method="POST"

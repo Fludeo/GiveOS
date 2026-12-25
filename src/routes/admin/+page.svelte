@@ -9,6 +9,9 @@
 		CardHeader,
 		CardTitle
 	} from '#lib/components/ui/card';
+	import ThemeToggle from '#lib/components/theme-toggle.svelte';
+	import { formatFullDate, formatSmartDate } from '#lib/utils/format-date';
+	import { readUrlParam, syncUrlParams } from '#lib/utils/url-params';
 	import AdminPlansPanel from '#lib/features/subscriptions/ui/admin-plans-panel.svelte';
 	import AdminPricesPanel from '#lib/features/subscriptions/ui/admin-prices-panel.svelte';
 	import AdminAccountsPanel from '#lib/features/subscriptions/ui/admin-accounts-panel.svelte';
@@ -22,38 +25,55 @@
 	let { data }: PageProps = $props();
 
 	type AdminTab = 'overview' | 'plans' | 'prices' | 'accounts' | 'payments';
+	const VALID_TABS: AdminTab[] = ['overview', 'plans', 'prices', 'accounts', 'payments'];
 	let activeTab = $state<AdminTab>('overview');
+
+	$effect(() => {
+		const fromUrl = readUrlParam('tab');
+		if (fromUrl && VALID_TABS.includes(fromUrl as AdminTab)) {
+			activeTab = fromUrl as AdminTab;
+		}
+	});
+
+	function setActiveTab(next: AdminTab) {
+		activeTab = next;
+		syncUrlParams({ tab: next }, { tab: 'overview' });
+	}
 </script>
 
 <svelte:head>
 	<title>SuperAdmin — GiveOS</title>
 </svelte:head>
 
-<div class="min-h-screen bg-muted/20">
-	<header class="border-b border-border bg-background">
-		<div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
-			<div class="flex items-center gap-3">
-				<div class="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+<div class="min-h-screen bg-muted/20 pb-[env(safe-area-inset-bottom)]">
+	<header class="border-b border-border bg-background pt-[env(safe-area-inset-top)]">
+		<div class="mx-auto flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+			<div class="flex min-w-0 items-center gap-3">
+				<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
 					<Shield class="size-5" />
 				</div>
-				<div>
+				<div class="min-w-0">
 					<div class="flex items-center gap-2">
-						<h1 class="text-lg font-bold tracking-tight text-foreground">GiveOS SuperAdmin</h1>
-						<Badge variant="secondary" class="text-[10px]">Plataforma</Badge>
+						<h1 class="truncate text-base sm:text-lg font-bold tracking-tight text-foreground">GiveOS SuperAdmin</h1>
+						<Badge variant="secondary" class="hidden sm:inline-flex text-[10px]">Plataforma</Badge>
 					</div>
-					<p class="text-xs text-muted-foreground">{data.adminUser.email}</p>
+					<p class="truncate text-xs text-muted-foreground">{data.adminUser.email}</p>
 				</div>
 			</div>
 
-			<Button href="/dashboard" variant="outline" size="sm" class="gap-1.5">
-				<ArrowLeft class="size-4" />
-				<span>Volver a GiveOS</span>
-			</Button>
+			<div class="flex items-center gap-2 shrink-0">
+				<ThemeToggle />
+				<Button href="/" variant="outline" size="sm" class="h-9 gap-1.5">
+					<ArrowLeft class="size-4" />
+					<span class="hidden sm:inline">Volver a GiveOS</span>
+					<span class="sm:hidden">Volver</span>
+				</Button>
+			</div>
 		</div>
 	</header>
 
-	<main class="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
-		<div class="flex flex-wrap gap-1.5 rounded-2xl border border-border bg-card p-1.5 shadow-xs">
+	<main class="mx-auto max-w-6xl space-y-6 px-4 py-5 sm:px-6 sm:py-6">
+		<div class="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-border bg-card p-1.5 shadow-xs">
 			{#each [
 				{ id: 'overview', label: 'Resumen' },
 				{ id: 'plans', label: 'Planes y Packs' },
@@ -63,8 +83,8 @@
 			] as tab (tab.id)}
 				<button
 					type="button"
-					onclick={() => (activeTab = tab.id as AdminTab)}
-					class="rounded-xl px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer {activeTab ===
+					onclick={() => setActiveTab(tab.id as AdminTab)}
+					class="shrink-0 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer {activeTab ===
 					tab.id
 						? 'bg-primary text-primary-foreground shadow-xs font-semibold'
 						: 'text-muted-foreground hover:text-foreground'}"
@@ -122,8 +142,8 @@
 											{biz.slug ? `/${biz.slug}` : 'sin slug'}
 										</p>
 									</div>
-									<span class="shrink-0 text-muted-foreground tabular-nums">
-										{new Date(biz.createdAt).toLocaleDateString('es-AR')}
+									<span class="shrink-0 text-muted-foreground tabular-nums" title={formatFullDate(biz.createdAt)}>
+										{formatSmartDate(biz.createdAt)}
 									</span>
 								</div>
 							{/each}

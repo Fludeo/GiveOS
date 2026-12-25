@@ -3,14 +3,9 @@
 	import type { PageData } from './$types';
 	import type { Item, ReplenishmentMode } from '#lib/features/items/domain/item.entity';
 	import type { StockLoss } from '#lib/features/items/domain/stock-loss.entity';
-	import {
-		generateNextSalesProductCode,
-		type SalesProductWithItems
-	} from '#lib/features/orders/domain/order.entity';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import Package from '@lucide/svelte/icons/package';
 	import GraphHub from '@lucide/svelte/icons/graph-hub';
-	import Tag from '@lucide/svelte/icons/tag';
 	import Flame from '@lucide/svelte/icons/flame';
 	import Coins from '@lucide/svelte/icons/coins';
 
@@ -18,7 +13,6 @@
 	import StockSection from './_components/sections/stock-section.svelte';
 	import RecipesSection from './_components/sections/recipes-section.svelte';
 	import OperationalCostsSection from './_components/sections/operational-costs-section.svelte';
-	import ProductsSection from './_components/sections/products-section.svelte';
 	import LossesSection from './_components/sections/losses-section.svelte';
 
 	// Modales Modulares
@@ -30,10 +24,8 @@
 	import EditRecipeItemModal from './_components/modals/edit-recipe-item-modal.svelte';
 	import EditRecipeCostsModal from './_components/modals/edit-recipe-costs-modal.svelte';
 	import ViewRecipeModal from './_components/modals/view-recipe-modal.svelte';
-	import NewSalesProductModal from './_components/modals/new-sales-product-modal.svelte';
-	import EditSalesProductModal from './_components/modals/edit-sales-product-modal.svelte';
 
-	type InventoryTab = 'stock' | 'recipes' | 'costs' | 'products' | 'losses';
+	type InventoryTab = 'stock' | 'recipes' | 'costs' | 'losses';
 	type MonthlyLossSummary = { totalLossCost: number; count: number; periodKey: string };
 	interface RawMaterialAtpInfo {
 		activeStock: number;
@@ -173,21 +165,7 @@
 		}
 	}
 
-	// 7. Productos para la venta
-	let showNewSalesProductModal = $state(false);
-	let showEditSalesProductModal = $state(false);
-	let editingSalesProduct = $state<SalesProductWithItems | null>(null);
-
-	function openEditSalesProduct(product: SalesProductWithItems) {
-		editingSalesProduct = product;
-		showEditSalesProductModal = true;
-	}
-
-	const linkableItems = $derived(data.items);
 	const existingItemCodes = $derived(data.items.map((i) => i.code));
-	const nextSalesProductCode = $derived(
-		generateNextSalesProductCode(data.salesProducts.map((p) => p.code))
-	);
 </script>
 
 <svelte:head>
@@ -299,15 +277,6 @@
 			businessName={data.activeBusiness.name}
 			savedCosts={data.activeBusiness.settings?.operationalCosts}
 		/>
-	{:else if currentTab === 'products'}
-		<ProductsSection
-			salesProducts={data.salesProducts}
-			items={data.items}
-			businessId={data.activeBusiness.id}
-			onOpenNewProduct={() => (showNewSalesProductModal = true)}
-			onOpenEditProduct={openEditSalesProduct}
-			onSelectCatalogItem={selectCatalogItem}
-		/>
 	{:else if currentTab === 'losses'}
 		<LossesSection {stockLosses} {monthlyLossSummary} />
 	{/if}
@@ -404,30 +373,6 @@
 		onOpenCostsConfig={() => {
 			showEditRecipeCostsModal = false;
 			switchTab('costs');
-		}}
-	/>
-
-	<!-- Modales de Productos de Venta -->
-	<NewSalesProductModal
-		bind:open={showNewSalesProductModal}
-		formData={data.newSalesProductForm}
-		businessId={data.activeBusiness.id}
-		linkableItems={linkableItems}
-		recipeSummaries={data.recipeSummaries}
-		nextCode={nextSalesProductCode}
-		onClose={() => {}}
-		onOpenNewItem={() => openNewItemModal('buy')}
-	/>
-
-	<EditSalesProductModal
-		bind:open={showEditSalesProductModal}
-		formData={data.editSalesProductForm}
-		product={editingSalesProduct}
-		businessId={data.activeBusiness.id}
-		linkableItems={linkableItems}
-		recipeSummaries={data.recipeSummaries}
-		onClose={() => {
-			editingSalesProduct = null;
 		}}
 	/>
 </AppShell>

@@ -1,13 +1,16 @@
 <script lang="ts">
+	import { dev } from '$app/env';
 	import type { MonthlyAiCreditsSummary } from '#lib/features/ai/application/ai-credits.service';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 
 	let {
 		businessId,
-		collapsed = false
+		collapsed = false,
+		canBilling = true
 	}: {
 		businessId: string;
 		collapsed?: boolean;
+		canBilling?: boolean;
 	} = $props();
 
 	let summary = $state<MonthlyAiCreditsSummary | null>(null);
@@ -164,23 +167,29 @@
 					<span class="font-medium text-foreground">{summary.bySource.bot.credits} créditos</span>
 				</div>
 			</div>
-			<div class="border-t border-border/60 pt-2 space-y-1.5">
-				<a
-					href="/plan?business={encodeURIComponent(businessId)}"
-					class="flex w-full items-center justify-center rounded-lg bg-primary/10 px-2.5 py-1.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20"
-				>
-					Ver plan y recargar créditos
-				</a>
-				<button
-					type="button"
-					onclick={resetCredits}
-					disabled={resetting}
-					class="flex w-full items-center justify-center gap-1.5 rounded-lg border border-border/80 bg-muted/40 px-2.5 py-1.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50 cursor-pointer"
-				>
-					<RotateCcw class="size-3 {resetting ? 'animate-spin' : ''}" />
-					<span>{resetting ? 'Reseteando...' : 'Resetear conteo (pruebas)'}</span>
-				</button>
-			</div>
+			{#if canBilling || dev}
+				<div class="border-t border-border/60 pt-2 space-y-1.5">
+					{#if canBilling}
+						<a
+							href="/plan?business={encodeURIComponent(businessId)}"
+							class="flex w-full items-center justify-center rounded-lg bg-primary/10 px-2.5 py-1.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20"
+						>
+							Ver plan y recargar créditos
+						</a>
+					{/if}
+					{#if dev}
+						<button
+							type="button"
+							onclick={resetCredits}
+							disabled={resetting}
+							class="flex w-full items-center justify-center gap-1.5 rounded-lg border border-border/80 bg-muted/40 px-2.5 py-1.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50 cursor-pointer"
+						>
+							<RotateCcw class="size-3 {resetting ? 'animate-spin' : ''}" />
+							<span>{resetting ? 'Reseteando...' : 'Resetear conteo (pruebas)'}</span>
+						</button>
+					{/if}
+				</div>
+			{/if}
 		</div>
 	{/if}
 </div>

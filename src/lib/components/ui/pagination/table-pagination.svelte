@@ -50,7 +50,7 @@
 						aria-label="Filas por página"
 						bind:value={pageSize}
 						onchange={() => (currentPage = 1)}
-						class="h-7 rounded-md border border-input bg-background px-2 py-0.5 text-xs font-medium text-foreground shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+						class="h-9 sm:h-7 rounded-md border border-input bg-background px-2 py-0.5 text-base sm:text-xs font-medium text-foreground shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 					>
 						{#each pageSizeOptions as opt (opt)}
 							<option value={opt}>{opt}</option>
@@ -65,7 +65,7 @@
 				type="button"
 				variant="outline"
 				size="sm"
-				class="h-7 px-2 text-xs"
+				class="h-9 sm:h-7 px-2.5 sm:px-2 text-xs"
 				disabled={currentPage <= 1}
 				onclick={() => (currentPage = Math.max(1, currentPage - 1))}
 				title="Página anterior"
@@ -84,7 +84,7 @@
 				type="button"
 				variant="outline"
 				size="sm"
-				class="h-7 px-2 text-xs"
+				class="h-9 sm:h-7 px-2.5 sm:px-2 text-xs"
 				disabled={currentPage >= totalPages}
 				onclick={() => (currentPage = Math.min(totalPages, currentPage + 1))}
 				title="Página siguiente"

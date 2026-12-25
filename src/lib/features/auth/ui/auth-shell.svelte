@@ -9,10 +9,11 @@
 		mode: 'login' | 'register';
 		title: string;
 		subtitle: string;
+		hideModeSwitch?: boolean;
 		children: Snippet;
 	}
 
-	let { mode, title, subtitle, children }: Props = $props();
+	let { mode, title, subtitle, hideModeSwitch = false, children }: Props = $props();
 </script>
 
 <div class="flex min-h-dvh w-full flex-col bg-background lg:grid lg:grid-cols-12">
@@ -110,35 +111,37 @@
 				</div>
 			</div>
 
-			<!-- Selector rápido Iniciar Sesión / Crear Cuenta -->
-			<div
-				class="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/40 p-1"
-				role="tablist"
-				aria-label="Modo de acceso"
-			>
-				<a
-					href="/login"
-					role="tab"
-					aria-selected={mode === 'login'}
-					class="flex h-9 items-center justify-center rounded-lg text-xs sm:text-sm font-semibold transition-all {mode ===
-					'login'
-						? 'bg-background text-foreground shadow-2xs'
-						: 'text-muted-foreground hover:text-foreground'}"
+			{#if !hideModeSwitch}
+				<!-- Selector rápido Iniciar Sesión / Crear Cuenta -->
+				<div
+					class="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/40 p-1"
+					role="tablist"
+					aria-label="Modo de acceso"
 				>
-					Iniciar sesión
-				</a>
-				<a
-					href="/register"
-					role="tab"
-					aria-selected={mode === 'register'}
-					class="flex h-9 items-center justify-center rounded-lg text-xs sm:text-sm font-semibold transition-all {mode ===
-					'register'
-						? 'bg-background text-foreground shadow-2xs'
-						: 'text-muted-foreground hover:text-foreground'}"
-				>
-					Crear cuenta
-				</a>
-			</div>
+					<a
+						href="/login"
+						role="tab"
+						aria-selected={mode === 'login'}
+						class="flex h-10 sm:h-9 items-center justify-center rounded-lg text-xs sm:text-sm font-semibold transition-all {mode ===
+						'login'
+							? 'bg-background text-foreground shadow-2xs'
+							: 'text-muted-foreground hover:text-foreground'}"
+					>
+						Iniciar sesión
+					</a>
+					<a
+						href="/register"
+						role="tab"
+						aria-selected={mode === 'register'}
+						class="flex h-10 sm:h-9 items-center justify-center rounded-lg text-xs sm:text-sm font-semibold transition-all {mode ===
+						'register'
+							? 'bg-background text-foreground shadow-2xs'
+							: 'text-muted-foreground hover:text-foreground'}"
+					>
+						Crear cuenta
+					</a>
+				</div>
+			{/if}
 
 			<!-- Título y subtítulo -->
 			<div class="space-y-1.5">

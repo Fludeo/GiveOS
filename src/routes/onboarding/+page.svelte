@@ -27,6 +27,7 @@
 	import Globe from '@lucide/svelte/icons/globe';
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import SlugField, { type SlugCheckStatus } from '#lib/features/businesses/ui/slug-field.svelte';
 
 	let { data, form: actionForm }: PageProps = $props();
@@ -36,6 +37,7 @@
 	let stepError = $state<string | null>(null);
 	let detectedTimezone = $state('');
 	let activeSchedulePreset = $state<'weekdays' | 'mon-sat' | 'everyday' | 'custom'>('mon-sat');
+	let showCustomSchedule = $state(false);
 
 	let weeklySchedule = $state<DaySchedule[]>(createDefaultWeeklySchedule());
 
@@ -100,8 +102,7 @@
 			$form.name?.trim().length >= 2 &&
 				$form.slug?.trim().length >= 3 &&
 				slugStatus === 'available' &&
-				$form.whatsapp?.trim() &&
-				$form.description?.trim()
+				$form.whatsapp?.trim()
 		)
 	);
 
@@ -200,10 +201,6 @@
 				stepError = 'Ingresa el número de WhatsApp principal de atención.';
 				return;
 			}
-			if (!$form.description?.trim()) {
-				stepError = 'Agrega una breve descripción de lo que ofreces.';
-				return;
-			}
 			currentStep = 2;
 			scrollTopSmooth();
 		}
@@ -217,9 +214,16 @@
 		}
 	}
 
-	function handleStep1KeyDown(e: KeyboardEvent) {
+	function handleStep1KeyDown(e: KeyboardEvent, nextFocusId?: string) {
 		if (e.key === 'Enter' && currentStep === 1) {
 			e.preventDefault();
+			if (nextFocusId && typeof document !== 'undefined') {
+				const nextEl = document.getElementById(nextFocusId) as HTMLElement | null;
+				if (nextEl) {
+					nextEl.focus();
+					return;
+				}
+			}
 			nextStep();
 		}
 	}
@@ -313,7 +317,7 @@
 								Define tus horarios de atención
 							</h1>
 							<p class="text-sm text-muted-foreground">
-								Elige un horario base con un toque o ajusta cada día como prefieras. Podrás editarlo luego.
+								Elige una plantilla rápida y finaliza, o personaliza día por día. Podrás editarlo luego en Configuración.
 							</p>
 						{/if}
 					</div>
@@ -340,7 +344,7 @@
 								autocomplete="organization"
 								placeholder="Ej. Atelier Dulce"
 								bind:value={$form.name}
-								onkeydown={handleStep1KeyDown}
+								onkeydown={(e) => handleStep1KeyDown(e, 'step-wa')}
 								class="h-11 sm:h-10 text-base sm:text-sm"
 							/>
 							{#if $errors.name}
@@ -366,11 +370,11 @@
 								name="whatsapp"
 								type="tel"
 								inputmode="tel"
-								enterkeyhint="next"
+								enterkeyhint="go"
 								autocomplete="tel"
 								placeholder="+54 9 11 1234-5678"
 								bind:value={$form.whatsapp}
-								onkeydown={handleStep1KeyDown}
+								onkeydown={(e) => handleStep1KeyDown(e)}
 								class="h-11 sm:h-10 text-base sm:text-sm"
 							/>
 							{#if $errors.whatsapp}
@@ -384,7 +388,9 @@
 
 						<div class="space-y-2">
 							<div class="flex items-center justify-between gap-2">
-								<Label for="step-desc">Descripción corta</Label>
+								<Label for="step-desc">
+									Descripción corta <span class="font-normal text-muted-foreground">(opcional)</span>
+								</Label>
 								<span class="text-[11px] font-mono text-muted-foreground">
 									{($form.description || '').length}/{MAX_DESCRIPTION_LENGTH}
 								</span>
@@ -404,35 +410,22 @@
 						</div>
 					</div>
 
-					<!-- PASO 2: HORARIOS CON PRESETS + SWITCHES -->
+					<!-- PASO 2: HORARIOS CON PRESETS + PERSONALIZACIÓN PROGRESIVA -->
 					<div class="space-y-5" class:hidden={currentStep !== 2}>
 						<!-- Presets rápidos de 1 toque -->
 						<div class="space-y-2">
-							<div class="flex items-center justify-between gap-2">
-								<span class="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
-									<Sparkles class="size-3.5 text-primary" />
-									<span>Plantillas rápidas</span>
-								</span>
-
-								<Button
-									type="button"
-									variant="ghost"
-									size="sm"
-									onclick={copyMondayToWeekdays}
-									class="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-								>
-									<Copy class="size-3.5" />
-									<span>Copiar Lunes a Lun–Vie</span>
-								</Button>
-							</div>
+							<span class="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+								<Sparkles class="size-3.5 text-primary" />
+								<span>Plantillas rápidas</span>
+							</span>
 
 							<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
 								<button
 									type="button"
 									onclick={() => applySchedulePreset('weekdays')}
-									class="flex flex-col items-start rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer {activeSchedulePreset ===
+									class="flex flex-col items-start rounded-xl border px-3.5 py-3 sm:py-2.5 text-left transition-colors cursor-pointer {activeSchedulePreset ===
 									'weekdays'
-										? 'border-primary bg-primary/8 text-foreground'
+										? 'border-primary bg-primary/8 text-foreground ring-1 ring-primary/20'
 										: 'border-border bg-background hover:bg-muted/40 text-muted-foreground'}"
 								>
 									<span class="text-xs font-bold text-foreground">Lun a Vie</span>
@@ -442,9 +435,9 @@
 								<button
 									type="button"
 									onclick={() => applySchedulePreset('mon-sat')}
-									class="flex flex-col items-start rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer {activeSchedulePreset ===
+									class="flex flex-col items-start rounded-xl border px-3.5 py-3 sm:py-2.5 text-left transition-colors cursor-pointer {activeSchedulePreset ===
 									'mon-sat'
-										? 'border-primary bg-primary/8 text-foreground'
+										? 'border-primary bg-primary/8 text-foreground ring-1 ring-primary/20'
 										: 'border-border bg-background hover:bg-muted/40 text-muted-foreground'}"
 								>
 									<span class="text-xs font-bold text-foreground">Lun a Sáb</span>
@@ -454,9 +447,9 @@
 								<button
 									type="button"
 									onclick={() => applySchedulePreset('everyday')}
-									class="flex flex-col items-start rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer {activeSchedulePreset ===
+									class="flex flex-col items-start rounded-xl border px-3.5 py-3 sm:py-2.5 text-left transition-colors cursor-pointer {activeSchedulePreset ===
 									'everyday'
-										? 'border-primary bg-primary/8 text-foreground'
+										? 'border-primary bg-primary/8 text-foreground ring-1 ring-primary/20'
 										: 'border-border bg-background hover:bg-muted/40 text-muted-foreground'}"
 								>
 									<span class="text-xs font-bold text-foreground">Todos los días</span>
@@ -465,85 +458,127 @@
 							</div>
 						</div>
 
-						<!-- Lista de días con Switch real -->
-						<div class="divide-y divide-border rounded-xl border border-border bg-card overflow-hidden">
-							{#each weeklySchedule as dayItem, dayIdx (dayItem.day)}
-								<div
-									class="space-y-3 p-3.5 sm:p-4 transition-colors {dayItem.enabled
-										? 'bg-background'
-										: 'bg-muted/20'}"
-								>
-									<div class="flex items-center justify-between gap-3">
-										<div class="flex items-center gap-3">
-											<Switch
-												id="sw-day-{dayItem.day}"
-												checked={dayItem.enabled}
-												onCheckedChange={(next) => setDayEnabled(dayIdx, next)}
-												aria-label="Habilitar {dayItem.label}"
-											/>
-											<Label
-												for="sw-day-{dayItem.day}"
-												class="text-sm font-semibold cursor-pointer {dayItem.enabled
-													? 'text-foreground'
-													: 'text-muted-foreground'}"
-											>
-												{dayItem.label}
-											</Label>
-										</div>
+						<!-- Disclosure para personalización fina por día -->
+						<div class="rounded-xl border border-border bg-card overflow-hidden">
+							<button
+								type="button"
+								onclick={() => (showCustomSchedule = !showCustomSchedule)}
+								aria-expanded={showCustomSchedule}
+								class="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/30 cursor-pointer"
+							>
+								<div class="min-w-0">
+									<p class="text-xs font-semibold text-foreground">
+										Personalizar horarios día por día
+									</p>
+									<p class="truncate text-[11px] text-muted-foreground">
+										{schedulePreview}
+									</p>
+								</div>
+								<ChevronDown
+									class="size-4 shrink-0 text-muted-foreground transition-transform {showCustomSchedule
+										? 'rotate-180'
+										: ''}"
+								/>
+							</button>
 
-										{#if dayItem.enabled}
-											<button
-												type="button"
-												onclick={() => addBlock(dayIdx)}
-												class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10 transition-colors cursor-pointer"
-											>
-												<Plus class="size-3.5" />
-												<span>Turno</span>
-											</button>
-										{:else}
-											<span class="text-xs italic text-muted-foreground">Cerrado</span>
-										{/if}
+							{#if showCustomSchedule}
+								<div class="border-t border-border">
+									<div class="flex items-center justify-end border-b border-border bg-muted/20 px-3 py-1.5">
+										<Button
+											type="button"
+											variant="ghost"
+											size="sm"
+											onclick={copyMondayToWeekdays}
+											class="h-8 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+										>
+											<Copy class="size-3.5" />
+											<span>Copiar Lunes a Lun–Vie</span>
+										</Button>
 									</div>
 
-									{#if dayItem.enabled}
-										<div class="space-y-2 pl-0 sm:pl-14">
-											{#each dayItem.blocks as block, blockIdx (blockIdx)}
-												<div class="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-2">
-													<Input
-														type="time"
-														aria-label="{dayItem.label} turno {blockIdx + 1} apertura"
-														bind:value={block.open}
-														oninput={() => (activeSchedulePreset = 'custom')}
-														class="h-10 sm:h-9 font-mono text-base sm:text-xs"
-													/>
-													<span class="text-xs text-muted-foreground text-center">a</span>
-													<Input
-														type="time"
-														aria-label="{dayItem.label} turno {blockIdx + 1} cierre"
-														bind:value={block.close}
-														oninput={() => (activeSchedulePreset = 'custom')}
-														class="h-10 sm:h-9 font-mono text-base sm:text-xs"
-													/>
-													{#if dayItem.blocks.length > 1}
-														<Button
-															type="button"
-															variant="ghost"
-															size="icon"
-															class="size-9 text-muted-foreground hover:text-destructive cursor-pointer"
-															onclick={() => removeBlock(dayIdx, blockIdx)}
-															aria-label="Eliminar turno"
+									<div class="divide-y divide-border">
+										{#each weeklySchedule as dayItem, dayIdx (dayItem.day)}
+											<div
+												class="space-y-3 p-3.5 sm:p-4 transition-colors {dayItem.enabled
+													? 'bg-background'
+													: 'bg-muted/20'}"
+											>
+												<div class="flex items-center justify-between gap-3">
+													<div class="flex items-center gap-3">
+														<Switch
+															id="sw-day-{dayItem.day}"
+															checked={dayItem.enabled}
+															onCheckedChange={(next) => setDayEnabled(dayIdx, next)}
+															aria-label="Habilitar {dayItem.label}"
+														/>
+														<Label
+															for="sw-day-{dayItem.day}"
+															class="text-sm font-semibold cursor-pointer {dayItem.enabled
+																? 'text-foreground'
+																: 'text-muted-foreground'}"
 														>
-															<Trash2 class="size-4" />
-														</Button>
+															{dayItem.label}
+														</Label>
+													</div>
+
+													{#if dayItem.enabled}
+														<button
+															type="button"
+															onclick={() => addBlock(dayIdx)}
+															class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+														>
+															<Plus class="size-3.5" />
+															<span>Turno</span>
+														</button>
 													{:else}
-														<div class="size-9"></div>
+														<span class="text-xs italic text-muted-foreground">Cerrado</span>
 													{/if}
 												</div>
-											{/each}
-										</div>
-									{/if}
+
+												{#if dayItem.enabled}
+													<div class="space-y-2 pl-0 sm:pl-14">
+														{#each dayItem.blocks as block, blockIdx (blockIdx)}
+															<div
+																class="grid items-center gap-2 {dayItem.blocks.length > 1
+																	? 'grid-cols-[1fr_auto_1fr_auto]'
+																	: 'grid-cols-[1fr_auto_1fr]'}"
+															>
+																<Input
+																	type="time"
+																	aria-label="{dayItem.label} turno {blockIdx + 1} apertura"
+																	bind:value={block.open}
+																	oninput={() => (activeSchedulePreset = 'custom')}
+																	class="h-10 sm:h-9 font-mono text-base sm:text-xs"
+																/>
+																<span class="text-xs text-muted-foreground text-center">a</span>
+																<Input
+																	type="time"
+																	aria-label="{dayItem.label} turno {blockIdx + 1} cierre"
+																	bind:value={block.close}
+																	oninput={() => (activeSchedulePreset = 'custom')}
+																	class="h-10 sm:h-9 font-mono text-base sm:text-xs"
+																/>
+																{#if dayItem.blocks.length > 1}
+																	<Button
+																		type="button"
+																		variant="ghost"
+																		size="icon"
+																		class="size-9 text-muted-foreground hover:text-destructive cursor-pointer"
+																		onclick={() => removeBlock(dayIdx, blockIdx)}
+																		aria-label="Eliminar turno"
+																	>
+																		<Trash2 class="size-4" />
+																	</Button>
+																{/if}
+															</div>
+														{/each}
+													</div>
+												{/if}
+											</div>
+										{/each}
+									</div>
 								</div>
-							{/each}
+							{/if}
 						</div>
 
 						<!-- Resumen compacto visible solo en mobile/tablet (< lg) -->

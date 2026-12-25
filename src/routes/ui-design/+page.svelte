@@ -12,6 +12,12 @@
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import ShelfLifeSelector from '../inventory/_components/shelf-life-selector.svelte';
 	import type { ShelfLifePolicy } from '#lib/features/items/domain/item.entity';
+	import {
+		formatSmartDate,
+		formatSmartDateTime,
+		formatConversationTime,
+		formatFullDateTime
+	} from '#lib/utils/format-date';
 
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
@@ -64,6 +70,16 @@
 	let demoShelfLifeValue = $state<number | null>(12);
 	let demoSkipCostImpact = $state(false);
 
+	// Ejemplos vivos para fechas amigables
+	const nowDemo = new Date();
+	const demoDates = [
+		{ label: 'Hoy (hace 2h)', date: new Date(nowDemo.getTime() - 2 * 60 * 60 * 1000) },
+		{ label: 'Mañana', date: new Date(nowDemo.getTime() + 24 * 60 * 60 * 1000) },
+		{ label: 'Ayer', date: new Date(nowDemo.getTime() - 24 * 60 * 60 * 1000) },
+		{ label: 'En 3 días', date: new Date(nowDemo.getTime() + 3 * 24 * 60 * 60 * 1000) },
+		{ label: 'Año anterior', date: new Date(nowDemo.getFullYear() - 1, 10, 14, 15, 30) }
+	];
+
 	const sections = [
 		{ id: 'colors', label: 'Colores y Tokens' },
 		{ id: 'buttons', label: 'Botones' },
@@ -74,7 +90,8 @@
 		{ id: 'tables', label: 'Tablas y Paginación' },
 		{ id: 'feedback', label: 'Feedback y Toasts' },
 		{ id: 'modals', label: 'Modales y Diálogos' },
-		{ id: 'jit-inventory', label: 'JIT, Vida Útil y Mermas' }
+		{ id: 'jit-inventory', label: 'JIT, Vida Útil y Mermas' },
+		{ id: 'dates-mobile', label: 'Fechas y Mobile-First' }
 	];
 </script>
 
@@ -1436,6 +1453,97 @@
 							</div>
 						</div>
 					</div>
+				</div>
+			</div>
+		</section>
+
+		<!-- ==================================================================== -->
+		<!-- 11. FECHAS AMIGABLES, FILTROS EN URL Y MOBILE-FIRST                  -->
+		<!-- ==================================================================== -->
+		<section id="dates-mobile" class="space-y-4 scroll-mt-24">
+			<div class="border-b border-border pb-2">
+				<h2 class="text-lg font-bold text-foreground">
+					11. Fechas Amigables, Filtros en URL y Mobile-First
+				</h2>
+				<p class="text-xs text-muted-foreground">
+					Helpers de <code class="font-mono text-foreground">#lib/utils/format-date</code> (sin repetir el año en curso, con fecha completa en tooltip), sincronización silenciosa en URL (<code class="font-mono text-foreground">#lib/utils/url-params</code>) y ergonomía móvil.
+				</p>
+			</div>
+
+			<div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+				<div class="rounded-2xl border border-border bg-card p-5 space-y-3">
+					<h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+						Salida en vivo de format-date.ts (pasa el mouse para tooltip)
+					</h3>
+					<div class="overflow-x-auto rounded-xl border border-border">
+						<table class="w-full text-left text-xs">
+							<thead class="bg-muted/50 text-muted-foreground">
+								<tr>
+									<th class="px-3 py-2 font-semibold">Escenario</th>
+									<th class="px-3 py-2 font-semibold">formatSmartDate</th>
+									<th class="px-3 py-2 font-semibold">formatSmartDateTime</th>
+									<th class="px-3 py-2 font-semibold">Chat</th>
+								</tr>
+							</thead>
+							<tbody class="divide-y divide-border">
+								{#each demoDates as sample}
+									<tr class="hover:bg-muted/30">
+										<td class="px-3 py-2 font-medium text-foreground">{sample.label}</td>
+										<td
+											class="px-3 py-2 font-mono text-foreground"
+											title={formatFullDateTime(sample.date)}
+										>
+											{formatSmartDate(sample.date)}
+										</td>
+										<td
+											class="px-3 py-2 font-mono text-foreground"
+											title={formatFullDateTime(sample.date)}
+										>
+											{formatSmartDateTime(sample.date)}
+										</td>
+										<td
+											class="px-3 py-2 font-mono text-muted-foreground"
+											title={formatFullDateTime(sample.date)}
+										>
+											{formatConversationTime(sample.date)}
+										</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					</div>
+				</div>
+
+				<div class="rounded-2xl border border-border bg-card p-5 space-y-3">
+					<h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+						Checklist Mobile-First y Persistencia de Filtros
+					</h3>
+					<ul class="space-y-2 text-xs text-muted-foreground">
+						<li class="flex items-start gap-2">
+							<Check class="mt-0.5 size-3.5 shrink-0 text-primary" />
+							<span>
+								<strong class="text-foreground">Filtros en URL:</strong> usar <code class="font-mono">readUrlParam</code> y <code class="font-mono">syncUrlParams</code> para conservar búsquedas, pestañas y página al recargar.
+							</span>
+						</li>
+						<li class="flex items-start gap-2">
+							<Check class="mt-0.5 size-3.5 shrink-0 text-primary" />
+							<span>
+								<strong class="text-foreground">Anti-Zoom iOS:</strong> inputs, selects y textareas usan <code class="font-mono">text-base sm:text-sm</code> y altura táctil <code class="font-mono">h-10 sm:h-9</code>.
+							</span>
+						</li>
+						<li class="flex items-start gap-2">
+							<Check class="mt-0.5 size-3.5 shrink-0 text-primary" />
+							<span>
+								<strong class="text-foreground">Modales Bottom-Sheet:</strong> alineados abajo en móvil con cierre en backdrop y <code class="font-mono">env(safe-area-inset-bottom)</code>.
+							</span>
+						</li>
+						<li class="flex items-start gap-2">
+							<Check class="mt-0.5 size-3.5 shrink-0 text-primary" />
+							<span>
+								<strong class="text-foreground">Sin trampas de scroll:</strong> evitar contenedores <code class="font-mono">overflow-y-auto</code> anidados en pantallas móviles.
+							</span>
+						</li>
+					</ul>
 				</div>
 			</div>
 		</section>

@@ -36,6 +36,8 @@
 	import { Input } from '#lib/components/ui/input';
 	import { Badge } from '#lib/components/ui/badge';
 	import { toast } from '#lib/components/ui/toast';
+	import { formatSmartDateTime } from '#lib/utils/format-date';
+	import { readUrlParam, syncUrlParams } from '#lib/utils/url-params';
 	import Repeat from '@lucide/svelte/icons/repeat';
 	import Boxes from '@lucide/svelte/icons/boxes';
 	import ClipboardList from '@lucide/svelte/icons/clipboard-list';
@@ -105,20 +107,45 @@
 		onSwitchToDetailedTabs
 	}: Props = $props();
 
+	function parseInitialStep(): 1 | 2 | 3 {
+		const raw = readUrlParam('step');
+		return raw === '1' ? 1 : raw === '3' ? 3 : 2;
+	}
+
+	function parseInitialStockFilter(): 'all' | 'low' | 'buy' | 'make' {
+		const raw = readUrlParam('stockFilter');
+		return raw === 'low' || raw === 'buy' || raw === 'make' ? raw : 'all';
+	}
+
 	// Navegación mobile (1 = Insumos, 2 = Producción, 3 = Pedidos)
-	let mobileStep = $state<1 | 2 | 3>(2);
+	let mobileStep = $state<1 | 2 | 3>(parseInitialStep());
 
 	// Controles de la barra superior y proyección efímera
 	let forecastOpen = $state(false);
 	let forecastSearch = $state('');
-	let includeZeroDemandMinStock = $state(false);
+	let includeZeroDemandMinStock = $state(readUrlParam('minStock') === '1');
 	let ephemeralForecast = $state<Record<string, number>>({});
 	let overrides = $state<Record<string, MrpOverride>>({});
 
 	// Panel izquierdo (Insumos y Stock)
-	let stockPanelMode = $state<'required' | 'quick_stock'>('required');
-	let quickStockQuery = $state('');
-	let quickStockFilter = $state<'all' | 'low' | 'buy' | 'make'>('all');
+	let stockPanelMode = $state<'required' | 'quick_stock'>(
+		readUrlParam('stockMode') === 'quick_stock' ? 'quick_stock' : 'required'
+	);
+	let quickStockQuery = $state(readUrlParam('q') ?? '');
+	let quickStockFilter = $state<'all' | 'low' | 'buy' | 'make'>(parseInitialStockFilter());
+
+	$effect(() => {
+		syncUrlParams(
+			{
+				step: mobileStep,
+				minStock: includeZeroDemandMinStock ? '1' : null,
+				stockMode: stockPanelMode,
+				stockFilter: quickStockFilter,
+				q: quickStockQuery.trim() || null
+			},
+			{ step: '2', stockMode: 'required', stockFilter: 'all' }
+		);
+	});
 
 	// Modales reutilizables de producción
 	let showManualModal = $state(false);
@@ -135,7 +162,7 @@
 
 	const HORIZON_OPTIONS: Array<{ id: ForecastHorizon; label: string }> = [
 		{ id: 'today', label: 'Hoy' },
-		{ id: '2d', label: 'Mañana' },
+		{ id: '1d', label: 'Mañana' },
 		{ id: 'week', label: '7 días' },
 		{ id: 'all', label: 'Todo' }
 	];
@@ -542,16 +569,7 @@
 
 	function formatDeliveryShort(dateVal: Date | string | null): string {
 		if (!dateVal) return 'Inmediata';
-		const d = new Date(dateVal);
-		const today = new Date();
-		const isToday =
-			d.getDate() === today.getDate() &&
-			d.getMonth() === today.getMonth() &&
-			d.getFullYear() === today.getFullYear();
-		const timeStr = d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
-		if (isToday) return `Hoy ${timeStr}`;
-		const dayStr = d.toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric' });
-		return `${dayStr} ${timeStr}`;
+		return formatSmartDateTime(dateVal, { fallback: 'Inmediata' });
 	}
 </script>
 
@@ -648,35 +666,37 @@
 								class="h-7 pl-7 text-xs bg-background"
 							/>
 						</div>
-						<form
-							method="POST"
-							action="?/prefillHistoricalForecast"
-							use:enhance={() => {
-								return async ({ result }) => {
-									if (result.type === 'success') {
-										const data = (result.data as any)?.prefillForecast;
-										if (data && typeof data === 'object') {
-											ephemeralForecast = { ...data };
+						{#if capabilities.canConfirmMrpPlan}
+							<form
+								method="POST"
+								action="?/prefillHistoricalForecast"
+								use:enhance={() => {
+									return async ({ result }) => {
+										if (result.type === 'success') {
+											const data = (result.data as any)?.prefillForecast;
+											if (data && typeof data === 'object') {
+												ephemeralForecast = { ...data };
+											}
+											toast.success(
+												String((result.data as any)?.message ?? 'Proyección cargada')
+											);
+										} else if (result.type === 'failure') {
+											toast.error(
+												'Error',
+												String((result.data as any)?.error ?? 'No se pudo consultar historial')
+											);
 										}
-										toast.success(
-											String((result.data as any)?.message ?? 'Proyección cargada')
-										);
-									} else if (result.type === 'failure') {
-										toast.error(
-											'Error',
-											String((result.data as any)?.error ?? 'No se pudo consultar historial')
-										);
-									}
-								};
-							}}
-						>
-							<input type="hidden" name="businessId" value={businessId} />
-							<input type="hidden" name="targetDate" value={targetDateStr} />
-							<Button type="submit" size="sm" variant="outline" class="h-7 gap-1 text-[11px] cursor-pointer">
-								<History class="size-3" />
-								<span>Pre-llenar historial</span>
-							</Button>
-						</form>
+									};
+								}}
+							>
+								<input type="hidden" name="businessId" value={businessId} />
+								<input type="hidden" name="targetDate" value={targetDateStr} />
+								<Button type="submit" size="sm" variant="outline" class="h-8 sm:h-7 gap-1 text-xs sm:text-[11px] cursor-pointer">
+									<History class="size-3" />
+									<span>Pre-llenar historial</span>
+								</Button>
+							</form>
+						{/if}
 						{#if activeForecastCount > 0}
 							<Button
 								type="button"
@@ -820,7 +840,7 @@
 						<span class="text-[11px]">No hay insumos faltantes para este horizonte.</span>
 					</div>
 				{:else}
-					<div class="space-y-2 max-h-[540px] overflow-y-auto pr-0.5">
+					<div class="space-y-2 lg:max-h-[540px] lg:overflow-y-auto pr-0.5">
 						{#each combinedRequirements as row (row.itemId)}
 							{@const unit = formatUnit(row.item.baseUnit)}
 							{@const isShort = row.status === 'shortage'}
@@ -977,7 +997,7 @@
 							<p class="mt-2 text-xs font-semibold text-foreground">Sin artículos coincidentes</p>
 						</div>
 					{:else}
-						<div class="space-y-1.5 max-h-[480px] overflow-y-auto pr-0.5">
+						<div class="space-y-1.5 lg:max-h-[480px] lg:overflow-y-auto pr-0.5">
 							{#each quickStockItems as stockItem (stockItem.id)}
 								{@const usable = getActiveUsableStock(stockItem)}
 								{@const unit = formatUnit(stockItem.baseUnit)}
@@ -1066,7 +1086,7 @@
 				</div>
 			</div>
 
-			<div class="space-y-4 max-h-[580px] overflow-y-auto pr-0.5">
+			<div class="space-y-4 lg:max-h-[580px] lg:overflow-y-auto pr-0.5">
 				<!-- Bloque 2A: Por mandar a cola (MRP) -->
 				{#if pendingPlanRows.length > 0}
 					<div class="space-y-2 rounded-xl border border-secondary/35 bg-secondary/5 p-3">
@@ -1413,7 +1433,7 @@
 					<span class="text-xs font-bold text-foreground">Sin pedidos pendientes</span>
 				</div>
 			{:else}
-				<div class="space-y-3 max-h-[540px] overflow-y-auto pr-0.5">
+				<div class="space-y-3 lg:max-h-[540px] lg:overflow-y-auto pr-0.5">
 					{#if unconfirmedOrders.length > 0}
 						<div class="space-y-2">
 							<span class="text-[10px] font-bold uppercase tracking-wider text-violet-700 dark:text-violet-400 block px-0.5">

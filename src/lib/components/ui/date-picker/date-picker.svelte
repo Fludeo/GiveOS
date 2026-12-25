@@ -1,10 +1,11 @@
 <script lang="ts">
-	import { DateFormatter, type DateValue, parseDate, getLocalTimeZone, today } from '@internationalized/date';
+	import { type DateValue, parseDate, getLocalTimeZone, today } from '@internationalized/date';
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
 	import * as Popover from '#lib/components/ui/popover';
 	import { Calendar } from '#lib/components/ui/calendar';
 	import { Button } from '#lib/components/ui/button';
 	import { cn } from '#lib/utils';
+	import { formatFullDate, formatSmartDate } from '#lib/utils/format-date';
 
 	let {
 		value = $bindable(''),
@@ -23,10 +24,6 @@
 	} = $props();
 
 	let open = $state(false);
-
-	const df = new DateFormatter('es-AR', {
-		dateStyle: 'medium'
-	});
 
 	let dateValue = $derived.by(() => {
 		if (!value) return undefined;
@@ -71,6 +68,7 @@
 			<Button
 				{...props}
 				variant="outline"
+				title={value ? formatFullDate(value) : placeholder}
 				class={cn(
 					'h-10 w-full justify-start text-left font-normal cursor-pointer bg-background',
 					!value && 'text-muted-foreground',
@@ -80,7 +78,7 @@
 				<CalendarIcon class="mr-2 size-4 opacity-70" />
 				{#if dateValue}
 					<span class="font-medium text-foreground">
-						{df.format(dateValue.toDate(getLocalTimeZone()))}
+						{formatSmartDate(value)}
 					</span>
 				{:else}
 					<span>{placeholder}</span>

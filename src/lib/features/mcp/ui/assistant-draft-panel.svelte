@@ -309,7 +309,7 @@
 		{/each}
 	</div>
 
-	<div class="flex shrink-0 items-center gap-2 border-t border-border/60 bg-background/80 p-3.5">
+	<div class="flex shrink-0 items-center gap-2 border-t border-border/60 bg-background/80 px-3.5 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))]">
 		<HoldConfirmButton
 			variant="outline"
 			size="sm"

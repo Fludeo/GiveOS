@@ -1,6 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import { canAccessSection } from '#lib/features/businesses/domain/permissions';
 import { getServices } from '#lib/server/container';
 import {
 	getPublishedFlowView,
@@ -20,11 +21,12 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	}
 
 	const requestedBusinessId = url.searchParams.get('business');
-	const { businessesForShell, activeBusiness } = await resolveBusinessOrRedirect(
+	const { businessesForShell, activeMembership, activeBusiness } = await resolveBusinessOrRedirect(
 		locals.user.id,
 		requestedBusinessId,
 		{ requiredSection: 'messages', isStaffAccount: locals.user.isStaffAccount }
 	);
+	const canManageIntegrations = canAccessSection(activeMembership, 'integrations');
 
 	const {
 		zernioWhatsAppAdapter,
@@ -159,6 +161,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		user: locals.user,
 		activeBusiness,
 		businesses: businessesForShell,
+		canManageIntegrations,
 		initialWhatsAppSession,
 		hasConfiguredSession,
 		unconfirmedOrders,

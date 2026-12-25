@@ -444,17 +444,19 @@
 					</button>
 				</div>
 			{/if}
-			<Button
-				variant={mcpKeyStatus.enabled ? 'secondary' : 'outline'}
-				size="sm"
-				onclick={() => (showMcpInfo = true)}
-				class="h-8 gap-1.5 px-2.5 text-xs font-semibold cursor-pointer"
-				title="Conexión MCP ({data.mcpTools.length} herramientas)"
-			>
-				<Terminal class="size-3.5 shrink-0" />
-				<span class="sm:hidden">MCP</span>
-				<span class="hidden sm:inline">Conexión MCP ({data.mcpTools.length})</span>
-			</Button>
+			{#if data.canManageIntegrations}
+				<Button
+					variant={mcpKeyStatus.enabled ? 'secondary' : 'outline'}
+					size="sm"
+					onclick={() => (showMcpInfo = true)}
+					class="h-8 gap-1.5 px-2.5 text-xs font-semibold cursor-pointer"
+					title="Conexión MCP ({data.mcpTools.length} herramientas)"
+				>
+					<Terminal class="size-3.5 shrink-0" />
+					<span class="sm:hidden">MCP</span>
+					<span class="hidden sm:inline">Conexión MCP ({data.mcpTools.length})</span>
+				</Button>
+			{/if}
 			<Button
 				variant="outline"
 				size="sm"

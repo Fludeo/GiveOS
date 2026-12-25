@@ -42,6 +42,7 @@
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import DiscardStockModal from './discard-stock-modal.svelte';
 	import { formatCurrency, formatDate, getDaysAgo, formatQuantity } from '../utils';
+	import { formatFullDateTime } from '#lib/utils/format-date';
 
 	interface Props {
 		open: boolean;
@@ -83,6 +84,7 @@
 		onOpenRecipeStructure
 	}: Props = $props();
 
+	let modalTab = $state<'intake' | 'batches'>('intake');
 	let stockIntakeQty = $state<number | ''>('');
 	let stockIntakeTotalCost = $state<number | ''>('');
 	let stockIntakeSupplier = $state('');
@@ -118,6 +120,7 @@
 
 	$effect(() => {
 		if (open) {
+			modalTab = item && (isImmediateShelfLife(item) || isPhantomItem(item)) ? 'batches' : 'intake';
 			if (initialQty !== '' && Number(initialQty) > 0) {
 				if (item?.replenishmentMode === 'make') {
 					const y = item.yieldQuantity && item.yieldQuantity > 0 ? item.yieldQuantity : 1;
@@ -288,149 +291,104 @@
 	{@const batches = item.batches ?? []}
 	{@const activeBatches = batches.filter((b) => b.remainingQuantity > 0)}
 	{@const oldestActive = activeBatches.length > 0 ? activeBatches[0] : null}
+	<!-- svelte-ignore a11y_click_events_have_key_events -->
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
 		role="dialog"
 		aria-modal="true"
+		tabindex="-1"
+		onclick={(e) => {
+			if (e.target === e.currentTarget && !$submitting && !isSubmittingStock) {
+				handleClose();
+			}
+		}}
 	>
 		<div
-			class="flex max-h-[94vh] sm:max-h-[90vh] w-full max-w-full sm:max-w-2xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl lg:max-w-3xl"
+			class="flex max-h-[94dvh] sm:max-h-[90vh] w-full max-w-full sm:max-w-2xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl lg:max-w-3xl"
 		>
 			<!-- Encabezado del Modal -->
-			<div class="flex items-start justify-between gap-4 border-b border-border p-6 pb-4">
-				<div class="space-y-1">
-					<div class="flex flex-wrap items-center gap-2">
-						<span
-							class="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-tight bg-muted text-muted-foreground"
-						>
-							{item.code}
-						</span>
-						<span class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">
-							{item.replenishmentMode !== 'make' ? 'Compra' : 'Producción'}
-						</span>
-						{#if item.replenishmentMode === 'make'}
-							<span class="rounded-full border border-secondary/30 bg-secondary/10 px-2.5 py-0.5 font-mono text-[11px] font-bold text-secondary">
-								{isDivisible
-									? `Divisible (1 a 1 · Receta base: ${yieldQuantity} ${item.baseUnit === 'unit' ? 'un' : item.baseUnit})`
-									: `Tanda Fija (${yieldQuantity} ${item.baseUnit === 'unit' ? 'un' : item.baseUnit}/lote)`}
+			<div class="border-b border-border px-5 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-3.5 space-y-3">
+				<div class="flex items-start justify-between gap-3">
+					<div class="space-y-1 min-w-0">
+						<div class="flex flex-wrap items-center gap-1.5">
+							<span
+								class="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-tight bg-muted text-muted-foreground"
+							>
+								{item.code}
 							</span>
-							{#if shelfLifePolicy !== 'none'}
-								<span class="inline-flex items-center gap-1 rounded-full border {isImmediate ? 'border-secondary/40 bg-secondary/15 text-secondary' : 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-400'} px-2.5 py-0.5 text-[11px] font-bold">
-									{#if isImmediate}
-										<Sparkles class="size-3" />
-									{:else}
-										<Timer class="size-3" />
-									{/if}
-									<span>{formatShelfLifeLabel(shelfLifePolicy, shelfLifeValue)}</span>
+							<span class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">
+								{item.replenishmentMode !== 'make' ? 'Compra' : 'Producción'}
+							</span>
+							{#if item.replenishmentMode === 'make'}
+								<span class="rounded-full border border-secondary/30 bg-secondary/10 px-2 py-0.5 font-mono text-[10px] font-bold text-secondary">
+									{isDivisible
+										? `Divisible · base ${yieldQuantity} ${item.baseUnit === 'unit' ? 'un' : item.baseUnit}`
+										: `Tanda ${yieldQuantity} ${item.baseUnit === 'unit' ? 'un' : item.baseUnit}/lote`}
 								</span>
+								{#if shelfLifePolicy !== 'none'}
+									<span class="inline-flex items-center gap-1 rounded-full border {isImmediate ? 'border-secondary/40 bg-secondary/15 text-secondary' : 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-400'} px-2 py-0.5 text-[10px] font-bold">
+										{#if isImmediate}
+											<Sparkles class="size-3" />
+										{:else}
+											<Timer class="size-3" />
+										{/if}
+										<span>{formatShelfLifeLabel(shelfLifePolicy, shelfLifeValue)}</span>
+									</span>
+								{/if}
 							{/if}
-						{/if}
+						</div>
+						<h2 class="text-lg sm:text-xl font-bold text-foreground truncate">
+							{item.replenishmentMode !== 'make' ? 'Cargar compra' : 'Registrar producción'}: {item.name}
+						</h2>
 					</div>
-					<h2 class="text-xl font-bold text-foreground">
-						Cargar Stock: {item.name}
-					</h2>
-					<p class="text-xs text-muted-foreground">
-						{#if item.replenishmentMode !== 'make'}
-							Ingresa la cantidad comprada y el costo total abonado. El sistema actualizará el stock y calculará el costo unitario ponderado.
-						{:else}
-							Ingresa la cantidad producida. Si faltan sub-elaborados intermedios, el sistema producirá sus tandas automáticamente (dejando sobrantes en stock) y descontará los insumos base.
-						{/if}
-					</p>
+					<Button
+						type="button"
+						size="icon"
+						variant="ghost"
+						class="size-9 sm:size-8 shrink-0"
+						onclick={handleClose}
+						aria-label="Cerrar"
+					>
+						<X class="size-4" />
+					</Button>
 				</div>
-				<Button
-					type="button"
-					size="icon"
-					variant="ghost"
-					class="size-8"
-					onclick={handleClose}
-				>
-					<X class="size-4" />
-				</Button>
+
+				<!-- Tabs: Nueva carga | Lotes -->
+				{#if !isNoStockItem}
+					<div class="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/30 p-0.5">
+						<Button
+							type="button"
+							variant={modalTab === 'intake' ? 'default' : 'ghost'}
+							size="sm"
+							class="h-9 sm:h-8 gap-1.5 text-xs font-semibold"
+							onclick={() => (modalTab = 'intake')}
+						>
+							<PackagePlus class="size-3.5" />
+							<span>{item.replenishmentMode !== 'make' ? 'Nueva compra' : 'Elaborar'}</span>
+						</Button>
+						<Button
+							type="button"
+							variant={modalTab === 'batches' ? 'default' : 'ghost'}
+							size="sm"
+							class="h-9 sm:h-8 gap-1.5 text-xs font-semibold"
+							onclick={() => (modalTab = 'batches')}
+						>
+							<History class="size-3.5" />
+							<span>Lotes ({activeBatches.length}/{batches.length})</span>
+						</Button>
+					</div>
+				{/if}
 			</div>
 
 			<!-- Contenido con scroll -->
-			<div class="flex-1 space-y-5 overflow-y-auto p-6">
+			<div class="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
 				{#if $message}
 					<div class="flex items-start gap-2.5 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
 						<TriangleAlert class="size-4 shrink-0 mt-0.5" />
 						<span class="font-medium leading-relaxed">{$message}</span>
 					</div>
 				{/if}
-
-				<!-- Métricas Rápidas del Ítem -->
-				<div
-					class="grid grid-cols-2 gap-3 rounded-xl border border-border bg-muted/20 p-3.5 sm:grid-cols-4"
-				>
-					<div class="flex flex-col justify-between">
-						<div class="flex h-5 items-center gap-1 text-[11px] font-medium text-muted-foreground">
-							<Package class="size-3 shrink-0" />
-							<span>Stock Actual</span>
-						</div>
-						<div>
-							<p class="font-mono text-base font-bold text-foreground">
-								{formatQuantity(item.currentStock)} <span class="text-xs font-normal text-muted-foreground">{item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
-							</p>
-							<p class="text-[10px] text-transparent select-none">&nbsp;</p>
-						</div>
-					</div>
-					<div class="flex flex-col justify-between">
-						<div class="flex h-5 items-center text-[11px] font-medium text-muted-foreground">
-							<span>Costo Unit.</span>
-						</div>
-						<div>
-							<p class="font-mono text-base font-bold text-foreground">
-								{#if item.replenishmentMode !== 'make'}
-									{formatCurrency(getDirectUnitCost(item))}
-								{:else}
-									{formatCurrency(estimatedUnitCost)}
-								{/if}
-							</p>
-							<p class="text-[10px] text-muted-foreground">
-								{item.replenishmentMode !== 'make' ? `por ${item.baseUnit}` : 'por receta'}
-							</p>
-						</div>
-					</div>
-					<div class="flex flex-col justify-between">
-						<div class="flex h-5 items-center text-[11px] font-medium text-muted-foreground">
-							<span>{item.replenishmentMode !== 'make' ? 'Lotes Activos' : 'Lotes Registrados'}</span>
-						</div>
-						<div>
-							<p class="font-mono text-base font-bold text-foreground">
-								{activeBatches.length} <span class="text-xs font-normal text-muted-foreground">({batches.length} hist.)</span>
-							</p>
-							<p class="text-[10px] text-transparent select-none">&nbsp;</p>
-						</div>
-					</div>
-					<div class="flex flex-col justify-between">
-						<div class="flex h-5 items-center gap-1 text-[11px] font-medium text-muted-foreground">
-							<Package class="size-3 shrink-0" />
-							<span>{item.replenishmentMode !== 'make' ? 'Lote más Antiguo' : 'Máx. Fabricable'}</span>
-						</div>
-						<div>
-							{#if item.replenishmentMode !== 'make'}
-								{#if oldestActive}
-									<p class="text-xs font-semibold text-foreground">
-										{getDaysAgo(oldestActive.createdAt)}
-									</p>
-									<p class="text-[10px] text-muted-foreground">1º en rotación</p>
-								{:else}
-									<p class="text-xs text-muted-foreground">Sin stock previo</p>
-									<p class="text-[10px] text-transparent select-none">&nbsp;</p>
-								{/if}
-							{:else}
-								{#if maxProducible !== null}
-									<p class="font-mono text-base font-bold {maxProducible > 0 ? 'text-primary' : 'text-destructive'}">
-										{formatQuantity(maxProducible)} <span class="text-xs font-normal text-muted-foreground">{item.baseUnit}</span>
-									</p>
-									<p class="text-[10px] text-muted-foreground">según BOM multinivel</p>
-								{:else}
-									<p class="text-xs text-muted-foreground">Sin receta</p>
-									<p class="text-[10px] text-transparent select-none">&nbsp;</p>
-								{/if}
-							{/if}
-						</div>
-					</div>
-				</div>
 
 				<!-- Aviso si es sub-receta al vuelo o de uso inmediato -->
 				{#if isPhantom}
@@ -455,212 +413,237 @@
 					</div>
 				{/if}
 
-				<!-- Aviso sólo si la elaboración no tiene receta -->
-				{#if item.replenishmentMode === 'make' && !hasRecipe && !isNoStockItem}
-					<div class="flex items-center justify-between rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
-						<div class="flex items-center gap-2">
-							<Info class="size-4 shrink-0" />
-							<span>Esta elaboración aún no tiene ingredientes en su receta. Configúrala para poder registrar producción.</span>
+				{#if modalTab === 'intake' && !isNoStockItem}
+					<!-- Barra compacta de stock actual y costo para arrancar directo en el formulario -->
+					<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/20 px-3.5 py-2.5 text-xs">
+						<div class="flex items-center gap-3 flex-wrap">
+							<span class="text-muted-foreground">
+								Stock actual:
+								<strong class="font-mono text-foreground">
+									{formatQuantity(item.currentStock)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit}
+								</strong>
+							</span>
+							<span class="text-border">|</span>
+							<span class="text-muted-foreground">
+								Costo unit.:
+								<strong class="font-mono text-foreground">
+									{formatCurrency(item.replenishmentMode !== 'make' ? getDirectUnitCost(item) : estimatedUnitCost)}
+								</strong>
+							</span>
 						</div>
-						{#if onOpenRecipeStructure}
-							<button
-								type="button"
-								class="inline-flex items-center gap-1 font-bold text-destructive hover:underline cursor-pointer shrink-0"
-								onclick={() => {
-									const targetId = item.id;
-									handleClose();
-									onOpenRecipeStructure?.(targetId);
-								}}
-							>
-								<span>Configurar</span>
-								<ArrowUpRight class="size-3" />
-							</button>
-						{/if}
+						<button
+							type="button"
+							onclick={() => (modalTab = 'batches')}
+							class="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+						>
+							Ver {activeBatches.length} {activeBatches.length === 1 ? 'lote activo' : 'lotes activos'} →
+						</button>
 					</div>
-				{/if}
 
-				<!-- Formulario de Entrada de Stock -->
-				{#if !isNoStockItem}
-				<form
-					id="add-stock-form"
-					method="POST"
-					action="?/addStockBatch"
-					class="space-y-4"
-					use:enhance
-				>
-					<input type="hidden" name="businessId" value={businessId} />
-					<input type="hidden" name="id" value={item.id} />
-
-					<div class="grid grid-cols-1 gap-4 {item.replenishmentMode !== 'make' ? 'sm:grid-cols-2' : ''}">
-						<!-- Cantidad Comprada / Producida con NumberStepper -->
-						<div class="space-y-1.5">
+					<!-- Aviso sólo si la elaboración no tiene receta -->
+					{#if item.replenishmentMode === 'make' && !hasRecipe}
+						<div class="flex items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
 							<div class="flex items-center gap-2">
-								<Label for="stock-intake-qty" class="text-xs font-semibold text-foreground">
-									{item.replenishmentMode !== 'make' ? 'Cantidad Comprada' : 'Cantidad Producida'}
-								</Label>
-								<span class="font-mono text-xs font-bold {item.replenishmentMode !== 'make' ? 'text-yellow-700 dark:text-yellow-400' : 'text-secondary'}">
-									{stockIntakeQty ? `${formatQuantity(Number(stockIntakeQty))} ${item.baseUnit}` : `0 ${item.baseUnit}`}
-								</span>
+								<Info class="size-4 shrink-0" />
+								<span>Esta elaboración aún no tiene ingredientes en su receta. Configúrala para poder registrar producción.</span>
 							</div>
-
-							<div class="flex flex-wrap items-center gap-2">
-								<NumberStepper
-									id="stock-intake-qty"
-									name="quantity"
-									bind:value={stockIntakeQty}
-									step={stepperStep}
-									min={0}
-									placeholder="0"
-									required
-									inputClass="w-20"
-								/>
-
-								{#if item.replenishmentMode === 'make'}
-									<!-- Botones rápidos de unidad (si es divisible) y múltiplos de receta (1x, 2x, 3x, 4x) -->
-									<div class="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/30 p-0.5">
-										{#if isDivisible && yieldQuantity > 1}
-											<button
-												type="button"
-												onclick={() => (stockIntakeQty = 1)}
-												class="rounded-md px-2 py-1 font-mono text-[11px] font-bold transition-colors cursor-pointer {Number(stockIntakeQty) === 1
-													? 'bg-secondary text-secondary-foreground shadow-2xs'
-													: 'text-muted-foreground hover:text-foreground hover:bg-background'}"
-												title="Producir 1 unidad suelta"
-											>
-												1 {item.baseUnit === 'unit' ? 'un' : item.baseUnit}
-											</button>
-										{/if}
-										{#each [1, 2, 3, 4] as mult (mult)}
-											{@const multQty = Number((yieldQuantity * mult).toFixed(2))}
-											{@const isSelected = Number(stockIntakeQty) === multQty}
-											<button
-												type="button"
-												onclick={() => (stockIntakeQty = multQty)}
-												class="rounded-md px-2 py-1 font-mono text-[11px] font-bold transition-colors cursor-pointer {isSelected
-													? 'bg-primary text-primary-foreground shadow-2xs'
-													: 'text-muted-foreground hover:text-foreground hover:bg-background'}"
-												title="{mult} {mult === 1 ? 'tanda' : 'tandas'} de receta ({multQty} {item.baseUnit})"
-											>
-												{mult}x ({multQty})
-											</button>
-										{/each}
-									</div>
-								{/if}
-
-								<!-- Info de máximo disponible según BOM multinivel -->
-								{#if item.replenishmentMode === 'make' && maxProducible !== null}
-									{#if maxProducible > 0}
-										<button
-											type="button"
-											onclick={() => {
-												stockIntakeQty = maxProducible;
-											}}
-											class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 font-mono text-xs font-bold text-foreground shadow-2xs hover:border-primary hover:bg-primary/5 hover:text-primary active:scale-95 transition-all cursor-pointer"
-											title={bottleneckNames.length > 0 ? `Limitado por: ${bottleneckNames.join(', ')}` : 'Cargar capacidad máxima'}
-										>
-											<Package class="size-3.5 text-primary" />
-											<span>Máx: {formatQuantity(maxProducible)} {item.baseUnit}</span>
-										</button>
-									{:else}
-										<div
-											class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 font-mono text-xs font-bold text-destructive"
-											title={bottleneckNames.length > 0 ? `Falta stock en: ${bottleneckNames.join(', ')}` : 'Sin stock disponible de insumos'}
-										>
-											<Package class="size-3.5 text-destructive" />
-											<span>Máx: 0 {item.baseUnit}</span>
-										</div>
-									{/if}
-								{/if}
-
-								<!-- Tiempo estimado de preparación / horneado -->
-								{#if item.replenishmentMode === 'make' && estimatedTimeMinutes > 0}
-									<div
-										class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-muted/30 px-2.5 font-mono text-xs font-semibold text-foreground/90 select-none"
-										title={isDivisible ? 'Tiempo estimado proporcional por unidad' : 'Tiempo estimado por tanda completa (/ lote)'}
-									>
-										{#if isDivisible}
-											<ClockFading class="size-3.5 text-secondary shrink-0" />
-										{:else}
-											<Clock class="size-3.5 text-secondary shrink-0" />
-										{/if}
-										<span>{formatDuration(estimatedTimeMinutes)}</span>
-									</div>
-								{/if}
-							</div>
-						</div>
-
-						{#if item.replenishmentMode !== 'make'}
-							<!-- Costo Total Pagado (sólo insumos) -->
-							<div class="space-y-1.5">
-								<div class="flex items-center justify-between">
-									<Label for="stock-intake-cost" class="text-xs font-semibold text-foreground">
-										Costo Total Abonado ($) *
-									</Label>
-									{#if calculatedIntakeUnitCost > 0}
-										<span class="font-mono text-xs font-bold text-muted-foreground">
-											{formatCurrency(calculatedIntakeUnitCost)} / {item.baseUnit}
-										</span>
-									{/if}
-								</div>
-								<div class="relative flex items-center">
-									<span class="pointer-events-none absolute left-3 font-bold text-sm text-muted-foreground">$</span>
-									<Input
-										id="stock-intake-cost"
-										name="totalCost"
-										type="number"
-										step="any"
-										min="0"
-										bind:value={stockIntakeTotalCost}
-										placeholder="0.00"
-										class="h-10 sm:h-9 pl-7 font-mono text-base sm:text-sm"
-										required
-									/>
-								</div>
-								<p class="text-[11px] text-muted-foreground">
-									Total pagado por el lote completo de artículo.
-								</p>
-							</div>
-						{/if}
-					</div>
-
-					<!-- Banner en Vivo: Costo Resultante (sólo insumos) -->
-					{#if item.replenishmentMode !== 'make' && calculatedIntakeUnitCost > 0}
-						<div class="flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3.5">
-							<div class="space-y-0.5">
-								<span class="text-xs font-semibold text-primary">Costo Unitario Calculado</span>
-								<p class="font-mono text-lg font-extrabold text-foreground">
-									{formatCurrency(calculatedIntakeUnitCost)} <span class="text-xs font-normal text-muted-foreground">/ {item.baseUnit}</span>
-								</p>
-							</div>
-							{#if item.baseUnit === 'g'}
-								<div class="text-right">
-									<span class="text-[11px] font-medium text-muted-foreground">Equivalente por Kilo</span>
-									<p class="font-mono text-sm font-bold text-foreground">
-										{formatCurrency(calculatedIntakeUnitCost * 1000)} / kg
-									</p>
-								</div>
-							{:else if item.baseUnit === 'ml'}
-								<div class="text-right">
-									<span class="text-[11px] font-medium text-muted-foreground">Equivalente por Litro</span>
-									<p class="font-mono text-sm font-bold text-foreground">
-										{formatCurrency(calculatedIntakeUnitCost * 1000)} / l
-									</p>
-								</div>
+							{#if onOpenRecipeStructure}
+								<button
+									type="button"
+									class="inline-flex items-center gap-1 font-bold text-destructive hover:underline cursor-pointer shrink-0"
+									onclick={() => {
+										const targetId = item.id;
+										handleClose();
+										onOpenRecipeStructure?.(targetId);
+									}}
+								>
+									<span>Configurar</span>
+									<ArrowUpRight class="size-3" />
+								</button>
 							{/if}
 						</div>
 					{/if}
 
-					<!-- Panel en Vivo: Explosión BOM Multinivel (Sub-elaborados + Materias Primas) -->
-					{#if item.replenishmentMode === 'make' && hasRecipe && simulation}
-						<div class="space-y-3 rounded-xl border border-border bg-card p-3.5 shadow-2xs">
-							<div class="flex h-7 items-center justify-between gap-2 border-b border-border/60 pb-2">
+					<!-- Formulario de Entrada de Stock -->
+					<form
+						id="add-stock-form"
+						method="POST"
+						action="?/addStockBatch"
+						class="space-y-4"
+						use:enhance
+					>
+						<input type="hidden" name="businessId" value={businessId} />
+						<input type="hidden" name="id" value={item.id} />
+
+						<div class="grid grid-cols-1 gap-4 {item.replenishmentMode !== 'make' ? 'sm:grid-cols-2' : ''}">
+							<!-- Cantidad Comprada / Producida con NumberStepper -->
+							<div class="space-y-1.5">
 								<div class="flex items-center gap-2">
-									<Layers class="size-4 text-secondary" />
-									<h3 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-										Explosión BOM y Consumo de Componentes
-									</h3>
+									<Label for="stock-intake-qty" class="text-xs font-semibold text-foreground">
+										{item.replenishmentMode !== 'make' ? 'Cantidad Comprada' : 'Cantidad Producida'}
+									</Label>
+									<span class="font-mono text-xs font-bold {item.replenishmentMode !== 'make' ? 'text-yellow-700 dark:text-yellow-400' : 'text-secondary'}">
+										{stockIntakeQty ? `${formatQuantity(Number(stockIntakeQty))} ${item.baseUnit}` : `0 ${item.baseUnit}`}
+									</span>
 								</div>
-								<div class="flex h-5 items-center">
+
+								<div class="flex flex-wrap items-center gap-2">
+									<NumberStepper
+										id="stock-intake-qty"
+										name="quantity"
+										bind:value={stockIntakeQty}
+										step={stepperStep}
+										min={0}
+										placeholder="0"
+										required
+										inputClass="w-20"
+									/>
+
+									{#if item.replenishmentMode === 'make'}
+										<!-- Botones rápidos de unidad (si es divisible) y múltiplos de receta (1x, 2x, 3x, 4x) -->
+										<div class="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border bg-muted/30 p-0.5">
+											{#if isDivisible && yieldQuantity > 1}
+												<button
+													type="button"
+													onclick={() => (stockIntakeQty = 1)}
+													class="h-8 sm:h-7 rounded-md px-2.5 sm:px-2 font-mono text-xs sm:text-[11px] font-bold transition-colors cursor-pointer {Number(stockIntakeQty) === 1
+														? 'bg-secondary text-secondary-foreground shadow-2xs'
+														: 'text-muted-foreground hover:text-foreground hover:bg-background'}"
+													title="Producir 1 unidad suelta"
+												>
+													1 {item.baseUnit === 'unit' ? 'un' : item.baseUnit}
+												</button>
+											{/if}
+											{#each [1, 2, 3, 4] as mult (mult)}
+												{@const multQty = Number((yieldQuantity * mult).toFixed(2))}
+												{@const isSelected = Number(stockIntakeQty) === multQty}
+												<button
+													type="button"
+													onclick={() => (stockIntakeQty = multQty)}
+													class="h-8 sm:h-7 rounded-md px-2.5 sm:px-2 font-mono text-xs sm:text-[11px] font-bold transition-colors cursor-pointer {isSelected
+														? 'bg-primary text-primary-foreground shadow-2xs'
+														: 'text-muted-foreground hover:text-foreground hover:bg-background'}"
+													title="{mult} {mult === 1 ? 'tanda' : 'tandas'} de receta ({multQty} {item.baseUnit})"
+												>
+													{mult}x ({multQty})
+												</button>
+											{/each}
+										</div>
+									{/if}
+
+									<!-- Info de máximo disponible según BOM multinivel -->
+									{#if item.replenishmentMode === 'make' && maxProducible !== null}
+										{#if maxProducible > 0}
+											<button
+												type="button"
+												onclick={() => {
+													stockIntakeQty = maxProducible;
+												}}
+												class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 font-mono text-xs font-bold text-foreground shadow-2xs hover:border-primary hover:bg-primary/5 hover:text-primary active:scale-95 transition-all cursor-pointer"
+												title={bottleneckNames.length > 0 ? `Limitado por: ${bottleneckNames.join(', ')}` : 'Cargar capacidad máxima'}
+											>
+												<Package class="size-3.5 text-primary" />
+												<span>Máx: {formatQuantity(maxProducible)} {item.baseUnit}</span>
+											</button>
+										{:else}
+											<div
+												class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 font-mono text-xs font-bold text-destructive"
+												title={bottleneckNames.length > 0 ? `Falta stock en: ${bottleneckNames.join(', ')}` : 'Sin stock disponible de insumos'}
+											>
+												<Package class="size-3.5 text-destructive" />
+												<span>Máx: 0 {item.baseUnit}</span>
+											</div>
+										{/if}
+									{/if}
+
+									<!-- Tiempo estimado de preparación / horneado -->
+									{#if item.replenishmentMode === 'make' && estimatedTimeMinutes > 0}
+										<div
+											class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-muted/30 px-2.5 font-mono text-xs font-semibold text-foreground/90 select-none"
+											title={isDivisible ? 'Tiempo estimado proporcional por unidad' : 'Tiempo estimado por tanda completa (/ lote)'}
+										>
+											{#if isDivisible}
+												<ClockFading class="size-3.5 text-secondary shrink-0" />
+											{:else}
+												<Clock class="size-3.5 text-secondary shrink-0" />
+											{/if}
+											<span>{formatDuration(estimatedTimeMinutes)}</span>
+										</div>
+									{/if}
+								</div>
+							</div>
+
+							{#if item.replenishmentMode !== 'make'}
+								<!-- Costo Total Pagado (sólo insumos) -->
+								<div class="space-y-1.5">
+									<div class="flex items-center justify-between">
+										<Label for="stock-intake-cost" class="text-xs font-semibold text-foreground">
+											Costo Total Abonado ($) *
+										</Label>
+										{#if calculatedIntakeUnitCost > 0}
+											<span class="font-mono text-xs font-bold text-muted-foreground">
+												{formatCurrency(calculatedIntakeUnitCost)} / {item.baseUnit}
+											</span>
+										{/if}
+									</div>
+									<div class="relative flex items-center">
+										<span class="pointer-events-none absolute left-3 font-bold text-sm text-muted-foreground">$</span>
+										<Input
+											id="stock-intake-cost"
+											name="totalCost"
+											type="number"
+											step="any"
+											min="0"
+											bind:value={stockIntakeTotalCost}
+											placeholder="0.00"
+											class="h-10 sm:h-9 pl-7 font-mono text-base sm:text-sm"
+											required
+										/>
+									</div>
+									<p class="text-[11px] text-muted-foreground">
+										Total pagado por el lote completo de artículo.
+									</p>
+								</div>
+							{/if}
+						</div>
+
+						<!-- Banner en Vivo: Costo Resultante (sólo insumos) -->
+						{#if item.replenishmentMode !== 'make' && calculatedIntakeUnitCost > 0}
+							<div class="flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3.5">
+								<div class="space-y-0.5">
+									<span class="text-xs font-semibold text-primary">Costo Unitario Calculado</span>
+									<p class="font-mono text-lg font-extrabold text-foreground">
+										{formatCurrency(calculatedIntakeUnitCost)} <span class="text-xs font-normal text-muted-foreground">/ {item.baseUnit}</span>
+									</p>
+								</div>
+								{#if item.baseUnit === 'g'}
+									<div class="text-right">
+										<span class="text-[11px] font-medium text-muted-foreground">Equivalente por Kilo</span>
+										<p class="font-mono text-sm font-bold text-foreground">
+											{formatCurrency(calculatedIntakeUnitCost * 1000)} / kg
+										</p>
+									</div>
+								{:else if item.baseUnit === 'ml'}
+									<div class="text-right">
+										<span class="text-[11px] font-medium text-muted-foreground">Equivalente por Litro</span>
+										<p class="font-mono text-sm font-bold text-foreground">
+											{formatCurrency(calculatedIntakeUnitCost * 1000)} / l
+										</p>
+									</div>
+								{/if}
+							</div>
+						{/if}
+
+						<!-- Panel en Vivo: Explosión BOM Multinivel (Sub-elaborados + Materias Primas) -->
+						{#if item.replenishmentMode === 'make' && hasRecipe && simulation}
+							<div class="space-y-3 rounded-xl border border-border bg-card p-3.5 shadow-2xs">
+								<div class="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2">
+									<div class="flex items-center gap-2">
+										<Layers class="size-4 text-secondary" />
+										<h3 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+											Consumo de Componentes
+										</h3>
+									</div>
 									{#if inputQtyNum > 0 && hasAnyDeficit}
 										<span class="inline-flex items-center gap-1 font-mono text-xs font-bold text-destructive">
 											<TriangleAlert class="size-3.5" />
@@ -668,457 +651,527 @@
 										</span>
 									{/if}
 								</div>
-							</div>
 
-							<div class="space-y-3 max-h-64 overflow-y-auto pr-1">
-								<!-- 1. Sub-elaborados intermedios -->
-								{#if simulation.subAssemblies.length > 0}
-									<div class="space-y-1.5">
-										<span class="text-[10px] font-bold uppercase tracking-wider text-secondary block">
-											Sub-elaborados intermedios ({simulation.subAssemblies.length})
-										</span>
-										{#each simulation.subAssemblies as sub (sub.item.id)}
-											<div
-												class="rounded-lg border px-3 py-2 transition-colors {sub.missingRecipeError
-													? 'border-destructive/40 bg-destructive/5'
-													: sub.autoProducedQty > 0
-														? 'border-secondary/30 bg-secondary/5'
-														: 'border-border/50 bg-muted/10'}"
-											>
-												<div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-													<div class="flex items-center gap-2 min-w-0">
-														<span
-															class="size-2 shrink-0 rounded-full {sub.missingRecipeError
-																? 'bg-destructive animate-pulse'
-																: sub.autoProducedQty > 0
-																	? 'bg-secondary'
-																	: 'bg-emerald-500'}"
-														></span>
-														<span class="font-mono text-[10px] font-bold text-muted-foreground">
-															{sub.item.code}
-														</span>
-														<span class="font-semibold text-foreground truncate max-w-[140px] sm:max-w-[200px]" title={sub.item.name}>
-															{sub.item.name}
-														</span>
-														<span class="rounded border border-secondary/30 bg-secondary/15 px-1.5 py-0.2 font-mono text-[9px] font-semibold text-secondary">
-															{sub.isDivisible ? 'ELB · Divisible' : `ELB · Tanda ${sub.item.yieldQuantity} ${sub.item.baseUnit === 'unit' ? 'un' : sub.item.baseUnit}`}
-														</span>
-													</div>
-
-													<div class="flex flex-wrap items-center gap-2 font-mono text-xs shrink-0">
-														<span class="text-muted-foreground">
-															Req: <strong class="text-foreground">{formatQuantity(sub.requiredQty)} {sub.item.baseUnit}</strong>
-														</span>
-
-														{#if sub.usedFromStockQty > 0}
-															<span class="rounded bg-muted px-1.5 py-0.5 text-[10px] text-foreground">
-																Usa stock: -{formatQuantity(sub.usedFromStockQty)}
+								<div class="space-y-3 sm:max-h-64 sm:overflow-y-auto sm:pr-1">
+									<!-- 1. Sub-elaborados intermedios -->
+									{#if simulation.subAssemblies.length > 0}
+										<div class="space-y-1.5">
+											<span class="text-[10px] font-bold uppercase tracking-wider text-secondary block">
+												Sub-elaborados intermedios ({simulation.subAssemblies.length})
+											</span>
+											{#each simulation.subAssemblies as sub (sub.item.id)}
+												<div
+													class="rounded-lg border px-3 py-2 transition-colors {sub.missingRecipeError
+														? 'border-destructive/40 bg-destructive/5'
+														: sub.autoProducedQty > 0
+															? 'border-secondary/30 bg-secondary/5'
+															: 'border-border/50 bg-muted/10'}"
+												>
+													<div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+														<div class="flex items-center gap-2 min-w-0">
+															<span
+																class="size-2 shrink-0 rounded-full {sub.missingRecipeError
+																	? 'bg-destructive animate-pulse'
+																	: sub.autoProducedQty > 0
+																		? 'bg-secondary'
+																		: 'bg-emerald-500'}"
+															></span>
+															<span class="font-mono text-[10px] font-bold text-muted-foreground">
+																{sub.item.code}
 															</span>
-														{/if}
-
-														{#if sub.autoProducedQty > 0}
-															<span class="inline-flex items-center gap-1 rounded bg-secondary/15 px-1.5 py-0.5 text-[10px] font-bold text-secondary">
-																<Sparkles class="size-3" />
-																Auto-fabrica +{formatQuantity(sub.autoProducedQty)} {sub.item.baseUnit}
-																{#if !sub.isDivisible && sub.item.yieldQuantity > 1}
-																	({sub.batchesAutoProduced}x)
-																{/if}
+															<span class="font-semibold text-foreground truncate max-w-[140px] sm:max-w-[200px]" title={sub.item.name}>
+																{sub.item.name}
 															</span>
-														{/if}
-
-														{#if sub.surplusToStockQty > 0}
-															<span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
-																+{formatQuantity(sub.surplusToStockQty)} {sub.item.baseUnit} sobrante a stock
+															<span class="rounded border border-secondary/30 bg-secondary/15 px-1.5 py-0.2 font-mono text-[9px] font-semibold text-secondary">
+																{sub.isDivisible ? 'ELB · Divisible' : `ELB · Tanda ${sub.item.yieldQuantity} ${sub.item.baseUnit === 'unit' ? 'un' : sub.item.baseUnit}`}
 															</span>
-														{/if}
+														</div>
 
-														{#if isImmediateShelfLife(sub.item)}
-															<span class="inline-flex items-center gap-1 rounded border border-secondary/35 bg-secondary/10 px-1.5 py-0.5 text-[10px] font-semibold text-secondary">
-																<Sparkles class="size-2.5" />
-																Uso inmediato
-															</span>
-														{:else}
+														<div class="flex flex-wrap items-center gap-2 font-mono text-xs shrink-0">
 															<span class="text-muted-foreground">
-																| Stock: {formatQuantity(sub.item.currentStock)} → <strong class="text-foreground">{formatQuantity(sub.projectedFinalStock)}</strong> {sub.item.baseUnit}
+																Req: <strong class="text-foreground">{formatQuantity(sub.requiredQty)} {sub.item.baseUnit}</strong>
 															</span>
-														{/if}
-													</div>
-												</div>
-											</div>
-										{/each}
-									</div>
-								{/if}
 
-								<!-- 2. Materias Primas / Insumos Base consolidados -->
-								{#if simulation.rawMaterials.length > 0}
-									<div class="space-y-1.5">
-										<span class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
-											Insumos / Materias Primas a descontar ({simulation.rawMaterials.length})
-										</span>
-										{#each simulation.rawMaterials as raw (raw.item.id)}
-											{@const remainingPct = raw.availableStock > 0
-												? Math.max(0, Math.min(100, Math.round((raw.projectedFinalStock / raw.availableStock) * 100)))
-												: 0}
-											<div
-												class="rounded-lg border px-3 py-2 transition-colors {raw.isShortage
-													? 'border-destructive/40 bg-destructive/5'
-													: raw.isLowStock
-														? 'border-amber-500/30 bg-amber-500/5'
-														: 'border-border/50 bg-muted/10'}"
-											>
-												<div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-													<div class="flex items-center gap-2 min-w-0">
-														<span
-															class="size-2 shrink-0 rounded-full {raw.isShortage
-																? 'bg-destructive animate-pulse'
-																: raw.isLowStock
-																	? 'bg-amber-500'
-																	: 'bg-emerald-500'}"
-														></span>
-														<span class="font-mono text-[10px] font-bold text-muted-foreground">
-															{raw.item.code}
-														</span>
-														<span class="font-semibold text-foreground truncate max-w-[140px] sm:max-w-[200px]" title={raw.item.name}>
-															{raw.item.name}
-														</span>
-														<span class="rounded border border-tertiary/40 bg-tertiary/20 px-1.5 py-0.2 font-mono text-[9px] font-semibold text-yellow-900 dark:text-yellow-300">
-															INS
-														</span>
-													</div>
+															{#if sub.usedFromStockQty > 0}
+																<span class="rounded bg-muted px-1.5 py-0.5 text-[10px] text-foreground">
+																	Usa stock: -{formatQuantity(sub.usedFromStockQty)}
+																</span>
+															{/if}
 
-													<div class="flex items-center gap-3 font-mono text-xs shrink-0">
-														<span class="font-bold text-destructive dark:text-red-400">
-															-{formatQuantity(raw.requiredQty)} {raw.item.baseUnit}
-														</span>
-														<span class="text-muted-foreground/30">|</span>
-														<div class="flex items-center gap-1.5">
-															<Package class="size-3.5 text-muted-foreground shrink-0" />
-															{#if raw.isShortage}
-																<span class="font-bold text-destructive">
-																	Disp: {formatQuantity(raw.availableStock)} · Faltan {formatQuantity(raw.shortageQty)} {raw.item.baseUnit}
+															{#if sub.autoProducedQty > 0}
+																<span class="inline-flex items-center gap-1 rounded bg-secondary/15 px-1.5 py-0.5 text-[10px] font-bold text-secondary">
+																	<Sparkles class="size-3" />
+																	Auto-fabrica +{formatQuantity(sub.autoProducedQty)} {sub.item.baseUnit}
+																	{#if !sub.isDivisible && sub.item.yieldQuantity > 1}
+																		({sub.batchesAutoProduced}x)
+																	{/if}
+																</span>
+															{/if}
+
+															{#if sub.surplusToStockQty > 0}
+																<span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+																	+{formatQuantity(sub.surplusToStockQty)} {sub.item.baseUnit} sobrante a stock
+																</span>
+															{/if}
+
+															{#if isImmediateShelfLife(sub.item)}
+																<span class="inline-flex items-center gap-1 rounded border border-secondary/35 bg-secondary/10 px-1.5 py-0.5 text-[10px] font-semibold text-secondary">
+																	<Sparkles class="size-2.5" />
+																	Uso inmediato
 																</span>
 															{:else}
-																<span class="text-foreground">
-																	{formatQuantity(raw.availableStock)} → <strong class="font-bold">{formatQuantity(raw.projectedFinalStock)}</strong> {raw.item.baseUnit}
+																<span class="text-muted-foreground">
+																	| Stock: {formatQuantity(sub.item.currentStock)} → <strong class="text-foreground">{formatQuantity(sub.projectedFinalStock)}</strong> {sub.item.baseUnit}
 																</span>
 															{/if}
 														</div>
 													</div>
 												</div>
-
-												<div class="mt-1.5 flex items-center gap-2">
-													<div class="h-1.5 w-full overflow-hidden rounded-full bg-muted/50">
-														<div
-															class="h-full rounded-full transition-all duration-300 {raw.isShortage
-																? 'bg-destructive'
-																: raw.isLowStock
-																	? 'bg-amber-500'
-																	: 'bg-emerald-500'}"
-															style="width: {inputQtyNum > 0 ? remainingPct : 100}%"
-														></div>
-													</div>
-													<span class="w-7 text-right font-mono text-[9px] text-muted-foreground shrink-0">
-														{inputQtyNum > 0 ? `${remainingPct}%` : '100%'}
-													</span>
-												</div>
-											</div>
-										{/each}
-									</div>
-								{/if}
-							</div>
-
-							<!-- Bloqueo si faltan insumos o sub-recetas -->
-							{#if hasAnyDeficit && simulation.blockingErrors.length > 0}
-								<div class="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
-									<TriangleAlert class="size-4 shrink-0 mt-0.5" />
-									<div class="space-y-1">
-										<p class="font-bold">Producción bloqueada por falta de stock de insumos:</p>
-										<ul class="list-disc pl-4 space-y-0.5">
-											{#each simulation.blockingErrors as err}
-												<li>{err}</li>
 											{/each}
-										</ul>
-									</div>
-								</div>
-							{/if}
-						</div>
-					{/if}
-
-					{#if item.replenishmentMode !== 'make'}
-						<div class="space-y-1.5 rounded-xl border border-border/70 bg-muted/15 p-3">
-							<div class="flex flex-wrap items-center justify-between gap-2">
-								<Label
-									for="stock-intake-expires-at"
-									class="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground"
-								>
-									<Calendar class="size-3.5 text-muted-foreground" />
-									<span>Fecha de vencimiento (opcional)</span>
-								</Label>
-								{#if stockIntakeExpiresAt}
-									<button
-										type="button"
-										onclick={() => (stockIntakeExpiresAt = '')}
-										class="text-[11px] font-medium text-muted-foreground hover:text-foreground cursor-pointer"
-									>
-										Quitar fecha
-									</button>
-								{/if}
-							</div>
-							<Input
-								id="stock-intake-expires-at"
-								name="expiresAt"
-								type="date"
-								bind:value={stockIntakeExpiresAt}
-								class="h-10 sm:h-9 sm:max-w-xs font-mono text-base sm:text-xs"
-							/>
-							<p class="text-[11px] text-muted-foreground leading-relaxed">
-								Los insumos perecederos alertan cuando están por vencer y se descartan automáticamente como merma al expirar.
-							</p>
-						</div>
-					{/if}
-
-					<div class="grid grid-cols-1 gap-4 {item.replenishmentMode !== 'make' ? 'sm:grid-cols-2' : ''}">
-						{#if item.replenishmentMode !== 'make'}
-							<div class="space-y-1.5">
-								<Label for="stock-intake-supplier" class="font-medium text-foreground">
-									Proveedor (opcional)
-								</Label>
-								<Input
-									id="stock-intake-supplier"
-									name="supplier"
-									type="text"
-									bind:value={stockIntakeSupplier}
-									placeholder="Ej. Molinos Río de la Plata"
-									class="h-10 sm:h-9 text-base sm:text-xs"
-								/>
-							</div>
-						{/if}
-
-						<div class="space-y-1.5">
-							<Label for="stock-intake-notes" class="font-medium text-foreground">
-								{item.replenishmentMode !== 'make'
-									? 'Comprobante / Lote / Notas (opcional)'
-									: 'Lote / Notas de producción (opcional)'}
-							</Label>
-							<Input
-								id="stock-intake-notes"
-								name="notes"
-								type="text"
-								bind:value={stockIntakeNotes}
-								placeholder={item.replenishmentMode !== 'make'
-									? 'Ej. Factura A-1234, lote #8'
-									: 'Ej. Tanda mañana, lote #4'}
-								class="h-10 sm:h-9 text-base sm:text-xs"
-							/>
-						</div>
-					</div>
-				</form>
-				{/if}
-
-				<!-- Historial de Cargas de Stock -->
-				<div class="space-y-2.5 border-t border-border/60 pt-3">
-					<div class="flex items-center justify-between">
-						<div class="flex items-center gap-2">
-							<History class="size-4 text-muted-foreground" />
-							<h3 class="text-sm font-bold text-foreground">
-								Historial de Cargas de Stock
-							</h3>
-						</div>
-						<span class="text-xs text-muted-foreground">
-							{activeBatches.length} {activeBatches.length === 1 ? 'lote en existencia' : 'lotes en existencia'}
-						</span>
-					</div>
-
-					{#if batches.length > 0}
-						<div class="space-y-2">
-							{#each batches.slice().reverse() as batch (batch.id)}
-								{@const isOldestActive = oldestActive && batch.id === oldestActive.id}
-								{@const isExhausted = batch.remainingQuantity <= 0}
-								{@const canRevertBatch =
-									batch.remainingQuantity === batch.initialQuantity &&
-									!(batch.discardedQuantity && batch.discardedQuantity > 0) &&
-									batch.status !== 'expired' &&
-									batch.status !== 'discarded'}
-								{@const preparedTotalCost =
-									batch.totalCost != null && batch.totalCost > 0
-										? batch.totalCost
-										: batch.initialQuantity * (batch.unitCost ?? 0)}
-								<div
-									class="rounded-xl border p-3 transition-colors {isOldestActive
-										? 'border-primary/50 bg-primary/5 ring-1 ring-primary/30'
-										: isExhausted
-											? 'border-border/40 bg-muted/10 opacity-55'
-											: 'border-border bg-card'}"
-								>
-									<div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
-										<div class="flex flex-wrap items-center gap-2 min-w-0">
-											<span class="font-mono text-xs font-semibold text-foreground">
-												{formatDate(batch.createdAt)}
-											</span>
-											<span class="text-xs text-muted-foreground">
-												({getDaysAgo(batch.createdAt)})
-											</span>
-											{#if batch.status === 'expired'}
-												<span
-													class="rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[10px] font-bold text-destructive"
-												>
-													Vencido
-												</span>
-											{:else if batch.status === 'discarded'}
-												<span
-													class="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400"
-												>
-													Descartado
-												</span>
-											{:else if isOldestActive}
-												<span
-													class="rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary"
-												>
-													1º en rotación
-												</span>
-											{:else if isExhausted}
-												<span
-													class="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
-												>
-													Agotado
-												</span>
-											{:else}
-												<span
-													class="rounded-full border border-secondary/30 bg-secondary/15 px-2 py-0.5 text-[10px] font-medium text-secondary"
-												>
-													En cola
-												</span>
-											{/if}
-											{#if batch.expiresAt && batch.remainingQuantity > 0}
-												{@const batchExpMs = new Date(batch.expiresAt).getTime()}
-												{@const isBatchPastExpiry = Number.isFinite(batchExpMs) && batchExpMs <= Date.now()}
-												{@const isBatchSoon = !isBatchPastExpiry && isBatchExpiringSoon(batch.expiresAt)}
-												{@const batchCountdown = formatExpirationCountdown(batch.expiresAt)}
-												{#if isBatchPastExpiry}
-													<span
-														class="inline-flex items-center gap-1 rounded-full border border-destructive/35 bg-destructive/10 px-2 py-0.5 text-[10px] font-bold text-destructive"
-														title={`Vencimiento: ${formatDate(batch.expiresAt)}`}
-													>
-														<TriangleAlert class="size-2.5 shrink-0" />
-														<span>{batchCountdown ?? 'Vencido'}</span>
-													</span>
-												{:else if isBatchSoon}
-													<span
-														class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300"
-														title={`Vencimiento: ${formatDate(batch.expiresAt)}`}
-													>
-														<Clock class="size-2.5 shrink-0" />
-														<span>{batchCountdown ? `Por vencer · ${batchCountdown}` : 'Por vencer'}</span>
-													</span>
-												{:else}
-													<span
-														class="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400"
-														title={`Vencimiento: ${formatDate(batch.expiresAt)}`}
-													>
-														<Timer class="size-2.5 shrink-0" />
-														<span>{batchCountdown ?? `Vto: ${formatDate(batch.expiresAt)}`}</span>
-													</span>
-												{/if}
-											{/if}
-											{#if (batch.discardedQuantity ?? 0) > 0}
-												<span
-													class="inline-flex items-center gap-1 rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-destructive"
-													title="Cantidad descartada o vencida de este lote"
-												>
-													<PackageX class="size-2.5" />
-													Merma: -{formatQuantity(batch.discardedQuantity ?? 0)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit}
-												</span>
-											{/if}
 										</div>
+									{/if}
 
-										<div class="flex items-center gap-2 ml-auto shrink-0">
-											<div class="text-right">
-												{#if item.replenishmentMode !== 'make'}
-													{@const totalCostVal = batch.totalCost != null && batch.totalCost > 0
-														? batch.totalCost
-														: (batch.initialQuantity * batch.unitCost)}
-													<p class="font-mono text-xs font-bold text-foreground">
-														{formatQuantity(batch.remainingQuantity)} / {formatQuantity(batch.initialQuantity)} {item.baseUnit}
-													</p>
-													<p class="font-mono text-[11px] text-muted-foreground">
-														Total: {formatCurrency(totalCostVal)} · <span class="text-muted-foreground/80">{formatCurrency(batch.unitCost)}/{item.baseUnit}</span>
-													</p>
-												{:else}
-													<p class="font-mono text-xs font-bold text-foreground">
-														+{formatQuantity(batch.initialQuantity)} {item.baseUnit} <span class="text-[11px] font-normal text-muted-foreground">producidos</span>
-													</p>
-													<p class="font-mono text-[11px] text-muted-foreground">
-														{formatQuantity(batch.remainingQuantity)} {item.baseUnit} disponible{batch.remainingQuantity === 1 ? '' : 's'}
-													</p>
-													{#if preparedTotalCost > 0 || (batch.unitCost ?? 0) > 0}
-														<p class="font-mono text-[11px] text-muted-foreground">
-															Total: {formatCurrency(preparedTotalCost)} · <span class="text-muted-foreground/80">{formatCurrency(batch.unitCost ?? 0)}/{item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
-														</p>
-													{/if}
-												{/if}
-											</div>
+									<!-- 2. Materias Primas / Insumos Base consolidados -->
+									{#if simulation.rawMaterials.length > 0}
+										<div class="space-y-1.5">
+											<span class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
+												Insumos / Materias Primas a descontar ({simulation.rawMaterials.length})
+											</span>
+											{#each simulation.rawMaterials as raw (raw.item.id)}
+												{@const remainingPct = raw.availableStock > 0
+													? Math.max(0, Math.min(100, Math.round((raw.projectedFinalStock / raw.availableStock) * 100)))
+													: 0}
+												<div
+													class="rounded-lg border px-3 py-2 transition-colors {raw.isShortage
+														? 'border-destructive/40 bg-destructive/5'
+														: raw.isLowStock
+															? 'border-amber-500/30 bg-amber-500/5'
+															: 'border-border/50 bg-muted/10'}"
+												>
+													<div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+														<div class="flex items-center gap-2 min-w-0">
+															<span
+																class="size-2 shrink-0 rounded-full {raw.isShortage
+																	? 'bg-destructive animate-pulse'
+																	: raw.isLowStock
+																		? 'bg-amber-500'
+																		: 'bg-emerald-500'}"
+															></span>
+															<span class="font-mono text-[10px] font-bold text-muted-foreground">
+																{raw.item.code}
+															</span>
+															<span class="font-semibold text-foreground truncate max-w-[140px] sm:max-w-[200px]" title={raw.item.name}>
+																{raw.item.name}
+															</span>
+															<span class="rounded border border-tertiary/40 bg-tertiary/20 px-1.5 py-0.2 font-mono text-[9px] font-semibold text-yellow-900 dark:text-yellow-300">
+																INS
+															</span>
+														</div>
 
-											<div class="flex items-center gap-1">
-												{#if batch.remainingQuantity > 0}
-													<Button
-														type="button"
-														size="sm"
-														variant="outline"
-														class="h-7 gap-1 border-amber-500/40 bg-amber-500/10 px-2 text-[11px] font-semibold text-amber-700 hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive dark:text-amber-400 cursor-pointer"
-														title="Descartar como pérdida"
-														onclick={() => {
-															discardTargetBatchId = batch.id;
-															showDiscardModal = true;
-														}}
-													>
-														<PackageX class="size-3.5 shrink-0" />
-														<span class="hidden sm:inline">Descartar</span>
-													</Button>
-												{/if}
+														<div class="flex items-center gap-3 font-mono text-xs shrink-0">
+															<span class="font-bold text-destructive dark:text-red-400">
+																-{formatQuantity(raw.requiredQty)} {raw.item.baseUnit}
+															</span>
+															<span class="text-muted-foreground/30">|</span>
+															<div class="flex items-center gap-1.5">
+																<Package class="size-3.5 text-muted-foreground shrink-0" />
+																{#if raw.isShortage}
+																	<span class="font-bold text-destructive">
+																		Disp: {formatQuantity(raw.availableStock)} · Faltan {formatQuantity(raw.shortageQty)} {raw.item.baseUnit}
+																	</span>
+																{:else}
+																	<span class="text-foreground">
+																		{formatQuantity(raw.availableStock)} → <strong class="font-bold">{formatQuantity(raw.projectedFinalStock)}</strong> {raw.item.baseUnit}
+																	</span>
+																{/if}
+															</div>
+														</div>
+													</div>
 
-												{#if canRevertBatch}
-													<Button
-														type="button"
-														size="icon"
-														variant="ghost"
-														class="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-														title="Revertir carga"
-														onclick={() => {
-															batchToDelete = batch;
-														}}
-													>
-														<Trash2 class="size-3.5" />
-													</Button>
-												{/if}
-											</div>
-										</div>
-									</div>
-
-									{#if batch.supplier || batch.notes}
-										<div
-											class="mt-2 flex flex-wrap items-center gap-2 border-t border-border/40 pt-1.5 text-[11px] text-muted-foreground"
-										>
-											{#if batch.supplier}
-												<span class="font-medium text-foreground/80">Prov: {batch.supplier}</span>
-											{/if}
-											{#if batch.notes}
-												<span>· {batch.notes}</span>
-											{/if}
+													<div class="mt-1.5 flex items-center gap-2">
+														<div class="h-1.5 w-full overflow-hidden rounded-full bg-muted/50">
+															<div
+																class="h-full rounded-full transition-all duration-300 {raw.isShortage
+																	? 'bg-destructive'
+																	: raw.isLowStock
+																		? 'bg-amber-500'
+																		: 'bg-emerald-500'}"
+																style="width: {inputQtyNum > 0 ? remainingPct : 100}%"
+															></div>
+														</div>
+														<span class="w-7 text-right font-mono text-[9px] text-muted-foreground shrink-0">
+															{inputQtyNum > 0 ? `${remainingPct}%` : '100%'}
+														</span>
+													</div>
+												</div>
+											{/each}
 										</div>
 									{/if}
 								</div>
-							{/each}
+
+								<!-- Bloqueo si faltan insumos o sub-recetas -->
+								{#if hasAnyDeficit && simulation.blockingErrors.length > 0}
+									<div class="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+										<TriangleAlert class="size-4 shrink-0 mt-0.5" />
+										<div class="space-y-1">
+											<p class="font-bold">Producción bloqueada por falta de stock de insumos:</p>
+											<ul class="list-disc pl-4 space-y-0.5">
+												{#each simulation.blockingErrors as err}
+													<li>{err}</li>
+												{/each}
+											</ul>
+										</div>
+									</div>
+								{/if}
+							</div>
+						{/if}
+
+						{#if item.replenishmentMode !== 'make'}
+							<div class="space-y-1.5 rounded-xl border border-border/70 bg-muted/15 p-3">
+								<div class="flex flex-wrap items-center justify-between gap-2">
+									<Label
+										for="stock-intake-expires-at"
+										class="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground"
+									>
+										<Calendar class="size-3.5 text-muted-foreground" />
+										<span>Fecha de vencimiento (opcional)</span>
+									</Label>
+									{#if stockIntakeExpiresAt}
+										<button
+											type="button"
+											onclick={() => (stockIntakeExpiresAt = '')}
+											class="text-[11px] font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+										>
+											Quitar fecha
+										</button>
+									{/if}
+								</div>
+								<Input
+									id="stock-intake-expires-at"
+									name="expiresAt"
+									type="date"
+									bind:value={stockIntakeExpiresAt}
+									class="h-10 sm:h-9 sm:max-w-xs font-mono text-base sm:text-xs"
+								/>
+								<p class="text-[11px] text-muted-foreground leading-relaxed">
+									Los insumos perecederos alertan cuando están por vencer y se descartan automáticamente como merma al expirar.
+								</p>
+							</div>
+						{/if}
+
+						<div class="grid grid-cols-1 gap-4 {item.replenishmentMode !== 'make' ? 'sm:grid-cols-2' : ''}">
+							{#if item.replenishmentMode !== 'make'}
+								<div class="space-y-1.5">
+									<Label for="stock-intake-supplier" class="font-medium text-foreground">
+										Proveedor (opcional)
+									</Label>
+									<Input
+										id="stock-intake-supplier"
+										name="supplier"
+										type="text"
+										bind:value={stockIntakeSupplier}
+										placeholder="Ej. Molinos Río de la Plata"
+										class="h-10 sm:h-9 text-base sm:text-xs"
+									/>
+								</div>
+							{/if}
+
+							<div class="space-y-1.5">
+								<Label for="stock-intake-notes" class="font-medium text-foreground">
+									{item.replenishmentMode !== 'make'
+										? 'Comprobante / Lote / Notas (opcional)'
+										: 'Lote / Notas de producción (opcional)'}
+								</Label>
+								<Input
+									id="stock-intake-notes"
+									name="notes"
+									type="text"
+									bind:value={stockIntakeNotes}
+									placeholder={item.replenishmentMode !== 'make'
+										? 'Ej. Factura A-1234, lote #8'
+										: 'Ej. Tanda mañana, lote #4'}
+									class="h-10 sm:h-9 text-base sm:text-xs"
+								/>
+							</div>
 						</div>
-					{:else}
-						<div class="rounded-xl border border-dashed border-border p-6 text-center">
-							<p class="text-xs text-muted-foreground">
-								{item.replenishmentMode !== 'make'
-									? 'Aún no hay compras registradas para este artículo. Al ingresar la primera carga, quedará documentada con su fecha y costo unitario.'
-									: 'Aún no hay registros de elaboración. Al cargar stock de producción, quedará registrado con la fecha y cantidad producida.'}
-							</p>
+					</form>
+				{:else}
+					<!-- Tab Lotes: KPIs + Historial completo -->
+					<div class="grid grid-cols-2 gap-3 rounded-xl border border-border bg-muted/20 p-3.5 sm:grid-cols-4">
+						<div class="flex flex-col justify-between">
+							<div class="flex h-5 items-center gap-1 text-[11px] font-medium text-muted-foreground">
+								<Package class="size-3 shrink-0" />
+								<span>Stock Actual</span>
+							</div>
+							<div>
+								<p class="font-mono text-base font-bold text-foreground">
+									{formatQuantity(item.currentStock)} <span class="text-xs font-normal text-muted-foreground">{item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
+								</p>
+							</div>
 						</div>
-					{/if}
-				</div>
+						<div class="flex flex-col justify-between">
+							<div class="flex h-5 items-center text-[11px] font-medium text-muted-foreground">
+								<span>Costo Unit.</span>
+							</div>
+							<div>
+								<p class="font-mono text-base font-bold text-foreground">
+									{#if item.replenishmentMode !== 'make'}
+										{formatCurrency(getDirectUnitCost(item))}
+									{:else}
+										{formatCurrency(estimatedUnitCost)}
+									{/if}
+								</p>
+								<p class="text-[10px] text-muted-foreground">
+									{item.replenishmentMode !== 'make' ? `por ${item.baseUnit}` : 'por receta'}
+								</p>
+							</div>
+						</div>
+						<div class="flex flex-col justify-between">
+							<div class="flex h-5 items-center text-[11px] font-medium text-muted-foreground">
+								<span>{item.replenishmentMode !== 'make' ? 'Lotes Activos' : 'Lotes Registrados'}</span>
+							</div>
+							<div>
+								<p class="font-mono text-base font-bold text-foreground">
+									{activeBatches.length} <span class="text-xs font-normal text-muted-foreground">({batches.length} hist.)</span>
+								</p>
+							</div>
+						</div>
+						<div class="flex flex-col justify-between">
+							<div class="flex h-5 items-center gap-1 text-[11px] font-medium text-muted-foreground">
+								<Package class="size-3 shrink-0" />
+								<span>{item.replenishmentMode !== 'make' ? 'Lote más Antiguo' : 'Máx. Fabricable'}</span>
+							</div>
+							<div>
+								{#if item.replenishmentMode !== 'make'}
+									{#if oldestActive}
+										<p class="text-xs font-semibold text-foreground">
+											{getDaysAgo(oldestActive.createdAt)}
+										</p>
+										<p class="text-[10px] text-muted-foreground">1º en rotación</p>
+									{:else}
+										<p class="text-xs text-muted-foreground">Sin stock previo</p>
+									{/if}
+								{:else}
+									{#if maxProducible !== null}
+										<p class="font-mono text-base font-bold {maxProducible > 0 ? 'text-primary' : 'text-destructive'}">
+											{formatQuantity(maxProducible)} <span class="text-xs font-normal text-muted-foreground">{item.baseUnit}</span>
+										</p>
+										<p class="text-[10px] text-muted-foreground">según BOM multinivel</p>
+									{:else}
+										<p class="text-xs text-muted-foreground">Sin receta</p>
+									{/if}
+								{/if}
+							</div>
+						</div>
+					</div>
+
+					<div class="space-y-2.5">
+						<div class="flex items-center justify-between">
+							<div class="flex items-center gap-2">
+								<History class="size-4 text-muted-foreground" />
+								<h3 class="text-sm font-bold text-foreground">
+									Historial de Cargas de Stock
+								</h3>
+							</div>
+							<span class="text-xs text-muted-foreground">
+								{activeBatches.length} {activeBatches.length === 1 ? 'lote en existencia' : 'lotes en existencia'}
+							</span>
+						</div>
+
+						{#if batches.length > 0}
+							<div class="space-y-2">
+								{#each batches.slice().reverse() as batch (batch.id)}
+									{@const isOldestActive = oldestActive && batch.id === oldestActive.id}
+									{@const isExhausted = batch.remainingQuantity <= 0}
+									{@const canRevertBatch =
+										batch.remainingQuantity === batch.initialQuantity &&
+										!(batch.discardedQuantity && batch.discardedQuantity > 0) &&
+										batch.status !== 'expired' &&
+										batch.status !== 'discarded'}
+									{@const preparedTotalCost =
+										batch.totalCost != null && batch.totalCost > 0
+											? batch.totalCost
+											: batch.initialQuantity * (batch.unitCost ?? 0)}
+									<div
+										class="rounded-xl border p-3 transition-colors {isOldestActive
+											? 'border-primary/50 bg-primary/5 ring-1 ring-primary/30'
+											: isExhausted
+												? 'border-border/40 bg-muted/10 opacity-55'
+												: 'border-border bg-card'}"
+									>
+										<div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+											<div class="flex flex-wrap items-center gap-2 min-w-0">
+												<span
+													class="font-mono text-xs font-semibold text-foreground"
+													title={formatFullDateTime(batch.createdAt)}
+												>
+													{formatDate(batch.createdAt)}
+												</span>
+												<span class="text-xs text-muted-foreground">
+													({getDaysAgo(batch.createdAt)})
+												</span>
+												{#if batch.status === 'expired'}
+													<span
+														class="rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[10px] font-bold text-destructive"
+													>
+														Vencido
+													</span>
+												{:else if batch.status === 'discarded'}
+													<span
+														class="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400"
+													>
+														Descartado
+													</span>
+												{:else if isOldestActive}
+													<span
+														class="rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary"
+													>
+														1º en rotación
+													</span>
+												{:else if isExhausted}
+													<span
+														class="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+													>
+														Agotado
+													</span>
+												{:else}
+													<span
+														class="rounded-full border border-secondary/30 bg-secondary/15 px-2 py-0.5 text-[10px] font-medium text-secondary"
+													>
+														En cola
+													</span>
+												{/if}
+												{#if batch.expiresAt && batch.remainingQuantity > 0}
+													{@const batchExpMs = new Date(batch.expiresAt).getTime()}
+													{@const isBatchPastExpiry = Number.isFinite(batchExpMs) && batchExpMs <= Date.now()}
+													{@const isBatchSoon = !isBatchPastExpiry && isBatchExpiringSoon(batch.expiresAt)}
+													{@const batchCountdown = formatExpirationCountdown(batch.expiresAt)}
+													{#if isBatchPastExpiry}
+														<span
+															class="inline-flex items-center gap-1 rounded-full border border-destructive/35 bg-destructive/10 px-2 py-0.5 text-[10px] font-bold text-destructive"
+															title={`Vencimiento: ${formatFullDateTime(batch.expiresAt)}`}
+														>
+															<TriangleAlert class="size-2.5 shrink-0" />
+															<span>{batchCountdown ?? 'Vencido'}</span>
+														</span>
+													{:else if isBatchSoon}
+														<span
+															class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300"
+															title={`Vencimiento: ${formatFullDateTime(batch.expiresAt)}`}
+														>
+															<Clock class="size-2.5 shrink-0" />
+															<span>{batchCountdown ? `Por vencer · ${batchCountdown}` : 'Por vencer'}</span>
+														</span>
+													{:else}
+														<span
+															class="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400"
+															title={`Vencimiento: ${formatFullDateTime(batch.expiresAt)}`}
+														>
+															<Timer class="size-2.5 shrink-0" />
+															<span>{batchCountdown ?? `Vto: ${formatDate(batch.expiresAt)}`}</span>
+														</span>
+													{/if}
+												{/if}
+												{#if (batch.discardedQuantity ?? 0) > 0}
+													<span
+														class="inline-flex items-center gap-1 rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-destructive"
+														title="Cantidad descartada o vencida de este lote"
+													>
+														<PackageX class="size-2.5" />
+														Merma: -{formatQuantity(batch.discardedQuantity ?? 0)} {item.baseUnit === 'unit' ? 'un' : item.baseUnit}
+													</span>
+												{/if}
+											</div>
+
+											<div class="flex items-center gap-2 ml-auto shrink-0">
+												<div class="text-right">
+													{#if item.replenishmentMode !== 'make'}
+														{@const totalCostVal = batch.totalCost != null && batch.totalCost > 0
+															? batch.totalCost
+															: (batch.initialQuantity * batch.unitCost)}
+														<p class="font-mono text-xs font-bold text-foreground">
+															{formatQuantity(batch.remainingQuantity)} / {formatQuantity(batch.initialQuantity)} {item.baseUnit}
+														</p>
+														<p class="font-mono text-[11px] text-muted-foreground">
+															Total: {formatCurrency(totalCostVal)} · <span class="text-muted-foreground/80">{formatCurrency(batch.unitCost)}/{item.baseUnit}</span>
+														</p>
+													{:else}
+														<p class="font-mono text-xs font-bold text-foreground">
+															+{formatQuantity(batch.initialQuantity)} {item.baseUnit} <span class="text-[11px] font-normal text-muted-foreground">producidos</span>
+														</p>
+														<p class="font-mono text-[11px] text-muted-foreground">
+															{formatQuantity(batch.remainingQuantity)} {item.baseUnit} disponible{batch.remainingQuantity === 1 ? '' : 's'}
+														</p>
+														{#if preparedTotalCost > 0 || (batch.unitCost ?? 0) > 0}
+															<p class="font-mono text-[11px] text-muted-foreground">
+																Total: {formatCurrency(preparedTotalCost)} · <span class="text-muted-foreground/80">{formatCurrency(batch.unitCost ?? 0)}/{item.baseUnit === 'unit' ? 'un' : item.baseUnit}</span>
+															</p>
+														{/if}
+													{/if}
+												</div>
+
+												<div class="flex items-center gap-1">
+													{#if batch.remainingQuantity > 0}
+														<Button
+															type="button"
+															size="sm"
+															variant="outline"
+															class="h-9 sm:h-7 gap-1 border-amber-500/40 bg-amber-500/10 px-2.5 sm:px-2 text-xs sm:text-[11px] font-semibold text-amber-700 hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive dark:text-amber-400 cursor-pointer"
+															title="Descartar como pérdida"
+															onclick={() => {
+																discardTargetBatchId = batch.id;
+																showDiscardModal = true;
+															}}
+														>
+															<PackageX class="size-3.5 shrink-0" />
+															<span class="hidden sm:inline">Descartar</span>
+														</Button>
+													{/if}
+
+													{#if canRevertBatch}
+														<Button
+															type="button"
+															size="icon"
+															variant="ghost"
+															class="size-9 sm:size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+															title="Revertir carga"
+															onclick={() => {
+																batchToDelete = batch;
+															}}
+														>
+															<Trash2 class="size-4 sm:size-3.5" />
+														</Button>
+													{/if}
+												</div>
+											</div>
+										</div>
+
+										{#if batch.supplier || batch.notes}
+											<div
+												class="mt-2 flex flex-wrap items-center gap-2 border-t border-border/40 pt-1.5 text-[11px] text-muted-foreground"
+											>
+												{#if batch.supplier}
+													<span class="font-medium text-foreground/80">Prov: {batch.supplier}</span>
+												{/if}
+												{#if batch.notes}
+													<span>· {batch.notes}</span>
+												{/if}
+											</div>
+										{/if}
+									</div>
+								{/each}
+							</div>
+						{:else}
+							<div class="rounded-xl border border-dashed border-border p-6 text-center">
+								<p class="text-xs text-muted-foreground">
+									{item.replenishmentMode !== 'make'
+										? 'Aún no hay compras registradas para este artículo. Al ingresar la primera carga, quedará documentada con su fecha y costo unitario.'
+										: 'Aún no hay registros de elaboración. Al cargar stock de producción, quedará registrado con la fecha y cantidad producida.'}
+								</p>
+							</div>
+						{/if}
+					</div>
+				{/if}
 			</div>
 
 			<!-- Acciones del Modal -->
@@ -1129,27 +1182,37 @@
 					onclick={handleClose}
 					disabled={$submitting || isSubmittingStock}
 				>
-					Cancelar
+					{modalTab === 'batches' ? 'Cerrar' : 'Cancelar'}
 				</Button>
 				{#if !isNoStockItem}
-					<Button
-						type="submit"
-						form="add-stock-form"
-						disabled={$submitting ||
-							isSubmittingStock ||
-							!stockIntakeQty ||
-							Number(stockIntakeQty) <= 0 ||
-							(item.replenishmentMode === 'make' && (!hasRecipe || hasAnyDeficit)) ||
-							(item.replenishmentMode !== 'make' &&
-								(!stockIntakeTotalCost || Number(stockIntakeTotalCost) < 0))}
-					>
-						<PackagePlus class="mr-1.5 size-4" />
-						<span>{isSubmittingStock
-							? 'Registrando...'
-							: item.replenishmentMode !== 'make'
-								? 'Registrar Carga de Stock'
-								: 'Registrar Elaboración'}</span>
-					</Button>
+					{#if modalTab === 'intake'}
+						<Button
+							type="submit"
+							form="add-stock-form"
+							disabled={$submitting ||
+								isSubmittingStock ||
+								!stockIntakeQty ||
+								Number(stockIntakeQty) <= 0 ||
+								(item.replenishmentMode === 'make' && (!hasRecipe || hasAnyDeficit)) ||
+								(item.replenishmentMode !== 'make' &&
+									(!stockIntakeTotalCost || Number(stockIntakeTotalCost) < 0))}
+						>
+							<PackagePlus class="mr-1.5 size-4" />
+							<span>{isSubmittingStock
+								? 'Registrando...'
+								: item.replenishmentMode !== 'make'
+									? 'Registrar Compra'
+									: 'Registrar Producción'}</span>
+						</Button>
+					{:else}
+						<Button
+							type="button"
+							onclick={() => (modalTab = 'intake')}
+						>
+							<PackagePlus class="mr-1.5 size-4" />
+							<span>{item.replenishmentMode !== 'make' ? 'Nueva compra' : 'Nueva elaboración'}</span>
+						</Button>
+					{/if}
 				{/if}
 			</div>
 		</div>
@@ -1157,10 +1220,18 @@
 
 	<!-- Modal de confirmación para eliminar carga de stock -->
 	{#if batchToDelete}
+		<!-- svelte-ignore a11y_click_events_have_key_events -->
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div
 			class="fixed inset-0 z-60 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-xs"
 			role="dialog"
 			aria-modal="true"
+			tabindex="-1"
+			onclick={(e) => {
+				if (e.target === e.currentTarget && !isDeletingBatch) {
+					batchToDelete = null;
+				}
+			}}
 		>
 			<div
 				class="w-full max-w-full sm:max-w-md overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl animate-in fade-in zoom-in-95 duration-150"
@@ -1184,7 +1255,7 @@
 									? '¿Revertir esta elaboración?'
 									: '¿Eliminar esta carga de stock?'}
 							</h3>
-							<p class="text-xs text-muted-foreground">
+							<p class="text-xs text-muted-foreground" title={formatFullDateTime(batchToDelete.createdAt)}>
 								Lote del {formatDate(batchToDelete.createdAt)}
 							</p>
 						</div>

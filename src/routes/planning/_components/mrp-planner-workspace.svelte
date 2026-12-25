@@ -19,6 +19,8 @@
 	import { Label } from '#lib/components/ui/label';
 	import { Badge } from '#lib/components/ui/badge';
 	import { toast } from '#lib/components/ui/toast';
+	import { formatSmartDate } from '#lib/utils/format-date';
+	import { readUrlParam, syncUrlParams } from '#lib/utils/url-params';
 	import History from '@lucide/svelte/icons/history';
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
 	import ShoppingCart from '@lucide/svelte/icons/shopping-cart';
@@ -61,19 +63,45 @@
 	function toDateInput(daysFromNow: number): string {
 		const d = new Date();
 		d.setDate(d.getDate() + daysFromNow);
-		return d.toISOString().slice(0, 10);
+		const y = d.getFullYear();
+		const m = String(d.getMonth() + 1).padStart(2, '0');
+		const day = String(d.getDate()).padStart(2, '0');
+		return `${y}-${m}-${day}`;
 	}
 
-	let targetDateStr = $state(toDateInput(0));
-	let includeZeroDemandMinStock = $state(false);
+	function parseInitialTab(): 'production' | 'shopping' | 'preorders' {
+		const raw = readUrlParam('tab');
+		return raw === 'shopping' || raw === 'preorders' ? raw : 'production';
+	}
+
+	function parseInitialDate(): string {
+		const raw = readUrlParam('date');
+		return raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : toDateInput(0);
+	}
+
+	let targetDateStr = $state(parseInitialDate());
+	let includeZeroDemandMinStock = $state(readUrlParam('minStock') === '1');
 	let ephemeralForecast = $state<Record<string, number>>({});
 	let overrides = $state<Record<string, MrpOverride>>({});
 	let lastConfirmedBatchId = $state<string | null>(null);
 	let planNotes = $state('');
-	let activeTab = $state<'production' | 'shopping' | 'preorders'>('production');
-	let forecastOpen = $state(true);
-	let forecastSearch = $state('');
+	let activeTab = $state<'production' | 'shopping' | 'preorders'>(parseInitialTab());
+	let forecastOpen = $state(false);
+	let forecastSearch = $state(readUrlParam('q') ?? '');
 	let phantomsExpanded = $state(false);
+
+	$effect(() => {
+		const todayStr = toDateInput(0);
+		syncUrlParams(
+			{
+				tab: activeTab,
+				date: targetDateStr,
+				minStock: includeZeroDemandMinStock ? '1' : null,
+				q: forecastSearch.trim() || null
+			},
+			{ tab: 'production', date: todayStr }
+		);
+	});
 
 	const itemsById = $derived(new Map(items.map((i) => [i.id, i])));
 	const productsById = $derived(new Map(salesProducts.map((p) => [p.id, p])));
@@ -88,6 +116,10 @@
 			(p) => p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q)
 		);
 	});
+
+	const activeForecastCount = $derived(
+		Object.values(ephemeralForecast).filter((v) => Number(v) > 0).length
+	);
 
 	const targetDate = $derived.by(() => {
 		const d = new Date(`${targetDateStr}T23:59:59`);
@@ -158,10 +190,7 @@
 	}
 
 	function formatShortDate(d: Date | string | null | undefined): string {
-		if (!d) return 'Sin fecha';
-		const date = new Date(d);
-		if (Number.isNaN(date.getTime())) return '—';
-		return date.toLocaleDateString('es-AR', { day: '2-digit', month: 'short' });
+		return formatSmartDate(d, { fallback: 'Sin fecha' });
 	}
 
 	function setQtyOverride(itemId: string, qty: number | null) {
@@ -198,7 +227,7 @@
 			const base = `• ${r.name}: ${formatNum(r.purchaseQuantity)} ${formatUnit(r.baseUnit)}`;
 			return capabilities.canViewCosts ? `${base} (est. ${formatMoney(r.estimatedCost)})` : base;
 		});
-		const header = `Lista de compras MRP (hasta ${targetDateStr}):`;
+		const header = `Lista de compras MRP (hasta ${formatShortDate(targetDateStr)}):`;
 		const footer = capabilities.canViewCosts
 			? `\nTotal estimado: ${formatMoney(mrpPlan.totalEstimatedPurchaseCost)}`
 			: '';
@@ -211,7 +240,7 @@
 	}
 </script>
 
-<div class="space-y-5">
+<div class="space-y-5 pb-20 lg:pb-0">
 	<!-- Controles de Horizonte -->
 	<Card>
 		<CardHeader class="pb-3">
@@ -219,7 +248,7 @@
 				<div>
 					<CardTitle class="text-base">Horizonte y parámetros</CardTitle>
 					<CardDescription>
-						Forecast efímero + encargos confirmados − stock útil (descontando reservas abiertas) − producción en curso.
+						Forecast efímero + encargos confirmados − stock útil − producción en curso.
 					</CardDescription>
 				</div>
 				<div class="flex flex-wrap items-center gap-2">
@@ -232,6 +261,7 @@
 									const data = result.data as any;
 									if (data?.prefillForecast) {
 										ephemeralForecast = { ...data.prefillForecast };
+										forecastOpen = true;
 									}
 									toast.info(String(data?.message ?? 'Promedio histórico cargado'));
 								}
@@ -242,7 +272,8 @@
 						<input type="hidden" name="targetDate" value={targetDateStr} />
 						<Button type="submit" variant="outline" size="sm" class="h-9 gap-1.5 text-xs cursor-pointer">
 							<History class="size-3.5" />
-							Pre-llenar promedio histórico
+							<span class="sm:hidden">Historial</span>
+							<span class="hidden sm:inline">Pre-llenar promedio histórico</span>
 						</Button>
 					</form>
 					<Button
@@ -270,7 +301,7 @@
 							id="mrp-target-date"
 							type="date"
 							bind:value={targetDateStr}
-							class="h-9 w-40 text-xs"
+							class="h-10 sm:h-9 w-40 text-base sm:text-xs"
 						/>
 						{#each [
 							{ label: 'Hoy', days: 0 },
@@ -282,7 +313,7 @@
 							<button
 								type="button"
 								onclick={() => (targetDateStr = presetDate)}
-								class="h-9 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer {targetDateStr === presetDate
+								class="h-10 sm:h-9 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer {targetDateStr === presetDate
 									? 'border-primary bg-primary text-primary-foreground'
 									: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
 							>
@@ -398,20 +429,27 @@
 		</div>
 	</div>
 
-	<!-- Forecast efímero colapsable -->
+	<!-- Forecast efímero colapsable (cerrado por defecto para priorizar el plan en mobile) -->
 	{#if trackableProducts.length > 0}
 		<Card>
 			<button
 				type="button"
 				onclick={() => (forecastOpen = !forecastOpen)}
-				class="flex w-full items-center justify-between px-6 py-4 text-left cursor-pointer"
+				class="flex w-full items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 text-left cursor-pointer"
 			>
-				<div>
-					<h3 class="text-sm font-bold text-foreground">
-						Forecast por Producto (efímero)
-					</h3>
+				<div class="min-w-0">
+					<div class="flex items-center gap-2">
+						<h3 class="text-sm font-bold text-foreground">
+							Forecast por Producto (efímero)
+						</h3>
+						{#if activeForecastCount > 0}
+							<Badge variant="secondary" class="font-mono text-[10px]">
+								{activeForecastCount} cargados
+							</Badge>
+						{/if}
+					</div>
 					<p class="text-xs text-muted-foreground">
-						Suma demanda estimada adicional sobre los encargos confirmados. No se guarda en base de datos.
+						Suma demanda estimada adicional sobre los encargos confirmados.
 					</p>
 				</div>
 				{#if forecastOpen}
@@ -428,7 +466,7 @@
 						<Input
 							bind:value={forecastSearch}
 							placeholder="Filtrar productos..."
-							class="h-8 pl-8 text-xs"
+							class="h-10 sm:h-8 pl-8 text-base sm:text-xs"
 						/>
 					</div>
 
@@ -453,10 +491,10 @@
 									<button
 										type="button"
 										onclick={() => stepForecast(prod.id, -1)}
-										class="flex size-7 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground cursor-pointer"
+										class="flex size-9 sm:size-7 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground cursor-pointer"
 										aria-label="Restar 1"
 									>
-										<Minus class="size-3" />
+										<Minus class="size-3.5 sm:size-3" />
 									</button>
 									<Input
 										type="number"
@@ -470,15 +508,15 @@
 												[prod.id]: Number.isFinite(val) && val > 0 ? val : 0
 											};
 										}}
-										class="h-7 w-14 text-center font-mono text-xs px-1"
+										class="h-9 sm:h-7 w-14 text-center font-mono text-base sm:text-xs px-1"
 									/>
 									<button
 										type="button"
 										onclick={() => stepForecast(prod.id, 1)}
-										class="flex size-7 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground cursor-pointer"
+										class="flex size-9 sm:size-7 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground cursor-pointer"
 										aria-label="Sumar 1"
 									>
-										<Plus class="size-3" />
+										<Plus class="size-3.5 sm:size-3" />
 									</button>
 								</div>
 							</div>
@@ -490,42 +528,51 @@
 	{/if}
 
 	<!-- Tabs principales del workspace -->
-	<div class="flex flex-wrap items-center justify-between gap-2">
-		<div class="inline-flex rounded-xl border border-border bg-card p-1">
+	<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+		<div class="grid w-full grid-cols-3 rounded-xl border border-border bg-card p-1 sm:inline-flex sm:w-auto">
 			<button
 				type="button"
 				onclick={() => (activeTab = 'production')}
-				class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer {activeTab === 'production'
+				class="inline-flex h-9 sm:h-8 items-center justify-center gap-1.5 rounded-lg px-2 sm:px-3 text-xs font-semibold transition-colors cursor-pointer {activeTab === 'production'
 					? 'bg-primary text-primary-foreground shadow-xs'
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
-				<Factory class="size-3.5" />
-				Plan de Producción ({mrpPlan.productionRows.length})
+				<Factory class="size-3.5 shrink-0 hidden sm:inline" />
+				<span class="truncate">
+					<span class="sm:hidden">Prod. ({mrpPlan.productionRows.length})</span>
+					<span class="hidden sm:inline">Plan de Producción ({mrpPlan.productionRows.length})</span>
+				</span>
 			</button>
 			<button
 				type="button"
 				onclick={() => (activeTab = 'shopping')}
-				class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer {activeTab === 'shopping'
+				class="inline-flex h-9 sm:h-8 items-center justify-center gap-1.5 rounded-lg px-2 sm:px-3 text-xs font-semibold transition-colors cursor-pointer {activeTab === 'shopping'
 					? 'bg-primary text-primary-foreground shadow-xs'
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
-				<ShoppingCart class="size-3.5" />
-				Lista de Compras ({mrpPlan.shoppingList.length})
+				<ShoppingCart class="size-3.5 shrink-0 hidden sm:inline" />
+				<span class="truncate">
+					<span class="sm:hidden">Compras ({mrpPlan.shoppingList.length})</span>
+					<span class="hidden sm:inline">Lista de Compras ({mrpPlan.shoppingList.length})</span>
+				</span>
 			</button>
 			<button
 				type="button"
 				onclick={() => (activeTab = 'preorders')}
-				class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer {activeTab === 'preorders'
+				class="inline-flex h-9 sm:h-8 items-center justify-center gap-1.5 rounded-lg px-2 sm:px-3 text-xs font-semibold transition-colors cursor-pointer {activeTab === 'preorders'
 					? 'bg-primary text-primary-foreground shadow-xs'
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
-				<CalendarClock class="size-3.5" />
-				Encargos incluidos ({preorderItems.length})
+				<CalendarClock class="size-3.5 shrink-0 hidden sm:inline" />
+				<span class="truncate">
+					<span class="sm:hidden">Encargos ({preorderItems.length})</span>
+					<span class="hidden sm:inline">Encargos incluidos ({preorderItems.length})</span>
+				</span>
 			</button>
 		</div>
 
 		{#if activeTab === 'shopping' && mrpPlan.shoppingList.length > 0}
-			<Button type="button" variant="outline" size="sm" class="h-8 gap-1.5 text-xs cursor-pointer" onclick={copyShoppingList}>
+			<Button type="button" variant="outline" size="sm" class="h-9 sm:h-8 gap-1.5 text-xs cursor-pointer self-end sm:self-auto" onclick={copyShoppingList}>
 				<Copy class="size-3.5" />
 				Copiar lista
 			</Button>
@@ -553,8 +600,8 @@
 							{@const unit = formatUnit(row.baseUnit)}
 							<div class="rounded-xl border border-border p-3.5 space-y-2.5">
 								<div class="flex items-start justify-between gap-2">
-									<div>
-										<p class="font-semibold text-sm">{row.name}</p>
+									<div class="min-w-0">
+										<p class="font-semibold text-sm truncate">{row.name}</p>
 										<p class="text-[11px] font-mono text-muted-foreground">
 											{row.code} · N{row.bomDepth}
 											{#if row.onlyJitDemand}
@@ -565,7 +612,7 @@
 											{/if}
 										</p>
 									</div>
-									<Badge variant="outline" class="font-mono text-[11px]">
+									<Badge variant="outline" class="font-mono text-[11px] shrink-0">
 										Faltan {formatNum(row.rawShortage)} {unit}
 									</Badge>
 								</div>
@@ -574,9 +621,9 @@
 									<span>Stock: {formatNum(row.usableStock)}</span>
 									<span>Curso: {formatNum(row.inProgress)}</span>
 								</div>
-								<div class="flex items-center justify-between gap-2 pt-2 border-t border-border/60">
+								<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
 									<div class="flex items-center gap-1.5">
-										<span class="text-[11px] text-muted-foreground">Plan:</span>
+										<span class="text-xs text-muted-foreground">Plan:</span>
 										<Input
 											type="number"
 											step="any"
@@ -586,16 +633,17 @@
 												const v = Number((e.currentTarget as HTMLInputElement).value);
 												setQtyOverride(row.itemId, Number.isFinite(v) && v >= 0 ? v : 0);
 											}}
-											class="h-8 w-20 text-right font-mono text-xs font-bold"
+											class="h-9 w-22 text-right font-mono text-base sm:text-xs font-bold {row.hasOverride ? 'border-primary ring-1 ring-primary/30' : ''}"
 										/>
+										<span class="font-mono text-xs text-muted-foreground">{unit}</span>
 									</div>
-									<div class="flex items-center gap-1">
+									<div class="flex items-center gap-1.5">
 										{#if Math.abs(row.suggestedQuantity - row.rawShortage) > 0.001}
 											<Button
 												type="button"
 												variant="outline"
 												size="sm"
-												class="h-7 px-2 text-[10px] cursor-pointer"
+												class="h-9 px-2.5 text-xs cursor-pointer"
 												onclick={() =>
 													setQtyOverride(
 														row.itemId,
@@ -612,10 +660,23 @@
 												type="button"
 												variant="secondary"
 												size="sm"
-												class="h-7 px-2 text-[10px] cursor-pointer"
+												class="h-9 px-2.5 text-xs cursor-pointer"
 												onclick={() => toggleModeOverride(row.itemId, 'buy')}
 											>
 												→ Comprar
+											</Button>
+										{/if}
+										{#if row.hasOverride || row.isOverriddenMode}
+											<Button
+												type="button"
+												variant="ghost"
+												size="sm"
+												class="h-9 w-9 p-0 text-xs cursor-pointer"
+												title="Restablecer sugerido"
+												aria-label="Restablecer sugerido"
+												onclick={() => clearOverride(row.itemId)}
+											>
+												<RotateCcw class="size-3.5" />
 											</Button>
 										{/if}
 									</div>
@@ -788,7 +849,67 @@
 						</p>
 					</div>
 				{:else}
-					<div class="overflow-x-auto rounded-xl border border-border">
+					<!-- Mobile cards -->
+					<div class="space-y-2.5 md:hidden">
+						{#each mrpPlan.shoppingList as row (row.itemId)}
+							{@const unit = formatUnit(row.baseUnit)}
+							{@const roundedUp = row.purchaseQuantity > row.plannedQuantity + 0.001}
+							{@const fullItem = itemsById.get(row.itemId)}
+							<div class="rounded-xl border border-border p-3.5 space-y-2.5">
+								<div class="flex items-start justify-between gap-2">
+									<div class="min-w-0">
+										<p class="font-semibold text-sm text-foreground truncate">{row.name}</p>
+										<p class="text-[11px] font-mono text-muted-foreground">
+											{row.code} · Falta exacto: {formatNum(row.rawShortage)} {unit}
+										</p>
+									</div>
+									<div class="text-right shrink-0">
+										<p class="font-mono text-sm font-bold text-foreground">
+											{formatNum(row.purchaseQuantity)} {unit}
+											{#if roundedUp}
+												<Badge variant="outline" class="ml-1 text-[9px] py-0 px-1">↑ un.</Badge>
+											{/if}
+										</p>
+										{#if capabilities.canViewCosts}
+											<p class="font-mono text-[11px] text-muted-foreground">
+												{formatMoney(row.estimatedCost)}
+											</p>
+										{/if}
+									</div>
+								</div>
+								{#if row.canToggleMode || (capabilities.canManageStock && fullItem && onOpenAddStock)}
+									<div class="flex flex-wrap justify-end gap-2 border-t border-border/60 pt-2">
+										{#if row.canToggleMode}
+											<Button
+												type="button"
+												variant="secondary"
+												size="sm"
+												class="h-9 px-3 text-xs cursor-pointer"
+												onclick={() => toggleModeOverride(row.itemId, 'make')}
+											>
+												→ Producir
+											</Button>
+										{/if}
+										{#if capabilities.canManageStock && fullItem && onOpenAddStock}
+											<Button
+												type="button"
+												variant="outline"
+												size="sm"
+												class="h-9 gap-1.5 px-3 text-xs cursor-pointer"
+												onclick={() => onOpenAddStock(fullItem, row.purchaseQuantity)}
+											>
+												<PackagePlus class="size-3.5" />
+												Cargar compra
+											</Button>
+										{/if}
+									</div>
+								{/if}
+							</div>
+						{/each}
+					</div>
+
+					<!-- Desktop table -->
+					<div class="hidden md:block overflow-x-auto rounded-xl border border-border">
 						<table class="w-full text-left text-xs">
 							<thead class="border-b border-border bg-muted/50 uppercase tracking-wider text-muted-foreground">
 								<tr>
@@ -877,11 +998,29 @@
 							Sin encargos confirmados en este rango
 						</p>
 						<p class="mt-1 text-xs text-muted-foreground">
-							No hay pedidos con entrega programada hasta el {targetDateStr}.
+							No hay pedidos con entrega programada hasta el {formatShortDate(targetDateStr)}.
 						</p>
 					</div>
 				{:else}
-					<div class="overflow-x-auto rounded-xl border border-border">
+					<!-- Mobile cards -->
+					<div class="space-y-2 md:hidden">
+						{#each preorderItems as line (line.orderItemId)}
+							<div class="flex items-center justify-between gap-2 rounded-xl border border-border px-3.5 py-2.5">
+								<div class="min-w-0">
+									<p class="text-sm font-semibold text-foreground truncate">{line.productName}</p>
+									<p class="text-[11px] font-mono text-muted-foreground">
+										{line.orderNumber} · {formatShortDate(line.deliveryDate)}
+									</p>
+								</div>
+								<Badge variant="outline" class="font-mono text-xs font-bold shrink-0">
+									{formatNum(line.quantity)} u
+								</Badge>
+							</div>
+						{/each}
+					</div>
+
+					<!-- Desktop table -->
+					<div class="hidden md:block overflow-x-auto rounded-xl border border-border">
 						<table class="w-full text-left text-xs">
 							<thead class="border-b border-border bg-muted/50 uppercase tracking-wider text-muted-foreground">
 								<tr>
@@ -910,14 +1049,14 @@
 		</Card>
 	{/if}
 
-	<!-- Barra sticky de confirmación -->
-	<div class="sticky bottom-3 z-20 rounded-2xl border border-border bg-card/95 p-4 shadow-lg backdrop-blur-md">
-		<div class="flex flex-wrap items-center justify-between gap-3">
-			<div class="flex flex-1 flex-wrap items-center gap-3 min-w-[200px]">
+	<!-- Barra sticky de confirmación (elevada sobre el Bottom Dock en mobile) -->
+	<div class="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:bottom-3 z-20 rounded-2xl border border-border bg-card/95 p-3.5 sm:p-4 shadow-lg backdrop-blur-md">
+		<div class="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+			<div class="flex flex-1 flex-wrap items-center gap-2.5 min-w-[180px]">
 				{#if lastConfirmedBatchId && capabilities.canViewProduction}
 					<a
 						href={`/production?batch=${encodeURIComponent(lastConfirmedBatchId)}`}
-						class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:underline"
+						class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:underline"
 					>
 						<CheckCircle2 class="size-3.5" />
 						Ver lote en Producción
@@ -927,7 +1066,7 @@
 				<Input
 					bind:value={planNotes}
 					placeholder="Notas del plan (opcional)..."
-					class="h-9 max-w-xs text-xs"
+					class="h-10 sm:h-9 max-w-xs text-base sm:text-xs"
 				/>
 			</div>
 
@@ -935,6 +1074,7 @@
 				<form
 					method="POST"
 					action="?/confirmMrpPlan"
+					class="w-full sm:w-auto"
 					use:enhance={() => {
 						return async ({ result, update }) => {
 							if (result.type === 'success') {
@@ -957,7 +1097,7 @@
 					<input type="hidden" name="notes" value={planNotes} />
 					<Button
 						type="submit"
-						class="gap-1.5 cursor-pointer"
+						class="h-10 sm:h-9 w-full sm:w-auto gap-1.5 cursor-pointer"
 						disabled={ordersToCreateCount === 0}
 					>
 						<CheckCircle2 class="size-4" />

@@ -35,6 +35,7 @@
 	import CornerDownRight from '@lucide/svelte/icons/corner-down-right';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { formatCurrency } from '../utils';
+	import { readUrlParam, syncUrlParams } from '#lib/utils/url-params';
 
 	interface Props {
 		items: Item[];
@@ -70,7 +71,7 @@
 		onAddLine
 	}: Props = $props();
 
-	let recipeSearchQuery = $state('');
+	let recipeSearchQuery = $state(readUrlParam('q') ?? '');
 	let catalogPage = $state(1);
 	let catalogPageSize = $state(8);
 	let recipeTablePage = $state(1);
@@ -91,6 +92,13 @@
 		if (selectedItemId) {
 			mobileShowDetail = true;
 		}
+	});
+
+	$effect(() => {
+		syncUrlParams({
+			item: selectedItemId || null,
+			q: recipeSearchQuery.trim() || null
+		});
 	});
 
 	const filteredRecipeCatalog = $derived(

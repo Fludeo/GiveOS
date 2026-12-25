@@ -87,9 +87,15 @@
 		role="dialog"
 		aria-modal="true"
 	>
-		<div class="flex max-h-[92vh] sm:max-h-[90vh] w-full max-w-full sm:max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl">
+		<button
+			type="button"
+			class="fixed inset-0 cursor-default"
+			aria-label="Cerrar ajuste de artículo"
+			onclick={handleClose}
+		></button>
+		<div class="relative z-10 flex max-h-[92dvh] sm:max-h-[90vh] w-full max-w-full sm:max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl">
 			<!-- Header -->
-			<div class="flex items-start justify-between gap-4 border-b border-border p-6 pb-4">
+			<div class="flex items-start justify-between gap-4 border-b border-border p-5 sm:p-6 pb-4">
 				<div class="space-y-1">
 					<div class="flex items-center gap-2">
 						<span class="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-tight bg-muted text-muted-foreground">
@@ -97,18 +103,18 @@
 						</span>
 						<ReplenishmentModeBadge mode={item.replenishmentMode} short={true} />
 					</div>
-					<h2 class="text-xl font-bold text-foreground">
+					<h2 class="text-lg sm:text-xl font-bold text-foreground">
 						Ajustar Artículo: {item.name}
 					</h2>
 					<p class="text-xs text-muted-foreground">
-						Modifica el nombre, la unidad de medida base o el punto de alerta de stock.
+						Modifica nombre, unidad base, costo de referencia, notas o alerta de stock mínimo.
 					</p>
 				</div>
 				<Button
 					type="button"
 					size="icon"
 					variant="ghost"
-					class="size-8"
+					class="size-9 sm:size-8"
 					onclick={handleClose}
 				>
 					<X class="size-4" />
@@ -120,7 +126,7 @@
 				id="adjust-item-form"
 				method="POST"
 				action="?/updateItem"
-				class="flex-1 space-y-4 overflow-y-auto p-6"
+				class="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6"
 				use:enhance
 			>
 				<input type="hidden" name="businessId" value={$form.businessId} />
@@ -139,7 +145,7 @@
 						id="adjust-item-mode"
 						name="replenishmentMode"
 						bind:value={$form.replenishmentMode}
-						class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs"
+						class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm shadow-xs"
 					>
 						{#each REPLENISHMENT_MODES as m}
 							<option value={m}>{REPLENISHMENT_MODE_LABELS[m]}</option>
@@ -159,15 +165,16 @@
 				<input type="hidden" name="batchStep" value={$form.batchStep ?? ''} />
 				<input type="hidden" name="minBatchQuantity" value={$form.minBatchQuantity ?? ''} />
 				<input type="hidden" name="isPhantom" value={$form.isPhantom ? 'true' : ''} />
-				<input type="hidden" name="referenceCost" value={$form.referenceCost} />
-				<input type="hidden" name="purchaseQuantity" value={$form.purchaseQuantity} />
+				{#if $form.replenishmentMode === 'make'}
+					<input type="hidden" name="referenceCost" value={$form.referenceCost} />
+					<input type="hidden" name="purchaseQuantity" value={$form.purchaseQuantity} />
+				{/if}
 				<input type="hidden" name="yieldQuantity" value={$form.yieldQuantity} />
 				<input type="hidden" name="prepTimeMinutes" value={$form.prepTimeMinutes} />
 				<input type="hidden" name="passiveTimeMinutes" value={$form.passiveTimeMinutes} />
 				<input type="hidden" name="isPrepTimeScalable" value={$form.isPrepTimeScalable ? 'true' : ''} />
 				<input type="hidden" name="shelfLifePolicy" value={$form.shelfLifePolicy ?? 'none'} />
 				<input type="hidden" name="shelfLifeValue" value={$form.shelfLifeValue ?? ''} />
-				<input type="hidden" name="notes" value={$form.notes ?? ''} />
 
 				<!-- Nombre -->
 				<div class="space-y-1.5">
@@ -177,7 +184,7 @@
 						name="name"
 						bind:value={$form.name}
 						placeholder="Nombre del ítem"
-						class="h-10 text-sm font-medium"
+						class="h-10 text-base sm:text-sm font-medium"
 						required
 					/>
 					{#if $errors.name}
@@ -192,7 +199,7 @@
 						id="adjust-item-unit"
 						name="baseUnit"
 						bind:value={$form.baseUnit}
-						class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs"
+						class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm shadow-xs"
 					>
 						{#each UNITS_OF_MEASURE as u}
 							<option value={u}>{UNIT_LABELS[u]}</option>
@@ -215,6 +222,40 @@
 						</div>
 					{/if}
 				</div>
+
+				{#if $form.replenishmentMode !== 'make'}
+					<!-- Costo de referencia editable para artículos de compra / ambos -->
+					<div class="grid grid-cols-2 gap-3">
+						<div class="space-y-1.5">
+							<Label for="adjust-item-ref-cost" class="font-semibold text-foreground">
+								Costo ref. ($)
+							</Label>
+							<Input
+								id="adjust-item-ref-cost"
+								name="referenceCost"
+								type="number"
+								step="any"
+								min="0"
+								bind:value={$form.referenceCost}
+								class="h-10 font-mono text-base sm:text-sm"
+							/>
+						</div>
+						<div class="space-y-1.5">
+							<Label for="adjust-item-purchase-qty" class="font-semibold text-foreground">
+								Cada ({$form.baseUnit === 'unit' ? 'un' : $form.baseUnit})
+							</Label>
+							<Input
+								id="adjust-item-purchase-qty"
+								name="purchaseQuantity"
+								type="number"
+								step="any"
+								min="0.0001"
+								bind:value={$form.purchaseQuantity}
+								class="h-10 font-mono text-base sm:text-sm"
+							/>
+						</div>
+					</div>
+				{/if}
 
 				<!-- Alerta de Stock Mínimo -->
 				{#if isPhantomItem(item)}
@@ -247,7 +288,7 @@
 							min="0"
 							bind:value={$form.minStock}
 							placeholder="0 (alerta al bajar de este valor)"
-							class="h-10 font-mono text-sm"
+							class="h-10 font-mono text-base sm:text-sm"
 						/>
 						{#if $errors.minStock}
 							<p class="text-xs text-destructive">{$errors.minStock}</p>
@@ -257,6 +298,18 @@
 						</p>
 					</div>
 				{/if}
+
+				<!-- Notas -->
+				<div class="space-y-1.5">
+					<Label for="adjust-item-notes" class="font-semibold text-foreground">Notas (opcional)</Label>
+					<Input
+						id="adjust-item-notes"
+						name="notes"
+						bind:value={$form.notes}
+						placeholder="Ej. Proveedor habitual, marca, conservación..."
+						class="h-10 text-base sm:text-sm"
+					/>
+				</div>
 			</form>
 
 			<!-- Footer -->

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { invalidateAll } from '$app/navigation';
 	import { superForm } from 'sveltekit-superforms';
 	import type { PageProps } from './$types';
 	import {
@@ -13,6 +14,7 @@
 	import ShoppingCart from '@lucide/svelte/icons/shopping-cart';
 	import ChevronUp from '@lucide/svelte/icons/chevron-up';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import Repeat from '@lucide/svelte/icons/repeat';
 	import Tag from '@lucide/svelte/icons/tag';
 	import X from '@lucide/svelte/icons/x';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -42,13 +44,47 @@
 		newOrderPageData.productAvailabilityMap ?? {}
 	);
 
+	let stayInPos = $state(
+		typeof window !== 'undefined' && window.localStorage.getItem('giveos_pos_stay') === '1'
+	);
+
+	function toggleStayInPos() {
+		stayInPos = !stayInPos;
+		if (typeof window !== 'undefined') {
+			window.localStorage.setItem('giveos_pos_stay', stayInPos ? '1' : '0');
+		}
+	}
+
+	function resetTerminalForNextSale() {
+		draftLines = [];
+		draftCustomerId = null;
+		draftCustomerName = 'Cliente Mostrador';
+		draftCustomerPhone = '';
+		draftPaidAmount = 0;
+		draftPaymentStatus = 'paid';
+		draftDeliveryDate = '';
+		draftNotes = '';
+		draftTransactionId = '';
+		draftCreateAsUnconfirmed = false;
+		isMobileCartOpen = false;
+		configuringProductId = null;
+		draftOrderStore.clear();
+	}
+
 	// svelte-ignore state_referenced_locally
 	const { form, errors, enhance, delayed, message } = superForm(data.form, {
 		dataType: 'json',
 		taintedMessage: null,
-		onResult: ({ result }) => {
+		onResult: async ({ result }) => {
 			if (result.type === 'redirect') {
 				draftOrderStore.clear();
+			} else if (result.type === 'success') {
+				const orderNumber = (result.data as { createdOrderNumber?: string } | undefined)?.createdOrderNumber;
+				if (orderNumber) {
+					resetTerminalForNextSale();
+					toast.success(`Orden ${orderNumber} registrada`, 'Terminal lista para la siguiente venta.');
+					await invalidateAll();
+				}
 			}
 		}
 	});
@@ -247,15 +283,56 @@
 
 	let saleMode = $state<'immediate' | 'order'>('order');
 
+	const cartQtyByProduct = $derived.by<Record<string, number>>(() => {
+		const map: Record<string, number> = {};
+		for (const line of draftLines) {
+			if (line.quantity <= 0) continue;
+			map[line.salesProductId] = Number(((map[line.salesProductId] ?? 0) + line.quantity).toFixed(2));
+		}
+		return map;
+	});
+
+	function handleQuickRemoveOne(product: (typeof data.salesProducts)[number]) {
+		const idx = draftLines.findIndex(
+			(l) => l.salesProductId === product.id && !l.notes && !l.configuration
+		);
+		const fallbackIdx = idx >= 0 ? idx : draftLines.findIndex((l) => l.salesProductId === product.id);
+		if (fallbackIdx < 0) return;
+		const line = draftLines[fallbackIdx];
+		if (line.quantity <= 1) {
+			handleRemoveLine(fallbackIdx);
+		} else {
+			handleChangeLineQuantity(fallbackIdx, -1);
+		}
+	}
+
 	function handleChangeSaleMode(mode: 'immediate' | 'order') {
 		saleMode = mode;
 		if (mode === 'immediate') {
-			// Venta inmediata sobrescribe todos los defaults a immediate
-			draftLines = draftLines.map((l) => ({
-				...l,
-				fulfillmentType: 'immediate',
-				deliveryDate: ''
-			}));
+			const insufficientNames: string[] = [];
+			draftLines = draftLines.map((l) => {
+				if (l.fulfillmentType === 'immediate') return { ...l, deliveryDate: '' };
+				const liveProd = liveProductsById.get(l.salesProductId);
+				if (liveProd && hasProductStockTracking(liveProd)) {
+					const maxImmediate = getMaxImmediateQty(l.salesProductId);
+					if (l.quantity > maxImmediate) {
+						insufficientNames.push(l.productName);
+						return l;
+					}
+				}
+				return {
+					...l,
+					fulfillmentType: 'immediate',
+					deliveryDate: ''
+				};
+			});
+			if (insufficientNames.length > 0) {
+				saleMode = 'order';
+				toast.info(
+					'Stock insuficiente para venta inmediata',
+					`Se mantienen por encargo: ${insufficientNames.join(', ')}.`
+				);
+			}
 		}
 	}
 
@@ -507,10 +584,27 @@
 	hideMobileDock={true}
 >
 	{#snippet headerActions()}
-		<Button variant="outline" size="sm" href="/orders" class="h-9 gap-1.5">
-			<ArrowLeft class="size-4" />
-			<span>Órdenes</span>
-		</Button>
+		<div class="flex items-center gap-1.5 sm:gap-2">
+			<button
+				type="button"
+				onclick={toggleStayInPos}
+				title="Al guardar una orden, limpia el carrito y te deja en la terminal para la siguiente venta"
+				class="inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer {stayInPos
+					? 'border-primary/40 bg-primary/10 text-primary'
+					: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+			>
+				<Repeat class="size-3.5 shrink-0" />
+				<span class="hidden sm:inline">Seguir vendiendo</span>
+				<span class="sm:hidden">Continuo</span>
+				<span
+					class="size-2 rounded-full {stayInPos ? 'bg-primary' : 'bg-muted-foreground/30'}"
+				></span>
+			</button>
+			<Button variant="outline" size="sm" href="/orders" class="h-9 gap-1.5">
+				<ArrowLeft class="size-4" />
+				<span>Órdenes</span>
+			</Button>
+		</div>
 	{/snippet}
 
 	{#if data.salesProducts.length === 0}
@@ -520,10 +614,10 @@
 				No hay Productos para Venta habilitados
 			</h3>
 			<p class="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-				Ve a la sección Inventario > Productos para Venta para asignar precios comerciales a tus productos terminados.
+				Ve al Catálogo de Productos para asignar precios comerciales a tus productos terminados.
 			</p>
-			<Button href="/inventory?tab=products" class="mt-6">
-				Ir a Productos para Venta →
+			<Button href="/products" class="mt-6">
+				Ir a Catálogo de Productos →
 			</Button>
 		</div>
 	{:else}
@@ -544,8 +638,10 @@
 					<PosCatalog
 						salesProducts={liveSalesProducts}
 						productAvailabilityMap={liveProductAvailabilityMap}
+						{cartQtyByProduct}
 						onSelectProduct={handleSelectProduct}
 						onQuickAddOne={handleQuickAddOne}
+						onQuickRemoveOne={handleQuickRemoveOne}
 						onToggleShortcut={handleToggleShortcut}
 					/>
 				{/if}
@@ -569,7 +665,7 @@
 
 				<form
 					method="POST"
-					action="?/createOrder"
+					action={stayInPos ? '?/createOrder&stay=1' : '?/createOrder'}
 					use:enhance
 					class="sticky top-6 rounded-2xl border border-border bg-card p-6 shadow-lg space-y-5"
 				>
@@ -685,7 +781,7 @@
 
 						<form
 							method="POST"
-							action="?/createOrder"
+							action={stayInPos ? '?/createOrder&stay=1' : '?/createOrder'}
 							use:enhance
 							class="overflow-y-auto space-y-5 pt-3"
 						>

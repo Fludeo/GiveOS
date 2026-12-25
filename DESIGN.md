@@ -175,4 +175,23 @@ Cada componente primitivo adopta la estructura clásica de shadcn adaptada a Sve
    - Toda acción de eliminación o cancelación simple **debe** usar `<HoldConfirmButton>` (de `#lib/components/ui/hold-confirm-button`) o `ActionMenuItem` con `holdToConfirm: true`, manteniendo presionado ~1.2s hasta completar la barra de progreso.
    - **Prohibido** usar `window.confirm()`, `confirm()` nativo o modales genéricos de solo *"¿Estás seguro?"*.
    - **Cuándo sí usar modal de confirmación:** exclusivamente cuando la acción requiera decisiones adicionales del usuario (ej. checkboxes u opciones como descartar stock elaborado al cancelar un pedido) o necesite advertir sobre efectos secundarios operativos/contables complejos (ej. revertir un lote restaurando insumos y recalculando costo promedio, o desvincular WhatsApp Business).
+7. **Fechas Amigables y Contextuales (`#lib/utils/format-date`):**
+   - **Nunca** mostrar fechas crudas ISO ni repetir el año en curso en tablas, tarjetas, pedidos o chats.
+   - Usar siempre los helpers centralizados de `src/lib/utils/format-date.ts`:
+     - `formatSmartDate(input)` → `Hoy`, `Mañana`, `Ayer`, `Vie 28 dic`, `14 dic` (incluye el año solo si difiere del año actual, ej. `14 dic 2025`).
+     - `formatSmartDateTime(input)` → `Hoy 14:30`, `Ayer 09:15`, `14 dic 10:00` (o con año si es distinto).
+     - `formatConversationTime(input)` → `14:30` (hoy), `Ayer`, `Vie` (últimos 6 días), `14 dic` (mismo año), `14/12/25` (otro año).
+     - `formatFullDate(input)` / `formatFullDateTime(input)` → reservar para atributos `title` (tooltip nativo) o encabezados legales/contables donde el año completo aporta auditoría.
+   - Evitar `new Date('YYYY-MM-DD')` directo en componentes (interpreta UTC y desplaza un día en zonas horarias negativas); las utilidades parsean fechas sin hora como hora local segura.
+8. **Filtros, Búsquedas y Tabs Persistidos en URL (`#lib/utils/url-params`):**
+   - Todo filtro, pestaña activa, búsqueda y paginación relevante de una pantalla debe leerse al iniciar con `readUrlParam(...)` y sincronizarse con `syncUrlParams(...)` (`replaceState` silencioso omitiendo valores por defecto).
+   - Al recargar la página o ejecutar `enhance` / `invalidateAll()`, la vista conserva exactamente el filtro, búsqueda y página donde estaba el usuario.
+   - En pantallas con paginación sincronizada a URL, evitar resetear `page = 1` durante la hidratación inicial (usar un flag `initialized` antes de aplicar resets por cambio de filtro).
+9. **Estándares Mobile-First y Ergonomía Táctil:**
+   - **Zona del pulgar y targets táctiles:** controles interactivos y campos principales en móvil con altura mínima de `h-10` / `h-11` (`sm:h-9` en desktop) y botones de ícono de `size-9 sm:size-8` o `size-10 sm:size-9`.
+   - **Anti-Zoom iOS/Safari:** todo `<input>`, `<select>` y `<textarea>` visible en móvil usa `text-base sm:text-sm` (`16px` en mobile) para evitar el zoom automático del navegador al enfocar.
+   - **Modales tipo Bottom-Sheet:** en móvil (`< sm`), alinear modales abajo (`items-end sm:items-center p-0 sm:p-4`, `rounded-t-2xl sm:rounded-2xl`), soportar cierre tocando el backdrop (`<button class="fixed inset-0" ...>`), usar scroll interno único (`max-h-[90dvh] flex flex-col` + `min-h-0 flex-1 overflow-y-auto`) y respetar el área segura inferior (`pb-[calc(0.75rem+env(safe-area-inset-bottom))]`).
+   - **Divulgación progresiva y cero trampas de scroll:** ocultar campos avanzados u opcionales tras disclosures, evitar contenedores con `max-h-* overflow-y-auto` anidados dentro de páginas o modales móviles, y evitar saltar entre múltiples modales para completar una misma tarea.
+   - **Navegación Inferior Dinámica (`AppShell`):** el Bottom Dock móvil respeta los permisos del usuario y prioriza sus accesos operativos más frecuentes, con `hideMobileHeader` disponible para pantallas inmersivas (como chats abiertos).
+
 

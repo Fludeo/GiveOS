@@ -361,32 +361,48 @@
 			</div>
 		</div>
 
-		<div class="flex items-center">
-			<Button
-				type="button"
-				variant="outline"
-				size="icon"
-				onclick={() => changeConfigQuantity(-1)}
-				class="size-11 rounded-r-none border-r-0 hover:bg-accent active:scale-95 transition-all cursor-pointer"
-			>
-				<Minus class="size-4" />
-			</Button>
-			<Input
-				type="number"
-				step="any"
-				min="0"
-				bind:value={itemConfigQuantity}
-				class="h-11 w-28 rounded-none text-center font-mono text-base font-bold shadow-none"
-			/>
-			<Button
-				type="button"
-				variant="outline"
-				size="icon"
-				onclick={() => changeConfigQuantity(1)}
-				class="size-11 rounded-l-none border-l-0 hover:bg-accent active:scale-95 transition-all cursor-pointer"
-			>
-				<Plus class="size-4" />
-			</Button>
+		<div class="flex flex-wrap items-center gap-2">
+			<div class="flex items-center">
+				<Button
+					type="button"
+					variant="outline"
+					size="icon"
+					onclick={() => changeConfigQuantity(-1)}
+					class="size-11 rounded-r-none border-r-0 hover:bg-accent active:scale-95 transition-all cursor-pointer"
+				>
+					<Minus class="size-4" />
+				</Button>
+				<Input
+					type="number"
+					step="any"
+					min="0"
+					bind:value={itemConfigQuantity}
+					class="h-11 w-24 rounded-none text-center font-mono text-base font-bold shadow-none"
+				/>
+				<Button
+					type="button"
+					variant="outline"
+					size="icon"
+					onclick={() => changeConfigQuantity(1)}
+					class="size-11 rounded-l-none border-l-0 hover:bg-accent active:scale-95 transition-all cursor-pointer"
+				>
+					<Plus class="size-4" />
+				</Button>
+			</div>
+
+			<div class="flex flex-wrap items-center gap-1.5">
+				{#each Array.from(new Set([1, 2, 6, 12, ...(product.pricingTiers ?? []).map((t) => t.minQuantity)])).sort((a, b) => a - b).slice(0, 5) as presetQty (presetQty)}
+					<button
+						type="button"
+						onclick={() => (itemConfigQuantity = presetQty)}
+						class="h-9 sm:h-8 rounded-lg border px-2.5 font-mono text-xs font-bold transition-colors active:scale-95 cursor-pointer {itemConfigQuantity === presetQty
+							? 'border-primary bg-primary text-primary-foreground'
+							: 'border-border bg-muted/40 text-foreground hover:border-primary/50'}"
+					>
+						×{presetQty}
+					</button>
+				{/each}
+			</div>
 		</div>
 	</div>
 
@@ -420,7 +436,7 @@
 												[group.id]: active && !group.required ? '' : opt.id
 											};
 										}}
-										class="rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-all cursor-pointer {active
+										class="min-h-9 sm:min-h-8 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all active:scale-95 cursor-pointer {active
 											? 'border-primary bg-primary text-primary-foreground shadow-2xs'
 											: 'border-border bg-background text-foreground hover:border-primary/50'}"
 									>
@@ -447,7 +463,7 @@
 									<button
 										type="button"
 										onclick={() => toggleMultiOption(group.id, opt.id, group.maxSelections)}
-										class="rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-all cursor-pointer {active
+										class="min-h-9 sm:min-h-8 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all active:scale-95 cursor-pointer {active
 											? 'border-primary bg-primary text-primary-foreground shadow-2xs'
 											: 'border-border bg-background text-foreground hover:border-primary/50'}"
 									>
@@ -474,7 +490,7 @@
 								oninput={(e) => {
 									textInputs = { ...textInputs, [group.id]: e.currentTarget.value };
 								}}
-								class="w-full rounded-md border border-input bg-background px-3 py-2 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+								class="w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 							></textarea>
 						{:else}
 							<Input
@@ -485,7 +501,7 @@
 								oninput={(e) => {
 									textInputs = { ...textInputs, [group.id]: e.currentTarget.value };
 								}}
-								class="h-9 text-xs"
+								class="h-10 sm:h-9 text-base sm:text-sm"
 							/>
 						{/if}
 					</div>

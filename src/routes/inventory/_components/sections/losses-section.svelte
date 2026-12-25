@@ -20,7 +20,10 @@
 	import PackageCheck from '@lucide/svelte/icons/package-check';
 	import Calendar from '@lucide/svelte/icons/calendar';
 	import Clock from '@lucide/svelte/icons/clock';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { formatCurrency, formatDate, formatQuantity, getDaysAgo } from '../utils';
+	import { formatSmartDateTime } from '#lib/utils/format-date';
+	import { readUrlParam, syncUrlParams } from '#lib/utils/url-params';
 
 	interface Props {
 		stockLosses: StockLoss[];
@@ -65,11 +68,27 @@
 		other: 'border-border bg-muted text-muted-foreground'
 	};
 
-	let searchQuery = $state('');
-	let selectedReason = $state<'all' | StockLossReason>('all');
-	let selectedSource = $state<'all' | StockLossSource>('all');
-	let currentPage = $state(1);
+	function parseInitialReason(): 'all' | StockLossReason {
+		const raw = readUrlParam('reason');
+		return raw && (STOCK_LOSS_REASONS as readonly string[]).includes(raw)
+			? (raw as StockLossReason)
+			: 'all';
+	}
+
+	function parseInitialSource(): 'all' | StockLossSource {
+		const raw = readUrlParam('source');
+		return raw && SOURCE_OPTIONS.some((s) => s.value === raw)
+			? (raw as StockLossSource)
+			: 'all';
+	}
+
+	let searchQuery = $state(readUrlParam('q') ?? '');
+	let selectedReason = $state<'all' | StockLossReason>(parseInitialReason());
+	let selectedSource = $state<'all' | StockLossSource>(parseInitialSource());
+	let showMobileSummary = $state(false);
+	let currentPage = $state(Math.max(1, Number(readUrlParam('page') ?? '1') || 1));
 	let pageSize = $state(12);
+	let initializedLossFilters = $state(false);
 
 	function toIsoDate(value: Date | string): string {
 		if (value instanceof Date) {
@@ -79,14 +98,7 @@
 	}
 
 	function formatDateTimeAR(value: Date | string): string {
-		const d = value instanceof Date ? value : new Date(value);
-		if (Number.isNaN(d.getTime())) return '';
-		const dd = String(d.getDate()).padStart(2, '0');
-		const mm = String(d.getMonth() + 1).padStart(2, '0');
-		const yyyy = d.getFullYear();
-		const hh = String(d.getHours()).padStart(2, '0');
-		const min = String(d.getMinutes()).padStart(2, '0');
-		return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
+		return formatSmartDateTime(value, { fallback: '' });
 	}
 
 	function hasBackdatedExpiry(loss: StockLoss): boolean {
@@ -121,7 +133,23 @@
 		void searchQuery;
 		void selectedReason;
 		void selectedSource;
-		currentPage = 1;
+		if (initializedLossFilters) {
+			currentPage = 1;
+		} else {
+			initializedLossFilters = true;
+		}
+	});
+
+	$effect(() => {
+		syncUrlParams(
+			{
+				q: searchQuery.trim() || null,
+				reason: selectedReason,
+				source: selectedSource,
+				page: currentPage > 1 ? currentPage : null
+			},
+			{ reason: 'all', source: 'all', page: '1' }
+		);
 	});
 
 	const hasActiveFilters = $derived(
@@ -161,8 +189,38 @@
 	}
 </script>
 
+<!-- Barra resumen compacta en mobile (< sm) -->
+<div class="sm:hidden">
+	<div class="flex items-center justify-between gap-2 rounded-2xl border border-border bg-card px-3.5 py-2.5 shadow-xs">
+		<div class="flex items-center gap-2 min-w-0 flex-wrap text-xs">
+			<span class="font-mono font-bold {filteredTotalLossCost > 0 ? 'text-destructive' : 'text-foreground'}">
+				{filteredTotalLossCost > 0 ? '-' : ''}{formatCurrency(filteredTotalLossCost)}
+			</span>
+			<span class="text-muted-foreground/50">·</span>
+			<span class="font-mono text-muted-foreground">
+				{filteredLosses.length} {filteredLosses.length === 1 ? 'evento' : 'eventos'}
+			</span>
+			{#if topReason}
+				<span class="text-muted-foreground/50">·</span>
+				<span class="truncate text-[11px] font-medium text-muted-foreground">
+					{STOCK_LOSS_REASON_LABELS[topReason.reason]}
+				</span>
+			{/if}
+		</div>
+		<button
+			type="button"
+			onclick={() => (showMobileSummary = !showMobileSummary)}
+			class="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+			aria-expanded={showMobileSummary}
+		>
+			<span>Resumen</span>
+			<ChevronDown class="size-3.5 transition-transform {showMobileSummary ? 'rotate-180' : ''}" />
+		</button>
+	</div>
+</div>
+
 <!-- Franja de Resumen de Mermas -->
-<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-4">
+<div class="{showMobileSummary ? 'grid' : 'hidden sm:grid'} grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-4">
 	<!-- KPI 1: Total Pérdida Filtrada -->
 	<div
 		class="rounded-2xl border p-4 sm:p-5 shadow-xs space-y-1.5 sm:space-y-2 {filteredTotalLossCost > 0
@@ -294,7 +352,7 @@
 						type="button"
 						size="sm"
 						variant={selectedSource === src.value ? 'default' : 'outline'}
-						class="h-8 shrink-0 whitespace-nowrap text-xs cursor-pointer"
+						class="h-9 sm:h-8 shrink-0 whitespace-nowrap text-xs cursor-pointer"
 						onclick={() => (selectedSource = src.value)}
 					>
 						{src.label}
@@ -311,7 +369,7 @@
 					type="button"
 					size="sm"
 					variant={selectedReason === 'all' ? 'secondary' : 'outline'}
-					class="h-7 shrink-0 whitespace-nowrap text-[11px] cursor-pointer"
+					class="h-9 sm:h-7 shrink-0 whitespace-nowrap text-xs sm:text-[11px] cursor-pointer"
 					onclick={() => (selectedReason = 'all')}
 				>
 					Todos
@@ -321,7 +379,7 @@
 						type="button"
 						size="sm"
 						variant={selectedReason === reason ? 'secondary' : 'outline'}
-						class="h-7 shrink-0 whitespace-nowrap text-[11px] cursor-pointer"
+						class="h-9 sm:h-7 shrink-0 whitespace-nowrap text-xs sm:text-[11px] cursor-pointer"
 						onclick={() => (selectedReason = reason)}
 					>
 						{STOCK_LOSS_REASON_LABELS[reason]}

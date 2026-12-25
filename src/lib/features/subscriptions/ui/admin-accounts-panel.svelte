@@ -9,6 +9,7 @@
 	import { Card, CardContent, CardHeader, CardTitle } from '#lib/components/ui/card';
 	import { toast } from '#lib/components/ui/toast/toast.svelte';
 	import { invalidateAll } from '$app/navigation';
+	import { formatFullDate, formatSmartDate } from '#lib/utils/format-date';
 	import Gift from '@lucide/svelte/icons/gift';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import X from '@lucide/svelte/icons/x';
@@ -121,7 +122,7 @@
 									{row.remainingCredits.toLocaleString('es-AR')} créditos
 								</span>
 								{#if row.currentPeriodEnd}
-									· vence {new Date(row.currentPeriodEnd).toLocaleDateString('es-AR')}
+									· vence <span title={formatFullDate(row.currentPeriodEnd)}>{formatSmartDate(row.currentPeriodEnd)}</span>
 								{/if}
 							</p>
 						</div>

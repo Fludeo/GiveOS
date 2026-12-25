@@ -15,8 +15,12 @@
 
 	// svelte-ignore state_referenced_locally
 	let activeMode = $state<'email' | 'staff'>(data.initialMode ?? 'email');
+	let dismissedActionError = $state(false);
 
 	$effect(() => {
+		if (actionForm) {
+			dismissedActionError = false;
+		}
 		const actionMode =
 			actionForm && typeof actionForm === 'object' && 'mode' in actionForm
 				? (actionForm as { mode?: unknown }).mode
@@ -37,6 +41,14 @@
 		message: staffMessage
 	} = superForm(data.staffForm);
 
+	function switchMode(next: 'email' | 'staff') {
+		if (activeMode === next) return;
+		activeMode = next;
+		dismissedActionError = true;
+		$message = undefined;
+		$staffMessage = undefined;
+	}
+
 	const blockingNotice = $derived.by(() => {
 		if (data.errorCode === 'account_disabled') {
 			return 'Tu acceso a este negocio fue desactivado o ya no tienes negocios activos. Consulta con el encargado.';
@@ -49,7 +61,10 @@
 
 	const bannerError = $derived(
 		(activeMode === 'email' ? $message : $staffMessage) ||
-			(actionForm && typeof actionForm === 'object' && 'error' in actionForm
+			(!dismissedActionError &&
+			actionForm &&
+			typeof actionForm === 'object' &&
+			'error' in actionForm
 				? String((actionForm as { error?: unknown }).error ?? '')
 				: null)
 	);
@@ -61,7 +76,8 @@
 
 <AuthShell
 	mode="login"
-	title="Bienvenido de nuevo"
+	hideModeSwitch={activeMode === 'staff'}
+	title={activeMode === 'email' ? 'Bienvenido de nuevo' : 'Acceso para empleados'}
 	subtitle={activeMode === 'email'
 		? 'Ingresa tu correo y contraseña para acceder a tu panel.'
 		: 'Ingresa con el código de tu tienda y tu usuario de empleado.'}
@@ -69,8 +85,8 @@
 	<div class="mb-5 grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-muted/40 p-1">
 		<button
 			type="button"
-			onclick={() => (activeMode = 'email')}
-			class="flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer {activeMode ===
+			onclick={() => switchMode('email')}
+			class="flex h-10 sm:h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors cursor-pointer {activeMode ===
 			'email'
 				? 'bg-background text-foreground shadow-xs'
 				: 'text-muted-foreground hover:text-foreground'}"
@@ -80,8 +96,8 @@
 		</button>
 		<button
 			type="button"
-			onclick={() => (activeMode = 'staff')}
-			class="flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer {activeMode ===
+			onclick={() => switchMode('staff')}
+			class="flex h-10 sm:h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors cursor-pointer {activeMode ===
 			'staff'
 				? 'bg-background text-foreground shadow-xs'
 				: 'text-muted-foreground hover:text-foreground'}"

@@ -44,6 +44,7 @@
 	import FilterX from '@lucide/svelte/icons/filter-x';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { formatCurrency, formatDate, formatQuantity, getDaysAgo } from '../utils';
+	import { readUrlParam, syncUrlParams } from '#lib/utils/url-params';
 
 	interface RawMaterialAtpInfo {
 		activeStock: number;
@@ -83,14 +84,20 @@
 		onOpenLosses
 	}: Props = $props();
 
-	let searchQuery = $state('');
-	let filterType = $state<'all' | 'buy' | 'make' | 'both'>('all');
-	let onlyLowStock = $state(false);
-	let onlyExpiringSoon = $state(false);
+	function parseInitialType(): 'all' | 'buy' | 'make' | 'both' {
+		const raw = readUrlParam('type');
+		return raw === 'buy' || raw === 'make' || raw === 'both' ? raw : 'all';
+	}
+
+	let searchQuery = $state(readUrlParam('q') ?? '');
+	let filterType = $state<'all' | 'buy' | 'make' | 'both'>(parseInitialType());
+	let onlyLowStock = $state(readUrlParam('low') === '1');
+	let onlyExpiringSoon = $state(readUrlParam('expiring') === '1');
 	let stockViewMode = $state<'cards' | 'table'>('cards');
 	let showMobileSummary = $state(false);
-	let currentPage = $state(1);
+	let currentPage = $state(Math.max(1, Number(readUrlParam('page') ?? '1') || 1));
 	let pageSize = $state(12);
+	let initializedStockFilters = $state(false);
 
 	function toggleStockView(mode: 'cards' | 'table') {
 		stockViewMode = mode;
@@ -228,7 +235,24 @@
 		void filterType;
 		void onlyLowStock;
 		void onlyExpiringSoon;
-		currentPage = 1;
+		if (initializedStockFilters) {
+			currentPage = 1;
+		} else {
+			initializedStockFilters = true;
+		}
+	});
+
+	$effect(() => {
+		syncUrlParams(
+			{
+				q: searchQuery.trim() || null,
+				type: filterType,
+				low: onlyLowStock ? '1' : null,
+				expiring: onlyExpiringSoon ? '1' : null,
+				page: currentPage > 1 ? currentPage : null
+			},
+			{ type: 'all', page: '1' }
+		);
 	});
 
 	$effect(() => {
@@ -763,6 +787,33 @@
 								</div>
 							</div>
 
+							{#if !isPhantom && !isImmediate}
+								<div class="mt-3 pt-2.5 border-t border-border/60 flex items-center gap-2">
+									<Button
+										type="button"
+										size="sm"
+										variant={isLow ? 'default' : 'outline'}
+										class="h-9 sm:h-8 flex-1 gap-1.5 text-xs font-semibold cursor-pointer"
+										onclick={() => onOpenAddStock(item)}
+									>
+										<PackagePlus class="size-3.5" />
+										<span>{item.replenishmentMode === 'make' ? 'Elaborar' : 'Cargar compra'}</span>
+									</Button>
+									{#if item.replenishmentMode !== 'buy'}
+										<Button
+											type="button"
+											size="sm"
+											variant="ghost"
+											class="h-9 sm:h-8 px-2.5 gap-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+											onclick={() => onViewRecipe(item.id)}
+											title="Ver receta"
+										>
+											<BookOpen class="size-3.5" />
+											<span>Receta</span>
+										</Button>
+									{/if}
+								</div>
+							{/if}
 						</div>
 					{/each}
 				</div>

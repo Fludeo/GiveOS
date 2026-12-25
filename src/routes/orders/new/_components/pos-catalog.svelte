@@ -3,6 +3,7 @@
 	import Search from '@lucide/svelte/icons/search';
 	import Star from '@lucide/svelte/icons/star';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import Minus from '@lucide/svelte/icons/minus';
 	import Plus from '@lucide/svelte/icons/plus';
 	import X from '@lucide/svelte/icons/x';
 	import {
@@ -22,14 +23,18 @@
 	let {
 		salesProducts,
 		productAvailabilityMap = {},
+		cartQtyByProduct = {},
 		onSelectProduct,
 		onQuickAddOne,
+		onQuickRemoveOne,
 		onToggleShortcut
 	}: {
 		salesProducts: SalesProductWithItems[];
 		productAvailabilityMap?: Record<string, ProductAvailabilityInfo>;
+		cartQtyByProduct?: Record<string, number>;
 		onSelectProduct: (product: SalesProductWithItems) => void;
 		onQuickAddOne?: (product: SalesProductWithItems) => void;
+		onQuickRemoveOne?: (product: SalesProductWithItems) => void;
 		onToggleShortcut: (product: SalesProductWithItems) => void;
 	} = $props();
 
@@ -102,24 +107,30 @@
 					No hay coincidencias para "{searchQuery}"
 				</p>
 			{:else}
-				<div class="max-h-60 overflow-y-auto divide-y divide-border/50">
+				<div class="max-h-72 overflow-y-auto divide-y divide-border/50">
 					{#each searchResults as prod (prod.id)}
 						{@const avail = getAvailability(prod)}
-						<button
-							type="button"
-							onclick={() => onSelectProduct(prod)}
-							class="flex w-full items-center justify-between rounded-xl p-3 text-left transition-all hover:bg-primary/10 group cursor-pointer active:scale-[0.99]"
-						>
-							<div class="min-w-0 flex-1 pr-3">
+						{@const inCartQty = cartQtyByProduct[prod.id] ?? 0}
+						<div class="flex items-center justify-between gap-2 rounded-xl p-2.5 transition-all hover:bg-primary/5">
+							<button
+								type="button"
+								onclick={() => onSelectProduct(prod)}
+								class="min-w-0 flex-1 text-left cursor-pointer active:scale-[0.99]"
+							>
 								<div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
 									<span class="font-mono text-xs font-semibold text-muted-foreground shrink-0">
 										[{prod.code}]
 									</span>
-									<span class="font-bold text-sm text-foreground group-hover:text-primary truncate">
+									<span class="font-bold text-sm text-foreground truncate">
 										{prod.name}
 									</span>
 									{#if prod.isCombo}
 										<Badge variant="secondary" class="text-[10px] shrink-0">Combo</Badge>
+									{/if}
+									{#if inCartQty > 0}
+										<span class="rounded-full bg-primary px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary-foreground">
+											×{inCartQty}
+										</span>
 									{/if}
 								</div>
 								<div class="mt-1 flex flex-wrap items-center gap-1.5">
@@ -150,16 +161,24 @@
 										</span>
 									{/if}
 								</div>
-							</div>
+							</button>
 							<div class="flex items-center gap-2 shrink-0">
 								<span class="font-mono text-sm font-bold text-foreground">
 									{formatCurrency(prod.salePrice)}
 								</span>
-								<span class="hidden sm:inline rounded-lg bg-primary/15 px-2.5 py-1 text-xs font-bold text-primary">
-									Elegir →
-								</span>
+								{#if onQuickAddOne && canQuickAddImmediate(prod)}
+									<button
+										type="button"
+										onclick={() => onQuickAddOne(prod)}
+										class="inline-flex size-9 sm:size-8 items-center justify-center rounded-xl border border-primary/30 bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground active:scale-95 transition-colors cursor-pointer"
+										aria-label="Sumar 1 {prod.name}"
+										title="Sumar 1 rápido"
+									>
+										<Plus class="size-4" />
+									</button>
+								{/if}
 							</div>
-						</button>
+						</div>
 					{/each}
 				</div>
 			{/if}
@@ -185,8 +204,11 @@
 				{#each shortcutProducts as prod (prod.id)}
 					{@const avail = getAvailability(prod)}
 					{@const quickAllowed = canQuickAddImmediate(prod)}
+					{@const inCartQty = cartQtyByProduct[prod.id] ?? 0}
 					<div
-						class="group relative flex flex-col justify-between rounded-2xl border border-border bg-card p-3 sm:p-3.5 shadow-2xs transition-all hover:border-primary hover:bg-muted/10 hover:shadow-sm overflow-hidden"
+						class="group relative flex flex-col justify-between rounded-2xl border bg-card p-3 sm:p-3.5 shadow-2xs transition-all hover:border-primary hover:bg-muted/10 hover:shadow-sm overflow-hidden {inCartQty > 0
+							? 'border-primary/60 ring-1 ring-primary/20'
+							: 'border-border'}"
 					>
 						<button
 							type="button"
@@ -241,11 +263,34 @@
 							</div>
 						</button>
 
-						{#if onQuickAddOne && quickAllowed}
+						{#if inCartQty > 0 && onQuickAddOne && onQuickRemoveOne}
+							<div class="mt-2.5 flex h-9 sm:h-8 w-full items-center justify-between rounded-xl border border-primary/40 bg-primary/10 px-1">
+								<button
+									type="button"
+									onclick={() => onQuickRemoveOne(prod)}
+									class="inline-flex size-7 items-center justify-center rounded-lg text-primary hover:bg-primary hover:text-primary-foreground active:scale-95 transition-colors cursor-pointer"
+									aria-label="Restar 1 {prod.name}"
+								>
+									<Minus class="size-3.5" />
+								</button>
+								<span class="font-mono text-xs font-bold text-primary">
+									{inCartQty} en orden
+								</span>
+								<button
+									type="button"
+									disabled={!quickAllowed}
+									onclick={() => onQuickAddOne(prod)}
+									class="inline-flex size-7 items-center justify-center rounded-lg text-primary hover:bg-primary hover:text-primary-foreground disabled:opacity-35 disabled:cursor-not-allowed active:scale-95 transition-colors cursor-pointer"
+									aria-label="Sumar 1 {prod.name}"
+								>
+									<Plus class="size-3.5" />
+								</button>
+							</div>
+						{:else if onQuickAddOne && quickAllowed}
 							<button
 								type="button"
 								onclick={() => onQuickAddOne(prod)}
-								class="mt-2.5 inline-flex h-8 w-full items-center justify-center gap-1 rounded-xl border border-primary/30 bg-primary/10 text-xs font-bold text-primary transition-colors hover:bg-primary hover:text-primary-foreground active:scale-95 cursor-pointer"
+								class="mt-2.5 inline-flex h-9 sm:h-8 w-full items-center justify-center gap-1 rounded-xl border border-primary/30 bg-primary/10 text-xs font-bold text-primary transition-colors hover:bg-primary hover:text-primary-foreground active:scale-95 cursor-pointer"
 								title="Sumar 1 unidad inmediata al carrito"
 							>
 								<Plus class="size-3.5" />
@@ -275,8 +320,11 @@
 					{#each fallbackSuggestedProducts as prod (prod.id)}
 						{@const avail = getAvailability(prod)}
 						{@const quickAllowed = canQuickAddImmediate(prod)}
+						{@const inCartQty = cartQtyByProduct[prod.id] ?? 0}
 						<div
-							class="group relative flex flex-col justify-between rounded-xl border border-border bg-background p-3 transition-all hover:border-primary hover:bg-muted/10 overflow-hidden"
+							class="group relative flex flex-col justify-between rounded-xl border bg-background p-3 transition-all hover:border-primary hover:bg-muted/10 overflow-hidden {inCartQty > 0
+								? 'border-primary/60 ring-1 ring-primary/20'
+								: 'border-border'}"
 						>
 							<button
 								type="button"
@@ -306,11 +354,34 @@
 								</div>
 							</button>
 
-							{#if onQuickAddOne && quickAllowed}
+							{#if inCartQty > 0 && onQuickAddOne && onQuickRemoveOne}
+								<div class="mt-2 flex h-9 sm:h-8 w-full items-center justify-between rounded-lg border border-primary/40 bg-primary/10 px-1">
+									<button
+										type="button"
+										onclick={() => onQuickRemoveOne(prod)}
+										class="inline-flex size-7 items-center justify-center rounded-md text-primary hover:bg-primary hover:text-primary-foreground active:scale-95 transition-colors cursor-pointer"
+										aria-label="Restar 1 {prod.name}"
+									>
+										<Minus class="size-3.5" />
+									</button>
+									<span class="font-mono text-xs font-bold text-primary">
+										×{inCartQty}
+									</span>
+									<button
+										type="button"
+										disabled={!quickAllowed}
+										onclick={() => onQuickAddOne(prod)}
+										class="inline-flex size-7 items-center justify-center rounded-md text-primary hover:bg-primary hover:text-primary-foreground disabled:opacity-35 disabled:cursor-not-allowed active:scale-95 transition-colors cursor-pointer"
+										aria-label="Sumar 1 {prod.name}"
+									>
+										<Plus class="size-3.5" />
+									</button>
+								</div>
+							{:else if onQuickAddOne && quickAllowed}
 								<button
 									type="button"
 									onclick={() => onQuickAddOne(prod)}
-									class="mt-2 inline-flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-primary/30 bg-primary/10 text-xs font-bold text-primary transition-colors hover:bg-primary hover:text-primary-foreground active:scale-95 cursor-pointer"
+									class="mt-2 inline-flex h-9 sm:h-8 w-full items-center justify-center gap-1 rounded-lg border border-primary/30 bg-primary/10 text-xs font-bold text-primary transition-colors hover:bg-primary hover:text-primary-foreground active:scale-95 cursor-pointer"
 								>
 									<Plus class="size-3.5" />
 									<span>1 rápido</span>

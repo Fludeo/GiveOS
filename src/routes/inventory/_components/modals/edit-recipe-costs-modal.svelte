@@ -133,28 +133,34 @@
 		role="dialog"
 		aria-modal="true"
 	>
-		<div class="flex max-h-[92vh] sm:max-h-[90vh] w-full max-w-full sm:max-w-2xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl">
+		<button
+			type="button"
+			class="fixed inset-0 cursor-default"
+			aria-label="Cerrar tiempos y costos"
+			onclick={handleClose}
+		></button>
+		<div class="relative z-10 flex max-h-[92dvh] sm:max-h-[90vh] w-full max-w-full sm:max-w-2xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl">
 			<!-- Header -->
-			<div class="flex items-start justify-between gap-4 border-b border-border p-5 sm:p-6 pb-4">
-				<div class="space-y-1">
+			<div class="flex items-start justify-between gap-4 border-b border-border p-4 sm:p-6 pb-4">
+				<div class="space-y-1 min-w-0">
 					<div class="flex items-center gap-2">
 						<span class="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold bg-muted text-muted-foreground">
 							{item.code}
 						</span>
 						<span class="text-xs font-semibold text-secondary">Tiempos y Costos Operativos</span>
 					</div>
-					<h2 class="text-lg sm:text-xl font-bold text-foreground">
+					<h2 class="text-lg sm:text-xl font-bold text-foreground truncate">
 						{item.name}
 					</h2>
 					<p class="text-xs text-muted-foreground">
-						Asigna los recursos y tarifas definidos en la pestaña Costos Operativos para costear la mano de obra y maquinaria.
+						Asigna los recursos y tarifas definidos en Costos Operativos para costear mano de obra y maquinaria.
 					</p>
 				</div>
 				<Button
 					type="button"
 					size="icon"
 					variant="ghost"
-					class="size-8 text-muted-foreground hover:text-foreground"
+					class="size-9 sm:size-8 text-muted-foreground hover:text-foreground shrink-0"
 					onclick={handleClose}
 				>
 					<X class="size-4" />
@@ -162,34 +168,34 @@
 			</div>
 
 			<!-- Resumen superior en tiempo real -->
-			<div class="grid grid-cols-3 gap-2 border-b border-border bg-muted/30 p-4 text-center">
-				<div class="rounded-xl border border-border/60 bg-card p-2.5">
-					<span class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
-						Tiempo Activo
+			<div class="grid grid-cols-3 gap-1.5 sm:gap-2 border-b border-border bg-muted/30 p-3 sm:p-4 text-center">
+				<div class="rounded-xl border border-border/60 bg-card p-2 sm:p-2.5 min-w-0">
+					<span class="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-muted-foreground block truncate">
+						Activo
 					</span>
-					<div class="flex items-center justify-center gap-1.5 text-secondary font-mono font-bold text-base mt-0.5">
-						<ChefHat class="size-4" />
-						<span>{totalActiveMinutes} min</span>
+					<div class="flex items-center justify-center gap-1 text-secondary font-mono font-bold text-xs sm:text-base mt-0.5">
+						<ChefHat class="size-3.5 sm:size-4 shrink-0" />
+						<span class="truncate">{totalActiveMinutes}m</span>
 					</div>
 				</div>
 
-				<div class="rounded-xl border border-border/60 bg-card p-2.5">
-					<span class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
-						Tiempo Pasivo
+				<div class="rounded-xl border border-border/60 bg-card p-2 sm:p-2.5 min-w-0">
+					<span class="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-muted-foreground block truncate">
+						Pasivo
 					</span>
-					<div class="flex items-center justify-center gap-1.5 text-amber-600 dark:text-amber-400 font-mono font-bold text-base mt-0.5">
-						<Flame class="size-4" />
-						<span>{totalPassiveMinutes} min</span>
+					<div class="flex items-center justify-center gap-1 text-amber-600 dark:text-amber-400 font-mono font-bold text-xs sm:text-base mt-0.5">
+						<Flame class="size-3.5 sm:size-4 shrink-0" />
+						<span class="truncate">{totalPassiveMinutes}m</span>
 					</div>
 				</div>
 
-				<div class="rounded-xl border border-border/60 bg-card p-2.5">
-					<span class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
-						Costo Operativo/Lote
+				<div class="rounded-xl border border-border/60 bg-card p-2 sm:p-2.5 min-w-0">
+					<span class="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-muted-foreground block truncate">
+						Costo/Lote
 					</span>
-					<div class="flex items-center justify-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-base mt-0.5">
-						<Coins class="size-4" />
-						<span>${totalBatchCost.toFixed(2)}</span>
+					<div class="flex items-center justify-center gap-1 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-xs sm:text-base mt-0.5">
+						<Coins class="size-3.5 sm:size-4 shrink-0 hidden sm:inline" />
+						<span class="truncate">${totalBatchCost.toFixed(0)}</span>
 					</div>
 				</div>
 			</div>

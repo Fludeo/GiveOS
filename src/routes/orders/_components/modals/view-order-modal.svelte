@@ -82,14 +82,20 @@
 		role="dialog"
 		aria-modal="true"
 	>
+		<button
+			type="button"
+			class="fixed inset-0 cursor-default"
+			aria-label="Cerrar detalle de orden"
+			onclick={onClose}
+		></button>
 		<div
-			class="w-full max-w-full sm:max-w-3xl max-h-[92vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl"
+			class="relative z-10 w-full max-w-full sm:max-w-3xl max-h-[92dvh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl"
 		>
 			<!-- Header -->
 			<div
-				class="flex items-start justify-between gap-4 border-b border-border bg-muted/20 p-5 sm:p-6"
+				class="flex items-start justify-between gap-4 border-b border-border bg-muted/20 p-4 sm:p-6"
 			>
-				<div class="space-y-1.5">
+				<div class="space-y-1.5 min-w-0">
 					<div class="flex flex-wrap items-center gap-2">
 						<span
 							class="rounded-md bg-primary/10 px-2.5 py-0.5 font-mono text-xs font-bold text-primary"
@@ -106,7 +112,7 @@
 						</Badge>
 					</div>
 					<div class="flex flex-wrap items-center gap-2">
-						<h2 class="text-xl font-bold text-foreground">
+						<h2 class="text-lg sm:text-xl font-bold text-foreground">
 							{order.customerName}
 						</h2>
 						{#if order.customerId}
@@ -119,7 +125,7 @@
 							<span>{order.customerPhone}</span>
 						</div>
 					{/if}
-					<div class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+					<div class="flex flex-wrap items-center gap-2 sm:gap-3 text-xs text-muted-foreground">
 						<span>Creada: {formatDateTime(order.createdAt)}</span>
 						{#if order.deliveryDate}
 							<span>·</span>
@@ -137,7 +143,7 @@
 					type="button"
 					size="icon"
 					variant="ghost"
-					class="size-8 text-muted-foreground hover:text-foreground"
+					class="size-9 sm:size-8 text-muted-foreground hover:text-foreground shrink-0"
 					onclick={onClose}
 				>
 					<X class="size-4" />
@@ -145,7 +151,7 @@
 			</div>
 
 			<!-- Contenido: Lista de Ítems y Acciones Parciales -->
-			<div class="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
+			<div class="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
 				{#if order.notes}
 					<div
 						class="rounded-xl border border-border bg-muted/30 p-3 text-xs italic text-muted-foreground"
@@ -158,13 +164,13 @@
 				{#if canActOnItems && hasPendingItems}
 					<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/20 px-3 py-2 text-xs">
 						<span class="text-muted-foreground font-medium">
-							Al marcar listo o entregar ítems pendientes:
+							Al marcar listo o entregar pendientes:
 						</span>
 						<div class="inline-flex items-center rounded-lg border border-border bg-background p-0.5">
 							<button
 								type="button"
 								onclick={() => (useDisplayStock = true)}
-								class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer {useDisplayStock
+								class="inline-flex h-8 sm:h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-semibold transition-colors cursor-pointer {useDisplayStock
 									? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
 									: 'text-muted-foreground hover:text-foreground'}"
 							>
@@ -174,7 +180,7 @@
 							<button
 								type="button"
 								onclick={() => (useDisplayStock = false)}
-								class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer {!useDisplayStock
+								class="inline-flex h-8 sm:h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-semibold transition-colors cursor-pointer {!useDisplayStock
 									? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
 									: 'text-muted-foreground hover:text-foreground'}"
 							>
@@ -185,7 +191,186 @@
 					</div>
 				{/if}
 
-				<div class="overflow-x-auto rounded-xl border border-border">
+				<!-- MOBILE: Tarjetas legibles por ítem -->
+				<div class="space-y-2.5 sm:hidden">
+					{#each order.items as line (line.id)}
+						{@const lineDeliveryDate = getLineDeliveryDate(line)}
+						{@const isReadyBusy = busyKey === `ready:${line.id}`}
+						{@const isDeliverBusy = busyKey === `deliver:${line.id}`}
+						<div class="rounded-xl border border-border bg-muted/10 p-3 space-y-2">
+							<div class="flex items-start justify-between gap-2">
+								<div class="min-w-0">
+									<p class="text-sm font-semibold text-foreground leading-snug">
+										<span class="font-mono text-primary mr-1">{line.quantity}×</span>
+										{line.productName}
+									</p>
+									{#if lineDeliveryDate}
+										<span
+											class="mt-1 inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary"
+										>
+											<Calendar class="size-2.5 shrink-0" />
+											<span>{formatDateTime(lineDeliveryDate)}</span>
+										</span>
+									{/if}
+									{#if line.notes}
+										<p class="mt-1 text-xs text-muted-foreground italic">"{line.notes}"</p>
+									{/if}
+								</div>
+								<div class="text-right shrink-0">
+									<p class="font-mono text-xs font-bold text-foreground">
+										{formatCurrency(line.quantity * line.unitPrice)}
+									</p>
+									<Badge
+										variant="outline"
+										class="mt-1 text-[10px] {line.status === 'delivered' ||
+										order.status === 'completed'
+											? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+											: line.status === 'ready'
+												? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold'
+												: line.status === 'pending_delivery'
+													? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+													: 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300'}"
+									>
+										{line.status === 'delivered' || order.status === 'completed'
+											? 'Entregado'
+											: line.status === 'ready'
+												? 'Listo'
+												: line.status === 'pending_delivery'
+													? 'En prep.'
+													: 'Cancelado'}
+									</Badge>
+								</div>
+							</div>
+
+							{#if canActOnItems && (line.status === 'pending_delivery' || line.status === 'ready')}
+								<div class="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2">
+									{#if line.status === 'pending_delivery'}
+										<form
+											method="POST"
+											action="?/markOrderItemReady"
+											class="flex-1"
+											use:enhance={({ action }) => {
+												if (typeof window !== 'undefined') {
+													const currentUrl = new URL(window.location.href);
+													for (const [k, v] of currentUrl.searchParams.entries()) {
+														if (!action.searchParams.has(k)) {
+															action.searchParams.set(k, v);
+														}
+													}
+												}
+												busyKey = `ready:${line.id}`;
+												return async ({ result, update }) => {
+													await update({ reset: false });
+													if (result.type === 'success') {
+														await invalidateAll();
+														const msg =
+															(result.data as { message?: string })?.message ??
+															`"${line.productName}" marcado como listo.`;
+														toast.success('Ítem listo', msg);
+													} else if (result.type === 'failure') {
+														const err =
+															(result.data as { error?: string })?.error ??
+															'No se pudo marcar el ítem como listo.';
+														toast.error('Error', err);
+													}
+													busyKey = null;
+												};
+											}}
+										>
+											{#if businessId}
+												<input type="hidden" name="businessId" value={businessId} />
+											{/if}
+											<input type="hidden" name="orderId" value={order.id} />
+											<input type="hidden" name="orderItemId" value={line.id} />
+											<input type="hidden" name="lineId" value={line.id} />
+											<input
+												type="hidden"
+												name="useDisplayStock"
+												value={useDisplayStock ? 'true' : 'false'}
+											/>
+											<Button
+												type="submit"
+												size="sm"
+												variant="outline"
+												disabled={busyKey !== null}
+												class="h-9 w-full gap-1.5 text-xs font-semibold border-emerald-500/40 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300 cursor-pointer"
+											>
+												{#if isReadyBusy}
+													<Loader2 class="size-3.5 animate-spin" />
+												{:else}
+													<CheckCircle2 class="size-3.5" />
+												{/if}
+												<span>Marcar listo</span>
+											</Button>
+										</form>
+									{/if}
+
+									<form
+										method="POST"
+										action="?/deliverOrderItem"
+										class="flex-1"
+										use:enhance={({ action }) => {
+											if (typeof window !== 'undefined') {
+												const currentUrl = new URL(window.location.href);
+												for (const [k, v] of currentUrl.searchParams.entries()) {
+													if (!action.searchParams.has(k)) {
+														action.searchParams.set(k, v);
+													}
+												}
+											}
+											busyKey = `deliver:${line.id}`;
+											return async ({ result, update }) => {
+												await update({ reset: false });
+												if (result.type === 'success') {
+													await invalidateAll();
+													const msg =
+														(result.data as { message?: string })?.message ??
+														`"${line.productName}" entregado con éxito.`;
+													toast.success('Ítem entregado', msg);
+												} else if (result.type === 'failure') {
+													const err =
+														(result.data as { error?: string })?.error ??
+														'No se pudo entregar el ítem.';
+													toast.error('Error al entregar', err);
+												}
+												busyKey = null;
+											};
+										}}
+									>
+										{#if businessId}
+											<input type="hidden" name="businessId" value={businessId} />
+										{/if}
+										<input type="hidden" name="orderId" value={order.id} />
+										<input type="hidden" name="orderItemId" value={line.id} />
+										<input type="hidden" name="lineId" value={line.id} />
+										<input
+											type="hidden"
+											name="useDisplayStock"
+											value={useDisplayStock ? 'true' : 'false'}
+										/>
+										<Button
+											type="submit"
+											size="sm"
+											variant={line.status === 'ready' ? 'default' : 'secondary'}
+											disabled={busyKey !== null}
+											class="h-9 w-full gap-1.5 text-xs font-semibold cursor-pointer"
+										>
+											{#if isDeliverBusy}
+												<Loader2 class="size-3.5 animate-spin" />
+											{:else}
+												<PackageCheck class="size-3.5" />
+											{/if}
+											<span>Entregar ítem</span>
+										</Button>
+									</form>
+								</div>
+							{/if}
+						</div>
+					{/each}
+				</div>
+
+				<!-- DESKTOP: Tabla detallada -->
+				<div class="hidden sm:block overflow-x-auto rounded-xl border border-border">
 					<table class="w-full text-left text-sm">
 						<thead
 							class="border-b border-border bg-muted/50 text-xs uppercase tracking-wider text-muted-foreground"
@@ -193,7 +378,7 @@
 							<tr>
 								<th class="py-3 pr-3 pl-4 font-semibold">Producto / Ítem</th>
 								<th class="px-3 py-3 text-right font-semibold">Cant.</th>
-								<th class="px-3 py-3 text-right font-semibold hidden sm:table-cell">Unitario</th>
+								<th class="px-3 py-3 text-right font-semibold">Unitario</th>
 								<th class="px-3 py-3 text-right font-semibold">Subtotal</th>
 								<th class="py-3 pr-4 pl-3 text-right font-semibold">
 									{hasActionableItems ? 'Estado / Acciones' : 'Estado'}
@@ -230,7 +415,7 @@
 										{line.quantity}
 									</td>
 									<td
-										class="px-3 py-3 text-right align-top font-mono text-xs text-muted-foreground hidden sm:table-cell"
+										class="px-3 py-3 text-right align-top font-mono text-xs text-muted-foreground"
 									>
 										{formatCurrency(line.unitPrice)}
 									</td>
@@ -430,7 +615,7 @@
 
 			<!-- Footer con acciones rápidas contextuales -->
 			<div
-				class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-6 py-4"
+				class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-4 sm:px-6 pt-3.5 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:py-4"
 			>
 				<div>
 					{#if onCancelOrder && order.status !== 'cancelled' && order.status !== 'completed'}

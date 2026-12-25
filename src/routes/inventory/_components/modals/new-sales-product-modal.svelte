@@ -125,8 +125,16 @@
 		$form.directCost = Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 	}
 
-	function addPricingTier() {
+	function addPricingTier(preset?: { minQuantity: number; value: number }) {
 		const current = $form.pricingTiers ?? [];
+		if (preset) {
+			if (current.some((t) => t.minQuantity === preset.minQuantity)) return;
+			$form.pricingTiers = [
+				...current,
+				{ minQuantity: preset.minQuantity, type: 'percentage', value: preset.value }
+			];
+			return;
+		}
 		const maxQty = current.reduce((acc, t) => Math.max(acc, t.minQuantity || 0), 0);
 		const nextMinQty = maxQty >= 2 ? maxQty + 3 : 6;
 		$form.pricingTiers = [
@@ -148,15 +156,21 @@
 </script>
 
 {#if open}
+	<!-- svelte-ignore a11y_click_events_have_key_events -->
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
 		role="dialog"
 		aria-modal="true"
+		tabindex="-1"
 		aria-labelledby="new-sales-product-title"
+		onclick={(e) => {
+			if (e.target === e.currentTarget && !$submitting) handleClose();
+		}}
 	>
-		<div class="w-full max-w-full {newSalesStep === 4 ? 'sm:max-w-3xl' : 'sm:max-w-lg'} max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl transition-all">
+		<div class="w-full max-w-full {newSalesStep === 4 ? 'sm:max-w-3xl' : 'sm:max-w-lg'} max-h-[92dvh] sm:max-h-[90vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl transition-all">
 			<!-- Header con Barra de Progreso y Paso -->
-			<div class="border-b border-border p-5">
+			<div class="border-b border-border p-4 sm:p-5">
 				<div class="flex items-center justify-between">
 					<div class="flex items-center gap-2">
 						<span class="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-bold text-primary">
@@ -168,14 +182,15 @@
 						type="button"
 						size="icon"
 						variant="ghost"
-						class="size-8 text-muted-foreground hover:text-foreground"
+						class="size-9 sm:size-8 text-muted-foreground hover:text-foreground"
 						onclick={handleClose}
+						aria-label="Cerrar"
 					>
 						<X class="size-4" />
 					</Button>
 				</div>
 
-				<h2 id="new-sales-product-title" class="mt-3 text-lg font-bold text-foreground">
+				<h2 id="new-sales-product-title" class="mt-2.5 text-lg font-bold text-foreground">
 					{#if newSalesStep === 1}
 						¿Qué producto vas a vender?
 					{:else if newSalesStep === 2}
@@ -192,10 +207,10 @@
 					<button
 						type="button"
 						onclick={() => (newSalesStep = 1)}
-						class="flex flex-col gap-1 text-left cursor-pointer"
+						class="flex flex-col gap-1 text-left cursor-pointer py-0.5"
 					>
-						<div class="h-1 w-full rounded-full {newSalesStep >= 1 ? 'bg-primary' : 'bg-muted'}"></div>
-						<span class="text-[11px] font-medium {newSalesStep === 1 ? 'text-primary font-semibold' : 'text-muted-foreground'}">
+						<div class="h-1.5 w-full rounded-full {newSalesStep >= 1 ? 'bg-primary' : 'bg-muted'}"></div>
+						<span class="text-[11px] font-medium truncate {newSalesStep === 1 ? 'text-primary font-semibold' : 'text-muted-foreground'}">
 							1. Producto
 						</span>
 					</button>
@@ -203,21 +218,21 @@
 						type="button"
 						disabled={!$form.name.trim()}
 						onclick={() => (newSalesStep = 2)}
-						class="flex flex-col gap-1 text-left cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+						class="flex flex-col gap-1 text-left cursor-pointer py-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
 					>
-						<div class="h-1 w-full rounded-full {newSalesStep >= 2 ? 'bg-primary' : 'bg-muted'}"></div>
-						<span class="text-[11px] font-medium {newSalesStep === 2 ? 'text-primary font-semibold' : 'text-muted-foreground'}">
-							2. Precio base
+						<div class="h-1.5 w-full rounded-full {newSalesStep >= 2 ? 'bg-primary' : 'bg-muted'}"></div>
+						<span class="text-[11px] font-medium truncate {newSalesStep === 2 ? 'text-primary font-semibold' : 'text-muted-foreground'}">
+							2. Precio
 						</span>
 					</button>
 					<button
 						type="button"
 						disabled={!$form.name.trim()}
 						onclick={() => (newSalesStep = 3)}
-						class="flex flex-col gap-1 text-left cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+						class="flex flex-col gap-1 text-left cursor-pointer py-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
 					>
-						<div class="h-1 w-full rounded-full {newSalesStep >= 3 ? 'bg-primary' : 'bg-muted'}"></div>
-						<span class="text-[11px] font-medium {newSalesStep === 3 ? 'text-primary font-semibold' : 'text-muted-foreground'}">
+						<div class="h-1.5 w-full rounded-full {newSalesStep >= 3 ? 'bg-primary' : 'bg-muted'}"></div>
+						<span class="text-[11px] font-medium truncate {newSalesStep === 3 ? 'text-primary font-semibold' : 'text-muted-foreground'}">
 							3. Escalas ({($form.pricingTiers ?? []).length})
 						</span>
 					</button>
@@ -225,10 +240,10 @@
 						type="button"
 						disabled={!$form.name.trim()}
 						onclick={() => (newSalesStep = 4)}
-						class="flex flex-col gap-1 text-left cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+						class="flex flex-col gap-1 text-left cursor-pointer py-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
 					>
-						<div class="h-1 w-full rounded-full {newSalesStep >= 4 ? 'bg-primary' : 'bg-muted'}"></div>
-						<span class="text-[11px] font-medium {newSalesStep === 4 ? 'text-primary font-semibold' : 'text-muted-foreground'}">
+						<div class="h-1.5 w-full rounded-full {newSalesStep >= 4 ? 'bg-primary' : 'bg-muted'}"></div>
+						<span class="text-[11px] font-medium truncate {newSalesStep === 4 ? 'text-primary font-semibold' : 'text-muted-foreground'}">
 							4. Opciones ({($form.optionGroups ?? []).length})
 						</span>
 					</button>
@@ -241,7 +256,7 @@
 					use:enhance
 					class="flex min-h-0 flex-1 flex-col"
 				>
-					<div class="min-h-0 flex-1 overflow-y-auto p-6">
+					<div class="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
 						{#if newSalesStep === 1}
 							<!-- PASO 1: Nombre y Componentes (Opcional) -->
 							<div class="space-y-4">
@@ -276,7 +291,7 @@
 												type="button"
 												variant="outline"
 												size="sm"
-												class="h-7 px-2.5 text-xs shrink-0"
+												class="h-9 sm:h-7 px-3 sm:px-2.5 text-xs shrink-0"
 												onclick={() => {
 													addNewSalesComponentLine();
 													newSalesIsCombo = true;
@@ -303,12 +318,12 @@
 										<div class="space-y-2">
 											{#each $form.components as comp, idx (idx)}
 												{@const selectedItem = linkableItems.find((i) => i.id === comp.itemId)}
-												<div class="flex items-center gap-2 rounded-lg border border-border bg-background p-2">
-													<div class="min-w-0 flex-1">
+												<div class="flex flex-wrap sm:flex-nowrap items-center gap-2 rounded-lg border border-border bg-background p-2">
+													<div class="min-w-[160px] flex-1">
 														<select
 															aria-label="Ítem {idx + 1}"
 															bind:value={comp.itemId}
-															class="flex h-9 w-full rounded-md border border-input bg-background px-2.5 py-1 text-xs shadow-2xs"
+															class="flex h-10 sm:h-9 w-full rounded-md border border-input bg-background px-2.5 py-1 text-base sm:text-xs shadow-2xs"
 															required
 														>
 															{#each linkableItems as candidate (candidate.id)}
@@ -319,30 +334,29 @@
 														</select>
 													</div>
 
-													<div class="flex items-center gap-1.5">
+													<div class="flex items-center gap-1.5 w-full sm:w-auto">
 														<Input
 															type="number"
 															step="any"
 															min="0"
 															bind:value={comp.quantity}
-															class="h-9 w-18 text-right font-mono text-xs"
+															class="h-10 sm:h-9 flex-1 sm:w-18 text-right font-mono text-base sm:text-xs"
 															required
 														/>
 														<span class="w-7 text-[11px] text-muted-foreground">
 															{selectedItem?.baseUnit ?? 'u'}
 														</span>
+														<Button
+															type="button"
+															size="icon"
+															variant="ghost"
+															class="size-10 sm:size-8 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+															title="Quitar vínculo"
+															onclick={() => removeNewSalesComponentLine(idx)}
+														>
+															<Trash2 class="size-4 sm:size-3.5" />
+														</Button>
 													</div>
-
-													<Button
-														type="button"
-														size="icon"
-														variant="ghost"
-														class="size-8 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-														title="Quitar vínculo"
-														onclick={() => removeNewSalesComponentLine(idx)}
-													>
-														<Trash2 class="size-3.5" />
-													</Button>
 												</div>
 											{/each}
 
@@ -354,7 +368,7 @@
 												type="button"
 												variant="outline"
 												size="sm"
-												class="w-full text-xs"
+												class="h-9 sm:h-8 w-full text-xs"
 												onclick={addNewSalesComponentLine}
 											>
 												<Plus class="size-3.5" />
@@ -377,7 +391,7 @@
 												<button
 													type="button"
 													onclick={() => ($form.defaultFulfillmentMode = 'stock')}
-													class="rounded-lg border px-3 py-2 text-left text-xs transition-all cursor-pointer {$form.defaultFulfillmentMode === 'stock'
+													class="rounded-lg border px-3 py-2.5 text-left text-xs transition-all cursor-pointer {$form.defaultFulfillmentMode === 'stock'
 														? 'border-primary bg-primary/10 font-semibold text-foreground'
 														: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
 												>
@@ -387,7 +401,7 @@
 												<button
 													type="button"
 													onclick={() => ($form.defaultFulfillmentMode = 'jit')}
-													class="rounded-lg border px-3 py-2 text-left text-xs transition-all cursor-pointer {$form.defaultFulfillmentMode === 'jit'
+													class="rounded-lg border px-3 py-2.5 text-left text-xs transition-all cursor-pointer {$form.defaultFulfillmentMode === 'jit'
 														? 'border-primary bg-primary/10 font-semibold text-foreground'
 														: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
 												>
@@ -431,7 +445,7 @@
 													step="any"
 													min="0"
 													bind:value={$form.directStock}
-													class="h-9 w-28 text-right font-mono text-sm"
+													class="h-10 sm:h-9 w-28 text-right font-mono text-base sm:text-sm"
 													required
 												/>
 												<span class="text-xs text-muted-foreground">un</span>
@@ -507,7 +521,7 @@
 									</div>
 								</div>
 
-								<label class="flex items-center gap-2.5 rounded-xl border border-border bg-muted/20 p-3 cursor-pointer">
+								<label class="flex items-center gap-2.5 rounded-xl border border-border bg-muted/20 p-3.5 cursor-pointer">
 									<input
 										type="checkbox"
 										bind:checked={$form.isShortcut}
@@ -526,88 +540,11 @@
 										name="description"
 										bind:value={$form.description}
 										placeholder="Ej. Incluye vela y cartel"
-										class="h-9 text-xs"
 									/>
 									{#if $errors.description}
 										<p class="text-xs text-destructive">{$errors.description}</p>
 									{/if}
 								</div>
-
-								{#if $form.components.length > 0}
-									<div class="space-y-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
-										<p class="text-xs text-emerald-800 dark:text-emerald-200">
-											Stock gestionado automáticamente por <strong>Inventario</strong> según los ítems vinculados.
-										</p>
-										<div class="space-y-1.5">
-											<Label for="sp-step-fulfillment-mode" class="text-xs font-semibold text-foreground">
-												Modo por defecto en pedidos / encargos
-											</Label>
-											<div class="grid grid-cols-2 gap-2">
-												<button
-													type="button"
-													onclick={() => ($form.defaultFulfillmentMode = 'stock')}
-													class="rounded-lg border px-3 py-2 text-left text-xs transition-all cursor-pointer {$form.defaultFulfillmentMode === 'stock'
-														? 'border-primary bg-primary/10 font-semibold text-foreground'
-														: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
-												>
-													<span class="block">Desde Stock</span>
-													<span class="block text-[10px] opacity-75">Descuenta stock disponible</span>
-												</button>
-												<button
-													type="button"
-													onclick={() => ($form.defaultFulfillmentMode = 'jit')}
-													class="rounded-lg border px-3 py-2 text-left text-xs transition-all cursor-pointer {$form.defaultFulfillmentMode === 'jit'
-														? 'border-primary bg-primary/10 font-semibold text-foreground'
-														: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
-												>
-													<span class="block">JIT (A pedido)</span>
-													<span class="block text-[10px] opacity-75">Va a cola de producción</span>
-												</button>
-											</div>
-											<p class="text-[11px] text-muted-foreground">
-												En ventas inmediatas de mostrador siempre se usa despacho inmediato. En pedidos podés cambiarlo ítem por ítem.
-											</p>
-										</div>
-									</div>
-								{:else}
-									<div class="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3.5">
-										<label class="flex items-start gap-2.5 cursor-pointer">
-											<input
-												type="checkbox"
-												checked={tracksDirectStock}
-												onchange={(e) => toggleDirectStock(e.currentTarget.checked)}
-												class="mt-0.5 size-4 rounded border-input text-primary focus:ring-primary"
-											/>
-											<div class="space-y-0.5">
-												<span class="block text-xs font-semibold text-foreground">
-													Controlar stock directo (disponibilidad inmediata)
-												</span>
-												<span class="block text-[11px] text-muted-foreground">
-													Ideal si no usas recetas. Sin marcar, el producto queda disponible siempre por encargo.
-												</span>
-											</div>
-										</label>
-
-										{#if tracksDirectStock}
-											<div class="flex items-center gap-2 pt-1">
-												<Label for="sp-direct-stock" class="text-xs text-muted-foreground shrink-0">
-													Stock actual:
-												</Label>
-												<Input
-													id="sp-direct-stock"
-													name="directStock"
-													type="number"
-													step="any"
-													min="0"
-													bind:value={$form.directStock}
-													class="h-9 w-28 text-right font-mono text-sm"
-													required
-												/>
-												<span class="text-xs text-muted-foreground">un</span>
-											</div>
-										{/if}
-									</div>
-								{/if}
 							</div>
 						{:else if newSalesStep === 3}
 							<!-- PASO 3: Escalas de Precios por Cantidad -->
@@ -619,7 +556,7 @@
 									</span>
 								</div>
 
-								<div class="flex items-center justify-between gap-2">
+								<div class="flex flex-wrap items-center justify-between gap-2">
 									<div>
 										<p class="text-xs font-semibold text-foreground">
 											Precios por volumen / cantidad
@@ -632,12 +569,31 @@
 										type="button"
 										variant="outline"
 										size="sm"
-										class="h-8 shrink-0 gap-1 px-2.5 text-xs"
-										onclick={addPricingTier}
+										class="h-9 sm:h-8 shrink-0 gap-1 px-2.5 text-xs"
+										onclick={() => addPricingTier()}
 									>
 										<Plus class="size-3.5" />
 										<span>Agregar precio</span>
 									</Button>
+								</div>
+
+								<!-- Atajos rápidos para escalas comunes -->
+								<div class="flex flex-wrap items-center gap-1.5">
+									<span class="text-[11px] text-muted-foreground">Atajos rápidos:</span>
+									<button
+										type="button"
+										onclick={() => addPricingTier({ minQuantity: 6, value: 10 })}
+										class="h-8 sm:h-7 rounded-lg border border-border bg-muted/30 px-2.5 text-xs font-medium text-foreground hover:border-primary/40 hover:bg-primary/5 transition-colors cursor-pointer"
+									>
+										+ 6u (-10%)
+									</button>
+									<button
+										type="button"
+										onclick={() => addPricingTier({ minQuantity: 12, value: 15 })}
+										class="h-8 sm:h-7 rounded-lg border border-border bg-muted/30 px-2.5 text-xs font-medium text-foreground hover:border-primary/40 hover:bg-primary/5 transition-colors cursor-pointer"
+									>
+										+ 12u (-15%)
+									</button>
 								</div>
 
 								{#if ($form.pricingTiers ?? []).length === 0}
@@ -655,29 +611,29 @@
 										{#each $form.pricingTiers as tier, idx (idx)}
 											{@const previewUnit = getTierPreviewUnitPrice(tier)}
 											<div class="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
-												<div class="grid grid-cols-12 items-end gap-2">
-													<div class="col-span-3 space-y-1">
+												<div class="grid grid-cols-2 sm:grid-cols-12 items-end gap-2">
+													<div class="sm:col-span-3 space-y-1">
 														<Label class="text-[11px] text-muted-foreground">Desde (un.)</Label>
 														<Input
 															type="number"
 															min="2"
 															step="1"
 															bind:value={tier.minQuantity}
-															class="h-9 font-mono text-xs text-right"
+															class="h-10 sm:h-9 font-mono text-base sm:text-xs text-right"
 															required
 														/>
 													</div>
-													<div class="col-span-4 space-y-1">
+													<div class="sm:col-span-4 space-y-1">
 														<Label class="text-[11px] text-muted-foreground">Tipo</Label>
 														<select
 															bind:value={tier.type}
-															class="flex h-9 w-full rounded-md border border-input bg-background px-2 py-1 text-xs shadow-2xs"
+															class="flex h-10 sm:h-9 w-full rounded-md border border-input bg-background px-2 py-1 text-base sm:text-xs shadow-2xs"
 														>
 															<option value="percentage">% Descuento</option>
 															<option value="fixed_price">Precio fijo c/u</option>
 														</select>
 													</div>
-													<div class="col-span-3 space-y-1">
+													<div class="sm:col-span-3 space-y-1">
 														<Label class="text-[11px] text-muted-foreground">
 															{tier.type === 'percentage' ? 'Desc. (%)' : 'Precio ($)'}
 														</Label>
@@ -687,20 +643,20 @@
 															max={tier.type === 'percentage' ? 100 : undefined}
 															step="any"
 															bind:value={tier.value}
-															class="h-9 font-mono text-xs text-right"
+															class="h-10 sm:h-9 font-mono text-base sm:text-xs text-right"
 															required
 														/>
 													</div>
-													<div class="col-span-2 flex justify-end">
+													<div class="sm:col-span-2 flex justify-end">
 														<Button
 															type="button"
 															size="icon"
 															variant="ghost"
-															class="size-9 text-destructive hover:bg-destructive/10 hover:text-destructive"
+															class="size-10 sm:size-9 text-destructive hover:bg-destructive/10 hover:text-destructive"
 															title="Eliminar escala"
 															onclick={() => removePricingTier(idx)}
 														>
-															<Trash2 class="size-3.5" />
+															<Trash2 class="size-4 sm:size-3.5" />
 														</Button>
 													</div>
 												</div>
@@ -724,7 +680,7 @@
 					</div>
 
 					<!-- Footer del Wizard -->
-					<div class="flex items-center justify-between border-t border-border bg-muted/20 px-6 py-4">
+					<div class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-4 sm:px-6 pt-3.5 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:py-4">
 						{#if newSalesStep === 1}
 							<Button
 								type="button"
@@ -754,7 +710,8 @@
 									variant="outline"
 									onclick={() => (newSalesStep = 3)}
 								>
-									Precios por cantidad →
+									<span class="sm:hidden">Escalas →</span>
+									<span class="hidden sm:inline">Precios por cantidad →</span>
 								</Button>
 								<Button type="submit" disabled={$submitting}>
 									<Check class="size-4" />

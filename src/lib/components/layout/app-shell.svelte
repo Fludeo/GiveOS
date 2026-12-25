@@ -343,7 +343,8 @@
 									icon: ShoppingBag,
 									active:
 										page.url.pathname === '/orders' &&
-										page.url.searchParams.get('tab') !== 'forecast'
+										page.url.searchParams.get('tab') !== 'forecast' &&
+										page.url.searchParams.get('tab') !== 'loop'
 								}
 							]
 						: []),
@@ -640,16 +641,21 @@
 			: [])
 	]);
 
+	const isProductionDockLayout = $derived(!canOrders && (can('production') || can('planning') || can('inventory')));
+
 	const isMoreMenuSectionActive = $derived(
 		currentSection === 'dashboard' ||
 			currentSection === 'products' ||
-			currentSection === 'inventory' ||
-			currentSection === 'planning' ||
-			currentSection === 'production' ||
+			currentSection === 'customers' ||
+			currentSection === 'plan' ||
+			(!isProductionDockLayout &&
+				(currentSection === 'inventory' ||
+					currentSection === 'planning' ||
+					currentSection === 'production' ||
+					currentSection === 'recipes')) ||
 			currentSection === 'assistant' ||
 			currentSection === 'settings' ||
 			currentSection === 'integrations' ||
-			currentSection === 'recipes' ||
 			isAgentsRoute
 	);
 </script>
@@ -988,7 +994,11 @@
 		{/if}
 
 		{#if activeBusiness?.id && canSeeCredits}
-			<SidebarCreditsMeter businessId={activeBusiness.id} collapsed={isCollapsed} />
+			<SidebarCreditsMeter
+				businessId={activeBusiness.id}
+				collapsed={isCollapsed}
+				canBilling={canBilling}
+			/>
 		{/if}
 
 		<!-- Pie del Sidebar: Configuración, Usuario y Cerrar sesión -->
@@ -1099,19 +1109,31 @@
 					<h1 class="truncate text-base sm:text-lg font-bold tracking-tight text-foreground">{title}</h1>
 				</div>
 
-				{#if headerActions}
-					<div class="flex items-center justify-end gap-1.5 sm:gap-3 shrink-0">
+				<div class="flex items-center justify-end gap-1.5 sm:gap-2.5 shrink-0">
+					{#if headerActions}
 						{@render headerActions()}
+					{/if}
+					{#if canAssistant && currentSection !== 'assistant'}
+						<button
+							type="button"
+							onclick={() => (assistantOpen = !assistantOpen)}
+							aria-label={assistantOpen ? 'Cerrar Asistente IA' : 'Abrir Asistente IA'}
+							aria-expanded={assistantOpen}
+							title="Asistente IA"
+							class="flex size-9 shrink-0 items-center justify-center rounded-xl border transition-colors lg:hidden cursor-pointer {assistantOpen
+								? 'border-primary bg-primary text-primary-foreground shadow-xs'
+								: 'border-border bg-muted/40 text-primary hover:bg-primary/10'}"
+						>
+							<Sparkles class="size-4" />
+						</button>
+					{/if}
+					{#if headerActions}
 						<div class="hidden h-5 w-px bg-border lg:block"></div>
-						<div class="hidden lg:block">
-							<ThemeToggle />
-						</div>
-					</div>
-				{:else}
-					<div class="hidden items-center gap-3 shrink-0 lg:flex">
+					{/if}
+					<div class="hidden lg:block">
 						<ThemeToggle />
 					</div>
-				{/if}
+				</div>
 			</div>
 		</header>
 
@@ -1127,40 +1149,23 @@
 		{/if}
 	</div>
 
-	<!-- Bottom Dock de Navegación Mobile (< lg): oculto cuando la vista activa usa su propia barra (Loop, POS, Chat) -->
+	<!-- Bottom Dock de Navegación Mobile (< lg): dinámico por permisos y oculto en vistas dedicadas (POS, Chat) -->
 	{#if !shouldHideMobileDock}
 		{@const ordersActive = currentSection === 'orders' && !isNewOrderRoute && !isLoopRoute}
 		{@const messagesActive = currentSection === 'messages' && !isAgentsRoute}
+		{@const productionActive = currentSection === 'production'}
+		{@const planningActive = currentSection === 'planning'}
+		{@const inventoryActive = currentSection === 'inventory' || currentSection === 'recipes'}
 		<nav
 			aria-label="Navegación principal móvil"
 			class="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_-4px_rgba(0,0,0,0.08)] lg:hidden"
 		>
-			<div class="mx-auto flex h-16 max-w-lg items-center justify-around px-2">
+			<div class="mx-auto flex h-16 max-w-lg items-center justify-around px-1.5">
 				{#if canOrders}
-				<!-- 1. Órdenes (+ botón flotante compacto de Nueva Orden encima) -->
-				<div class="relative flex flex-col items-center justify-center">
-					{#if !assistantOpen}
-						<a
-							href="/orders/new"
-							aria-label="Nueva Orden"
-							title={draftOrderCount > 0 ? `Continuar Orden (${draftOrderCount} prod.)` : 'Nueva Orden'}
-							class="group absolute -top-12 left-1/2 -translate-x-1/2 flex size-9 items-center justify-center rounded-xl shadow-md ring-2 ring-background transition-all duration-150 active:scale-95 {isNewOrderRoute
-								? 'bg-primary text-primary-foreground shadow-primary/30'
-								: 'bg-tertiary text-tertiary-foreground hover:brightness-95'}"
-						>
-							<ShoppingCart class="size-4 stroke-[2.25]" />
-							{#if draftOrderCount > 0}
-								<span
-									class="absolute -top-1.5 -right-1.5 flex size-4.5 items-center justify-center rounded-full bg-primary text-primary-foreground text-[10px] font-bold shadow-sm ring-2 ring-background"
-								>
-									{draftOrderCount}
-								</span>
-							{/if}
-						</a>
-					{/if}
+					<!-- 1. Órdenes -->
 					<a
 						href="/orders"
-						class="group flex w-full flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {ordersActive
+						class="group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {ordersActive
 							? 'text-primary'
 							: 'text-muted-foreground hover:text-foreground'}"
 					>
@@ -1182,83 +1187,253 @@
 							Órdenes
 						</span>
 					</a>
-				</div>
 
-				<!-- 2. Flujo Operativo -->
-				<a
-					href="/orders?tab=loop"
-					class="group flex flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {isLoopRoute
-						? 'text-primary'
-						: 'text-muted-foreground hover:text-foreground'}"
-				>
-					<div
-						class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {isLoopRoute
-							? 'bg-primary/12 text-primary'
-							: 'group-hover:bg-muted/60'}"
-					>
-						<Repeat class="size-4.5 shrink-0" />
-					</div>
-					<span class="text-[10px] leading-none {isLoopRoute ? 'font-bold' : 'font-medium'}">
-						Flujo
-					</span>
-				</a>
-				{/if}
-
-				{#if canAssistant}
-				<!-- 3. Botón Central Destacado: Asistente IA -->
-				<div class="flex flex-col items-center justify-center">
-					<button
-						type="button"
-						onclick={() => (assistantOpen = !assistantOpen)}
-						aria-label={assistantOpen ? 'Cerrar Asistente' : 'Abrir Asistente'}
-						aria-expanded={assistantOpen}
-						title="Asistente IA"
-						class="group relative -mt-6 flex flex-col items-center justify-center focus-visible:outline-none cursor-pointer"
+					<!-- 2. Flujo Operativo -->
+					<a
+						href="/orders?tab=loop"
+						class="group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {isLoopRoute
+							? 'text-primary'
+							: 'text-muted-foreground hover:text-foreground'}"
 					>
 						<div
-							class="relative flex size-13 items-center justify-center rounded-2xl shadow-lg ring-4 ring-background transition-all duration-150 group-active:scale-95 {assistantOpen
-								? 'bg-primary text-primary-foreground shadow-primary/30'
-								: 'bg-primary/90 text-primary-foreground hover:bg-primary'}"
+							class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {isLoopRoute
+								? 'bg-primary/12 text-primary'
+								: 'group-hover:bg-muted/60'}"
 						>
-							<Sparkles class="size-5.5 stroke-[2.25]" />
+							<Repeat class="size-4.5 shrink-0" />
 						</div>
-						<span
-							class="mt-1 text-[10px] leading-none font-bold tracking-tight {assistantOpen
-								? 'text-primary'
-								: 'text-foreground'}"
-						>
-							Asistente
+						<span class="text-[10px] leading-none {isLoopRoute ? 'font-bold' : 'font-medium'}">
+							Flujo
 						</span>
-					</button>
-				</div>
-				{/if}
+					</a>
 
-				{#if canMessages}
-				<!-- 4. Mensajes -->
-				<a
-					href="/messages"
-					class="group flex flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {messagesActive
-						? 'text-primary'
-						: 'text-muted-foreground hover:text-foreground'}"
-				>
-					<div
-						class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {messagesActive
-							? 'bg-primary/12 text-primary'
-							: 'group-hover:bg-muted/60'}"
-					>
-						<MessageSquare class="size-4.5 shrink-0" />
-						{#if liveUnconfirmedCount > 0}
-							<span
-								class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full {messagesAlertBadgeColor} px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+					<!-- 3. Botón Central Destacado: Nueva Orden (POS) -->
+					<div class="flex min-w-0 flex-1 flex-col items-center justify-center">
+						<a
+							href="/orders/new"
+							aria-label="Nueva Orden"
+							title={draftOrderCount > 0 ? `Continuar Orden (${draftOrderCount} prod.)` : 'Nueva Orden'}
+							class="group relative -mt-6 flex flex-col items-center justify-center focus-visible:outline-none"
+						>
+							<div
+								class="relative flex size-13 items-center justify-center rounded-2xl shadow-lg ring-4 ring-background transition-all duration-150 group-active:scale-95 {isNewOrderRoute
+									? 'bg-primary text-primary-foreground shadow-primary/30'
+									: 'bg-primary text-primary-foreground hover:brightness-95'}"
 							>
-								{liveUnconfirmedCount > 9 ? '9+' : liveUnconfirmedCount}
+								<ShoppingCart class="size-5.5 stroke-[2.25]" />
+								{#if draftOrderCount > 0}
+									<span
+										class="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full bg-tertiary text-tertiary-foreground text-[10px] font-bold shadow-sm ring-2 ring-background"
+									>
+										{draftOrderCount > 9 ? '9+' : draftOrderCount}
+									</span>
+								{/if}
+							</div>
+							<span
+								class="mt-1 text-[10px] leading-none font-bold tracking-tight {isNewOrderRoute
+									? 'text-primary'
+									: 'text-foreground'}"
+							>
+								{draftOrderCount > 0 ? 'Carrito' : 'Vender'}
 							</span>
-						{/if}
+						</a>
 					</div>
-					<span class="text-[10px] leading-none {messagesActive ? 'font-bold' : 'font-medium'}">
-						Mensajes
-					</span>
-				</a>
+
+					<!-- 4. Mensajes (o Producción / Inventario si el rol no tiene Mensajes) -->
+					{#if canMessages}
+						<a
+							href="/messages"
+							class="group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {messagesActive
+								? 'text-primary'
+								: 'text-muted-foreground hover:text-foreground'}"
+						>
+							<div
+								class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {messagesActive
+									? 'bg-primary/12 text-primary'
+									: 'group-hover:bg-muted/60'}"
+							>
+								<MessageSquare class="size-4.5 shrink-0" />
+								{#if liveUnconfirmedCount > 0}
+									<span
+										class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full {messagesAlertBadgeColor} px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+									>
+										{liveUnconfirmedCount > 9 ? '9+' : liveUnconfirmedCount}
+									</span>
+								{/if}
+							</div>
+							<span class="text-[10px] leading-none {messagesActive ? 'font-bold' : 'font-medium'}">
+								Mensajes
+							</span>
+						</a>
+					{:else if can('production')}
+						<a
+							href="/production"
+							class="group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {productionActive
+								? 'text-primary'
+								: 'text-muted-foreground hover:text-foreground'}"
+						>
+							<div
+								class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {productionActive
+									? 'bg-primary/12 text-primary'
+									: 'group-hover:bg-muted/60'}"
+							>
+								<Factory class="size-4.5 shrink-0" />
+							</div>
+							<span class="text-[10px] leading-none {productionActive ? 'font-bold' : 'font-medium'}">
+								Producción
+							</span>
+						</a>
+					{:else if can('inventory')}
+						<a
+							href="/inventory"
+							class="group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {inventoryActive
+								? 'text-primary'
+								: 'text-muted-foreground hover:text-foreground'}"
+						>
+							<div
+								class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {inventoryActive
+									? 'bg-primary/12 text-primary'
+									: 'group-hover:bg-muted/60'}"
+							>
+								<Package class="size-4.5 shrink-0" />
+							</div>
+							<span class="text-[10px] leading-none {inventoryActive ? 'font-bold' : 'font-medium'}">
+								Inventario
+							</span>
+						</a>
+					{/if}
+				{:else if isProductionDockLayout}
+					<!-- Dock operativo para roles de Cocina / Producción / Stock -->
+					{#if can('production')}
+						<a
+							href="/production"
+							class="group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {productionActive
+								? 'text-primary'
+								: 'text-muted-foreground hover:text-foreground'}"
+						>
+							<div
+								class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {productionActive
+									? 'bg-primary/12 text-primary'
+									: 'group-hover:bg-muted/60'}"
+							>
+								<Factory class="size-4.5 shrink-0" />
+							</div>
+							<span class="text-[10px] leading-none {productionActive ? 'font-bold' : 'font-medium'}">
+								Producción
+							</span>
+						</a>
+					{/if}
+					{#if can('planning')}
+						<a
+							href="/planning"
+							class="group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {planningActive
+								? 'text-primary'
+								: 'text-muted-foreground hover:text-foreground'}"
+						>
+							<div
+								class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {planningActive
+									? 'bg-primary/12 text-primary'
+									: 'group-hover:bg-muted/60'}"
+							>
+								<Boxes class="size-4.5 shrink-0" />
+							</div>
+							<span class="text-[10px] leading-none {planningActive ? 'font-bold' : 'font-medium'}">
+								Plan
+							</span>
+						</a>
+					{/if}
+					{#if can('inventory')}
+						<a
+							href="/inventory"
+							class="group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {inventoryActive
+								? 'text-primary'
+								: 'text-muted-foreground hover:text-foreground'}"
+						>
+							<div
+								class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {inventoryActive
+									? 'bg-primary/12 text-primary'
+									: 'group-hover:bg-muted/60'}"
+							>
+								<Package class="size-4.5 shrink-0" />
+							</div>
+							<span class="text-[10px] leading-none {inventoryActive ? 'font-bold' : 'font-medium'}">
+								Stock
+							</span>
+						</a>
+					{/if}
+					{#if canMessages}
+						<a
+							href="/messages"
+							class="group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {messagesActive
+								? 'text-primary'
+								: 'text-muted-foreground hover:text-foreground'}"
+						>
+							<div
+								class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {messagesActive
+									? 'bg-primary/12 text-primary'
+									: 'group-hover:bg-muted/60'}"
+							>
+								<MessageSquare class="size-4.5 shrink-0" />
+								{#if liveUnconfirmedCount > 0}
+									<span
+										class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full {messagesAlertBadgeColor} px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+									>
+										{liveUnconfirmedCount > 9 ? '9+' : liveUnconfirmedCount}
+									</span>
+								{/if}
+							</div>
+							<span class="text-[10px] leading-none {messagesActive ? 'font-bold' : 'font-medium'}">
+								Mensajes
+							</span>
+						</a>
+					{/if}
+				{:else}
+					{#if canMessages}
+						<a
+							href="/messages"
+							class="group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {messagesActive
+								? 'text-primary'
+								: 'text-muted-foreground hover:text-foreground'}"
+						>
+							<div
+								class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {messagesActive
+									? 'bg-primary/12 text-primary'
+									: 'group-hover:bg-muted/60'}"
+							>
+								<MessageSquare class="size-4.5 shrink-0" />
+								{#if liveUnconfirmedCount > 0}
+									<span
+										class="absolute -top-0.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full {messagesAlertBadgeColor} px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background shadow-xs"
+									>
+										{liveUnconfirmedCount > 9 ? '9+' : liveUnconfirmedCount}
+									</span>
+								{/if}
+							</div>
+							<span class="text-[10px] leading-none {messagesActive ? 'font-bold' : 'font-medium'}">
+								Mensajes
+							</span>
+						</a>
+					{/if}
+					{#if canAssistant}
+						<button
+							type="button"
+							onclick={() => (assistantOpen = !assistantOpen)}
+							class="group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors cursor-pointer {assistantOpen
+								? 'text-primary'
+								: 'text-muted-foreground hover:text-foreground'}"
+						>
+							<div
+								class="relative flex h-7 w-11 items-center justify-center rounded-full transition-colors {assistantOpen
+									? 'bg-primary/12 text-primary'
+									: 'group-hover:bg-muted/60'}"
+							>
+								<Sparkles class="size-4.5 shrink-0" />
+							</div>
+							<span class="text-[10px] leading-none {assistantOpen ? 'font-bold' : 'font-medium'}">
+								Asistente
+							</span>
+						</button>
+					{/if}
 				{/if}
 
 				<!-- 5. Más opciones (3 puntos) -->
@@ -1267,7 +1442,7 @@
 					onclick={() => (showMobileMoreMenu = true)}
 					aria-label="Más secciones y opciones"
 					aria-expanded={showMobileMoreMenu}
-					class="group flex flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors cursor-pointer {showMobileMoreMenu ||
+					class="group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors cursor-pointer {showMobileMoreMenu ||
 					isMoreMenuSectionActive
 						? 'text-primary'
 						: 'text-muted-foreground hover:text-foreground'}"
@@ -1309,15 +1484,15 @@
 		></button>
 
 		<div
-			class="relative z-10 w-full max-w-lg overflow-hidden rounded-t-2xl border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-2xl"
+			class="relative z-10 flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-2xl"
 		>
-			<!-- Encabezado con negocio y estado -->
-			<div class="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
-				<div class="flex min-w-0 items-center gap-3">
+			<!-- Encabezado con negocio, tema y notificaciones -->
+			<div class="shrink-0 flex items-center justify-between gap-2 border-b border-border px-4 py-3.5">
+				<div class="flex min-w-0 items-center gap-2.5">
 					<div
 						class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground shadow-2xs"
 					>
-						<ScanFace class="size-5.5" />
+						<ScanFace class="size-5" />
 					</div>
 					<div class="min-w-0">
 						<h2 id="mobile-more-menu-title" class="truncate text-sm font-bold text-foreground">
@@ -1334,46 +1509,69 @@
 							<span
 								class="size-2 rounded-full {openStatus.isOpen ? 'bg-emerald-500' : 'bg-red-500'}"
 							></span>
-							<span>{openStatus.isOpen ? 'Abierto ahora' : 'Cerrado'} · Ver horarios</span>
+							<span>{openStatus.isOpen ? 'Abierto ahora' : 'Cerrado'} · Horarios</span>
 						</button>
 					</div>
 				</div>
 
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					class="size-8 text-muted-foreground hover:text-foreground"
-					onclick={() => (showMobileMoreMenu = false)}
-					aria-label="Cerrar menú"
-				>
-					<X class="size-4" />
-				</Button>
+				<div class="flex items-center gap-1 shrink-0">
+					<button
+						type="button"
+						onclick={() => {
+							showMobileMoreMenu = false;
+							showNotificationsModal = true;
+						}}
+						title="Notificaciones"
+						aria-label="Configurar notificaciones"
+						class="relative flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+					>
+						<Bell class="size-4.5" />
+						{#if pushStore.subscribed}
+							<span class="absolute top-1.5 right-1.5 size-2 rounded-full bg-emerald-500 ring-2 ring-card"></span>
+						{/if}
+					</button>
+					<ThemeToggle />
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon"
+						class="size-9 text-muted-foreground hover:text-foreground"
+						onclick={() => (showMobileMoreMenu = false)}
+						aria-label="Cerrar menú"
+					>
+						<X class="size-4" />
+					</Button>
+				</div>
 			</div>
 
-			<!-- Secciones adicionales -->
-			<div class="space-y-1 p-3">
-				{#each mobileMoreItems as item (item.id)}
-					{@const Icon = item.icon}
-					{@const active = item.id === 'agents' ? isAgentsRoute : currentSection === item.id}
-					<a
-						href={item.href}
-						onclick={() => (showMobileMoreMenu = false)}
-						class="flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-sm font-medium transition-colors {active
-							? 'bg-primary/10 text-primary font-semibold'
-							: 'text-foreground hover:bg-muted/60'}"
-					>
-						<div class="flex items-center gap-3">
-							<Icon class="size-4.5 shrink-0 {active ? 'text-primary' : 'text-muted-foreground'}" />
-							<span>{item.label}</span>
-						</div>
-						<ChevronRight class="size-4 text-muted-foreground/60" />
-					</a>
-				{/each}
+			<!-- Secciones adicionales en grilla compacta scrolleable -->
+			<div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
+				<div class="grid grid-cols-2 gap-2">
+					{#each mobileMoreItems as item (item.id)}
+						{@const Icon = item.icon}
+						{@const active = item.id === 'agents' ? isAgentsRoute : currentSection === item.id}
+						<a
+							href={item.href}
+							onclick={() => (showMobileMoreMenu = false)}
+							class="flex items-center gap-2.5 rounded-xl border px-3 py-3 text-sm font-medium transition-colors active:scale-[0.98] {active
+								? 'border-primary/40 bg-primary/10 text-primary font-semibold'
+								: 'border-border/70 bg-muted/20 text-foreground hover:bg-muted/60'}"
+						>
+							<div
+								class="flex size-8 shrink-0 items-center justify-center rounded-lg {active
+									? 'bg-primary/15 text-primary'
+									: 'bg-background text-muted-foreground border border-border/60'}"
+							>
+								<Icon class="size-4 shrink-0" />
+							</div>
+							<span class="truncate text-xs sm:text-sm leading-tight">{item.mobileLabel}</span>
+						</a>
+					{/each}
+				</div>
 			</div>
 
 			<!-- Cuenta y cerrar sesión -->
-			<div class="flex items-center justify-between gap-3 border-t border-border bg-muted/20 px-5 py-3.5">
+			<div class="shrink-0 flex items-center justify-between gap-3 border-t border-border bg-muted/20 px-4 py-3">
 				<div class="flex min-w-0 items-center gap-2.5">
 					<div
 						class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary"
@@ -1392,7 +1590,7 @@
 					type="button"
 					variant="ghost"
 					size="sm"
-					class="gap-1.5 text-xs text-muted-foreground hover:text-destructive cursor-pointer"
+					class="h-9 gap-1.5 text-xs text-muted-foreground hover:text-destructive cursor-pointer"
 					onclick={() => {
 						showMobileMoreMenu = false;
 						showSignOutModal = true;

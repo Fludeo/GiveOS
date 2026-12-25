@@ -3,10 +3,10 @@
 	import { onMount } from 'svelte';
 
 	onMount(() => {
-		goto('/messages', { replaceState: true });
+		goto('/settings?tab=integrations', { replaceState: true });
 	});
 </script>
 
 <div class="flex h-screen items-center justify-center p-4">
-	<p class="text-sm text-muted-foreground">Redirigiendo a Mensajes...</p>
+	<p class="text-sm text-muted-foreground">Redirigiendo a Integraciones...</p>
 </div>

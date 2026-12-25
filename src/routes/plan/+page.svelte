@@ -14,6 +14,12 @@
 		CardTitle
 	} from '#lib/components/ui/card';
 	import { toast } from '#lib/components/ui/toast/toast.svelte';
+	import {
+		formatFullDate,
+		formatFullDateTime,
+		formatSmartDate,
+		formatSmartDateTime
+	} from '#lib/utils/format-date';
 	import CreditCard from '@lucide/svelte/icons/credit-card';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Check from '@lucide/svelte/icons/check';
@@ -182,14 +188,28 @@
 						{/if}
 					</p>
 				</div>
-				<button
-					type="button"
-					onclick={() => (dismissedReturnBanner = true)}
-					class="shrink-0 rounded-md p-1 opacity-70 hover:opacity-100 cursor-pointer"
-					aria-label="Cerrar aviso"
-				>
-					<X class="size-4" />
-				</button>
+				<div class="flex items-center gap-1.5 shrink-0">
+					{#if data.paymentReturnStatus === 'success' || data.paymentReturnStatus === 'pending'}
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							class="h-8 gap-1 text-xs bg-background/80 cursor-pointer"
+							onclick={() => invalidateAll()}
+						>
+							<RefreshCw class="size-3.5" />
+							<span>Actualizar</span>
+						</Button>
+					{/if}
+					<button
+						type="button"
+						onclick={() => (dismissedReturnBanner = true)}
+						class="shrink-0 rounded-md p-1.5 opacity-70 hover:opacity-100 cursor-pointer"
+						aria-label="Cerrar aviso"
+					>
+						<X class="size-4" />
+					</button>
+				</div>
 			</div>
 		{/if}
 
@@ -274,11 +294,11 @@
 
 						{#if ent.subscription?.currentPeriodEnd}
 							<div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-								<p class="flex items-center gap-1.5 text-muted-foreground">
+								<p class="flex items-center gap-1.5 text-muted-foreground" title={formatFullDate(ent.subscription.currentPeriodEnd)}>
 									<Clock class="size-3.5" />
 									<span>
-										{isAutoRenewActive ? 'Próximo débito' : 'Vence el'}{' '}
-										{new Date(ent.subscription.currentPeriodEnd).toLocaleDateString('es-AR')}
+										{isAutoRenewActive ? 'Próximo débito:' : 'Vence:'}{' '}
+										<strong class="font-semibold text-foreground">{formatSmartDate(ent.subscription.currentPeriodEnd)}</strong>
 									</span>
 								</p>
 								{#if isAutoRenewActive}
@@ -305,7 +325,7 @@
 									loading={cancelingAutoRenew}
 									onConfirm={cancelAutoRenew}
 									title="Mantené presionado para cancelar la renovación automática. Conservarás tu plan hasta el final del período ya pagado."
-									class="h-7 px-2 text-[11px]"
+									class="h-8 px-2.5 text-xs"
 								>
 									{cancelingAutoRenew ? 'Cancelando...' : 'Cancelar renovación automática'}
 								</HoldConfirmButton>
@@ -343,9 +363,9 @@
 							</span>
 						</div>
 						{#if ent.wallet.nextExpirationAt}
-							<p class="text-[11px] text-muted-foreground">
-								La cuota del ciclo actual renueva/vence el{' '}
-								{new Date(ent.wallet.nextExpirationAt).toLocaleDateString('es-AR')}.
+							<p class="text-[11px] text-muted-foreground" title={formatFullDate(ent.wallet.nextExpirationAt)}>
+								La cuota del ciclo actual renueva/vence:{' '}
+								<strong class="font-medium text-foreground">{formatSmartDate(ent.wallet.nextExpirationAt)}</strong>.
 							</p>
 						{/if}
 					</CardContent>
@@ -363,42 +383,42 @@
 					</p>
 				</div>
 
-				<div class="flex flex-wrap items-center gap-2">
-					<div class="inline-flex rounded-xl border border-border bg-muted/40 p-1">
+				<div class="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2">
+					<div class="grid grid-cols-2 sm:inline-flex rounded-xl border border-border bg-muted/40 p-1">
 						<button
 							type="button"
 							onclick={() => (selectedBillingMode = 'auto_renew')}
-							class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer {selectedBillingMode ===
+							class="inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 sm:py-1.5 text-xs font-medium transition-colors cursor-pointer {selectedBillingMode ===
 							'auto_renew'
 								? 'bg-background text-foreground shadow-xs font-semibold'
 								: 'text-muted-foreground hover:text-foreground'}"
 						>
-							<RefreshCw class="size-3" />
-							<span>Auto-renovación</span>
+							<RefreshCw class="size-3 shrink-0" />
+							<span class="truncate">Auto-renovación</span>
 						</button>
 						<button
 							type="button"
 							onclick={() => (selectedBillingMode = 'prepaid')}
-							class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer {selectedBillingMode ===
+							class="inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 sm:py-1.5 text-xs font-medium transition-colors cursor-pointer {selectedBillingMode ===
 							'prepaid'
 								? 'bg-background text-foreground shadow-xs font-semibold'
 								: 'text-muted-foreground hover:text-foreground'}"
 						>
-							<BellRing class="size-3" />
-							<span>Por período (con aviso)</span>
+							<BellRing class="size-3 shrink-0" />
+							<span class="truncate">Por período</span>
 						</button>
 					</div>
 
-					<div class="inline-flex rounded-xl border border-border bg-muted/40 p-1">
+					<div class="grid grid-cols-3 sm:inline-flex rounded-xl border border-border bg-muted/40 p-1">
 						{#each [
 							{ days: 30, label: '1 mes' },
-							{ days: 90, label: '3 meses (-10%)' },
+							{ days: 90, label: '3m (-10%)' },
 							{ days: 365, label: '1 año (-20%)' }
 						] as opt (opt.days)}
 							<button
 								type="button"
 								onclick={() => (selectedDuration = opt.days)}
-								class="rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer {selectedDuration ===
+								class="rounded-lg px-2 py-2 sm:px-2.5 sm:py-1.5 text-xs font-medium transition-colors cursor-pointer {selectedDuration ===
 								opt.days
 									? 'bg-background text-foreground shadow-xs font-semibold'
 									: 'text-muted-foreground hover:text-foreground'}"
@@ -414,6 +434,9 @@
 				{#each plans as item (item.product.id)}
 					{@const isCurrent = ent?.plan.id === item.product.id}
 					{@const matchedPrice = getMatchingPlanPrice(item.prices)}
+					{@const alreadyActiveAutoRenew = Boolean(
+						isCurrent && isAutoRenewActive && matchedPrice?.billingMode === 'auto_renew'
+					)}
 					<Card class="flex flex-col border-border shadow-xs {isCurrent ? 'ring-2 ring-primary/50' : ''}">
 						<CardHeader class="pb-3">
 							<div class="flex items-center justify-between gap-2">
@@ -467,7 +490,7 @@
 								<Button
 									type="button"
 									variant={isCurrent ? 'outline' : 'default'}
-									disabled={requestingPriceId !== null}
+									disabled={requestingPriceId !== null || alreadyActiveAutoRenew}
 									onclick={() => requestCheckout(matchedPrice.id)}
 									class="w-full cursor-pointer"
 								>
@@ -475,7 +498,7 @@
 										<LoaderCircle class="size-4 animate-spin mr-1.5" />
 										<span>Generando orden...</span>
 									{:else if matchedPrice.billingMode === 'auto_renew'}
-										<span>{isCurrent && isAutoRenewActive ? 'Auto-renovación activa' : 'Suscribirme con auto-renovación'}</span>
+										<span>{alreadyActiveAutoRenew ? 'Auto-renovación activa' : 'Suscribirme con auto-renovación'}</span>
 									{:else}
 										<span>{isCurrent ? 'Extender período' : `Elegir ${item.product.name}`}</span>
 									{/if}
@@ -501,7 +524,7 @@
 					{#each packs as pack (pack.product.id)}
 						{@const packPrice = pack.prices[0] ?? null}
 						<Card class="border-border shadow-xs">
-							<CardContent class="flex items-center justify-between gap-4 p-5">
+							<CardContent class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 p-4 sm:p-5">
 								<div class="space-y-1">
 									<p class="text-sm font-bold text-foreground">{pack.product.name}</p>
 									<p class="text-xs text-muted-foreground">{pack.product.description}</p>
@@ -517,7 +540,7 @@
 										size="sm"
 										disabled={requestingPriceId !== null}
 										onclick={() => requestCheckout(packPrice.id)}
-										class="shrink-0 cursor-pointer"
+										class="w-full sm:w-auto shrink-0 h-10 sm:h-8 cursor-pointer"
 									>
 										{requestingPriceId === packPrice.id ? 'Generando...' : 'Comprar pack'}
 									</Button>
@@ -561,8 +584,8 @@
 													: pay.status}
 										</Badge>
 									</div>
-									<p class="text-muted-foreground">
-										{new Date(pay.createdAt).toLocaleString('es-AR')}
+									<p class="text-muted-foreground" title={formatFullDateTime(pay.createdAt)}>
+										{formatSmartDateTime(pay.createdAt)}
 										{#if pay.durationDays}
 											· {pay.durationDays} días
 										{/if}

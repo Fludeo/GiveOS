@@ -8,7 +8,6 @@ import { canAccessSection } from '#lib/features/businesses/domain/permissions';
 import { addRecipeLineSchema } from '#lib/schemas/recipe-line.schema';
 import { saveRecipeOperationalCostsSchema } from '#lib/schemas/recipe-operational-costs.schema';
 import { createItemSchema, updateItemSchema } from '#lib/schemas/item.schema';
-import { createSalesProductSchema, updateSalesProductSchema } from '#lib/schemas/sales-product.schema';
 import { addStockBatchSchema } from '#lib/schemas/stock-batch.schema';
 import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/features/orders/domain/order.entity';
 import * as inventoryActions from './_actions';
@@ -44,17 +43,9 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const now = new Date();
 	await itemService.reconcileBusinessExpiredStock(activeBusiness.id, now);
 
-	const [
-		items,
-		recipeSummaries,
-		salesProducts,
-		stockLosses,
-		lossMetrics,
-		rawMaterialAtpMap
-	] = await Promise.all([
+	const [items, recipeSummaries, stockLosses, lossMetrics, rawMaterialAtpMap] = await Promise.all([
 		itemService.listItems(activeBusiness.id),
 		recipeService.getAllRecipeSummaries(activeBusiness.id),
-		orderService.listSalesProducts(activeBusiness.id),
 		itemService.listStockLosses(activeBusiness.id, { limit: 200 }),
 		itemService.getLossMetricsByPeriod(activeBusiness.id, timeZone),
 		orderService.getRawMaterialAtpMap(activeBusiness.id, now)
@@ -72,29 +63,34 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		: null;
 
 	const tabParam = url.searchParams.get('tab');
-	const initialTab: 'stock' | 'recipes' | 'costs' | 'products' | 'losses' =
+	const initialTab: 'stock' | 'recipes' | 'costs' | 'losses' =
 		tabParam === 'recipes' || tabParam === 'bom'
 			? 'recipes'
 			: tabParam === 'costs'
 				? 'costs'
-				: tabParam === 'products'
-					? 'products'
-					: tabParam === 'losses'
-						? 'losses'
-						: tabParam === 'stock'
-							? 'stock'
-							: selectedParam
-								? 'recipes'
-								: 'stock';
+				: tabParam === 'losses'
+					? 'losses'
+					: tabParam === 'stock'
+						? 'stock'
+						: selectedParam
+							? 'recipes'
+							: 'stock';
 
-	const addRecipeLineForm = await superValidate(zod4(addRecipeLineSchema));
-	const recipeCostsForm = await superValidate(zod4(saveRecipeOperationalCostsSchema));
-	const createItemForm = await superValidate(zod4(createItemSchema));
-	const newSalesProductForm = await superValidate(zod4(createSalesProductSchema));
-	const editSalesProductForm = await superValidate(zod4(updateSalesProductSchema));
-	const adjustItemForm = await superValidate(zod4(updateItemSchema));
-	const editRecipeItemForm = await superValidate(zod4(updateItemSchema));
-	const addStockBatchForm = await superValidate(zod4(addStockBatchSchema));
+	const [
+		addRecipeLineForm,
+		recipeCostsForm,
+		createItemForm,
+		adjustItemForm,
+		editRecipeItemForm,
+		addStockBatchForm
+	] = await Promise.all([
+		superValidate(zod4(addRecipeLineSchema)),
+		superValidate(zod4(saveRecipeOperationalCostsSchema)),
+		superValidate(zod4(createItemSchema)),
+		superValidate(zod4(updateItemSchema)),
+		superValidate(zod4(updateItemSchema)),
+		superValidate(zod4(addStockBatchSchema))
+	]);
 
 	return {
 		user: locals.user,
@@ -103,7 +99,6 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		items,
 		recipeSummaries,
 		selectedRecipeTree,
-		salesProducts,
 		stockLosses,
 		rawMaterialAtpMap,
 		canAccessProduction: canAccessSection(activeMembership, 'production'),
@@ -113,8 +108,6 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		addRecipeLineForm,
 		recipeCostsForm,
 		createItemForm,
-		newSalesProductForm,
-		editSalesProductForm,
 		adjustItemForm,
 		editRecipeItemForm,
 		addStockBatchForm

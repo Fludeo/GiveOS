@@ -9,6 +9,7 @@
 	import { Card, CardContent, CardHeader, CardTitle } from '#lib/components/ui/card';
 	import { toast } from '#lib/components/ui/toast/toast.svelte';
 	import { invalidateAll } from '$app/navigation';
+	import { formatFullDateTime, formatSmartDateTime } from '#lib/utils/format-date';
 	import Check from '@lucide/svelte/icons/check';
 
 	let {
@@ -73,8 +74,8 @@
 										{pay.status}
 									</Badge>
 								</div>
-								<p class="text-muted-foreground">
-									{pay.ownerEmail} · {pay.provider} · {new Date(pay.createdAt).toLocaleString('es-AR')}
+								<p class="text-muted-foreground" title={formatFullDateTime(pay.createdAt)}>
+									{pay.ownerEmail} · {pay.provider} · {formatSmartDateTime(pay.createdAt)}
 								</p>
 							</div>
 							<div class="flex items-center gap-3 shrink-0">
@@ -121,8 +122,8 @@
 									{log.entityType} · {log.reason || log.entityId}
 								</p>
 							</div>
-							<span class="shrink-0 text-muted-foreground tabular-nums">
-								{new Date(log.createdAt).toLocaleString('es-AR')}
+							<span class="shrink-0 text-muted-foreground tabular-nums" title={formatFullDateTime(log.createdAt)}>
+								{formatSmartDateTime(log.createdAt)}
 							</span>
 						</div>
 					{/each}

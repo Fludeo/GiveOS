@@ -49,9 +49,21 @@
 				<span class="rounded-md bg-muted px-2 py-0.5 font-mono text-xs font-medium text-foreground">
 					{current.component.code}
 				</span>
-				<span class="font-medium {current.depth === 0 ? 'text-foreground' : 'text-foreground/85'}">
-					{current.component.name}
-				</span>
+				{#if current.component.replenishmentMode !== 'buy' && onSelectItem}
+					<button
+						type="button"
+						onclick={() => onSelectItem(current.component.id)}
+						class="group inline-flex items-center gap-1 text-left font-medium hover:text-secondary hover:underline cursor-pointer {current.depth === 0 ? 'text-foreground' : 'text-foreground/85'}"
+						title="Abrir receta de {current.component.name}"
+					>
+						<span>{current.component.name}</span>
+						<ArrowUpRight class="size-3.5 text-muted-foreground opacity-70 group-hover:text-secondary group-hover:opacity-100 transition-opacity" />
+					</button>
+				{:else}
+					<span class="font-medium {current.depth === 0 ? 'text-foreground' : 'text-foreground/85'}">
+						{current.component.name}
+					</span>
+				{/if}
 			</div>
 			{#if current.notes}
 				<div

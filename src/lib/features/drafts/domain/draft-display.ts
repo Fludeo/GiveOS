@@ -10,6 +10,7 @@ import {
 	DRAFT_ENTITY_LABELS,
 	type DraftEntry
 } from './draft.entity';
+import { formatSmartDateTime } from '#lib/utils/format-date';
 
 /**
  * Genera un título legible para la tarjeta del borrador a partir de la acción y el nombre/objetivo,
@@ -153,18 +154,7 @@ function formatMoney(value: unknown, currencySymbol: string): string {
 
 function formatDeliveryDate(value: unknown): string {
 	if (typeof value !== 'string' || !value.trim()) return String(value ?? '');
-	const normalized = value.trim().replace(' ', 'T');
-	const parsed = new Date(normalized);
-	if (isNaN(parsed.getTime())) return value;
-
-	return new Intl.DateTimeFormat('es-AR', {
-		weekday: 'short',
-		day: 'numeric',
-		month: 'short',
-		hour: '2-digit',
-		minute: '2-digit',
-		hour12: false
-	}).format(parsed);
+	return formatSmartDateTime(value.trim(), { fallback: value });
 }
 
 export interface DraftLineDisplayInfo {

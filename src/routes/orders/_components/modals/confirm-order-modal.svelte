@@ -33,8 +33,14 @@
 		role="dialog"
 		aria-modal="true"
 	>
+		<button
+			type="button"
+			class="fixed inset-0 cursor-default"
+			aria-label="Cerrar confirmación"
+			onclick={onClose}
+		></button>
 		<div
-			class="w-full max-w-full sm:max-w-md overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl"
+			class="relative z-10 w-full max-w-full sm:max-w-md max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl"
 		>
 			<div class="flex items-center justify-between border-b border-border p-5">
 				<div class="flex items-center gap-2.5">
@@ -55,7 +61,7 @@
 					variant="ghost"
 					size="icon"
 					onclick={onClose}
-					class="size-8 text-muted-foreground hover:text-foreground"
+					class="size-9 sm:size-8 text-muted-foreground hover:text-foreground"
 					title="Cerrar modal"
 				>
 					<X class="size-4" />
@@ -79,7 +85,7 @@
 						onClose();
 					};
 				}}
-				class="p-5 space-y-4 text-xs"
+				class="p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-4 text-xs"
 			>
 				<input type="hidden" name="businessId" value={businessId} />
 				<input type="hidden" name="orderId" value={order.id} />
@@ -122,7 +128,7 @@
 						max={order.totalAmount}
 						name="paidAmount"
 						bind:value={confirmDepositAmount}
-						class="h-9 font-mono text-xs font-bold"
+						class="h-10 sm:h-9 font-mono text-base sm:text-xs font-bold"
 					/>
 					<span class="text-[10px] text-muted-foreground">
 						Total orden: {formatCurrency(order.totalAmount)}. Si no se abonó nada, puedes
@@ -141,19 +147,19 @@
 						name="transactionId"
 						placeholder="Ej. TRANS-847291, N° de ticket o comprobante MP..."
 						bind:value={confirmTransactionId}
-						class="h-9 text-xs font-mono"
+						class="h-10 sm:h-9 text-base sm:text-xs font-mono"
 					/>
 				</div>
 
 				<div class="flex items-center justify-end gap-2.5 pt-3 border-t border-border">
-					<Button type="button" variant="outline" size="sm" onclick={onClose}>
+					<Button type="button" variant="outline" size="sm" class="h-10 sm:h-8" onclick={onClose}>
 						Volver
 					</Button>
 					<Button
 						type="submit"
 						variant="secondary"
 						size="sm"
-						class="gap-1.5 font-bold shadow-xs"
+						class="h-10 sm:h-8 gap-1.5 font-bold shadow-xs"
 					>
 						<Check class="size-3.5" />
 						<span>Confirmar Pedido</span>

@@ -69,6 +69,15 @@ export async function createOrderAction({ request, locals, url }: RequestEvent) 
 			lines
 		});
 
+		const stayInPos = url.searchParams.get('stay') === '1';
+		if (stayInPos) {
+			return {
+				form,
+				createdOrderNumber: created.orderNumber,
+				message: `Orden ${created.orderNumber} registrada`
+			};
+		}
+
 		throw redirect(303, `/orders?created=${encodeURIComponent(created.orderNumber)}`);
 	} catch (e) {
 		if (e && typeof e === 'object' && 'status' in e && (e as { status: number }).status === 303) {

@@ -8,12 +8,10 @@ import {
 	createSalesProductSchema,
 	updateSalesProductSchema
 } from '#lib/schemas/sales-product.schema';
-import {
-	createSalesProduct,
-	updateSalesProduct,
-	deleteSalesProduct,
-	toggleSalesProductShortcut
-} from '../inventory/_actions';
+import { createSalesProductAction as createSalesProduct } from '../inventory/_actions/create-sales-product.action';
+import { updateSalesProductAction as updateSalesProduct } from '../inventory/_actions/update-sales-product.action';
+import { deleteSalesProductAction as deleteSalesProduct } from '../inventory/_actions/delete-sales-product.action';
+import { toggleSalesProductShortcutAction as toggleSalesProductShortcut } from '../inventory/_actions/toggle-sales-product-shortcut.action';
 
 export const load: PageServerLoad = async ({ url, locals }) => {
 	if (!locals.user) {

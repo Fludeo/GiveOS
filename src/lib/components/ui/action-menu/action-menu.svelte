@@ -60,7 +60,7 @@
 					}}
 					class={cn(
 						'shrink-0 text-muted-foreground hover:text-foreground cursor-pointer',
-						size === 'sm' ? 'size-7' : 'size-8',
+						size === 'sm' ? 'size-9 sm:size-7' : 'size-10 sm:size-8',
 						className
 					)}
 				>

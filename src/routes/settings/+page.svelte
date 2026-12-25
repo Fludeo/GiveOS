@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { dev } from '$app/env';
 	import { replaceState } from '$app/navigation';
 	import { superForm } from 'sveltekit-superforms';
 	import type { PageProps } from './$types';
@@ -242,7 +243,7 @@
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
 				<Blocks class="size-4 shrink-0" />
-				<span class="truncate sm:hidden">Integraciones</span>
+				<span class="truncate sm:hidden">Canales</span>
 				<span class="hidden sm:inline">Integraciones</span>
 			</button>
 
@@ -622,30 +623,41 @@
 				{/if}
 			</div>
 
-			<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-border bg-card/60 p-5">
-				<div class="space-y-0.5">
-					<h4 class="text-sm font-bold text-foreground">Catálogo del Sistema de Diseño UI</h4>
-					<p class="text-xs text-muted-foreground">
-						Vista centralizada con todos los componentes disponibles, tokens de color, tablas y estados interactivos.
-					</p>
+			{#if dev}
+				<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-border bg-card/60 p-5">
+					<div class="space-y-0.5">
+						<h4 class="text-sm font-bold text-foreground">Catálogo del Sistema de Diseño UI</h4>
+						<p class="text-xs text-muted-foreground">
+							Vista centralizada con todos los componentes disponibles, tokens de color, tablas y estados interactivos.
+						</p>
+					</div>
+					<Button variant="outline" size="sm" href="/ui-design" class="gap-1.5 shadow-2xs">
+						<span>Explorar /ui-design</span>
+						<ExternalLink class="size-3.5" />
+					</Button>
 				</div>
-				<Button variant="outline" size="sm" href="/ui-design" class="gap-1.5 shadow-2xs">
-					<span>Explorar /ui-design</span>
-					<ExternalLink class="size-3.5" />
-				</Button>
-			</div>
+			{/if}
 		{/if}
 	</div>
 
 	{#if pwaStore.showManualInstructionsModal}
 		<div
-			class="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4 backdrop-blur-[1px]"
+			class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
 			role="dialog"
 			aria-modal="true"
 			aria-labelledby="pwa-modal-title"
 		>
-			<div class="w-full max-w-md overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
-				<div class="flex items-start justify-between gap-4 border-b border-border p-5">
+			<button
+				type="button"
+				class="fixed inset-0 cursor-default"
+				aria-label="Cerrar instrucciones de instalación"
+				onclick={() => (pwaStore.showManualInstructionsModal = false)}
+			></button>
+
+			<div
+				class="relative z-10 flex max-h-[90dvh] w-full max-w-full sm:max-w-md flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl"
+			>
+				<div class="flex shrink-0 items-start justify-between gap-4 border-b border-border p-5">
 					<div class="flex items-center gap-3">
 						<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary/15 text-secondary">
 							<Smartphone class="size-5" />
@@ -663,14 +675,15 @@
 						type="button"
 						size="icon"
 						variant="ghost"
-						class="size-8 text-muted-foreground hover:text-foreground"
+						class="size-9 sm:size-8 text-muted-foreground hover:text-foreground cursor-pointer"
 						onclick={() => (pwaStore.showManualInstructionsModal = false)}
+						aria-label="Cerrar"
 					>
 						<X class="size-4" />
 					</Button>
 				</div>
 
-				<div class="space-y-3 p-5 text-xs text-foreground">
+				<div class="min-h-0 flex-1 overflow-y-auto space-y-3 p-5 text-xs text-foreground">
 					{#if pwaStore.isIos}
 						<div class="rounded-xl border border-border bg-muted/30 p-3.5 space-y-2">
 							<p class="font-bold text-sm flex items-center gap-2">
@@ -697,10 +710,13 @@
 					{/if}
 				</div>
 
-				<div class="flex justify-end border-t border-border bg-muted/20 px-5 py-3">
+				<div
+					class="flex shrink-0 justify-end border-t border-border bg-muted/20 px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:py-3"
+				>
 					<Button
 						type="button"
 						size="sm"
+						class="h-10 sm:h-9 px-4 cursor-pointer"
 						onclick={() => (pwaStore.showManualInstructionsModal = false)}
 					>
 						Entendido
