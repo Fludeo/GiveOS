@@ -21,7 +21,6 @@
 	import { Badge } from '#lib/components/ui/badge';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import CalendarClock from '@lucide/svelte/icons/calendar-clock';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Clock from '@lucide/svelte/icons/clock';
 	import Hand from '@lucide/svelte/icons/hand';
 	import ImageIcon from '@lucide/svelte/icons/image';
