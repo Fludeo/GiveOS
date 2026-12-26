@@ -282,9 +282,9 @@
 						class="flex h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs"
 					/>
 				</div>
-				<div class="space-y-1">
+				<div class="space-y-1.5">
 					<Label for="inspector-block-reply-message" class="text-xs font-semibold">
-						Mensaje de respuesta al tocar el botón (opcional · 0 créditos IA)
+						Mensaje de respuesta al tocar el botón (opcional)
 					</Label>
 					<textarea
 						id="inspector-block-reply-message"
@@ -297,9 +297,32 @@
 						placeholder={'Ej. ¡Gracias {{nombreCliente}}! Tu pedido #{{order_number}} quedó confirmado por ${{order_total}}.'}
 						class="flex w-full rounded-md border border-input bg-background px-2.5 py-2 text-xs leading-relaxed resize-y"
 					></textarea>
-					<p class="text-[10px] text-muted-foreground leading-snug">
-						Si lo completás, se envía automáticamente al cliente (soporta <code>{'{{nombreCliente}}'}</code>, <code>{'{{order_number}}'}</code>, <code>{'{{order_total}}'}</code> y claves de los campos completados) sin gastar créditos IA.
-					</p>
+					<div class="flex flex-wrap items-center gap-1">
+						{#each [
+							{ key: 'nombreCliente', label: 'Nombre' },
+							{ key: 'order_number', label: 'N° pedido' },
+							{ key: 'order_total', label: 'Total' },
+							...(block.inputFields ?? [])
+								.filter((f) => f.key.trim())
+								.map((f) => ({ key: f.key.trim(), label: f.label.trim() || f.key.trim() }))
+						] as chip (chip.key)}
+							<button
+								type="button"
+								onclick={() => {
+									const token = `{{${chip.key}}}`;
+									onUpdateBlock(block.id, (b) => {
+										const current = b.replyMessage ?? '';
+										const sep = current && !current.endsWith(' ') ? ' ' : '';
+										return { ...b, replyMessage: `${current}${sep}${token}` };
+									});
+								}}
+								title={`Insertar {{${chip.key}}}`}
+								class="inline-flex items-center rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-medium text-muted-foreground hover:border-primary/50 hover:text-foreground transition-colors cursor-pointer"
+							>
+								+{chip.label}
+							</button>
+						{/each}
+					</div>
 				</div>
 				<label class="flex items-start gap-2 text-[11px] cursor-pointer">
 					<input
@@ -510,7 +533,7 @@
 							</select>
 						</div>
 						<p class="text-[10px] text-muted-foreground leading-snug">
-							Se ejecutan de forma programática (0 créditos IA) antes de pasar al siguiente estado. Si confirmar borrador falla, el estado no avanza.
+							Se ejecutan antes de pasar al siguiente estado. Si confirmar borrador falla, el estado no avanza.
 						</p>
 						{#if (block.actions ?? []).length > 0}
 							<div class="space-y-1.5">
