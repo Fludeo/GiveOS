@@ -13,6 +13,7 @@ import {
 	runStateTransitionHooks
 } from '#lib/features/ai/application/state-lifecycle-runner';
 import {
+	appendFlowTrace,
 	getPublishedFlowView,
 	isTransitionEnabled,
 	resolveActiveStateForTurn,
@@ -256,7 +257,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		)
 	};
 
-	const persistManualTransition = async (finalVars: Record<string, string>) => {
+	const persistManualTransition = async (
+		finalVars: Record<string, string>,
+		executedActions?: string[]
+	) => {
 		if (hasResetFlowAction) {
 			await agentFlowService.saveSessionFlowState(businessId, activeChannel, targetPhone, null);
 			await chatService.clearSessionAlert(businessId, targetPhone, activeChannel).catch(() => {});
@@ -271,11 +275,24 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			return;
 		}
 		const updatedAt = now.toISOString();
+		const nextTrace = appendFlowTrace(resolved.trace, {
+			at: updatedAt,
+			kind: 'transition',
+			mode: 'manual',
+			fromStateId: resolved.state.id,
+			fromStateName: resolved.state.name,
+			toStateId: check.nextState.id,
+			toStateName: check.nextState.name,
+			toFlowName: check.nextFlow.name,
+			trigger: transition.buttonLabel?.trim() || transition.when?.trim() || 'Avance manual',
+			...(executedActions && executedActions.length > 0 ? { actions: executedActions } : {})
+		});
 		const nextFlowStatePayload: ChatAgentFlowState = {
 			activeFlowId: check.nextFlow.id,
 			currentStateId: check.nextState.id,
 			variables: finalVars,
-			updatedAt
+			updatedAt,
+			trace: nextTrace
 		};
 		await agentFlowService.saveSessionFlowState(
 			businessId,
@@ -285,7 +302,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		);
 		finalFlowStateSummary = {
 			...finalFlowStateSummary!,
-			updatedAt
+			updatedAt,
+			trace: nextTrace
 		};
 		chatService.broadcast(businessId, {
 			type: 'whatsapp:flow_state_updated',
@@ -296,7 +314,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		});
 	};
 
-	let hookRes: { variables: Record<string, string>; sandboxLogs: string[] };
+	let hookRes: { variables: Record<string, string>; sandboxLogs: string[]; executedActions: string[] };
 	try {
 		hookRes = await runStateTransitionHooks({
 			fromState: resolved.state,
@@ -348,7 +366,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			autoResponded = true;
 			replyText = rendered;
 		}
-	} else if (transition.autoRespond !== false) {
+	} else if (!hasResetFlowAction && transition.autoRespond !== false) {
 		const latestSession = sessionChatId
 			? await db.query.chatSessions.findFirst({ where: eq(chatSessions.id, sessionChatId) })
 			: await db.query.chatSessions.findFirst({

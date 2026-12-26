@@ -1,9 +1,9 @@
 <script lang="ts">
 	import type {
 		AgentFlowState,
-		AgentFlowTransitionMatchType,
-		StateLifecycleAction
+		AgentFlowTransitionMatchType
 	} from '#lib/features/ai/domain/agent-flow.entity';
+	import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
 	import { Button } from '#lib/components/ui/button';
 	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Label } from '#lib/components/ui/label';
@@ -14,6 +14,7 @@
 	import Power from '@lucide/svelte/icons/power';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import X from '@lucide/svelte/icons/x';
+	import FlowActionListEditor from './flow-action-list-editor.svelte';
 	import type { SelectedWire, TransitionBlock } from './flow-canvas.types';
 
 	interface Props {
@@ -24,6 +25,10 @@
 		wireBlock: TransitionBlock | null;
 		states: AgentFlowState[];
 		otherFlows: Array<{ id: string; name: string }>;
+		businessId?: string;
+		notificationTopics?: NotificationTopic[];
+		onTopicCreated?: (topic: NotificationTopic) => void;
+		definedVariableKeys?: string[];
 		onClose: () => void;
 		onDisconnectWire: () => void;
 		onSelectBlockFromWire: (blockId: string) => void;
@@ -42,6 +47,10 @@
 		wireBlock,
 		states,
 		otherFlows,
+		businessId = '',
+		notificationTopics = [],
+		onTopicCreated,
+		definedVariableKeys = [],
 		onClose,
 		onDisconnectWire,
 		onSelectBlockFromWire,
@@ -262,6 +271,9 @@
 		</div>
 
 		{#if block.mode === 'manual'}
+			{@const hasReplyMsg = Boolean(block.replyMessage?.trim())}
+			{@const hasResetAction = (block.actions ?? []).some((a) => a.enabled !== false && a.type === 'reset_flow')}
+			{@const autoRespondOverridden = hasReplyMsg || hasResetAction}
 			<div class="space-y-2.5 rounded-xl border border-violet-500/30 bg-violet-500/5 p-3">
 				<p class="text-[11px] text-muted-foreground">
 					Esta transición <strong>no</strong> la dispara el bot: aparece como botón en el chat para que el vendedor avance la conversación manualmente.
@@ -324,20 +336,36 @@
 						{/each}
 					</div>
 				</div>
-				<label class="flex items-start gap-2 text-[11px] cursor-pointer">
-					<input
-						type="checkbox"
-						checked={block.autoRespond !== false}
-						onchange={(e) => {
-							const checked = e.currentTarget.checked;
-							onUpdateBlock(block.id, (b) => ({ ...b, autoRespond: checked }));
-						}}
-						class="mt-0.5 size-3.5 rounded border-input accent-primary"
-					/>
-					<span class="text-foreground">
-						Responder automáticamente al avanzar (si el bot no está pausado)
-					</span>
-				</label>
+				<div class="space-y-1">
+					<label
+						class="flex items-start gap-2 text-[11px] {autoRespondOverridden
+							? 'opacity-55 cursor-not-allowed'
+							: 'cursor-pointer'}"
+					>
+						<input
+							type="checkbox"
+							disabled={autoRespondOverridden}
+							checked={!autoRespondOverridden && block.autoRespond !== false}
+							onchange={(e) => {
+								const checked = e.currentTarget.checked;
+								onUpdateBlock(block.id, (b) => ({ ...b, autoRespond: checked }));
+							}}
+							class="mt-0.5 size-3.5 rounded border-input accent-primary"
+						/>
+						<span class="text-foreground">
+							Responder automáticamente al avanzar (si el bot no está pausado)
+						</span>
+					</label>
+					{#if hasReplyMsg}
+						<p class="pl-5 text-[10px] text-muted-foreground leading-snug">
+							Se enviará el mensaje de respuesta fijo de arriba en lugar de la respuesta automática del estado destino.
+						</p>
+					{:else if hasResetAction}
+						<p class="pl-5 text-[10px] text-muted-foreground leading-snug">
+							Desactivado porque el botón reinicia el flujo al inicio (podés usar el mensaje fijo de arriba si querés avisar al cliente).
+						</p>
+					{/if}
+				</div>
 
 				<details class="group border-t border-violet-500/20 pt-2">
 					<summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
@@ -482,7 +510,7 @@
 					</div>
 				</details>
 
-				<!-- Acciones programáticas (0 créditos IA) al presionar el botón -->
+				<!-- Acciones programáticas al presionar el botón -->
 				<details class="group border-t border-sky-500/20 pt-2">
 					<summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
 						<span class="text-[11px] font-semibold">
@@ -490,155 +518,26 @@
 						</span>
 						<ChevronDown class="size-3.5 text-muted-foreground transition-transform group-open:rotate-180" />
 					</summary>
-					<div class="pt-2 space-y-1.5">
-						<div class="flex justify-end">
-							<select
-								aria-label="Agregar acción al botón"
-								value=""
-								onchange={(e) => {
-									const chosen = e.currentTarget.value as StateLifecycleAction['type'] | '';
-									if (!chosen) return;
-									e.currentTarget.value = '';
-									const id = `act_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-									let nextAction: StateLifecycleAction;
-									if (chosen === 'commit_draft') {
-										nextAction = { id, type: 'commit_draft' };
-									} else if (chosen === 'discard_draft') {
-										nextAction = { id, type: 'discard_draft' };
-									} else if (chosen === 'resume_bot') {
-										nextAction = { id, type: 'resume_bot' };
-									} else if (chosen === 'pause_bot') {
-										nextAction = { id, type: 'pause_bot', mode: 'minutes', durationMinutes: 60 };
-									} else if (chosen === 'set_variables') {
-										nextAction = { id, type: 'set_variables', values: { estado_manual: 'ok' } };
-									} else if (chosen === 'reset_flow') {
-										nextAction = { id, type: 'reset_flow' };
-									} else {
-										return;
-									}
-									onUpdateBlock(block.id, (b) => ({
-										...b,
-										actions: [...(b.actions ?? []), nextAction]
-									}));
-								}}
-								class="h-6 rounded-md border border-sky-500/40 bg-background px-1.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300 cursor-pointer"
-							>
-								<option value="">+ Agregar acción</option>
-								<option value="commit_draft">Confirmar borrador</option>
-								<option value="discard_draft">Descartar borrador</option>
-								<option value="resume_bot">Reanudar bot</option>
-								<option value="pause_bot">Pausar bot</option>
-								<option value="set_variables">Guardar variables</option>
-								<option value="reset_flow">Reiniciar flujo (volver al inicio)</option>
-							</select>
-						</div>
-						<p class="text-[10px] text-muted-foreground leading-snug">
-							Se ejecutan antes de pasar al siguiente estado. Si confirmar borrador falla, el estado no avanza.
-						</p>
-						{#if (block.actions ?? []).length > 0}
-							<div class="space-y-1.5">
-								{#each block.actions ?? [] as action, ai (action.id)}
-									<div class="space-y-1.5 rounded-lg border border-border bg-background/80 p-2">
-										<div class="flex items-center justify-between gap-1.5">
-											<span class="text-[11px] font-semibold">
-												{#if action.type === 'commit_draft'}
-													Confirmar borrador
-												{:else if action.type === 'discard_draft'}
-													Descartar borrador
-												{:else if action.type === 'resume_bot'}
-													Reanudar bot
-												{:else if action.type === 'pause_bot'}
-													Pausar bot
-												{:else if action.type === 'set_variables'}
-													Guardar variables
-												{:else if action.type === 'reset_flow'}
-													Reiniciar flujo (volver al inicio)
-												{:else if action.type === 'notify'}
-													Notificar ({action.topicId})
-												{/if}
-											</span>
-											<button
-												type="button"
-												onclick={() =>
-													onUpdateBlock(block.id, (b) => ({
-														...b,
-														actions: (b.actions ?? []).filter((_, idx) => idx !== ai)
-													}))}
-												class="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-												title="Quitar acción"
-											>
-												<X class="size-3" />
-											</button>
-										</div>
-										{#if action.type === 'pause_bot'}
-											<div class="flex items-center gap-1.5">
-												<select
-													value={action.mode}
-													onchange={(e) => {
-														const mode = e.currentTarget.value as 'minutes' | 'end_of_day';
-														onUpdateBlock(block.id, (b) => ({
-															...b,
-															actions: (b.actions ?? []).map((a, idx) =>
-																idx === ai && a.type === 'pause_bot'
-																	? { ...a, mode, durationMinutes: mode === 'minutes' ? a.durationMinutes ?? 60 : undefined }
-																	: a
-															)
-														}));
-													}}
-													class="h-7 rounded border border-input bg-background px-1.5 text-[11px]"
-												>
-													<option value="minutes">Minutos</option>
-													<option value="end_of_day">Hasta fin del día</option>
-												</select>
-												{#if action.mode === 'minutes'}
-													<input
-														type="number"
-														min="1"
-														value={action.durationMinutes ?? 60}
-														oninput={(e) => {
-															const mins = Math.max(1, Number(e.currentTarget.value) || 60);
-															onUpdateBlock(block.id, (b) => ({
-																...b,
-																actions: (b.actions ?? []).map((a, idx) =>
-																	idx === ai && a.type === 'pause_bot' ? { ...a, durationMinutes: mins } : a
-																)
-															}));
-														}}
-														class="h-7 w-20 rounded border border-input bg-background px-2 text-[11px]"
-													/>
-												{/if}
-											</div>
-										{:else if action.type === 'set_variables'}
-											<input
-												type="text"
-												value={Object.entries(action.values)
-													.map(([k, v]) => `${k}=${v}`)
-													.join(', ')}
-												oninput={(e) => {
-													const parsed: Record<string, string> = {};
-													for (const part of e.currentTarget.value.split(',')) {
-														const eqIdx = part.indexOf('=');
-														if (eqIdx > 0) {
-															const k = part.slice(0, eqIdx).trim();
-															const v = part.slice(eqIdx + 1).trim();
-															if (k) parsed[k] = v;
-														}
-													}
-													onUpdateBlock(block.id, (b) => ({
-														...b,
-														actions: (b.actions ?? []).map((a, idx) =>
-															idx === ai && a.type === 'set_variables' ? { ...a, values: parsed } : a
-														)
-													}));
-												}}
-												placeholder="clave=valor, otra=valor"
-												class="h-7 w-full rounded border border-input bg-background px-2 font-mono text-[11px]"
-											/>
-										{/if}
-									</div>
-								{/each}
-							</div>
-						{/if}
+					<div class="pt-2">
+						<FlowActionListEditor
+							actions={block.actions ?? []}
+							allowedTypes={[
+								'commit_draft',
+								'discard_draft',
+								'resume_bot',
+								'pause_bot',
+								'notify',
+								'set_variables',
+								'reset_flow'
+							]}
+							onChange={(next) => onUpdateBlock(block.id, (b) => ({ ...b, actions: next }))}
+							emptyText="Sin acciones al presionar este botón."
+							helperText="Se ejecutan antes de pasar al siguiente estado. Si confirmar borrador falla, el estado no avanza."
+							{businessId}
+							{notificationTopics}
+							{onTopicCreated}
+							{definedVariableKeys}
+						/>
 					</div>
 				</details>
 			</div>

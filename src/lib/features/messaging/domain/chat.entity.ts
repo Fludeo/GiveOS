@@ -99,6 +99,19 @@ export interface ChatFlowManualTransition {
 	actions?: Array<{ id: string; type: string; enabled?: boolean }>;
 }
 
+export interface ChatFlowTraceEvent {
+	at: string;
+	kind: 'reset' | 'transition' | 'on_message';
+	mode?: 'ai' | 'deterministic' | 'manual' | 'system';
+	fromStateId?: string;
+	fromStateName?: string;
+	toStateId: string;
+	toStateName: string;
+	toFlowName?: string;
+	trigger?: string;
+	actions?: string[];
+}
+
 export interface ChatFlowStateSummary {
 	phone: string;
 	channel: MessagingChannelId;
@@ -108,6 +121,7 @@ export interface ChatFlowStateSummary {
 	stateName: string;
 	updatedAt?: string;
 	manualTransitions?: ChatFlowManualTransition[];
+	trace?: ChatFlowTraceEvent[];
 }
 
 export type RealtimeChatEvent =

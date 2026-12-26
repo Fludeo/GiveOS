@@ -712,7 +712,8 @@ export class ChatService {
 						activeFlowId: resolved.flow.id,
 						currentStateId: resolved.state.id,
 						variables: nextVars,
-						updatedAt: new Date().toISOString()
+						updatedAt: new Date().toISOString(),
+						...(sessionStateInfo?.state?.trace ? { trace: sessionStateInfo.state.trace } : {})
 					}
 				);
 			}

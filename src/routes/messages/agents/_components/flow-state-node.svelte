@@ -11,6 +11,7 @@
 	import AlertCircle from '@lucide/svelte/icons/alert-circle';
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 	import Bell from '@lucide/svelte/icons/bell';
+	import Check from '@lucide/svelte/icons/check';
 	import Hand from '@lucide/svelte/icons/hand';
 	import Play from '@lucide/svelte/icons/play';
 	import Variable from '@lucide/svelte/icons/variable';
@@ -55,7 +56,7 @@
 		lifecycleBadges?: Array<{
 			label: string;
 			color: NotificationTopicColor;
-			icon: 'bell' | 'pause' | 'play' | 'var' | 'trash';
+			icon: 'bell' | 'pause' | 'play' | 'var' | 'trash' | 'check' | 'reset';
 			phase?: 'Al entrar' | 'Al salir' | 'Al recibir mensaje';
 		}>;
 		outgoingHandleIds: string[];
@@ -316,6 +317,10 @@
 										<Play class="size-2.5" />
 									{:else if lb.icon === 'var'}
 										<Variable class="size-2.5" />
+									{:else if lb.icon === 'check'}
+										<Check class="size-2.5" />
+									{:else if lb.icon === 'reset'}
+										<RefreshCw class="size-2.5" />
 									{:else}
 										<Trash2 class="size-2.5" />
 									{/if}

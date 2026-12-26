@@ -2,6 +2,7 @@ import type { AiTool } from '../domain/ai-provider.interface';
 import type { AppDb } from '#lib/server/db/index';
 import { DEFAULT_BUSINESS_TIMEZONE, type DomainEventBus } from '#lib/shared/kernel';
 import {
+	appendFlowTrace,
 	getActiveStateTransitions,
 	getPublishedFlowView,
 	resolveActiveStateForTurn,
@@ -10,6 +11,7 @@ import {
 	type AgentFlow,
 	type AgentFlowState,
 	type ChatAgentFlowState,
+	type FlowTraceEvent,
 	type ResolvedFlowTurn
 } from '../domain/agent-flow.entity';
 import { matchDeterministicTransition } from '../domain/agent-flow-validation';
@@ -144,7 +146,34 @@ export async function resolveBotFlowForTurn(params: {
 				);
 				if (resolvedFlow && sessionChatId) {
 					const turnTimestamp = params.now.toISOString();
-					const persistInitial = async (nextVars: Record<string, string>) => {
+					const prevSessionState = sessionStateInfo?.state ?? null;
+					const prevFlowObj = prevSessionState
+						? allFlows.find((f) => f.id === prevSessionState.activeFlowId)
+						: undefined;
+					const prevStateObj = prevFlowObj?.states.find(
+						(s) => s.id === prevSessionState?.currentStateId
+					);
+					const buildNextTrace = (executedActions?: string[]): FlowTraceEvent[] | undefined => {
+						if (!resolvedFlow!.wasReset) return resolvedFlow!.trace;
+						return appendFlowTrace(resolvedFlow!.trace, {
+							at: turnTimestamp,
+							kind: 'reset',
+							mode: 'system',
+							...(prevStateObj
+								? { fromStateId: prevStateObj.id, fromStateName: prevStateObj.name }
+								: {}),
+							toStateId: resolvedFlow!.state.id,
+							toStateName: resolvedFlow!.state.name,
+							toFlowName: resolvedFlow!.flow.name,
+							trigger: prevSessionState ? 'Reinicio automático del flujo' : 'Inicio de conversación',
+							...(executedActions && executedActions.length > 0 ? { actions: executedActions } : {})
+						});
+					};
+					const persistInitial = async (
+						nextVars: Record<string, string>,
+						executedActions?: string[]
+					) => {
+						const nextTrace = buildNextTrace(executedActions);
 						await params.agentFlowService.saveSessionFlowState(
 							params.businessId,
 							params.activeChannel,
@@ -153,10 +182,16 @@ export async function resolveBotFlowForTurn(params: {
 								activeFlowId: resolvedFlow!.flow.id,
 								currentStateId: resolvedFlow!.state.id,
 								variables: nextVars,
-								updatedAt: turnTimestamp
+								updatedAt: turnTimestamp,
+								...(nextTrace && nextTrace.length > 0 ? { trace: nextTrace } : {})
 							}
 						);
-						if (resolvedFlow!.wasReset) {
+						resolvedFlow = {
+							...resolvedFlow!,
+							variables: nextVars,
+							...(nextTrace ? { trace: nextTrace } : {})
+						};
+						if (resolvedFlow.wasReset) {
 							params.chatService.broadcast(params.businessId, {
 								type: 'whatsapp:flow_state_updated',
 								businessId: params.businessId,
@@ -165,16 +200,17 @@ export async function resolveBotFlowForTurn(params: {
 								flowState: {
 									phone: params.customerPhone,
 									channel: params.activeChannel,
-									flowId: resolvedFlow!.flow.id,
-									flowName: resolvedFlow!.flow.name,
-									stateId: resolvedFlow!.state.id,
-									stateName: resolvedFlow!.state.name,
+									flowId: resolvedFlow.flow.id,
+									flowName: resolvedFlow.flow.name,
+									stateId: resolvedFlow.state.id,
+									stateName: resolvedFlow.state.name,
 									updatedAt: turnTimestamp,
 									manualTransitions: resolveManualTransitionsForState(
-										resolvedFlow!.flow,
-										resolvedFlow!.state,
+										resolvedFlow.flow,
+										resolvedFlow.state,
 										allFlows
-									)
+									),
+									...(nextTrace && nextTrace.length > 0 ? { trace: nextTrace } : {})
 								}
 							});
 						}
@@ -322,12 +358,41 @@ export async function evaluateDeterministicFlowTurn(params: {
 			{ allowDeterministic: true }
 		);
 		if (check.valid) {
-			const persistDetTransition = async (nextVars: Record<string, string>) => {
+			const mediaLabels: Record<string, string> = {
+				media_image: 'Imagen adjunta',
+				media_audio: 'Audio adjunto',
+				media_video: 'Video adjunto',
+				media_any: 'Archivo adjunto'
+			};
+			const detTrigger =
+				matchedDet.matchType && mediaLabels[matchedDet.matchType]
+					? mediaLabels[matchedDet.matchType]
+					: matchedDet.patterns && matchedDet.patterns.length > 0
+						? `Regla (${matchedDet.matchType ?? 'exact'}): ${matchedDet.patterns.slice(0, 3).join(', ')}`
+						: matchedDet.when?.trim() || 'Regla determinista';
+			let nextTraceState: FlowTraceEvent[] = resolvedFlow.trace ?? [];
+			const persistDetTransition = async (
+				nextVars: Record<string, string>,
+				executedActions?: string[]
+			) => {
+				nextTraceState = appendFlowTrace(resolvedFlow.trace, {
+					at: params.now.toISOString(),
+					kind: 'transition',
+					mode: 'deterministic',
+					fromStateId: prevState.id,
+					fromStateName: prevState.name,
+					toStateId: check.nextState.id,
+					toStateName: check.nextState.name,
+					toFlowName: check.nextFlow.name,
+					trigger: detTrigger,
+					...(executedActions && executedActions.length > 0 ? { actions: executedActions } : {})
+				});
 				const nextFlowState: ChatAgentFlowState = {
 					activeFlowId: check.nextFlow.id,
 					currentStateId: check.nextState.id,
 					variables: nextVars,
-					updatedAt: params.now.toISOString()
+					updatedAt: params.now.toISOString(),
+					trace: nextTraceState
 				};
 				if (params.isSandbox) {
 					currentSandboxFlowState = nextFlowState;
@@ -355,7 +420,8 @@ export async function evaluateDeterministicFlowTurn(params: {
 								check.nextFlow,
 								check.nextState,
 								params.allFlows
-							)
+							),
+							trace: nextTraceState
 						}
 					});
 				}
@@ -392,7 +458,8 @@ export async function evaluateDeterministicFlowTurn(params: {
 				flow: check.nextFlow,
 				state: check.nextState,
 				variables: nextVars,
-				wasReset: false
+				wasReset: false,
+				trace: nextTraceState
 			};
 
 			if (check.nextState.mode === 'static' && check.nextState.staticMessage?.trim()) {

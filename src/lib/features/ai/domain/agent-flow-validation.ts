@@ -233,7 +233,9 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 								if (cleaned.length > 0) inputFields = cleaned;
 							}
 							const actions =
-								trMode === 'manual' ? normalizeLifecycleActions(t.actions) : undefined;
+								trMode === 'manual'
+									? normalizeLifecycleActions(t.actions, `tr_${idx}_${tIdx}_act`)
+									: undefined;
 							return {
 								id: String(t.id || `tr_${idx}_${tIdx}`),
 								when: String(t.when || '').trim(),
@@ -378,7 +380,8 @@ export type FlowGraphIssueCode =
 	| 'end_state_with_outgoing'
 	| 'invalid_end_reset_minutes'
 	| 'invalid_lifecycle_topic'
-	| 'conflicting_lifecycle_pause';
+	| 'conflicting_lifecycle_pause'
+	| 'conflicting_transition_actions';
 
 export interface FlowGraphIssue {
 	severity: 'error' | 'warning';
@@ -643,6 +646,95 @@ export function validateFlowGraph(
 									groupId: t.groupId
 								});
 							}
+						}
+					}
+				}
+			}
+			if (t.mode === 'manual' && t.actions && t.actions.length > 0) {
+				const enabledTrActions = t.actions.filter((a) => a.enabled !== false);
+				const trHasPause = enabledTrActions.some((a) => a.type === 'pause_bot');
+				const trHasResume = enabledTrActions.some((a) => a.type === 'resume_bot');
+				const trHasCommit = enabledTrActions.some((a) => a.type === 'commit_draft');
+				const trHasDiscard = enabledTrActions.some((a) => a.type === 'discard_draft');
+				const trHasReset = enabledTrActions.some((a) => a.type === 'reset_flow');
+				const trLabel = t.buttonLabel?.trim() || t.id;
+
+				if (trHasPause && trHasResume) {
+					pushIssue({
+						severity: 'warning',
+						code: 'conflicting_transition_actions',
+						message: `${label}: la transición manual "${trLabel}" mezcla "Pausar bot" y "Reanudar bot".`,
+						stateId: s.id,
+						transitionId: t.id,
+						groupId: t.groupId
+					});
+				}
+				if (trHasCommit && trHasDiscard) {
+					pushIssue({
+						severity: 'warning',
+						code: 'conflicting_transition_actions',
+						message: `${label}: la transición manual "${trLabel}" mezcla "Confirmar borrador" y "Descartar borrador".`,
+						stateId: s.id,
+						transitionId: t.id,
+						groupId: t.groupId
+					});
+				}
+				if (ctx.notificationTopics) {
+					for (const act of enabledTrActions) {
+						if (act.type === 'notify') {
+							const topic = ctx.notificationTopics.find((top) => top.id === act.topicId);
+							if (!topic || !topic.enabled) {
+								pushIssue({
+									severity: 'warning',
+									code: 'invalid_lifecycle_topic',
+									message: `${label}: la transición manual "${trLabel}" referencia una categoría de notificación inexistente o deshabilitada ("${act.topicId}").`,
+									stateId: s.id,
+									transitionId: t.id,
+									groupId: t.groupId
+								});
+							}
+						}
+					}
+				}
+				if (t.targetType === 'state') {
+					const targetState = byId.get(t.targetId);
+					if (targetState) {
+						const targetOnEnter = (targetState.onEnter ?? []).filter((a) => a.enabled !== false);
+						const targetHasPause = targetOnEnter.some((a) => a.type === 'pause_bot');
+						const targetHasResume = targetOnEnter.some((a) => a.type === 'resume_bot');
+						if (trHasResume && targetHasPause) {
+							pushIssue({
+								severity: 'warning',
+								code: 'conflicting_transition_actions',
+								message: `${label}: "${trLabel}" reanuda el bot, pero el estado destino "${targetState.name || targetState.id}" lo pausa al entrar.`,
+								stateId: s.id,
+								transitionId: t.id,
+								groupId: t.groupId
+							});
+						}
+						if (trHasPause && targetHasResume) {
+							pushIssue({
+								severity: 'warning',
+								code: 'conflicting_transition_actions',
+								message: `${label}: "${trLabel}" pausa el bot, pero el estado destino "${targetState.name || targetState.id}" lo reanuda al entrar.`,
+								stateId: s.id,
+								transitionId: t.id,
+								groupId: t.groupId
+							});
+						}
+						if (
+							trHasReset &&
+							(targetOnEnter.length > 0 ||
+								(targetState.mode === 'static' && Boolean(targetState.staticMessage?.trim())))
+						) {
+							pushIssue({
+								severity: 'warning',
+								code: 'conflicting_transition_actions',
+								message: `${label}: "${trLabel}" reinicia el flujo al inicio, por lo que no permanecerá en "${targetState.name || targetState.id}" (usa "Mensaje de respuesta al tocar el botón" si querés enviar un mensaje fijo).`,
+								stateId: s.id,
+								transitionId: t.id,
+								groupId: t.groupId
+							});
 						}
 					}
 				}

@@ -107,23 +107,53 @@ export async function dispatchCustomTopicNotification(params: {
 	}
 }
 
+export function describeLifecycleAction(
+	action: StateLifecycleAction,
+	topics: NotificationTopic[]
+): string {
+	switch (action.type) {
+		case 'notify': {
+			const topic = topics.find((t) => t.id === action.topicId);
+			return `Notificar (${topic?.name ?? action.topicId})`;
+		}
+		case 'pause_bot': {
+			const detail =
+				action.mode === 'minutes' ? `${action.durationMinutes ?? 30}m` : 'fin del día';
+			return `Pausar bot (${detail})`;
+		}
+		case 'resume_bot':
+			return 'Reanudar bot';
+		case 'discard_draft':
+			return 'Descartar borrador';
+		case 'commit_draft':
+			return 'Confirmar borrador';
+		case 'reset_flow':
+			return 'Reiniciar flujo';
+		case 'set_variables': {
+			const keys = Object.keys(action.values ?? {}).filter((k) => k.trim());
+			return keys.length > 0 ? `Guardar variables (${keys.join(', ')})` : 'Guardar variables';
+		}
+	}
+}
+
 export async function runStateTransitionHooks(params: {
 	fromState: AgentFlowState | null;
 	toState: AgentFlowState;
 	transitionActions?: StateLifecycleAction[];
 	variables: Record<string, string>;
 	ctx: StateLifecycleRunnerContext;
-	persistState: (nextVariables: Record<string, string>) => Promise<void>;
-}): Promise<{ variables: Record<string, string>; sandboxLogs: string[] }> {
+	persistState: (nextVariables: Record<string, string>, executedActions?: string[]) => Promise<void>;
+}): Promise<{ variables: Record<string, string>; sandboxLogs: string[]; executedActions: string[] }> {
 	const { fromState, toState, ctx } = params;
 	const activeTransitionActions = (params.transitionActions ?? []).filter((a) => a.enabled !== false);
 
 	if (fromState && fromState.id === toState.id && activeTransitionActions.length === 0) {
-		return { variables: { ...params.variables }, sandboxLogs: [] };
+		return { variables: { ...params.variables }, sandboxLogs: [], executedActions: [] };
 	}
 
 	const nextVariables: Record<string, string> = { ...params.variables };
 	const sandboxLogs: string[] = [];
+	const executedActions: string[] = [];
 	const topics = getEffectiveNotificationTopics(ctx.businessSettings);
 
 	const templateVars: Record<string, string> = {
@@ -138,7 +168,7 @@ export async function runStateTransitionHooks(params: {
 	};
 
 	const executeSideEffectAction = async (
-		hookLabel: 'onExit' | 'onEnter' | 'onMessage',
+		hookLabel: 'onExit' | 'onEnter' | 'onMessage' | 'transition',
 		action: StateLifecycleAction
 	) => {
 		if (action.enabled === false) return;
@@ -284,6 +314,7 @@ export async function runStateTransitionHooks(params: {
 		} else {
 			await executeSideEffectAction('onExit', act);
 		}
+		executedActions.push(describeLifecycleAction(act, topics));
 	}
 
 	// 1b. Ejecutar acciones propias de la transición manual (ej. commit_draft, discard_draft, etc.)
@@ -299,6 +330,7 @@ export async function runStateTransitionHooks(params: {
 		} else {
 			await executeSideEffectAction('transition', act);
 		}
+		executedActions.push(describeLifecycleAction(act, topics));
 	}
 
 	// 2. Aplicar set_variables de toState.onEnter antes de persistir y notificar
@@ -311,10 +343,11 @@ export async function runStateTransitionHooks(params: {
 				sandboxLogs.push(`[onEnter] Variables: ${JSON.stringify(act.values)}`);
 			}
 		}
+		executedActions.push(describeLifecycleAction(act, topics));
 	}
 
-	// 3. Persistir el nuevo estado + variables actualizadas
-	await params.persistState(nextVariables);
+	// 3. Persistir el nuevo estado + variables actualizadas (incluye resumen de acciones para la traza)
+	await params.persistState(nextVariables, executedActions);
 
 	// 4. Ejecutar acciones con efectos secundarios de toState.onEnter
 	for (const act of onEnterActions) {
@@ -323,7 +356,7 @@ export async function runStateTransitionHooks(params: {
 		}
 	}
 
-	return { variables: nextVariables, sandboxLogs };
+	return { variables: nextVariables, sandboxLogs, executedActions };
 }
 
 export async function runStateOnMessageHooks(params: {
@@ -332,15 +365,16 @@ export async function runStateOnMessageHooks(params: {
 	messageText: string;
 	ctx: StateLifecycleRunnerContext;
 	persistVariables?: (nextVariables: Record<string, string>) => Promise<void>;
-}): Promise<{ variables: Record<string, string>; sandboxLogs: string[] }> {
+}): Promise<{ variables: Record<string, string>; sandboxLogs: string[]; executedActions: string[] }> {
 	const onMessageActions = (params.state.onMessage ?? []).filter((a) => a.enabled !== false);
 	if (onMessageActions.length === 0) {
-		return { variables: { ...params.variables }, sandboxLogs: [] };
+		return { variables: { ...params.variables }, sandboxLogs: [], executedActions: [] };
 	}
 
 	const { ctx } = params;
 	const nextVariables: Record<string, string> = { ...params.variables };
 	const sandboxLogs: string[] = [];
+	const executedActions: string[] = [];
 	const topics = getEffectiveNotificationTopics(ctx.businessSettings);
 	const cleanMsg = params.messageText.trim();
 
@@ -450,5 +484,9 @@ export async function runStateOnMessageHooks(params: {
 		}
 	}
 
-	return { variables: nextVariables, sandboxLogs };
+	for (const act of onMessageActions) {
+		executedActions.push(describeLifecycleAction(act, topics));
+	}
+
+	return { variables: nextVariables, sandboxLogs, executedActions };
 }

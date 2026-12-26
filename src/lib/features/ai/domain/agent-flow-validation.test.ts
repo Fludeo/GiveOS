@@ -255,4 +255,63 @@ describe('autoLayoutStates', () => {
 		const validation = validateFlowGraph(normalized, 'review', ctx);
 		expect(validation.issues.some((i) => i.code === 'empty_transition_when')).toBe(false);
 	});
+
+	it('normaliza actions y replyMessage en transiciones manuales y advierte conflictos', () => {
+		const normalized = normalizeStates([
+			{
+				id: 'review',
+				name: 'Revisión',
+				objective: 'Esperar operador',
+				transitions: [
+					{
+						id: 'tr_conflict_same',
+						mode: 'manual',
+						buttonLabel: 'Aprobar con conflicto',
+						replyMessage: '  Pedido confirmado  ',
+						actions: [
+							{ type: 'pause_bot', mode: 'end_of_day' },
+							{ type: 'resume_bot' },
+							{ type: 'commit_draft' },
+							{ type: 'discard_draft' }
+						],
+						targetType: 'state',
+						targetId: 'paused_target'
+					},
+					{
+						id: 'tr_reset_conflict',
+						mode: 'manual',
+						buttonLabel: 'Reiniciar',
+						actions: [{ type: 'reset_flow' }],
+						targetType: 'state',
+						targetId: 'paused_target'
+					}
+				]
+			},
+			{
+				id: 'paused_target',
+				name: 'Pausado',
+				mode: 'static',
+				staticMessage: 'En breve te atendemos',
+				onEnter: [{ id: 'en_pause', type: 'pause_bot', mode: 'end_of_day' }],
+				transitions: []
+			}
+		]);
+
+		expect(normalized[0].transitions[0].replyMessage).toBe('Pedido confirmado');
+		expect(normalized[0].transitions[0].actions).toHaveLength(4);
+		expect(normalized[0].transitions[0].actions?.[0].id).toBe('tr_0_0_act_1');
+
+		const validation = validateFlowGraph(normalized, 'review', ctx);
+		const conflictMessages = validation.issues
+			.filter((i) => i.code === 'conflicting_transition_actions')
+			.map((i) => i.message);
+		expect(conflictMessages.some((m) => m.includes('Pausar bot') && m.includes('Reanudar bot'))).toBe(
+			true
+		);
+		expect(
+			conflictMessages.some((m) => m.includes('Confirmar borrador') && m.includes('Descartar borrador'))
+		).toBe(true);
+		expect(conflictMessages.some((m) => m.includes('pausa al entrar'))).toBe(true);
+		expect(conflictMessages.some((m) => m.includes('reinicia el flujo al inicio'))).toBe(true);
+	});
 });

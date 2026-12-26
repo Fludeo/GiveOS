@@ -171,11 +171,38 @@ export function hasUnpublishedFlowChanges(flow: AgentFlow): boolean {
 	return JSON.stringify(flow.states) !== JSON.stringify(flow.publishedStates);
 }
 
+export interface FlowTraceEvent {
+	at: string;
+	kind: 'reset' | 'transition' | 'on_message';
+	mode?: 'ai' | 'deterministic' | 'manual' | 'system';
+	fromStateId?: string;
+	fromStateName?: string;
+	toStateId: string;
+	toStateName: string;
+	toFlowName?: string;
+	trigger?: string;
+	actions?: string[];
+}
+
+export const MAX_FLOW_TRACE_EVENTS = 20;
+
+export function appendFlowTrace(
+	existing: FlowTraceEvent[] | undefined,
+	event: FlowTraceEvent,
+	maxEvents: number = MAX_FLOW_TRACE_EVENTS
+): FlowTraceEvent[] {
+	const list = Array.isArray(existing) ? existing : [];
+	const next = [...list, event];
+	if (maxEvents <= 0) return [];
+	return next.length > maxEvents ? next.slice(next.length - maxEvents) : next;
+}
+
 export interface ChatAgentFlowState {
 	activeFlowId: string;
 	currentStateId: string;
 	variables: Record<string, string>;
 	updatedAt: string;
+	trace?: FlowTraceEvent[];
 }
 
 export const DEFAULT_FLOW_STATE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -185,6 +212,7 @@ export interface ResolvedFlowTurn {
 	state: AgentFlowState;
 	variables: Record<string, string>;
 	wasReset: boolean;
+	trace?: FlowTraceEvent[];
 }
 
 function getCalendarDateKey(ms: number, timeZone: string): string {
@@ -290,7 +318,8 @@ export function resolveActiveStateForTurn(
 					flow: matchedFlow,
 					state: matchedState,
 					variables: { ...(currentSessionState.variables ?? {}) },
-					wasReset: false
+					wasReset: false,
+					...(currentSessionState.trace ? { trace: currentSessionState.trace } : {})
 				};
 			}
 		}
@@ -303,7 +332,8 @@ export function resolveActiveStateForTurn(
 		flow: defaultFlow,
 		state: initialState,
 		variables: {},
-		wasReset: true
+		wasReset: true,
+		...(currentSessionState?.trace ? { trace: currentSessionState.trace } : {})
 	};
 }
 

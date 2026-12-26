@@ -1,24 +1,11 @@
-import type {
-	AgentFlowManualInputField,
-	AgentFlowTransitionMatchType,
-	StateLifecycleAction
-} from '#lib/features/ai/domain/agent-flow.entity';
+import type { AgentFlowTransition } from '#lib/features/ai/domain/agent-flow.entity';
 
-export interface TransitionBlock {
+export interface TransitionBlock
+	extends Omit<AgentFlowTransition, 'id' | 'targetType' | 'position' | 'enabled' | 'groupId'> {
 	id: string;
-	when: string;
 	enabled: boolean;
-	mode?: 'ai' | 'deterministic' | 'manual';
-	matchType?: AgentFlowTransitionMatchType;
-	patterns?: string[];
-	buttonLabel?: string;
-	autoRespond?: boolean;
-	replyMessage?: string;
-	inputFields?: AgentFlowManualInputField[];
-	actions?: StateLifecycleAction[];
 	sourceStateIds: string[];
 	targetType: 'state' | 'flow' | null;
-	targetId: string;
 	position: { x: number; y: number };
 }
 

@@ -1323,6 +1323,8 @@
 					} else {
 						sessionFlowStates = [result.flowState, ...sessionFlowStates];
 					}
+				} else {
+					sessionFlowStates = sessionFlowStates.filter((s) => !phonesMatch(s.phone, targetPhone));
 				}
 				const nextAlerts = { ...sessionAlertsMap };
 				for (const k of Object.keys(nextAlerts)) {
@@ -1332,10 +1334,14 @@
 				}
 				sessionAlertsMap = nextAlerts;
 				toast.success(
-					'Flujo avanzado',
-					result.autoResponded
-						? `Se avanzó a "${result.flowState?.stateName ?? 'nuevo estado'}" y el bot respondió al cliente.`
-						: `Se avanzó a "${result.flowState?.stateName ?? 'nuevo estado'}".`
+					result.flowState ? 'Flujo avanzado' : 'Flujo reiniciado',
+					result.flowState
+						? result.autoResponded
+							? `Se avanzó a "${result.flowState?.stateName ?? 'nuevo estado'}" y el bot respondió al cliente.`
+							: `Se avanzó a "${result.flowState?.stateName ?? 'nuevo estado'}".`
+						: result.autoResponded
+							? 'Se respondió al cliente y la conversación volvió al inicio del flujo.'
+							: 'La conversación volvió al inicio del flujo.'
 				);
 				return true;
 			} else {
@@ -2171,18 +2177,29 @@
 									{/if}
 
 									{#if displayedFlowState}
-										<div
-											class="hidden sm:flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-md border border-border/70 bg-background/70 max-w-[210px]"
-											title={`Flujo: ${displayedFlowState.flowName} · Estado: ${displayedFlowState.stateName}${!activeFlowState ? ' (Inicio por defecto)' : ''}`}
-										>
-											<div class="flex flex-col items-end justify-center min-w-0">
-												<span class="text-[11px] font-semibold text-foreground leading-tight truncate max-w-full">
-													{displayedFlowState.stateName}
-												</span>
-												<span class="text-[9px] text-muted-foreground/60 leading-none truncate max-w-full">
-													{displayedFlowState.flowName}
-												</span>
-											</div>
+										<div class="hidden sm:flex items-center gap-1 pl-1 pr-1 py-0.5 rounded-md border border-border/70 bg-background/70 max-w-[220px]">
+											<Popover>
+												<PopoverTrigger>
+													{#snippet child({ props })}
+														<button
+															{...props}
+															type="button"
+															class="flex flex-col items-end justify-center min-w-0 px-1.5 py-0.5 rounded hover:bg-muted/70 transition-colors cursor-pointer text-right"
+															title="Ver historial del flujo en este chat"
+														>
+															<span class="text-[11px] font-semibold text-foreground leading-tight truncate max-w-full">
+																{displayedFlowState.stateName}
+															</span>
+															<span class="text-[9px] text-muted-foreground/60 leading-none truncate max-w-full">
+																{displayedFlowState.flowName}
+															</span>
+														</button>
+													{/snippet}
+												</PopoverTrigger>
+												<PopoverContent align="end" class="w-80 max-w-[calc(100vw-2rem)] p-3">
+													{@render flowTracePopoverBody(displayedFlowState)}
+												</PopoverContent>
+											</Popover>
 											<button
 												type="button"
 												disabled={isResettingFlowState || !activeFlowState}
@@ -2237,11 +2254,27 @@
 							{#if displayedFlowState || activeAlert}
 								<div class="flex sm:hidden items-center justify-between gap-2 border-t border-border/50 bg-background/60 px-3 py-1.5 text-[11px]">
 									{#if displayedFlowState}
-										<div class="flex items-center gap-1.5 min-w-0">
-											<span class="text-muted-foreground shrink-0">Flujo:</span>
-											<span class="font-semibold text-foreground truncate">
-												{displayedFlowState.stateName}
-											</span>
+										<div class="flex items-center gap-1 min-w-0">
+											<Popover>
+												<PopoverTrigger>
+													{#snippet child({ props })}
+														<button
+															{...props}
+															type="button"
+															class="flex items-center gap-1.5 min-w-0 rounded px-1 py-0.5 hover:bg-muted/70 transition-colors cursor-pointer"
+															title="Ver historial del flujo"
+														>
+															<span class="text-muted-foreground shrink-0">Flujo:</span>
+															<span class="font-semibold text-foreground truncate">
+																{displayedFlowState.stateName}
+															</span>
+														</button>
+													{/snippet}
+												</PopoverTrigger>
+												<PopoverContent align="start" class="w-80 max-w-[calc(100vw-2rem)] p-3">
+													{@render flowTracePopoverBody(displayedFlowState)}
+												</PopoverContent>
+											</Popover>
 											<button
 												type="button"
 												disabled={isResettingFlowState || !activeFlowState}
@@ -2710,3 +2743,68 @@
 		</form>
 	</div>
 {/if}
+
+{#snippet flowTracePopoverBody(flowState: ChatFlowStateSummary)}
+	{@const events = [...(flowState.trace ?? [])].reverse()}
+	<div class="space-y-2.5 text-xs">
+		<div class="flex items-start justify-between gap-2 border-b border-border/70 pb-2">
+			<div class="min-w-0">
+				<p class="font-semibold text-foreground truncate">{flowState.stateName}</p>
+				<p class="text-[11px] text-muted-foreground truncate">{flowState.flowName}</p>
+			</div>
+			<span class="shrink-0 rounded-md border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+				{events.length} {events.length === 1 ? 'evento' : 'eventos'}
+			</span>
+		</div>
+
+		{#if events.length === 0}
+			<p class="rounded-lg border border-dashed border-border bg-muted/20 p-2.5 text-[11px] text-muted-foreground leading-relaxed">
+				Todavía no hay transiciones registradas en esta conversación.
+			</p>
+		{:else}
+			<div class="max-h-72 overflow-y-auto space-y-2 pr-0.5">
+				{#each events as ev, idx (`${ev.at}-${ev.toStateId}-${idx}`)}
+					{@const modeMeta =
+						ev.mode === 'ai'
+							? { label: 'IA', cls: 'border-primary/30 bg-primary/10 text-primary' }
+							: ev.mode === 'deterministic'
+								? { label: 'Regla', cls: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' }
+								: ev.mode === 'manual'
+									? { label: 'Manual', cls: 'border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300' }
+									: { label: 'Sistema', cls: 'border-border bg-muted/60 text-muted-foreground' }}
+					<div class="rounded-lg border border-border/70 bg-muted/20 p-2 space-y-1">
+						<div class="flex items-center justify-between gap-2">
+							<span class="inline-flex items-center rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide {modeMeta.cls}">
+								{modeMeta.label}
+							</span>
+							<span class="text-[10px] text-muted-foreground font-mono" title={formatFullDateTime(ev.at)}>
+								{formatSmartDateTime(ev.at)}
+							</span>
+						</div>
+						<div class="flex flex-wrap items-center gap-1 text-[11px] font-medium text-foreground leading-snug">
+							{#if ev.fromStateName}
+								<span class="text-muted-foreground">{ev.fromStateName}</span>
+								<ArrowRight class="size-3 text-muted-foreground shrink-0" />
+							{/if}
+							<span>{ev.toStateName}</span>
+						</div>
+						{#if ev.trigger}
+							<p class="text-[10px] text-muted-foreground leading-snug break-words">
+								{ev.trigger}
+							</p>
+						{/if}
+						{#if ev.actions && ev.actions.length > 0}
+							<div class="flex flex-wrap gap-1 pt-0.5">
+								{#each ev.actions as actLabel, ai (`${idx}-act-${ai}`)}
+									<span class="rounded border border-border/80 bg-background px-1.5 py-0.5 text-[10px] text-foreground/85">
+										{actLabel}
+									</span>
+								{/each}
+							</div>
+						{/if}
+					</div>
+				{/each}
+			</div>
+		{/if}
+	</div>
+{/snippet}

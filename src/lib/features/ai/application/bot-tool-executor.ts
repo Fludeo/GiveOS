@@ -40,11 +40,13 @@ import {
 const customNotificationCooldownMap = new Map<string, number>();
 const CUSTOM_NOTIFICATION_COOLDOWN_MS = 5 * 60_000;
 import {
+	appendFlowTrace,
 	getActiveStateTransitions,
 	resolveManualTransitionsForState,
 	validateFlowTransition,
 	type AgentFlow,
 	type ChatAgentFlowState,
+	type FlowTraceEvent,
 	type ResolvedFlowTurn
 } from '../domain/agent-flow.entity';
 import type { AgentFlowService } from './agent-flow.service';
@@ -280,12 +282,39 @@ export async function executeBotToolCall(
 				}
 			}
 
-			const persistAiTransition = async (finalVars: Record<string, string>) => {
+			const fromState = resolvedFlow.state;
+			const prevTrace = resolvedFlow.trace;
+			const matchedAiTransition = fromState.transitions.find(
+				(t) =>
+					t.mode !== 'manual' &&
+					t.mode !== 'deterministic' &&
+					t.targetType === targetType &&
+					t.targetId === targetId
+			);
+			const aiTrigger = matchedAiTransition?.when?.trim() || 'Decisión de la IA';
+			let nextTraceState: FlowTraceEvent[] = prevTrace ?? [];
+			const persistAiTransition = async (
+				finalVars: Record<string, string>,
+				executedActions?: string[]
+			) => {
+				nextTraceState = appendFlowTrace(prevTrace, {
+					at: ctx.now.toISOString(),
+					kind: 'transition',
+					mode: 'ai',
+					fromStateId: fromState.id,
+					fromStateName: fromState.name,
+					toStateId: check.nextState.id,
+					toStateName: check.nextState.name,
+					toFlowName: check.nextFlow.name,
+					trigger: aiTrigger,
+					...(executedActions && executedActions.length > 0 ? { actions: executedActions } : {})
+				});
 				const nextFlowStatePayload: ChatAgentFlowState = {
 					activeFlowId: check.nextFlow.id,
 					currentStateId: check.nextState.id,
 					variables: finalVars,
-					updatedAt: ctx.now.toISOString()
+					updatedAt: ctx.now.toISOString(),
+					trace: nextTraceState
 				};
 
 				if (ctx.isSandbox) {
@@ -314,7 +343,8 @@ export async function executeBotToolCall(
 								check.nextFlow,
 								check.nextState,
 								ctx.allFlows
-							)
+							),
+							trace: nextTraceState
 						}
 					});
 				}
@@ -349,7 +379,8 @@ export async function executeBotToolCall(
 				flow: check.nextFlow,
 				state: check.nextState,
 				variables: finalVars,
-				wasReset: false
+				wasReset: false,
+				trace: nextTraceState
 			};
 
 			flowTransitionedTo = {

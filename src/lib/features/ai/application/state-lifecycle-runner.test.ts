@@ -251,5 +251,68 @@ describe('state-lifecycle-runner', () => {
 		expect(res.sandboxLogs).toEqual([
 			'[onMessage] Notificar (Atención humana): Sofía escribió: Hola, siguen ahí?'
 		]);
+		expect(res.executedActions).toEqual(['Notificar (Atención humana)']);
+	});
+
+	it('aborta persistState si commit_draft falla y reporta executedActions en transitionActions', async () => {
+		const persistState = vi.fn(async () => {});
+		const fromState = makeState({ id: 'review', name: 'Revisión' });
+		const toState = makeState({ id: 'done', name: 'Confirmado' });
+
+		await expect(
+			runStateTransitionHooks({
+				fromState,
+				toState,
+				transitionActions: [{ id: 't1', type: 'commit_draft' }],
+				variables: {},
+				ctx: {
+					businessId: 'biz-1',
+					channel: 'whatsapp',
+					customerPhone: '5491112345678',
+					sessionChatId: null,
+					isSandbox: false,
+					now: new Date(),
+					db: {} as any,
+					chatService: {} as any
+				},
+				persistState
+			})
+		).rejects.toThrow(/borradores\/pedidos/i);
+
+		expect(persistState).not.toHaveBeenCalled();
+
+		const sandboxRes = await runStateTransitionHooks({
+			fromState,
+			toState,
+			transitionActions: [
+				{ id: 't1', type: 'commit_draft' },
+				{ id: 't2', type: 'resume_bot' },
+				{ id: 't3', type: 'reset_flow' }
+			],
+			variables: {},
+			ctx: {
+				businessId: 'biz-1',
+				channel: 'whatsapp',
+				customerPhone: '5491112345678',
+				sessionChatId: null,
+				isSandbox: true,
+				now: new Date(),
+				db: {} as any,
+				chatService: {} as any
+			},
+			persistState
+		});
+
+		expect(persistState).toHaveBeenCalledTimes(1);
+		expect(sandboxRes.executedActions).toEqual([
+			'Confirmar borrador',
+			'Reanudar bot',
+			'Reiniciar flujo'
+		]);
+		expect(sandboxRes.sandboxLogs).toEqual([
+			'[transition] Confirmar borrador de pedido',
+			'[transition] Reanudar bot',
+			'[transition] Reiniciar flujo (volver al inicio)'
+		]);
 	});
 });

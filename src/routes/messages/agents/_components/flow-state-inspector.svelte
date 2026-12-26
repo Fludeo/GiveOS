@@ -7,13 +7,7 @@
 		type AgentFlowToolId,
 		type StateLifecycleAction
 	} from '#lib/features/ai/domain/agent-flow.entity';
-	import {
-		NOTIFICATION_TOPIC_COLORS,
-		NOTIFICATION_TOPIC_COLOR_STYLES,
-		type NotificationTopic,
-		type NotificationTopicColor
-	} from '#lib/features/notifications/domain/notification-topic.entity';
-	import { toast } from '#lib/components/ui/toast';
+	import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
 	import { Button } from '#lib/components/ui/button';
 	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Input } from '#lib/components/ui/input';
@@ -33,10 +27,10 @@
 	import Video from '@lucide/svelte/icons/video';
 	import X from '@lucide/svelte/icons/x';
 	import Bell from '@lucide/svelte/icons/bell';
-	import Play from '@lucide/svelte/icons/play';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Check from '@lucide/svelte/icons/check';
+	import FlowActionListEditor from './flow-action-list-editor.svelte';
 	import type { TransitionBlock } from './flow-canvas.types';
 
 	interface Props {
@@ -87,11 +81,6 @@
 
 	let productSearch = $state('');
 	let lifecycleTab = $state<'onEnter' | 'onExit' | 'onMessage'>('onEnter');
-	let showQuickTopicForm = $state(false);
-	let quickTopicName = $state('');
-	let quickTopicColor = $state<NotificationTopicColor>('indigo');
-	let isCreatingTopic = $state(false);
-	let showAddActionMenu = $state(false);
 	let isEditingName = $state(false);
 	let nameInputRef = $state<HTMLInputElement | null>(null);
 
@@ -129,16 +118,6 @@
 		return Array.from(keys);
 	});
 
-	function appendTemplateVariable(actionId: string, varKey: string) {
-		const token = `{{${varKey}}}`;
-		updateLifecycleAction(actionId, (prev) => {
-			if (prev.type !== 'notify') return prev;
-			const current = prev.messageTemplate ?? '';
-			const needsSpace = current.length > 0 && !/\s$/.test(current);
-			return { ...prev, messageTemplate: `${current}${needsSpace ? ' ' : ''}${token}` };
-		});
-	}
-
 	function setHookActions(next: StateLifecycleAction[]) {
 		if (lifecycleTab === 'onEnter') {
 			flowState.onEnter = next;
@@ -146,73 +125,6 @@
 			flowState.onExit = next;
 		} else {
 			flowState.onMessage = next;
-		}
-	}
-
-	function addLifecycleAction(type: StateLifecycleAction['type']) {
-		showAddActionMenu = false;
-		const id = `act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-		let created: StateLifecycleAction;
-		if (type === 'notify') {
-			const firstTopic = notificationTopics.find((t) => t.enabled) ?? notificationTopics[0];
-			created = {
-				id,
-				type: 'notify',
-				topicId: firstTopic?.id ?? 'human_attention',
-				messageTemplate: ''
-			};
-		} else if (type === 'pause_bot') {
-			created = { id, type: 'pause_bot', mode: 'end_of_day' };
-		} else if (type === 'resume_bot') {
-			created = { id, type: 'resume_bot' };
-		} else if (type === 'set_variables') {
-			created = { id, type: 'set_variables', values: { '': '' } };
-		} else {
-			created = { id, type: 'discard_draft' };
-		}
-		setHookActions([...activeHookActions, created]);
-	}
-
-	function updateLifecycleAction(actionId: string, updater: (act: StateLifecycleAction) => StateLifecycleAction) {
-		setHookActions(activeHookActions.map((a) => (a.id === actionId ? updater(a) : a)));
-	}
-
-	function removeLifecycleAction(actionId: string) {
-		setHookActions(activeHookActions.filter((a) => a.id !== actionId));
-	}
-
-	async function handleQuickCreateTopic(targetActionId?: string) {
-		const name = quickTopicName.trim();
-		if (!name || !businessId || isCreatingTopic) return;
-		isCreatingTopic = true;
-		try {
-			const res = await fetch('/api/notifications/topics', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId,
-					name,
-					color: quickTopicColor,
-					priority: 'normal'
-				})
-			});
-			const result = await res.json();
-			if (!res.ok || !result.success || !result.topic) {
-				throw new Error(result.error || 'No se pudo crear la categoría.');
-			}
-			onTopicCreated?.(result.topic);
-			if (targetActionId) {
-				updateLifecycleAction(targetActionId, (a) =>
-					a.type === 'notify' ? { ...a, topicId: result.topic.id } : a
-				);
-			}
-			quickTopicName = '';
-			showQuickTopicForm = false;
-			toast.success('Categoría creada', `"${result.topic.name}" quedó lista para usar.`);
-		} catch (err: any) {
-			toast.error('Error', err?.message || 'No se pudo crear la categoría.');
-		} finally {
-			isCreatingTopic = false;
 		}
 	}
 	const activeProducts = $derived(salesProducts.filter((p) => p.isActive !== false));
@@ -724,331 +636,23 @@
 			</p>
 		{/if}
 
-		{#if activeHookActions.length === 0}
-			<p class="text-[11px] text-muted-foreground">
-				Sin acciones {lifecycleTab === 'onEnter'
+		<FlowActionListEditor
+			actions={activeHookActions}
+			allowedTypes={['notify', 'pause_bot', 'resume_bot', 'set_variables', 'discard_draft']}
+			onChange={setHookActions}
+			emptyText={`Sin acciones ${
+				lifecycleTab === 'onEnter'
 					? 'al entrar a'
 					: lifecycleTab === 'onExit'
 						? 'al salir de'
-						: 'al recibir mensaje en'} este estado.
-			</p>
-		{:else}
-			<div class="space-y-2">
-				{#each activeHookActions as act (act.id)}
-					<div class="rounded-lg border border-border bg-background p-2.5 space-y-2">
-						<div class="flex items-center justify-between gap-2">
-							<span class="text-[11px] font-semibold text-foreground">
-								{#if act.type === 'notify'}
-									Notificar categoría
-								{:else if act.type === 'pause_bot'}
-									Pausar bot
-								{:else if act.type === 'resume_bot'}
-									Reanudar bot
-								{:else if act.type === 'set_variables'}
-									Definir variables
-								{:else}
-									Descartar borrador
-								{/if}
-							</span>
-							<div class="flex items-center gap-1.5">
-								<label class="flex items-center gap-1 text-[10px] text-muted-foreground cursor-pointer">
-									<input
-										type="checkbox"
-										checked={act.enabled !== false}
-										onchange={(e) =>
-											updateLifecycleAction(act.id, (prev) => ({
-												...prev,
-												enabled: e.currentTarget.checked
-											}))}
-										class="size-3 accent-primary"
-									/>
-									<span>Activa</span>
-								</label>
-								<button
-									type="button"
-									onclick={() => removeLifecycleAction(act.id)}
-									class="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-									title="Eliminar acción"
-								>
-									<Trash2 class="size-3" />
-								</button>
-							</div>
-						</div>
-
-						{#if act.type === 'notify'}
-							<div class="space-y-1.5">
-								<div class="flex items-center gap-1.5">
-									<select
-										value={act.topicId}
-										onchange={(e) =>
-											updateLifecycleAction(act.id, (prev) =>
-												prev.type === 'notify'
-													? { ...prev, topicId: e.currentTarget.value }
-													: prev
-											)}
-										class="h-7 flex-1 rounded-md border border-input bg-background px-2 text-[11px] text-foreground"
-									>
-										{#each notificationTopics as t (t.id)}
-											<option value={t.id}>{t.name}{t.enabled ? '' : ' (desactivada)'}</option>
-										{/each}
-									</select>
-									{#if businessId}
-										<Button
-											type="button"
-											size="sm"
-											variant="outline"
-											class="h-7 w-7 p-0 shrink-0 cursor-pointer"
-											title="Crear categoría nueva"
-											onclick={() => (showQuickTopicForm = !showQuickTopicForm)}
-										>
-											<Plus class="size-3.5" />
-										</Button>
-									{/if}
-								</div>
-
-								{#if showQuickTopicForm}
-									<div class="rounded-md border border-dashed border-border bg-muted/30 p-2 space-y-1.5">
-										<div class="flex items-center gap-1.5">
-											<Input
-												bind:value={quickTopicName}
-												placeholder="Nueva categoría..."
-												class="h-7 text-[11px] flex-1"
-											/>
-											<Button
-												type="button"
-												size="sm"
-												disabled={isCreatingTopic || !quickTopicName.trim()}
-												onclick={() => handleQuickCreateTopic(act.id)}
-												class="h-7 px-2 text-[11px] cursor-pointer"
-											>
-												Crear
-											</Button>
-										</div>
-										<div class="flex items-center gap-1">
-											{#each NOTIFICATION_TOPIC_COLORS as c (c)}
-												<button
-													type="button"
-													onclick={() => (quickTopicColor = c)}
-													aria-label={NOTIFICATION_TOPIC_COLOR_STYLES[c].label}
-													title={NOTIFICATION_TOPIC_COLOR_STYLES[c].label}
-													class="size-3.5 rounded-full cursor-pointer {NOTIFICATION_TOPIC_COLOR_STYLES[c].dot} {quickTopicColor === c
-														? 'ring-2 ring-offset-1 ring-foreground'
-														: 'opacity-60'}"
-												></button>
-											{/each}
-										</div>
-									</div>
-								{/if}
-
-								<Input
-									value={act.messageTemplate ?? ''}
-									oninput={(e) =>
-										updateLifecycleAction(act.id, (prev) =>
-											prev.type === 'notify'
-												? { ...prev, messageTemplate: e.currentTarget.value }
-												: prev
-										)}
-									placeholder={'Mensaje opcional (ej. {{nombreCliente}} pidió presupuesto)'}
-									class="h-7 text-[11px]"
-								/>
-								<div class="space-y-1">
-									<div class="flex flex-wrap items-center gap-1">
-										<button
-											type="button"
-											onclick={() => appendTemplateVariable(act.id, 'nombreCliente')}
-											class="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted cursor-pointer"
-										>
-											+ Nombre del cliente
-										</button>
-										<button
-											type="button"
-											onclick={() => appendTemplateVariable(act.id, 'telefonoCliente')}
-											class="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted cursor-pointer"
-										>
-											+ Teléfono
-										</button>
-										{#if lifecycleTab === 'onMessage'}
-											<button
-												type="button"
-												onclick={() => appendTemplateVariable(act.id, 'mensaje')}
-												class="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted cursor-pointer"
-											>
-												+ Mensaje
-											</button>
-										{/if}
-										{#each definedFlowVariableKeys as varKey (varKey)}
-											<button
-												type="button"
-												onclick={() => appendTemplateVariable(act.id, varKey)}
-												class="rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/20 cursor-pointer"
-											>
-												+ {varKey}
-											</button>
-										{/each}
-									</div>
-									<p class="text-[10px] text-muted-foreground">
-										Clic para insertar. También puedes usar variables que guarde la IA al cambiar de estado.
-									</p>
-								</div>
-							</div>
-						{:else if act.type === 'pause_bot'}
-							<div class="flex items-center gap-2">
-								<select
-									value={act.mode}
-									onchange={(e) =>
-										updateLifecycleAction(act.id, (prev) =>
-											prev.type === 'pause_bot'
-												? {
-														...prev,
-														mode: e.currentTarget.value === 'minutes' ? 'minutes' : 'end_of_day',
-														...(e.currentTarget.value === 'minutes'
-															? { durationMinutes: prev.durationMinutes ?? 30 }
-															: {})
-													}
-												: prev
-										)}
-									class="h-7 flex-1 rounded-md border border-input bg-background px-2 text-[11px]"
-								>
-									<option value="end_of_day">Hasta fin del día (23:59)</option>
-									<option value="minutes">Por minutos</option>
-								</select>
-								{#if act.mode === 'minutes'}
-									<Input
-										type="number"
-										min="1"
-										max="240"
-										value={String(act.durationMinutes ?? 30)}
-										oninput={(e) => {
-											const mins = Math.max(1, Number(e.currentTarget.value) || 30);
-											updateLifecycleAction(act.id, (prev) =>
-												prev.type === 'pause_bot' ? { ...prev, durationMinutes: mins } : prev
-											);
-										}}
-										class="h-7 w-20 text-[11px] font-mono"
-									/>
-								{/if}
-							</div>
-						{:else if act.type === 'set_variables'}
-							<div class="space-y-1.5">
-								{#each Object.entries(act.values) as [k, v], idx (idx)}
-									<div class="flex items-center gap-1">
-										<Input
-											value={k}
-											oninput={(e) => {
-												const nextKey = e.currentTarget.value;
-												updateLifecycleAction(act.id, (prev) => {
-													if (prev.type !== 'set_variables') return prev;
-													const entries = Object.entries(prev.values);
-													entries[idx] = [nextKey, v];
-													return { ...prev, values: Object.fromEntries(entries) };
-												});
-											}}
-											placeholder="clave"
-											class="h-7 text-[11px] font-mono"
-										/>
-										<Input
-											value={v}
-											oninput={(e) => {
-												const nextVal = e.currentTarget.value;
-												updateLifecycleAction(act.id, (prev) => {
-													if (prev.type !== 'set_variables') return prev;
-													const entries = Object.entries(prev.values);
-													entries[idx] = [k, nextVal];
-													return { ...prev, values: Object.fromEntries(entries) };
-												});
-											}}
-											placeholder="valor"
-											class="h-7 text-[11px]"
-										/>
-									</div>
-								{/each}
-								<button
-									type="button"
-									onclick={() =>
-										updateLifecycleAction(act.id, (prev) =>
-											prev.type === 'set_variables'
-												? { ...prev, values: { ...prev.values, [`var_${Object.keys(prev.values).length + 1}`]: '' } }
-												: prev
-										)}
-									class="text-[11px] text-primary hover:underline cursor-pointer"
-								>
-									+ Agregar variable
-								</button>
-							</div>
-						{:else if act.type === 'resume_bot'}
-							<p class="text-[10px] text-muted-foreground">
-								Reactiva las respuestas automáticas del bot en este chat.
-							</p>
-						{:else if act.type === 'discard_draft'}
-							<p class="text-[10px] text-muted-foreground">
-								Descarta el borrador de pedido activo sin pausar el bot.
-							</p>
-						{/if}
-					</div>
-				{/each}
-			</div>
-		{/if}
-
-		<div class="relative">
-			<Button
-				type="button"
-				size="sm"
-				variant="outline"
-				class="h-7 w-full justify-between text-[11px] cursor-pointer"
-				onclick={() => (showAddActionMenu = !showAddActionMenu)}
-			>
-				<span class="inline-flex items-center gap-1">
-					<Plus class="size-3" />
-					<span>Agregar acción</span>
-				</span>
-				<ChevronDown class="size-3 opacity-70" />
-			</Button>
-
-			{#if showAddActionMenu}
-				<div class="mt-1 rounded-lg border border-border bg-card p-1 shadow-md space-y-0.5">
-					<button
-						type="button"
-						onclick={() => addLifecycleAction('notify')}
-						class="w-full text-left rounded px-2 py-1.5 text-[11px] hover:bg-muted cursor-pointer flex items-center gap-1.5"
-					>
-						<Bell class="size-3 text-indigo-500" />
-						<span>Notificar categoría</span>
-					</button>
-					<button
-						type="button"
-						onclick={() => addLifecycleAction('pause_bot')}
-						class="w-full text-left rounded px-2 py-1.5 text-[11px] hover:bg-muted cursor-pointer flex items-center gap-1.5"
-					>
-						<Hand class="size-3 text-amber-500" />
-						<span>Pausar bot</span>
-					</button>
-					<button
-						type="button"
-						onclick={() => addLifecycleAction('resume_bot')}
-						class="w-full text-left rounded px-2 py-1.5 text-[11px] hover:bg-muted cursor-pointer flex items-center gap-1.5"
-					>
-						<Play class="size-3 text-emerald-500" />
-						<span>Reanudar bot</span>
-					</button>
-					<button
-						type="button"
-						onclick={() => addLifecycleAction('set_variables')}
-						class="w-full text-left rounded px-2 py-1.5 text-[11px] hover:bg-muted cursor-pointer flex items-center gap-1.5"
-					>
-						<Plus class="size-3 text-sky-500" />
-						<span>Definir variables</span>
-					</button>
-					<button
-						type="button"
-						onclick={() => addLifecycleAction('discard_draft')}
-						class="w-full text-left rounded px-2 py-1.5 text-[11px] hover:bg-muted cursor-pointer flex items-center gap-1.5"
-					>
-						<Trash2 class="size-3 text-rose-500" />
-						<span>Descartar borrador</span>
-					</button>
-				</div>
-			{/if}
-		</div>
+						: 'al recibir mensaje en'
+			} este estado.`}
+			{businessId}
+			{notificationTopics}
+			{onTopicCreated}
+			definedVariableKeys={definedFlowVariableKeys}
+			includeMessageVariable={lifecycleTab === 'onMessage'}
+		/>
 		</div>
 	</details>
 

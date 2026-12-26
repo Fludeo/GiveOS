@@ -188,6 +188,8 @@ export class AgentFlowService {
 			stateId: string;
 			stateName: string;
 			updatedAt?: string;
+			manualTransitions?: ReturnType<typeof resolveManualTransitionsForState>;
+			trace?: ChatAgentFlowState['trace'];
 		}>
 	> {
 		const [sessions, flows] = await Promise.all([
@@ -207,6 +209,7 @@ export class AgentFlowService {
 			stateName: string;
 			updatedAt?: string;
 			manualTransitions?: ReturnType<typeof resolveManualTransitionsForState>;
+			trace?: ChatAgentFlowState['trace'];
 		}> = [];
 
 		for (const s of sessions) {
@@ -225,7 +228,8 @@ export class AgentFlowService {
 				stateId: state.id,
 				stateName: state.name,
 				updatedAt: st.updatedAt,
-				...(manualTransitions.length > 0 ? { manualTransitions } : {})
+				...(manualTransitions.length > 0 ? { manualTransitions } : {}),
+				...(st.trace && st.trace.length > 0 ? { trace: st.trace } : {})
 			});
 		}
 

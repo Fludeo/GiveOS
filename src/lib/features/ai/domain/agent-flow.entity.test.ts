@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+	appendFlowTrace,
 	getActiveStateTransitions,
 	getPublishedFlowView,
 	hasUnpublishedFlowChanges,
+	MAX_FLOW_TRACE_EVENTS,
 	resolveActiveStateForTurn,
 	resolveDefaultFlow,
 	resolveManualTransitionsForState,
@@ -515,5 +517,58 @@ describe('agent-flow.entity', () => {
 			{ allowDeterministic: true }
 		);
 		expect(detCheck.valid).toBe(true);
+	});
+
+	it('caps appendFlowTrace ring buffer at MAX_FLOW_TRACE_EVENTS and preserves trace across resolveActiveStateForTurn', () => {
+		let trace = appendFlowTrace(undefined, {
+			at: '2026-12-08T10:00:00.000Z',
+			kind: 'reset',
+			mode: 'system',
+			toStateId: 'welcome',
+			toStateName: 'Bienvenida'
+		});
+		for (let i = 1; i <= MAX_FLOW_TRACE_EVENTS + 5; i++) {
+			trace = appendFlowTrace(trace, {
+				at: `2026-12-08T10:${String(i).padStart(2, '0')}:00.000Z`,
+				kind: 'transition',
+				mode: 'ai',
+				fromStateId: 'welcome',
+				fromStateName: 'Bienvenida',
+				toStateId: `s_${i}`,
+				toStateName: `Estado ${i}`
+			});
+		}
+		expect(trace).toHaveLength(MAX_FLOW_TRACE_EVENTS);
+		expect(trace[trace.length - 1].toStateId).toBe(`s_${MAX_FLOW_TRACE_EVENTS + 5}`);
+
+		const flow = buildFlow();
+		const nowMs = new Date('2026-12-08T12:00:00.000Z').getTime();
+		const active = resolveActiveStateForTurn(
+			[flow],
+			{
+				activeFlowId: 'flow-main',
+				currentStateId: 'collect_order',
+				variables: {},
+				updatedAt: '2026-12-08T11:30:00.000Z',
+				trace
+			},
+			nowMs
+		);
+		expect(active?.wasReset).toBe(false);
+		expect(active?.trace).toEqual(trace);
+
+		const expired = resolveActiveStateForTurn(
+			[flow],
+			{
+				activeFlowId: 'flow-main',
+				currentStateId: 'collect_order',
+				variables: {},
+				updatedAt: '2026-12-01T11:30:00.000Z',
+				trace
+			},
+			nowMs
+		);
+		expect(expired?.wasReset).toBe(true);
+		expect(expired?.trace).toEqual(trace);
 	});
 });

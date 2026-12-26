@@ -27,10 +27,16 @@
 		toggleBlockWithCascade,
 		toggleStateWithCascade
 	} from '#lib/features/ai/domain/agent-flow-activation';
+	import {
+		FLOW_RECIPES,
+		buildFlowRecipe,
+		type FlowRecipeId
+	} from '#lib/features/ai/domain/agent-flow-recipes';
 	import { Button } from '#lib/components/ui/button';
 	import Plus from '@lucide/svelte/icons/plus';
 	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 	import GitBranch from '@lucide/svelte/icons/git-branch';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import X from '@lucide/svelte/icons/x';
 	import Info from '@lucide/svelte/icons/info';
 	import FlowStateNode from './flow-state-node.svelte';
@@ -97,6 +103,30 @@
 	let layoutPreset = $state<LayoutPreset>('TB');
 	let showCanvasInfo = $state(false);
 	let showCoherencePanel = $state(false);
+	let showRecipesMenu = $state(false);
+
+	const definedVariableKeys = $derived.by(() => {
+		const keys = new Set<string>();
+		for (const st of states) {
+			for (const act of [...(st.onEnter ?? []), ...(st.onExit ?? []), ...(st.onMessage ?? [])]) {
+				if (act.type !== 'set_variables' || !act.values) continue;
+				for (const k of Object.keys(act.values)) {
+					const clean = k.trim();
+					if (clean) keys.add(clean);
+				}
+			}
+			for (const tr of st.transitions) {
+				for (const act of tr.actions ?? []) {
+					if (act.type !== 'set_variables' || !act.values) continue;
+					for (const k of Object.keys(act.values)) {
+						const clean = k.trim();
+						if (clean) keys.add(clean);
+					}
+				}
+			}
+		}
+		return Array.from(keys);
+	});
 
 	// Validación en vivo de coherencia del grafo ante cada modificación
 	const graphValidation = $derived.by(() => {
@@ -379,6 +409,10 @@
 		};
 	}
 
+	function clonePlain<T>(value: T): T {
+		return structuredClone($state.snapshot(value)) as T;
+	}
+
 	function hydrateBlocksFromStates(stateList: AgentFlowState[], initId: string): TransitionBlock[] {
 		const fallbackPos = computeStatePositions(stateList, initId);
 		const posMap = new Map<string, { x: number; y: number }>();
@@ -401,31 +435,29 @@
 					const pos =
 						tr.position ??
 						computeBlockPosition([st.id], tr.targetType, tr.targetId, posMap, idx);
+					const {
+						id: _trId,
+						groupId: _groupId,
+						position: _pos,
+						enabled: _enabled,
+						...rest
+					} = clonePlain(tr);
 					grouped.set(key, {
+						...rest,
 						id: key,
-						when: tr.when,
 						enabled: isTransitionEnabled(tr),
 						sourceStateIds: [st.id],
-						targetType: tr.targetType,
-						targetId: tr.targetId,
 						...(tr.mode === 'deterministic'
 							? {
 									mode: tr.mode,
 									matchType: tr.matchType ?? 'exact',
-									patterns: tr.patterns ?? []
+									patterns: rest.patterns ?? []
 								}
 							: tr.mode === 'manual'
 								? {
 										mode: tr.mode,
-										buttonLabel: tr.buttonLabel ?? '',
-										...(tr.replyMessage ? { replyMessage: tr.replyMessage } : {}),
-										autoRespond: tr.autoRespond !== false,
-										...(tr.inputFields && tr.inputFields.length > 0
-											? { inputFields: structuredClone($state.snapshot(tr.inputFields)) }
-											: {}),
-										...(tr.actions && tr.actions.length > 0
-											? { actions: structuredClone($state.snapshot(tr.actions)) }
-											: {})
+										buttonLabel: rest.buttonLabel ?? '',
+										autoRespond: rest.autoRespond !== false
 									}
 								: {}),
 						position: { x: pos.x, y: pos.y }
@@ -450,42 +482,59 @@
 			if (!block.targetType || !block.targetId) continue;
 			if (block.targetType === 'state' && !validStateIds.has(block.targetId)) continue;
 
-			const uniqueSources = Array.from(new Set(block.sourceStateIds)).filter((sid) =>
+			const {
+				id: blockId,
+				enabled: blockEnabled,
+				sourceStateIds,
+				targetType,
+				targetId,
+				position,
+				...extraFields
+			} = clonePlain(block);
+
+			if (!targetType || !targetId) continue;
+			if (targetType === 'state' && !validStateIds.has(targetId)) continue;
+
+			const uniqueSources = Array.from(new Set(sourceStateIds)).filter((sid) =>
 				validStateIds.has(sid)
 			);
 			for (const srcId of uniqueSources) {
 				const list = nextByState.get(srcId);
 				if (!list) continue;
-				list.push({
-					id: `${block.id}_${srcId}`,
-					when: block.when,
-					targetType: block.targetType,
-					targetId: block.targetId,
-					...(block.enabled ? {} : { enabled: false }),
-					...(block.mode === 'deterministic'
+				const normalizedExtra: Partial<AgentFlowTransition> =
+					extraFields.mode === 'deterministic'
 						? {
-								mode: block.mode,
-								matchType: block.matchType ?? 'exact',
-								patterns: block.patterns ?? []
+								mode: 'deterministic',
+								matchType: extraFields.matchType ?? 'exact',
+								patterns: extraFields.patterns ?? []
 							}
-						: block.mode === 'manual'
+						: extraFields.mode === 'manual'
 							? {
-									mode: block.mode,
-									...(block.buttonLabel?.trim() ? { buttonLabel: block.buttonLabel.trim() } : {}),
-									...(block.replyMessage?.trim()
-										? { replyMessage: block.replyMessage.trim() }
+									mode: 'manual',
+									...(extraFields.buttonLabel?.trim()
+										? { buttonLabel: extraFields.buttonLabel.trim() }
 										: {}),
-									...(block.autoRespond === false ? { autoRespond: false } : {}),
-									...(block.inputFields && block.inputFields.length > 0
-										? { inputFields: block.inputFields }
+									...(extraFields.replyMessage?.trim()
+										? { replyMessage: extraFields.replyMessage.trim() }
 										: {}),
-									...(block.actions && block.actions.length > 0
-										? { actions: block.actions }
+									...(extraFields.autoRespond === false ? { autoRespond: false } : {}),
+									...(extraFields.inputFields && extraFields.inputFields.length > 0
+										? { inputFields: extraFields.inputFields }
+										: {}),
+									...(extraFields.actions && extraFields.actions.length > 0
+										? { actions: extraFields.actions }
 										: {})
 								}
-							: {}),
-					groupId: block.id,
-					position: { x: Math.round(block.position.x), y: Math.round(block.position.y) }
+							: {};
+				list.push({
+					id: `${blockId}_${srcId}`,
+					when: extraFields.when,
+					targetType,
+					targetId,
+					...(blockEnabled ? {} : { enabled: false }),
+					...normalizedExtra,
+					groupId: blockId,
+					position: { x: Math.round(position.x), y: Math.round(position.y) }
 				});
 			}
 		}
@@ -662,6 +711,22 @@
 									label: 'Definir variables',
 									color: 'sky' as const,
 									icon: 'var' as const,
+									phase
+								};
+							}
+							if (a.type === 'commit_draft') {
+								return {
+									label: 'Confirmar borrador',
+									color: 'emerald' as const,
+									icon: 'check' as const,
+									phase
+								};
+							}
+							if (a.type === 'reset_flow') {
+								return {
+									label: 'Reiniciar flujo',
+									color: 'amber' as const,
+									icon: 'reset' as const,
 									phase
 								};
 							}
@@ -946,6 +1011,32 @@
 		transitionBlocks = [...transitionBlocks, newBlock];
 		selectedStateId = null;
 		selectedBlockId = id;
+	}
+
+	function handleInsertRecipe(recipeId: FlowRecipeId) {
+		showRecipesMenu = false;
+		const anchorState =
+			(selectedStateId ? states.find((s) => s.id === selectedStateId) : null) ??
+			states.find((s) => s.id === initialStateId) ??
+			states[states.length - 1] ??
+			null;
+		const firstEnabledTopic =
+			notificationTopics.find((t) => t.enabled)?.id ?? notificationTopics[0]?.id ?? 'human_attention';
+		const basePos = anchorState?.position ?? { x: 80, y: 140 };
+		const built = buildFlowRecipe(recipeId, {
+			existingStateIds: states.map((s) => s.id),
+			existingBlockIds: transitionBlocks.map((b) => b.id),
+			sourceStateId: anchorState?.id ?? null,
+			sourceEnabled: anchorState?.enabled === true,
+			returnTargetStateId: initialStateId || anchorState?.id || null,
+			topicId: firstEnabledTopic,
+			basePosition: basePos
+		});
+		states = [...states, ...built.states];
+		transitionBlocks = [...transitionBlocks, ...built.blocks];
+		syncBlocksToStates(transitionBlocks);
+		selectedBlockId = null;
+		selectedStateId = built.states[0]?.id ?? null;
 	}
 
 	function deleteTransitionBlock(blockId: string) {
@@ -1246,6 +1337,37 @@
 			<span>Estado</span>
 		</Button>
 
+		<div class="relative">
+			<Button
+				type="button"
+				size="sm"
+				variant="outline"
+				class="h-7 gap-1 px-2.5 text-[11px] bg-background cursor-pointer"
+				onclick={() => (showRecipesMenu = !showRecipesMenu)}
+				aria-expanded={showRecipesMenu}
+			>
+				<Sparkles class="size-3 text-primary" />
+				<span>Recetas</span>
+			</Button>
+			{#if showRecipesMenu}
+				<div class="absolute left-0 mt-1.5 w-72 max-w-[calc(100vw-2.5rem)] rounded-xl border border-border bg-card/98 p-1.5 shadow-xl backdrop-blur-md z-30 space-y-1">
+					<p class="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+						Insertar bloque prearmado
+					</p>
+					{#each FLOW_RECIPES as recipe (recipe.id)}
+						<button
+							type="button"
+							onclick={() => handleInsertRecipe(recipe.id)}
+							class="w-full rounded-lg px-2.5 py-2 text-left hover:bg-muted transition-colors cursor-pointer space-y-0.5"
+						>
+							<div class="text-[11px] font-semibold text-foreground">{recipe.label}</div>
+							<div class="text-[10px] text-muted-foreground leading-snug">{recipe.description}</div>
+						</button>
+					{/each}
+				</div>
+			{/if}
+		</div>
+
 		<FlowCoherencePopover
 			bind:open={showCoherencePanel}
 			summary={graphValidation.summary}
@@ -1306,6 +1428,7 @@
 				onedgeclick={handleEdgeClick}
 				onpaneclick={() => {
 					showCanvasInfo = false;
+					showRecipesMenu = false;
 					closeInspector();
 				}}
 				onnodedragstop={handleNodeDragStop}
@@ -1340,6 +1463,10 @@
 						{wireBlock}
 						{states}
 						{otherFlows}
+						{businessId}
+						{notificationTopics}
+						{onTopicCreated}
+						{definedVariableKeys}
 						onClose={closeInspector}
 						onDisconnectWire={disconnectSelectedWire}
 						onSelectBlockFromWire={(blockId) => {
