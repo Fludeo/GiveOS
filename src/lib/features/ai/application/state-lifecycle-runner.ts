@@ -259,6 +259,13 @@ export async function runStateTransitionHooks(params: {
 			nextVariables.order_id = finalized.orderCreated.orderId;
 			nextVariables.order_number = finalized.orderCreated.orderNumber;
 			nextVariables.order_total = String(finalized.orderCreated.totalAmount);
+			return;
+		}
+
+		if (action.type === 'reset_flow') {
+			if (ctx.isSandbox) {
+				sandboxLogs.push(`[${hookLabel}] Reiniciar flujo (volver al inicio)`);
+			}
 		}
 	};
 

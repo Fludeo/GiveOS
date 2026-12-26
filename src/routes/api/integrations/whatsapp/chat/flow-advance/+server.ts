@@ -237,7 +237,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		: null;
 	const customerName = sessionRow?.customerName?.trim() || targetPhone;
 
-	let finalFlowStateSummary: ChatFlowStateSummary = {
+	const hasResetFlowAction = (transition.actions ?? []).some(
+		(a) => a.enabled !== false && a.type === 'reset_flow'
+	);
+
+	let finalFlowStateSummary: ChatFlowStateSummary | null = {
 		phone: targetPhone,
 		channel: activeChannel,
 		flowId: check.nextFlow.id,
@@ -253,6 +257,19 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	};
 
 	const persistManualTransition = async (finalVars: Record<string, string>) => {
+		if (hasResetFlowAction) {
+			await agentFlowService.saveSessionFlowState(businessId, activeChannel, targetPhone, null);
+			await chatService.clearSessionAlert(businessId, targetPhone, activeChannel).catch(() => {});
+			finalFlowStateSummary = null;
+			chatService.broadcast(businessId, {
+				type: 'whatsapp:flow_state_updated',
+				businessId,
+				channel: activeChannel,
+				phone: targetPhone,
+				flowState: null
+			});
+			return;
+		}
 		const updatedAt = now.toISOString();
 		const nextFlowStatePayload: ChatAgentFlowState = {
 			activeFlowId: check.nextFlow.id,
@@ -267,7 +284,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			nextFlowStatePayload
 		);
 		finalFlowStateSummary = {
-			...finalFlowStateSummary,
+			...finalFlowStateSummary!,
 			updatedAt
 		};
 		chatService.broadcast(businessId, {

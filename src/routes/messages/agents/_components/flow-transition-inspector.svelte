@@ -478,6 +478,8 @@
 									nextAction = { id, type: 'pause_bot', mode: 'minutes', durationMinutes: 60 };
 								} else if (chosen === 'set_variables') {
 									nextAction = { id, type: 'set_variables', values: { estado_manual: 'ok' } };
+								} else if (chosen === 'reset_flow') {
+									nextAction = { id, type: 'reset_flow' };
 								} else {
 									return;
 								}
@@ -494,6 +496,7 @@
 							<option value="resume_bot">Reanudar bot</option>
 							<option value="pause_bot">Pausar bot</option>
 							<option value="set_variables">Guardar variables</option>
+							<option value="reset_flow">Reiniciar flujo (volver al inicio)</option>
 						</select>
 					</div>
 					<p class="text-[10px] text-muted-foreground leading-snug">
@@ -515,6 +518,8 @@
 												Pausar bot
 											{:else if action.type === 'set_variables'}
 												Guardar variables
+											{:else if action.type === 'reset_flow'}
+												Reiniciar flujo (volver al inicio)
 											{:else if action.type === 'notify'}
 												Notificar ({action.topicId})
 											{/if}

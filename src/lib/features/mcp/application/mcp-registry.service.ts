@@ -98,6 +98,11 @@ const stateLifecycleActionSchema = z.discriminatedUnion('type', [
 		id: z.string().optional(),
 		type: z.literal('commit_draft'),
 		enabled: z.boolean().optional()
+	}),
+	z.object({
+		id: z.string().optional(),
+		type: z.literal('reset_flow'),
+		enabled: z.boolean().optional()
 	})
 ]);
 

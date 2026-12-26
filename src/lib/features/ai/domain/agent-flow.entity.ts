@@ -64,7 +64,8 @@ export type StateLifecycleAction =
 	| { id: string; type: 'resume_bot'; enabled?: boolean }
 	| { id: string; type: 'set_variables'; values: Record<string, string>; enabled?: boolean }
 	| { id: string; type: 'discard_draft'; enabled?: boolean }
-	| { id: string; type: 'commit_draft'; enabled?: boolean };
+	| { id: string; type: 'commit_draft'; enabled?: boolean }
+	| { id: string; type: 'reset_flow'; enabled?: boolean };
 
 export interface AgentFlowState {
 	id: string;

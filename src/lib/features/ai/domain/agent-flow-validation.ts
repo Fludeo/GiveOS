@@ -90,6 +90,13 @@ function normalizeLifecycleActions(rawActions: unknown, prefix: string): StateLi
 					...(enabled === false ? { enabled: false } : {})
 				});
 				break;
+			case 'reset_flow':
+				result.push({
+					id,
+					type: 'reset_flow',
+					...(enabled === false ? { enabled: false } : {})
+				});
+				break;
 		}
 	});
 	return result.length > 0 ? result : undefined;
