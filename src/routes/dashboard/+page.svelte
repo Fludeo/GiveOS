@@ -251,8 +251,8 @@
 		<!-- Dos columnas operativas: Próximas entregas + Alertas de stock -->
 		<div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
 			{#if can('orders')}
-				<Card>
-					<CardHeader class="flex flex-row items-center justify-between gap-2 pb-3">
+				<Card class="border-0 bg-transparent shadow-none sm:border sm:bg-card sm:shadow-xs">
+					<CardHeader class="flex flex-row items-center justify-between gap-2 px-0 pt-0 pb-2.5 sm:p-6 sm:pb-3">
 						<CardTitle class="text-base font-bold">Próximas entregas</CardTitle>
 						<a
 							href="/orders"
@@ -262,9 +262,9 @@
 							<ArrowRight class="size-3.5" />
 						</a>
 					</CardHeader>
-					<CardContent class="space-y-2">
+					<CardContent class="p-0 sm:p-6 sm:pt-0 space-y-2.5 sm:space-y-2">
 						{#if upcomingOrders.length === 0}
-							<div class="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-8 text-center">
+							<div class="flex flex-col items-center justify-center rounded-2xl sm:rounded-xl border border-dashed border-border bg-card sm:bg-transparent py-8 text-center">
 								<CheckCircle2 class="size-7 text-emerald-500/60" />
 								<p class="mt-2 text-sm font-medium text-foreground">Todo al día</p>
 								<p class="mt-0.5 text-xs text-muted-foreground">No hay órdenes pendientes ahora.</p>
@@ -274,14 +274,14 @@
 								{@const balance = Math.max(0, order.totalAmount - order.paidAmount)}
 								<a
 									href={`/orders?q=${encodeURIComponent(order.orderNumber)}`}
-									class="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/15 px-3.5 py-2.5 transition-colors hover:border-primary/40 hover:bg-muted/35"
+									class="flex items-center justify-between gap-3 rounded-2xl sm:rounded-xl border border-border sm:border-border/70 bg-card sm:bg-muted/15 p-4 sm:px-3.5 sm:py-2.5 shadow-2xs sm:shadow-none transition-colors hover:border-primary/40 hover:bg-muted/35"
 								>
 									<div class="min-w-0 space-y-0.5">
 										<div class="flex items-center gap-2">
 											<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground">
 												{order.orderNumber}
 											</span>
-											<span class="truncate text-sm font-semibold text-foreground">
+											<span class="truncate text-base sm:text-sm font-bold sm:font-semibold text-foreground">
 												{order.customerName}
 											</span>
 										</div>
@@ -324,8 +324,8 @@
 			{/if}
 
 			{#if can('inventory')}
-				<Card>
-					<CardHeader class="flex flex-row items-center justify-between gap-2 pb-3">
+				<Card class="border-0 bg-transparent shadow-none sm:border sm:bg-card sm:shadow-xs">
+					<CardHeader class="flex flex-row items-center justify-between gap-2 px-0 pt-0 pb-2.5 sm:p-6 sm:pb-3">
 						<CardTitle class="text-base font-bold">Stock para reponer</CardTitle>
 						<a
 							href="/inventory/stock?low=1"
@@ -335,9 +335,9 @@
 							<ArrowRight class="size-3.5" />
 						</a>
 					</CardHeader>
-					<CardContent class="space-y-2">
+					<CardContent class="p-0 sm:p-6 sm:pt-0 space-y-2.5 sm:space-y-2">
 						{#if lowStockItems.length === 0}
-							<div class="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-8 text-center">
+							<div class="flex flex-col items-center justify-center rounded-2xl sm:rounded-xl border border-dashed border-border bg-card sm:bg-transparent py-8 text-center">
 								<CheckCircle2 class="size-7 text-emerald-500/60" />
 								<p class="mt-2 text-sm font-medium text-foreground">Stock saludable</p>
 								<p class="mt-0.5 text-xs text-muted-foreground">
@@ -348,10 +348,10 @@
 							{#each lowStockItems.slice(0, 6) as item (item.id)}
 								<a
 									href={`/inventory/stock?q=${encodeURIComponent(item.name)}`}
-									class="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/15 px-3.5 py-2.5 transition-colors hover:border-primary/40 hover:bg-muted/35"
+									class="flex items-center justify-between gap-3 rounded-2xl sm:rounded-xl border border-border sm:border-border/70 bg-card sm:bg-muted/15 p-4 sm:px-3.5 sm:py-2.5 shadow-2xs sm:shadow-none transition-colors hover:border-primary/40 hover:bg-muted/35"
 								>
 									<div class="min-w-0">
-										<p class="truncate text-sm font-semibold text-foreground">{item.name}</p>
+										<p class="truncate text-base sm:text-sm font-bold sm:font-semibold text-foreground">{item.name}</p>
 										<p class="text-xs text-muted-foreground">
 											Mínimo: <span class="font-mono">{item.minStock} {item.baseUnit}</span>
 										</p>

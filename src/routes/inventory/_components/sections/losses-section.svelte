@@ -313,8 +313,8 @@
 </div>
 
 <!-- Tabla / Listado Filtrable de Mermas -->
-<Card>
-	<CardHeader class="space-y-3 p-4 sm:p-6 sm:pb-4">
+<Card class="border-0 bg-transparent shadow-none sm:border sm:bg-card sm:shadow-xs">
+	<CardHeader class="space-y-3 px-0 pt-0 pb-3 sm:p-6 sm:pb-4">
 		<!-- Buscador + Limpiar filtros -->
 		<div class="flex flex-wrap items-center gap-2 sm:gap-3">
 			<div class="relative flex-1 min-w-[200px] sm:max-w-sm">
@@ -389,11 +389,11 @@
 		</div>
 	</CardHeader>
 
-	<CardContent class="p-4 pt-2 sm:p-6 sm:pt-4">
+	<CardContent class="p-0 sm:p-6 sm:pt-4">
 		{#if filteredLosses.length > 0}
 			<div class="space-y-4">
-				<!-- Vista Mobile (< sm): Tarjetas compactas -->
-				<div class="space-y-2.5 sm:hidden">
+				<!-- Vista Mobile (< sm): Tarjetas limpias -->
+				<div class="space-y-3 sm:hidden">
 					{#each paginatedLosses as loss (loss.id)}
 						{@const isoDate = toIsoDate(loss.occurredAt)}
 						{@const unitLabel = formatUnit(loss.baseUnitSnapshot)}
@@ -401,16 +401,13 @@
 						{@const isBackdatedExpiry = hasBackdatedExpiry(loss)}
 						{@const expiredAtLabel = isBackdatedExpiry ? formatDateTimeAR(loss.occurredAt) : ''}
 						{@const recordedAtLabel = isBackdatedExpiry ? formatDateTimeAR(loss.createdAt) : ''}
-						<div class="rounded-2xl border border-border bg-card p-3.5 shadow-2xs space-y-2.5">
+						<div class="rounded-2xl border border-border bg-card p-4 shadow-2xs space-y-2.5">
 							<div class="flex items-start justify-between gap-2">
 								<div class="min-w-0 space-y-1">
 									<div class="flex flex-wrap items-center gap-1.5">
-										<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
-											{loss.itemCodeSnapshot}
-										</span>
 										<ReplenishmentModeBadge mode={loss.itemReplenishmentModeSnapshot} short={true} />
 									</div>
-									<p class="font-bold text-sm text-foreground leading-snug">
+									<p class="font-bold text-base text-foreground leading-snug">
 										{loss.itemNameSnapshot}
 									</p>
 								</div>

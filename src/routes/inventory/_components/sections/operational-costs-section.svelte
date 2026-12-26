@@ -60,8 +60,8 @@
 	}
 </script>
 
-<Card class="border-border shadow-xs">
-	<CardHeader class="p-4 sm:p-6 pb-3 sm:pb-4">
+<Card class="border-0 bg-transparent shadow-none sm:border sm:border-border sm:bg-card sm:shadow-xs">
+	<CardHeader class="px-0 pt-0 pb-3 sm:p-6 sm:pb-4">
 		<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 			<div class="space-y-1">
 				<CardTitle class="flex items-center gap-2 text-base sm:text-xl">
@@ -78,7 +78,7 @@
 				variant="outline"
 				size="sm"
 				onclick={addOperationalCost}
-				class="h-9 sm:h-8 gap-1.5 shrink-0 cursor-pointer"
+				class="h-10 sm:h-8 gap-1.5 shrink-0 cursor-pointer"
 			>
 				<Plus class="size-3.5" />
 				<span>Agregar Recurso</span>
@@ -86,7 +86,7 @@
 		</div>
 	</CardHeader>
 
-	<CardContent class="p-4 pt-2 sm:p-6 sm:pt-4 space-y-5">
+	<CardContent class="p-0 sm:p-6 sm:pt-4 space-y-5">
 		{#if isUsingDefaults}
 			<div class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
 				Mostrando tarifas sugeridas por defecto. Personalízalas según tus costos reales y presiona <strong>Guardar Costos Operativos</strong> para aplicarlas.

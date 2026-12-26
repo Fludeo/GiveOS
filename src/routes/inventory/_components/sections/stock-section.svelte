@@ -439,8 +439,8 @@
 	</button>
 </div>
 
-<Card>
-	<CardHeader class="space-y-3 p-4 sm:p-6 sm:pb-4">
+<Card class="border-0 bg-transparent shadow-none sm:border sm:bg-card sm:shadow-xs">
+	<CardHeader class="space-y-3 px-0 pt-0 pb-3 sm:p-6 sm:pb-4">
 		<!-- Fila 1: Buscador + Nuevo Ítem siempre visible sin scroll horizontal -->
 		<div class="flex items-center gap-2 sm:gap-3">
 			<div class="relative flex-1 sm:max-w-sm">
@@ -561,7 +561,7 @@
 		</div>
 	</CardHeader>
 
-	<CardContent class="p-4 pt-2 sm:p-6 sm:pt-4">
+	<CardContent class="p-0 sm:p-6 sm:pt-4">
 		{#if filteredItems.length > 0}
 			<div class="space-y-4">
 				<!-- VISTA DE TARJETAS (Siempre activa en mobile < sm, o en desktop si stockViewMode === 'cards') -->

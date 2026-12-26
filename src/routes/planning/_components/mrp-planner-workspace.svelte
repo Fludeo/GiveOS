@@ -17,6 +17,7 @@
 	} from '#lib/features/production/domain/mrp-engine';
 	import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
+	import { ActionMenu, type ActionMenuItem } from '#lib/components/ui/action-menu';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
 	import { Badge } from '#lib/components/ui/badge';
@@ -583,10 +584,10 @@
 
 	<!-- TAB 1: Plan de Producción -->
 	{#if activeTab === 'production'}
-		<Card>
-			<CardContent class="pt-5 space-y-4">
+		<Card class="border-0 bg-transparent shadow-none lg:border lg:bg-card lg:shadow-xs">
+			<CardContent class="p-0 lg:p-6 lg:pt-5 space-y-4">
 				{#if mrpPlan.productionRows.length === 0}
-					<div class="rounded-xl border border-dashed border-border p-10 text-center">
+					<div class="rounded-2xl lg:rounded-xl border border-dashed border-border bg-card lg:bg-transparent p-10 text-center">
 						<Factory class="mx-auto size-9 text-muted-foreground/50" />
 						<p class="mt-2.5 text-sm font-semibold text-foreground">
 							Sin necesidades de producción
@@ -600,32 +601,68 @@
 					<div class="space-y-3 lg:hidden">
 						{#each mrpPlan.productionRows as row (row.itemId)}
 							{@const unit = formatUnit(row.baseUnit)}
-							<div class="rounded-xl border border-border p-3.5 space-y-2.5">
+							{@const hasBatchToggle = Math.abs(row.suggestedQuantity - row.rawShortage) > 0.001}
+							{@const isExactMode = Math.abs(row.plannedQuantity - row.rawShortage) < 0.001}
+							{@const rowMenuItems: ActionMenuItem[] = [
+								...(hasBatchToggle
+									? [
+											{
+												label: isExactMode ? 'Usar tanda sugerida' : 'Usar faltante exacto',
+												onclick: () =>
+													setQtyOverride(
+														row.itemId,
+														isExactMode ? row.suggestedQuantity : row.rawShortage
+													)
+											}
+										]
+									: []),
+								...(row.canToggleMode
+									? [
+											{
+												label: 'Cambiar a comprar',
+												icon: ShoppingCart,
+												onclick: () => toggleModeOverride(row.itemId, 'buy')
+											}
+										]
+									: []),
+								...(row.hasOverride || row.isOverriddenMode
+									? [
+											{
+												label: 'Restablecer sugerido',
+												icon: RotateCcw,
+												separatorBefore: true,
+												onclick: () => clearOverride(row.itemId)
+											}
+										]
+									: [])
+							]}
+							<div class="rounded-2xl border border-border bg-card p-4 shadow-2xs space-y-3">
 								<div class="flex items-start justify-between gap-2">
 									<div class="min-w-0">
-										<p class="font-semibold text-sm truncate">{row.name}</p>
-										<p class="text-[11px] font-mono text-muted-foreground">
-											{row.code} · N{row.bomDepth}
-											{#if row.onlyJitDemand}
-												<span class="text-primary font-semibold">· JIT</span>
-											{/if}
-											{#if row.missingRecipeWarning}
-												<span class="text-amber-600 font-semibold">· Sin receta</span>
-											{/if}
-										</p>
+										<p class="font-bold text-base truncate">{row.name}</p>
+										{#if row.onlyJitDemand || row.missingRecipeWarning}
+											<p class="text-xs font-mono text-muted-foreground">
+												{#if row.onlyJitDemand}
+													<span class="text-primary font-semibold">JIT</span>
+												{/if}
+												{#if row.missingRecipeWarning}
+													<span class="text-amber-600 font-semibold">{row.onlyJitDemand ? ' · ' : ''}Sin receta</span>
+												{/if}
+											</p>
+										{/if}
 									</div>
-									<Badge variant="outline" class="font-mono text-[11px] shrink-0">
+									<Badge variant="outline" class="font-mono text-xs shrink-0">
 										Faltan {formatNum(row.rawShortage)} {unit}
 									</Badge>
 								</div>
-								<div class="grid grid-cols-3 gap-2 text-[11px] text-muted-foreground font-mono">
+								<div class="grid grid-cols-3 gap-2 text-xs text-muted-foreground font-mono">
 									<span>Dem: {formatNum(row.grossDemand)}</span>
 									<span>Stock: {formatNum(row.usableStock)}</span>
 									<span>Curso: {formatNum(row.inProgress)}</span>
 								</div>
-								<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
-									<div class="flex items-center gap-1.5">
-										<span class="text-xs text-muted-foreground">Plan:</span>
+								<div class="flex items-center justify-between gap-2 pt-2.5 border-t border-border/60">
+									<div class="flex items-center gap-2">
+										<span class="text-xs font-medium text-muted-foreground">Plan:</span>
 										<Input
 											type="number"
 											step="any"
@@ -635,53 +672,13 @@
 												const v = Number((e.currentTarget as HTMLInputElement).value);
 												setQtyOverride(row.itemId, Number.isFinite(v) && v >= 0 ? v : 0);
 											}}
-											class="h-9 w-22 text-right font-mono text-base sm:text-xs font-bold {row.hasOverride ? 'border-primary ring-1 ring-primary/30' : ''}"
+											class="h-10 w-24 text-right font-mono text-base font-bold {row.hasOverride ? 'border-primary ring-1 ring-primary/30' : ''}"
 										/>
 										<span class="font-mono text-xs text-muted-foreground">{unit}</span>
 									</div>
-									<div class="flex items-center gap-1.5">
-										{#if Math.abs(row.suggestedQuantity - row.rawShortage) > 0.001}
-											<Button
-												type="button"
-												variant="outline"
-												size="sm"
-												class="h-9 px-2.5 text-xs cursor-pointer"
-												onclick={() =>
-													setQtyOverride(
-														row.itemId,
-														Math.abs(row.plannedQuantity - row.rawShortage) < 0.001
-															? row.suggestedQuantity
-															: row.rawShortage
-													)}
-											>
-												{Math.abs(row.plannedQuantity - row.rawShortage) < 0.001 ? 'Tanda' : 'Exacto'}
-											</Button>
-										{/if}
-										{#if row.canToggleMode}
-											<Button
-												type="button"
-												variant="secondary"
-												size="sm"
-												class="h-9 px-2.5 text-xs cursor-pointer"
-												onclick={() => toggleModeOverride(row.itemId, 'buy')}
-											>
-												→ Comprar
-											</Button>
-										{/if}
-										{#if row.hasOverride || row.isOverriddenMode}
-											<Button
-												type="button"
-												variant="ghost"
-												size="sm"
-												class="h-9 w-9 p-0 text-xs cursor-pointer"
-												title="Restablecer sugerido"
-												aria-label="Restablecer sugerido"
-												onclick={() => clearOverride(row.itemId)}
-											>
-												<RotateCcw class="size-3.5" />
-											</Button>
-										{/if}
-									</div>
+									{#if rowMenuItems.length > 0}
+										<ActionMenu items={rowMenuItems} />
+									{/if}
 								</div>
 							</div>
 						{/each}
@@ -838,10 +835,10 @@
 
 	<!-- TAB 2: Lista de Compras -->
 	{:else if activeTab === 'shopping'}
-		<Card>
-			<CardContent class="pt-5 space-y-3">
+		<Card class="border-0 bg-transparent shadow-none md:border md:bg-card md:shadow-xs">
+			<CardContent class="p-0 md:p-6 md:pt-5 space-y-3">
 				{#if mrpPlan.shoppingList.length === 0}
-					<div class="rounded-xl border border-dashed border-border p-10 text-center">
+					<div class="rounded-2xl md:rounded-xl border border-dashed border-border bg-card md:bg-transparent p-10 text-center">
 						<ShoppingCart class="mx-auto size-9 text-muted-foreground/50" />
 						<p class="mt-2.5 text-sm font-semibold text-foreground">
 							No hay artículos para comprar
@@ -852,57 +849,58 @@
 					</div>
 				{:else}
 					<!-- Mobile cards -->
-					<div class="space-y-2.5 md:hidden">
+					<div class="space-y-3 md:hidden">
 						{#each mrpPlan.shoppingList as row (row.itemId)}
 							{@const unit = formatUnit(row.baseUnit)}
 							{@const roundedUp = row.purchaseQuantity > row.plannedQuantity + 0.001}
 							{@const fullItem = itemsById.get(row.itemId)}
-							<div class="rounded-xl border border-border p-3.5 space-y-2.5">
+							{@const shopMenuItems: ActionMenuItem[] = row.canToggleMode
+								? [
+										{
+											label: 'Cambiar a producir',
+											icon: Factory,
+											onclick: () => toggleModeOverride(row.itemId, 'make')
+										}
+									]
+								: []}
+							<div class="rounded-2xl border border-border bg-card p-4 shadow-2xs space-y-3">
 								<div class="flex items-start justify-between gap-2">
 									<div class="min-w-0">
-										<p class="font-semibold text-sm text-foreground truncate">{row.name}</p>
-										<p class="text-[11px] font-mono text-muted-foreground">
-											{row.code} · Falta exacto: {formatNum(row.rawShortage)} {unit}
+										<p class="font-bold text-base text-foreground truncate">{row.name}</p>
+										<p class="text-xs font-mono text-muted-foreground">
+											Falta {formatNum(row.rawShortage)} {unit}
 										</p>
 									</div>
 									<div class="text-right shrink-0">
-										<p class="font-mono text-sm font-bold text-foreground">
+										<p class="font-mono text-base font-bold text-foreground">
 											{formatNum(row.purchaseQuantity)} {unit}
 											{#if roundedUp}
-												<Badge variant="outline" class="ml-1 text-[9px] py-0 px-1">↑ un.</Badge>
+												<Badge variant="outline" class="ml-1 text-[10px] py-0 px-1">↑ un.</Badge>
 											{/if}
 										</p>
 										{#if capabilities.canViewCosts}
-											<p class="font-mono text-[11px] text-muted-foreground">
+											<p class="font-mono text-xs text-muted-foreground">
 												{formatMoney(row.estimatedCost)}
 											</p>
 										{/if}
 									</div>
 								</div>
-								{#if row.canToggleMode || (capabilities.canManageStock && fullItem && onOpenAddStock)}
-									<div class="flex flex-wrap justify-end gap-2 border-t border-border/60 pt-2">
-										{#if row.canToggleMode}
-											<Button
-												type="button"
-												variant="secondary"
-												size="sm"
-												class="h-9 px-3 text-xs cursor-pointer"
-												onclick={() => toggleModeOverride(row.itemId, 'make')}
-											>
-												→ Producir
-											</Button>
-										{/if}
+								{#if shopMenuItems.length > 0 || (capabilities.canManageStock && fullItem && onOpenAddStock)}
+									<div class="flex items-center justify-end gap-1.5 border-t border-border/60 pt-2.5">
 										{#if capabilities.canManageStock && fullItem && onOpenAddStock}
 											<Button
 												type="button"
 												variant="outline"
 												size="sm"
-												class="h-9 gap-1.5 px-3 text-xs cursor-pointer"
+												class="h-10 flex-1 gap-1.5 px-3 text-xs font-semibold cursor-pointer"
 												onclick={() => onOpenAddStock(fullItem, row.purchaseQuantity)}
 											>
-												<PackagePlus class="size-3.5" />
+												<PackagePlus class="size-4" />
 												Cargar compra
 											</Button>
+										{/if}
+										{#if shopMenuItems.length > 0}
+											<ActionMenu items={shopMenuItems} />
 										{/if}
 									</div>
 								{/if}

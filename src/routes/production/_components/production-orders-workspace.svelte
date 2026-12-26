@@ -20,6 +20,7 @@
 	} from '#lib/features/production/domain/production-order.entity';
 	import { Card, CardContent, CardHeader, CardTitle } from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
+	import { ActionMenu, type ActionMenuItem } from '#lib/components/ui/action-menu';
 	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Input } from '#lib/components/ui/input';
 	import { Badge } from '#lib/components/ui/badge';
@@ -434,93 +435,60 @@
 	</div>
 
 	{#snippet orderRowActions(order: ProductionOrderWithDetails)}
-		<div class="inline-flex flex-wrap items-center justify-end gap-1.5">
-			{#if order.item}
-				<Button
-					type="button"
-					size="sm"
-					variant="ghost"
-					class="h-9 sm:h-8 gap-1 text-xs cursor-pointer"
-					onclick={() => onViewRecipe(order.itemId)}
-					title="Ver receta"
-				>
-					<BookOpen class="size-3.5" />
-					<span class="sm:hidden">Receta</span>
-				</Button>
-			{/if}
-			{#if capabilities.canExecuteProduction && order.status === 'planned'}
-				<form
-					method="POST"
-					action="?/startProductionOrder"
-					use:enhance={({ action }) => {
-						preserveActionSearchParams(action);
-						return async ({ result }) => {
-							if (result.type === 'redirect') {
-								await goto(result.location);
-								return;
+		{@const menuItems: ActionMenuItem[] = [
+			...(order.item
+				? [
+						{
+							label: 'Ver receta',
+							icon: BookOpen,
+							onclick: () => onViewRecipe(order.itemId)
+						}
+					]
+				: []),
+			...(capabilities.canExecuteProduction && order.status === 'planned'
+				? [
+						{
+							label: 'Iniciar producción',
+							icon: Play,
+							form: {
+								action: '?/startProductionOrder',
+								fields: { businessId, id: order.id }
 							}
-							if (result.type === 'success') {
-								toast.success('Orden iniciada');
-								await invalidateAll();
-							} else if (result.type === 'failure') {
-								toast.error('Error', String((result.data as any)?.error ?? 'No se pudo iniciar'));
+						}
+					]
+				: []),
+			...(capabilities.canCancelProductionOrder
+				? [
+						{
+							label: 'Cancelar orden',
+							icon: X,
+							variant: 'destructive' as const,
+							separatorBefore: true,
+							holdToConfirm: true,
+							holdDurationMs: 1100,
+							holdHintLabel: 'Mantené...',
+							form: {
+								action: '?/cancelProductionOrder',
+								fields: { businessId, id: order.id }
 							}
-						};
-					}}
-				>
-					<input type="hidden" name="businessId" value={businessId} />
-					<input type="hidden" name="id" value={order.id} />
-					<Button type="submit" size="sm" variant="outline" class="h-9 sm:h-8 gap-1 text-xs cursor-pointer">
-						<Play class="size-3" />
-						Iniciar
-					</Button>
-				</form>
-			{/if}
+						}
+					]
+				: [])
+		]}
+		<div class="flex w-full sm:w-auto items-center justify-end gap-1.5">
 			{#if capabilities.canExecuteProduction}
 				<Button
 					type="button"
 					size="sm"
-					class="h-9 sm:h-8 gap-1 text-xs cursor-pointer"
+					class="h-10 sm:h-8 flex-1 sm:flex-none gap-1.5 sm:gap-1 px-3.5 sm:px-3 text-xs font-semibold cursor-pointer"
 					onclick={() => openCompleteModal(order)}
 				>
-					<CheckCircle2 class="size-3" />
+					<CheckCircle2 class="size-4 sm:size-3.5" />
 					Completar
 				</Button>
 			{/if}
-			{#if capabilities.canCancelProductionOrder}
-				<form
-					method="POST"
-					action="?/cancelProductionOrder"
-					use:enhance={({ action }) => {
-						preserveActionSearchParams(action);
-						return async ({ result }) => {
-							if (result.type === 'redirect') {
-								await goto(result.location);
-								return;
-							}
-							if (result.type === 'success') {
-								toast.info('Orden cancelada');
-								await invalidateAll();
-							} else if (result.type === 'failure') {
-								toast.error('Error', String((result.data as any)?.error ?? 'No se pudo cancelar'));
-							}
-						};
-					}}
-				>
-					<input type="hidden" name="businessId" value={businessId} />
-					<input type="hidden" name="id" value={order.id} />
-					<HoldConfirmButton
-						submit
-						variant="ghost"
-						size="sm"
-						durationMs={1100}
-						hintLabel="Mantené..."
-						class="h-9 sm:h-8 text-xs"
-						title="Mantené presionado para cancelar esta orden"
-					>
-						Cancelar
-					</HoldConfirmButton>
-				</form>
+			{#if menuItems.length > 0}
+				<ActionMenu items={menuItems} />
 			{/if}
 		</div>
 	{/snippet}
@@ -531,54 +499,48 @@
 				{@const unit = formatUnit(order.item?.baseUnit)}
 				{@const parentName = getParentItemName(order)}
 				<div class="rounded-2xl border border-border bg-card p-4 shadow-2xs transition-colors hover:border-border/90 space-y-3">
-					<div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+					<div class="flex items-start justify-between gap-3">
 						<div class="min-w-0 space-y-1">
 							<div class="flex flex-wrap items-center gap-1.5">
-								<Badge variant="outline" class="font-mono text-[10px] py-0 px-1.5">N{order.bomDepth}</Badge>
+								<Badge variant="outline" class="hidden sm:inline-flex font-mono text-[10px] py-0 px-1.5">N{order.bomDepth}</Badge>
 								<Badge
 									variant={order.status === 'in_progress' ? 'secondary' : 'outline'}
-									class="text-[10px] py-0 px-1.5"
+									class="text-[11px] sm:text-[10px] py-0 px-1.5"
 								>
 									{PRODUCTION_ORDER_STATUS_LABELS[order.status]}
 								</Badge>
-								<span class="text-[11px] text-muted-foreground">
+								<span class="hidden sm:inline text-[11px] text-muted-foreground">
 									{PRODUCTION_ORDER_SOURCE_LABELS[order.source]}
 								</span>
 								{#if parentName}
 									<Badge variant="outline" class="text-[10px] py-0 px-1.5">
-										Sub-orden de {parentName}
+										Para {parentName}
 									</Badge>
 								{:else if order.parentProductionOrderId}
 									<Badge variant="outline" class="text-[10px] py-0 px-1.5">Sub-orden</Badge>
 								{/if}
 							</div>
-							<p class="font-bold text-sm sm:text-base text-foreground truncate">
+							<p class="font-bold text-base text-foreground truncate">
 								{order.item?.name ?? 'Artículo eliminado'}
 							</p>
-							<p class="text-[11px] text-muted-foreground font-mono">
-								{order.item?.code ?? ''}
-								{#if order.scheduledFor}
-									· Prog: {formatDate(new Date(order.scheduledFor).toISOString())}
-								{/if}
-								{#if order.notes}
-									· <span class="font-sans">{order.notes}</span>
-								{/if}
+							<p class="text-xs sm:text-[11px] text-muted-foreground font-mono">
+								<span class="hidden sm:inline">{order.item?.code ?? ''} · </span>{#if order.scheduledFor}{formatDate(new Date(order.scheduledFor).toISOString())}{/if}{#if order.notes} · <span class="font-sans">{order.notes}</span>{/if}
 							</p>
 						</div>
 
-						<div class="flex sm:flex-col items-center sm:items-end justify-between gap-1 shrink-0">
+						<div class="flex flex-col items-end gap-1 shrink-0">
 							<p class="font-mono text-base sm:text-lg font-bold text-foreground">
 								{formatQuantity(order.plannedQuantity)} {unit}
 							</p>
 							{#if order.readiness.status === 'ready'}
-								<span class="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+								<span class="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[11px] sm:text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
 									<CheckCircle2 class="size-3" />
-									Lista para producir
+									Lista
 								</span>
 							{:else}
-								<span class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+								<span class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] sm:text-[10px] font-semibold text-amber-800 dark:text-amber-300">
 									<AlertTriangle class="size-3" />
-									Esperando componentes
+									Faltan insumos
 								</span>
 							{/if}
 						</div>
@@ -604,7 +566,7 @@
 									<button
 										type="button"
 										onclick={() => onOpenAddStock?.(missingItem, missing.shortageQuantity)}
-										class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:border-primary hover:bg-primary/5 hover:text-primary transition-colors cursor-pointer"
+										class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-background px-2.5 py-1 text-xs sm:text-[11px] font-medium text-foreground hover:border-primary hover:bg-primary/5 hover:text-primary transition-colors cursor-pointer"
 										title="Cargar stock de este componente"
 									>
 										<PackagePlus class="size-3 text-primary" />
@@ -617,7 +579,7 @@
 									<button
 										type="button"
 										onclick={() => openManualModal(missingItem.id, missing.shortageQuantity)}
-										class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:border-secondary hover:bg-secondary/5 hover:text-secondary transition-colors cursor-pointer"
+										class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-background px-2.5 py-1 text-xs sm:text-[11px] font-medium text-foreground hover:border-secondary hover:bg-secondary/5 hover:text-secondary transition-colors cursor-pointer"
 										title="Crear orden de producción para este sub-ensamble"
 									>
 										<Factory class="size-3 text-secondary" />
@@ -627,7 +589,7 @@
 										</span>
 									</button>
 								{:else}
-									<span class="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-background/80 px-2 py-0.5 text-[11px] text-muted-foreground">
+									<span class="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-background/80 px-2 py-0.5 text-xs sm:text-[11px] text-muted-foreground">
 										<span>{missing.itemName}</span>
 										<span class="font-mono font-semibold text-amber-700 dark:text-amber-300">
 											-{formatQuantity(missing.shortageQuantity)} {formatUnit(missing.baseUnit)}
@@ -638,7 +600,7 @@
 						</div>
 					{/if}
 
-					<div class="flex flex-wrap items-center justify-end gap-1.5 border-t border-border/60 pt-2.5">
+					<div class="flex items-center justify-end gap-1.5 border-t border-border/60 pt-2.5">
 						{@render orderRowActions(order)}
 					</div>
 				</div>
@@ -650,7 +612,7 @@
 		<div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
 			<!-- Columna izquierda: Componentes consolidados y Stock rápido -->
 			<aside
-				class="xl:col-span-4 xl:sticky xl:top-4 rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3 {activeTab === 'components'
+				class="xl:col-span-4 xl:sticky xl:top-4 space-y-3 xl:rounded-2xl xl:border xl:border-border xl:bg-card xl:p-4 xl:shadow-xs {activeTab === 'components'
 					? 'block'
 					: 'hidden xl:block'}"
 			>
@@ -1032,31 +994,31 @@
 				class="h-10 sm:h-9 pl-8 text-base sm:text-xs"
 			/>
 		</div>
-		<Card>
-			<CardHeader class="pb-3">
+		<Card class="border-0 bg-transparent shadow-none md:border md:bg-card md:shadow-xs">
+			<CardHeader class="px-0 pt-0 pb-3 md:p-6 md:pb-3">
 				<CardTitle class="text-base">Historial ({filteredClosedOrders.length})</CardTitle>
 			</CardHeader>
-			<CardContent>
+			<CardContent class="p-0 md:p-6 md:pt-0">
 				{#if filteredClosedOrders.length === 0}
 					<p class="py-8 text-center text-xs text-muted-foreground">
 						Sin órdenes completadas o canceladas para los filtros actuales.
 					</p>
 				{:else}
 					<!-- Mobile cards -->
-					<div class="space-y-2.5 md:hidden">
+					<div class="space-y-3 md:hidden">
 						{#each filteredClosedOrders.slice(0, 50) as order (order.id)}
 							{@const unit = formatUnit(order.item?.baseUnit)}
-							<div class="rounded-xl border border-border p-3.5 space-y-2">
+							<div class="rounded-2xl border border-border bg-card p-4 shadow-2xs space-y-2.5">
 								<div class="flex items-start justify-between gap-2">
 									<div class="min-w-0">
-										<p class="text-sm font-semibold text-foreground truncate">
+										<p class="text-base font-bold text-foreground truncate">
 											{order.item?.name ?? 'Artículo'}
 										</p>
-										<p class="text-[11px] font-mono text-muted-foreground">
+										<p class="text-xs font-mono text-muted-foreground">
 											{formatDate(new Date(order.completedAt ?? order.updatedAt).toISOString())}
 										</p>
 									</div>
-									<Badge variant={order.status === 'completed' ? 'default' : 'outline'} class="shrink-0 text-[10px]">
+									<Badge variant={order.status === 'completed' ? 'default' : 'outline'} class="shrink-0 text-[11px]">
 										{PRODUCTION_ORDER_STATUS_LABELS[order.status]}
 									</Badge>
 								</div>
@@ -1066,16 +1028,6 @@
 										{formatQuantity(order.plannedQuantity)} / <strong>{formatQuantity(order.producedQuantity)}</strong> {unit}
 									</span>
 								</div>
-								{#if order.consumedSnapshot && order.consumedSnapshot.length > 0}
-									<p class="text-[11px] text-muted-foreground leading-relaxed">
-										{order.consumedSnapshot
-											.map((c) => {
-												const base = `${c.itemName}: ${formatQuantity(c.actualQuantity)} ${formatUnit(c.baseUnit)}`;
-												return capabilities.canViewCosts ? `${base} (${formatCurrency(c.totalCost)})` : base;
-											})
-											.join(' · ')}
-									</p>
-								{/if}
 							</div>
 						{/each}
 					</div>

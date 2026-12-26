@@ -292,8 +292,8 @@
 	);
 </script>
 
-<Card>
-	<CardHeader class="space-y-3 p-4 sm:p-6 sm:pb-4">
+<Card class="border-0 bg-transparent shadow-none sm:border sm:bg-card sm:shadow-xs">
+	<CardHeader class="space-y-3 px-0 pt-0 pb-3 sm:p-6 sm:pb-4">
 		<!-- Fila única de filtros esenciales + buscador -->
 		<div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
 			<div class="flex items-center gap-1.5 overflow-x-auto pb-1 lg:flex-wrap lg:pb-0">
@@ -402,7 +402,7 @@
 		{/if}
 	</CardHeader>
 
-	<CardContent class="p-4 pt-2 sm:p-6 sm:pt-3">
+	<CardContent class="p-0 sm:p-6 sm:pt-3">
 		{#if filteredOrders.length > 0}
 			<div class="space-y-4">
 				<!-- DESKTOP: Tabla limpia y escaneable -->
@@ -558,7 +558,7 @@
 						{@const hasBalance = hasOrderPendingBalance(order)}
 						{@const doneLinesCount = order.items.filter((i) => i.status === 'ready' || i.status === 'delivered').length}
 						{@const hasPartialProgress = inProd && doneLinesCount > 0 && doneLinesCount < order.items.length}
-						<div class="rounded-xl border border-border bg-card p-3.5 space-y-3 shadow-2xs">
+						<div class="rounded-2xl border border-border bg-card p-4 space-y-3 shadow-2xs">
 							<button
 								type="button"
 								onclick={() => onViewOrder(order)}
@@ -567,18 +567,13 @@
 								<div class="flex items-start justify-between gap-2">
 									<div class="min-w-0">
 										<div class="flex items-center gap-2">
-											<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground">
+											<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-semibold text-muted-foreground">
 												{order.orderNumber}
 											</span>
-											<h3 class="truncate text-sm font-bold text-foreground">
+											<h3 class="truncate text-base font-bold text-foreground">
 												{order.customerName}
 											</h3>
 										</div>
-										{#if order.customerPhone}
-											<p class="mt-0.5 font-mono text-[11px] text-muted-foreground">
-												{order.customerPhone}
-											</p>
-										{/if}
 										<p class="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
 											{#if order.deliveryDate}
 												<Calendar class="size-3.5 text-primary shrink-0" />
