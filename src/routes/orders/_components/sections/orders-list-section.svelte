@@ -25,6 +25,7 @@
 	import Layers from '@lucide/svelte/icons/layers';
 	import { formatCurrency, formatDateTime } from '../utils';
 	import { formatFullDateTime } from '#lib/utils/format-date';
+	import { extractDraftLineDisplay } from '#lib/features/drafts/domain/draft-display';
 	import { readUrlParam, syncUrlParams } from '#lib/utils/url-params';
 	import {
 		normalizeCustomerPhone,
@@ -453,11 +454,20 @@
 									</td>
 
 									<td class="px-4 py-3 align-middle">
-										<div class="space-y-0.5 text-xs">
+										<div class="space-y-1 text-xs">
 											{#each order.items.slice(0, 3) as line (line.id)}
-												<div class="flex items-baseline gap-1.5">
-													<span class="font-mono font-bold text-foreground">{line.quantity}×</span>
-													<span class="text-foreground">{line.productName}</span>
+												{@const lineDisplay = extractDraftLineDisplay(line)}
+												<div class="space-y-0.5">
+													<div class="flex items-baseline gap-1.5">
+														<span class="font-mono font-bold text-foreground">{line.quantity}×</span>
+														<span class="text-foreground">{line.productName}</span>
+													</div>
+													{#if lineDisplay.optionsSummary}
+														<p class="pl-5 text-[11px] text-primary/90 leading-snug">{lineDisplay.optionsSummary}</p>
+													{/if}
+													{#if lineDisplay.notes}
+														<p class="pl-5 text-[11px] text-muted-foreground italic leading-snug">Nota: {lineDisplay.notes}</p>
+													{/if}
 												</div>
 											{/each}
 											{#if order.items.length > 3}
@@ -615,11 +625,20 @@
 									{/if}
 								</div>
 
-								<div class="space-y-1 border-t border-border/60 pt-2 text-xs">
+								<div class="space-y-1.5 border-t border-border/60 pt-2 text-xs">
 									{#each order.items as line (line.id)}
-										<div class="flex items-baseline gap-1.5">
-											<span class="font-mono font-bold text-foreground">{line.quantity}×</span>
-											<span class="text-foreground">{line.productName}</span>
+										{@const lineDisplay = extractDraftLineDisplay(line)}
+										<div class="space-y-0.5">
+											<div class="flex items-baseline gap-1.5">
+												<span class="font-mono font-bold text-foreground">{line.quantity}×</span>
+												<span class="text-foreground">{line.productName}</span>
+											</div>
+											{#if lineDisplay.optionsSummary}
+												<p class="pl-5 text-[11px] text-primary/90 leading-snug">{lineDisplay.optionsSummary}</p>
+											{/if}
+											{#if lineDisplay.notes}
+												<p class="pl-5 text-[11px] text-muted-foreground italic leading-snug">Nota: {lineDisplay.notes}</p>
+											{/if}
 										</div>
 									{/each}
 									{#if order.notes}

@@ -48,6 +48,7 @@
 	import { formatWeeklyScheduleSummary } from '#lib/features/businesses/domain/business.entity';
 	import ChatOrderSidePanel from './_components/chat-order-side-panel.svelte';
 	import ChatActionModals from './_components/chat-action-modals.svelte';
+	import { extractDraftLineDisplay } from '#lib/features/drafts/domain/draft-display';
 	import type {
 		ChatFlowManualTransition,
 		ChatFlowStateSummary,
@@ -2325,9 +2326,18 @@
 											</span>
 										</div>
 										{#if activeDraft.items.length > 0}
-											<div class="text-[11px] text-foreground/90 flex flex-wrap gap-x-2.5 gap-y-0.5">
+											<div class="text-[11px] text-foreground/90 flex flex-wrap gap-x-3 gap-y-0.5">
 												{#each activeDraft.items as item}
-													<span>· {item.quantity}× {item.productName}</span>
+													{@const lineDisplay = extractDraftLineDisplay(item)}
+													<div class="inline-flex flex-wrap items-baseline gap-x-1.5">
+														<span>· {item.quantity}× {item.productName}</span>
+														{#if lineDisplay.optionsSummary}
+															<span class="text-[10px] text-primary/90">({lineDisplay.optionsSummary})</span>
+														{/if}
+														{#if lineDisplay.notes}
+															<span class="text-[10px] text-muted-foreground italic">· {lineDisplay.notes}</span>
+														{/if}
+													</div>
 												{/each}
 											</div>
 										{/if}

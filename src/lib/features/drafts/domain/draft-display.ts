@@ -318,6 +318,28 @@ export function extractDraftLineDisplay(line: any): DraftLineDisplayInfo {
 		line.configuration.summaryText.trim().length > 0
 			? line.configuration.summaryText.trim()
 			: null;
+	if (!optionsSummary && Array.isArray(line?.configuration?.selections) && line.configuration.selections.length > 0) {
+		const parts = line.configuration.selections
+			.map((sel: any) => {
+				if (!sel || typeof sel !== 'object') return null;
+				const gName = String(sel.groupName || sel.groupId || '').trim();
+				const val =
+					Array.isArray(sel.selectedOptions) && sel.selectedOptions.length > 0
+						? sel.selectedOptions
+								.map((o: any) => String(o?.label || o?.name || o?.optionId || '').trim())
+								.filter(Boolean)
+								.join(', ')
+						: typeof sel.textValue === 'string' && sel.textValue.trim()
+							? sel.textValue.trim()
+							: '';
+				if (!val) return null;
+				return gName ? `${gName}: ${val}` : val;
+			})
+			.filter(Boolean);
+		if (parts.length > 0) {
+			optionsSummary = parts.join(' · ');
+		}
+	}
 	if (!optionsSummary && Array.isArray(line?.selectedOptions) && line.selectedOptions.length > 0) {
 		const parts = line.selectedOptions
 			.map((sel: any) => {
@@ -339,7 +361,11 @@ export function extractDraftLineDisplay(line: any): DraftLineDisplayInfo {
 	const rawNotes =
 		typeof line?.notes === 'string' && line.notes.trim().length > 0 ? line.notes.trim() : null;
 	const notes =
-		rawNotes && optionsSummary && rawNotes === optionsSummary ? null : rawNotes;
+		rawNotes && optionsSummary && rawNotes === optionsSummary
+			? null
+			: rawNotes && optionsSummary && rawNotes.startsWith(`${optionsSummary} · `)
+				? rawNotes.slice(optionsSummary.length + 3).trim() || null
+				: rawNotes;
 	const missingOptions = Array.isArray(line?.missingOptions)
 		? line.missingOptions.map((m: unknown) => String(m)).filter(Boolean)
 		: [];

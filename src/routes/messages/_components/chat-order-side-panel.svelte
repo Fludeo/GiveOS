@@ -333,10 +333,19 @@
 								{/if}
 
 								{#if ord.items?.length}
-									<div class="text-[11px] text-foreground/90 space-y-0.5 pt-1 border-t border-border/40">
+									<div class="text-[11px] text-foreground/90 space-y-1.5 pt-1 border-t border-border/40">
 										{#each ord.items as item}
-											<div class="flex items-center justify-between gap-2">
-												<span class="truncate">{item.quantity}× {item.productName}</span>
+											{@const lineDisplay = extractDraftLineDisplay(item)}
+											<div class="flex items-start justify-between gap-2">
+												<div class="min-w-0 flex-1 space-y-0.5">
+													<span class="block leading-snug">{item.quantity}× {item.productName}</span>
+													{#if lineDisplay.optionsSummary}
+														<p class="text-[10px] text-primary/90 leading-snug">{lineDisplay.optionsSummary}</p>
+													{/if}
+													{#if lineDisplay.notes}
+														<p class="text-[10px] text-muted-foreground italic leading-snug">Nota: {lineDisplay.notes}</p>
+													{/if}
+												</div>
 												<span class="font-mono text-muted-foreground shrink-0">
 													${(item.quantity * item.unitPrice).toLocaleString('es-AR')}
 												</span>
