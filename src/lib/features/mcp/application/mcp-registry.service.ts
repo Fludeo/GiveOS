@@ -93,6 +93,11 @@ const stateLifecycleActionSchema = z.discriminatedUnion('type', [
 		id: z.string().optional(),
 		type: z.literal('discard_draft'),
 		enabled: z.boolean().optional()
+	}),
+	z.object({
+		id: z.string().optional(),
+		type: z.literal('commit_draft'),
+		enabled: z.boolean().optional()
 	})
 ]);
 
@@ -211,6 +216,10 @@ const flowStateInputSchema = z.object({
 					)
 					.optional()
 					.describe('Solo si mode es "manual": campos que completa el operador al presionar el botón.'),
+				actions: z
+					.array(stateLifecycleActionSchema)
+					.optional()
+					.describe('Solo si mode es "manual": acciones programáticas (0 tokens) ejecutadas al presionar el botón (ej. commit_draft, discard_draft, resume_bot, pause_bot, set_variables, notify).'),
 				groupId: z
 					.string()
 					.optional()

@@ -96,6 +96,7 @@ export interface ChatFlowManualTransition {
 	targetName: string;
 	autoRespond: boolean;
 	inputFields?: ChatFlowManualInputField[];
+	actions?: Array<{ id: string; type: string; enabled?: boolean }>;
 }
 
 export interface ChatFlowStateSummary {

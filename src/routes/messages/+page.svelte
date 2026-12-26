@@ -2466,12 +2466,18 @@
 										Avanzar flujo:
 									</span>
 									{#each activeManualTransitions as tr (tr.id)}
+										{@const hasCommitDraft = (tr.actions ?? []).some((a) => a.type === 'commit_draft')}
+										{@const hasDiscardDraft = (tr.actions ?? []).some((a) => a.type === 'discard_draft')}
 										<button
 											type="button"
 											disabled={isAdvancingFlow !== null}
 											onclick={() => openOrAdvanceManualTransition(tr)}
 											title={`Avanzar a "${tr.targetName}"`}
-											class="inline-flex h-8 sm:h-6 items-center gap-1 rounded-full border border-violet-500/40 bg-violet-600 px-3 sm:px-2.5 text-xs sm:text-[11px] font-semibold text-white hover:bg-violet-700 transition-colors cursor-pointer disabled:opacity-50"
+											class="inline-flex h-8 sm:h-6 items-center gap-1 rounded-full border px-3 sm:px-2.5 text-xs sm:text-[11px] font-semibold text-white transition-colors cursor-pointer disabled:opacity-50 {hasCommitDraft
+												? 'border-emerald-500/40 bg-emerald-600 hover:bg-emerald-700'
+												: hasDiscardDraft
+													? 'border-destructive/40 bg-destructive hover:bg-destructive/90'
+													: 'border-violet-500/40 bg-violet-600 hover:bg-violet-700'}"
 										>
 											{#if isAdvancingFlow === tr.id}
 												<Loader2 class="size-3 animate-spin" />

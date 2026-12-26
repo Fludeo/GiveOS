@@ -83,6 +83,13 @@ function normalizeLifecycleActions(rawActions: unknown, prefix: string): StateLi
 					...(enabled === false ? { enabled: false } : {})
 				});
 				break;
+			case 'commit_draft':
+				result.push({
+					id,
+					type: 'commit_draft',
+					...(enabled === false ? { enabled: false } : {})
+				});
+				break;
 		}
 	});
 	return result.length > 0 ? result : undefined;
@@ -214,6 +221,8 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 								}
 								if (cleaned.length > 0) inputFields = cleaned;
 							}
+							const actions =
+								trMode === 'manual' ? normalizeLifecycleActions(t.actions) : undefined;
 							return {
 								id: String(t.id || `tr_${idx}_${tIdx}`),
 								when: String(t.when || '').trim(),
@@ -227,7 +236,8 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 												mode: trMode,
 												...(buttonLabel ? { buttonLabel } : {}),
 												...(autoRespond === false ? { autoRespond: false } : {}),
-												...(inputFields ? { inputFields } : {})
+												...(inputFields ? { inputFields } : {}),
+												...(actions ? { actions } : {})
 											}
 										: {}),
 								...(groupId ? { groupId } : {}),

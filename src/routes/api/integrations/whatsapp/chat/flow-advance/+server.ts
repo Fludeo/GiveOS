@@ -278,25 +278,34 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		});
 	};
 
-	const hookRes = await runStateTransitionHooks({
-		fromState: resolved.state,
-		toState: check.nextState,
-		variables: mergedVars,
-		ctx: {
-			businessId,
-			businessSettings: business?.settings,
-			channel: activeChannel,
-			customerPhone: targetPhone,
-			customerName,
-			sessionChatId,
-			isSandbox: false,
-			now,
-			db,
-			chatService,
-			eventBus
-		},
-		persistState: persistManualTransition
-	});
+	let hookRes: { variables: Record<string, string>; sandboxLogs: string[] };
+	try {
+		hookRes = await runStateTransitionHooks({
+			fromState: resolved.state,
+			toState: check.nextState,
+			transitionActions: transition.actions,
+			variables: mergedVars,
+			ctx: {
+				businessId,
+				businessSettings: business?.settings,
+				channel: activeChannel,
+				customerPhone: targetPhone,
+				customerName,
+				sessionChatId,
+				isSandbox: false,
+				now,
+				db,
+				chatService,
+				draftService,
+				eventBus
+			},
+			persistState: persistManualTransition
+		});
+	} catch (err) {
+		const message =
+			err instanceof Error ? err.message : 'No se pudo ejecutar la acción de la transición manual.';
+		return json({ error: message }, { status: 400 });
+	}
 
 	let autoResponded = false;
 	let replyText = '';

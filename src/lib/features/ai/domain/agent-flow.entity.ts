@@ -35,6 +35,8 @@ export interface AgentFlowTransition {
 	buttonLabel?: string;
 	autoRespond?: boolean;
 	inputFields?: AgentFlowManualInputField[];
+	/** Acciones programáticas (0 tokens) ejecutadas al presionar el botón de transición manual. */
+	actions?: StateLifecycleAction[];
 	groupId?: string;
 	position?: { x: number; y: number };
 }
@@ -59,7 +61,8 @@ export type StateLifecycleAction =
 	  }
 	| { id: string; type: 'resume_bot'; enabled?: boolean }
 	| { id: string; type: 'set_variables'; values: Record<string, string>; enabled?: boolean }
-	| { id: string; type: 'discard_draft'; enabled?: boolean };
+	| { id: string; type: 'discard_draft'; enabled?: boolean }
+	| { id: string; type: 'commit_draft'; enabled?: boolean };
 
 export interface AgentFlowState {
 	id: string;
@@ -385,6 +388,7 @@ export interface ResolvedManualTransition {
 	targetName: string;
 	autoRespond: boolean;
 	inputFields?: AgentFlowManualInputField[];
+	actions?: StateLifecycleAction[];
 }
 
 export function resolveManualTransitionsForState(
@@ -405,6 +409,7 @@ export function resolveManualTransitionsForState(
 			const fl = allFlows.find((f) => f.id === tr.targetId && f.isActive);
 			if (fl) targetName = fl.name;
 		}
+		const enabledActions = (tr.actions ?? []).filter((a) => a.enabled !== false);
 		results.push({
 			id: tr.id,
 			label: tr.buttonLabel?.trim() || tr.when.trim() || targetName,
@@ -412,7 +417,8 @@ export function resolveManualTransitionsForState(
 			targetId: tr.targetId,
 			targetName,
 			autoRespond: tr.autoRespond !== false,
-			...(tr.inputFields && tr.inputFields.length > 0 ? { inputFields: tr.inputFields } : {})
+			...(tr.inputFields && tr.inputFields.length > 0 ? { inputFields: tr.inputFields } : {}),
+			...(enabledActions.length > 0 ? { actions: enabledActions } : {})
 		});
 	}
 

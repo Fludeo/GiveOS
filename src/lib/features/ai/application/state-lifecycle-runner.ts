@@ -9,8 +9,9 @@ import {
 	getEffectiveNotificationTopics,
 	type NotificationTopic
 } from '#lib/features/notifications/domain/notification-topic.entity';
+import type { DraftService } from '#lib/features/drafts/application/draft.service';
 import type { AgentFlowState, StateLifecycleAction } from '../domain/agent-flow.entity';
-import { discardBotOrderDraft } from './bot-order-drafts.helper';
+import { discardBotOrderDraft, getBotDraftSessionId } from './bot-order-drafts.helper';
 
 export interface StateLifecycleRunnerContext {
 	businessId: string;
@@ -24,6 +25,7 @@ export interface StateLifecycleRunnerContext {
 	now: Date;
 	db: AppDb;
 	chatService: ChatService;
+	draftService?: DraftService;
 	eventBus?: DomainEventBus;
 }
 
@@ -101,13 +103,15 @@ export async function dispatchCustomTopicNotification(params: {
 export async function runStateTransitionHooks(params: {
 	fromState: AgentFlowState | null;
 	toState: AgentFlowState;
+	transitionActions?: StateLifecycleAction[];
 	variables: Record<string, string>;
 	ctx: StateLifecycleRunnerContext;
 	persistState: (nextVariables: Record<string, string>) => Promise<void>;
 }): Promise<{ variables: Record<string, string>; sandboxLogs: string[] }> {
 	const { fromState, toState, ctx } = params;
+	const activeTransitionActions = (params.transitionActions ?? []).filter((a) => a.enabled !== false);
 
-	if (fromState && fromState.id === toState.id) {
+	if (fromState && fromState.id === toState.id && activeTransitionActions.length === 0) {
 		return { variables: { ...params.variables }, sandboxLogs: [] };
 	}
 
@@ -214,6 +218,37 @@ export async function runStateTransitionHooks(params: {
 					pauseBot: false
 				}
 			);
+			return;
+		}
+
+		if (action.type === 'commit_draft') {
+			if (ctx.isSandbox) {
+				sandboxLogs.push(`[${hookLabel}] Confirmar borrador de pedido`);
+				return;
+			}
+			if (!ctx.draftService) {
+				throw new Error('Servicio de borradores no disponible para confirmar el borrador.');
+			}
+			const draftSessionId = getBotDraftSessionId(ctx.channel, ctx.customerPhone);
+			const commitResult = await ctx.draftService.commitDraft(
+				ctx.businessId,
+				undefined,
+				draftSessionId
+			);
+			const orderRes = commitResult.results?.find((r) => r.entityType === 'order');
+			if (orderRes?.id) {
+				nextVariables.order_id = orderRes.id;
+			}
+			if (orderRes?.label) {
+				nextVariables.order_label = orderRes.label;
+			}
+			ctx.chatService.broadcast(ctx.businessId, {
+				type: 'whatsapp:draft_updated',
+				businessId: ctx.businessId,
+				channel: ctx.channel,
+				phone: ctx.customerPhone,
+				draft: null
+			});
 		}
 	};
 
@@ -231,6 +266,21 @@ export async function runStateTransitionHooks(params: {
 			}
 		} else {
 			await executeSideEffectAction('onExit', act);
+		}
+	}
+
+	// 1b. Ejecutar acciones propias de la transición manual (ej. commit_draft, discard_draft, etc.)
+	// Se ejecutan ANTES de persistir el nuevo estado para abortar la transición si falla commit_draft.
+	for (const act of activeTransitionActions) {
+		if (act.type === 'set_variables') {
+			for (const [k, v] of Object.entries(act.values)) {
+				nextVariables[k] = v;
+			}
+			if (ctx.isSandbox) {
+				sandboxLogs.push(`[transition] Variables: ${JSON.stringify(act.values)}`);
+			}
+		} else {
+			await executeSideEffectAction('transition', act);
 		}
 	}
 

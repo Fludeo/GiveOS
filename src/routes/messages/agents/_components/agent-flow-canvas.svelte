@@ -420,7 +420,10 @@
 										buttonLabel: tr.buttonLabel ?? '',
 										autoRespond: tr.autoRespond !== false,
 										...(tr.inputFields && tr.inputFields.length > 0
-											? { inputFields: structuredClone(tr.inputFields) }
+											? { inputFields: structuredClone($state.snapshot(tr.inputFields)) }
+											: {}),
+										...(tr.actions && tr.actions.length > 0
+											? { actions: structuredClone($state.snapshot(tr.actions)) }
 											: {})
 									}
 								: {}),
@@ -471,6 +474,9 @@
 									...(block.autoRespond === false ? { autoRespond: false } : {}),
 									...(block.inputFields && block.inputFields.length > 0
 										? { inputFields: block.inputFields }
+										: {}),
+									...(block.actions && block.actions.length > 0
+										? { actions: block.actions }
 										: {})
 								}
 							: {}),
