@@ -1,6 +1,11 @@
+<script module lang="ts">
+	import type { MonthlyAiCreditsSummary } from '#lib/features/ai/application/ai-credits.service';
+
+	const creditsSummaryCache = new Map<string, MonthlyAiCreditsSummary>();
+</script>
+
 <script lang="ts">
 	import { dev } from '$app/env';
-	import type { MonthlyAiCreditsSummary } from '#lib/features/ai/application/ai-credits.service';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 
 	let {
@@ -13,7 +18,7 @@
 		canBilling?: boolean;
 	} = $props();
 
-	let summary = $state<MonthlyAiCreditsSummary | null>(null);
+	let summary = $state<MonthlyAiCreditsSummary | null>(creditsSummaryCache.get(businessId) ?? null);
 	let showDetails = $state(false);
 	let resetting = $state(false);
 
@@ -36,7 +41,11 @@
 			const res = await fetch(`/api/ai/credits?businessId=${encodeURIComponent(businessId)}`);
 			if (res.ok) {
 				const data = await res.json();
-				summary = data.summary ?? null;
+				const next: MonthlyAiCreditsSummary | null = data.summary ?? null;
+				summary = next;
+				if (next) {
+					creditsSummaryCache.set(businessId, next);
+				}
 			}
 		} catch {
 			// silencioso
@@ -54,7 +63,11 @@
 			});
 			if (res.ok) {
 				const data = await res.json();
-				summary = data.summary ?? null;
+				const next: MonthlyAiCreditsSummary | null = data.summary ?? null;
+				summary = next;
+				if (next) {
+					creditsSummaryCache.set(businessId, next);
+				}
 				window.dispatchEvent(new CustomEvent('giveos:ai-credits-updated'));
 			}
 		} catch {
@@ -66,6 +79,10 @@
 
 	$effect(() => {
 		if (!businessId) return;
+		const cached = creditsSummaryCache.get(businessId);
+		if (cached) {
+			summary = cached;
+		}
 		loadCredits();
 		const handler = () => loadCredits();
 		window.addEventListener('giveos:ai-credits-updated', handler);
