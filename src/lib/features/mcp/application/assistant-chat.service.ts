@@ -89,7 +89,8 @@ function slimToolResultForModel(name: string, result: any): any {
  * del modelo para evitar reenviar todo el grafo en cada turno. La UI sigue recibiendo el borrador completo.
  */
 function compactDraftEntriesForModel(entries: any[]): any[] {
-	return entries.map((entry) => {
+	return entries.map((rawEntry) => {
+		const { targetPreview: _targetPreview, ...entry } = rawEntry ?? {};
 		if (entry?.entityType !== 'agent_flow' || !Array.isArray(entry?.data?.states)) {
 			return entry;
 		}

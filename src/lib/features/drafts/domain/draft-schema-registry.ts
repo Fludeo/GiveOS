@@ -321,7 +321,7 @@ export const draftProductOptionGroupSchema = z
 		type: z
 			.enum(['single_select', 'multi_select', 'text_input'])
 			.describe('"single_select" (única/variante), "multi_select" (extras) o "text_input" (campo de texto)'),
-		required: z.boolean().default(false).describe('Si es obligatorio elegir/completar este grupo'),
+		required: z.boolean().default(false).describe('Si es requerido elegir/completar este grupo'),
 		enabled: z.boolean().optional().default(true).describe('Si el grupo está habilitado'),
 		priceMode: z
 			.enum(['add', 'override'])
@@ -450,7 +450,7 @@ export const draftOrderLineSchema = z
 			.optional()
 			.nullable()
 			.describe(
-				'Opciones/variantes seleccionadas para este producto (obligatorio completar los grupos required del producto)'
+				'Opciones/variantes seleccionadas para este producto (requerido completar los grupos required del producto)'
 			)
 	})
 	.describe('Producto solicitado dentro de un pedido');

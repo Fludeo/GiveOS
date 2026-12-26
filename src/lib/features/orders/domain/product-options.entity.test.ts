@@ -403,7 +403,75 @@ describe('product-options.entity', () => {
 			'$'
 		);
 		expect(formatted).toBe(
-			'**Porciones** (obligatorio, elegí 1):\n- 10 porciones — $14.000\n- 20 porciones — $26.000'
+			'**Porciones** (requerido, elegí 1):\n- 10 porciones — $14.000\n- 20 porciones — $26.000'
 		);
+
+		const optionalFormatted = formatOptionGroupForBot(
+			{
+				id: 'dedication',
+				name: 'Dedicatoria',
+				type: 'text_input',
+				required: false,
+				priceDelta: 500,
+				placeholder: 'Ej: Feliz cumple'
+			},
+			'$'
+		);
+		expect(optionalFormatted).toContain('(opcional');
+		expect(optionalFormatted).not.toContain('obligatorio');
+	});
+
+	it('treats natural decline answers on optional groups as skipped and ignores empty optional groups', () => {
+		const optionGroups: ProductOptionGroup[] = [
+			{
+				id: 'extras',
+				name: 'Extras',
+				type: 'multi_select',
+				required: false,
+				options: [{ id: 'velas', label: 'Velas', price: 500 }]
+			},
+			{
+				id: 'dedication',
+				name: 'Dedicatoria',
+				type: 'text_input',
+				required: false
+			},
+			{
+				id: 'empty_opt',
+				name: 'Decoración sin cargar',
+				type: 'single_select',
+				required: false,
+				priceMode: 'add',
+				stockMode: 'add',
+				options: []
+			}
+		];
+
+		// Sin responder: los opcionales con opciones (o text_input) quedan en missingOptionalGroups; el vacío se ignora
+		const unanswered = resolveProductConfiguration(
+			{ salePrice: 10000, components: [], optionGroups },
+			[],
+			{ applyDefaults: false }
+		);
+		expect(unanswered.missingOptionalGroups).toEqual(['Extras', 'Dedicatoria']);
+		expect(unanswered.optionIssues).toEqual([]);
+
+		// Respuestas naturales de rechazo marcan skipped: true sin error ni pendiente
+		for (const decline of ['ninguno', 'no gracias', 'sin dedicatoria']) {
+			const declined = resolveProductConfiguration(
+				{ salePrice: 10000, components: [], optionGroups },
+				[
+					{ groupName: 'Extras', values: [decline] },
+					{ groupName: 'Dedicatoria', textValue: decline }
+				],
+				{ applyDefaults: false }
+			);
+			expect(declined.optionIssues).toEqual([]);
+			expect(declined.missingOptionalGroups).toEqual([]);
+			expect(
+				declined.configuration.selections.every((s) => s.skipped === true)
+			).toBe(true);
+			expect(declined.configuration.selections).toHaveLength(2);
+		}
 	});
 });

@@ -28,7 +28,8 @@ import {
 	type DraftAction,
 	type DraftEntityType,
 	type DraftEntry,
-	type DraftSummaryStatus
+	type DraftSummaryStatus,
+	type DraftTargetPreview
 } from '../domain/draft.entity';
 import type { IDraftRepository } from '../domain/draft.repository';
 
@@ -117,6 +118,7 @@ export class DraftService {
 				entityType: e.entityType,
 				action: e.action,
 				label:
+					e.targetPreview?.name ||
 					e.data?.name ||
 					e.data?.customerName ||
 					e.targetId ||
@@ -273,17 +275,27 @@ export class DraftService {
 					(e.entityType === 'customer' && (e.action === 'update' || e.action === 'delete')) ||
 					(e.entityType === 'order' && Boolean(String(e.data?.customerRef ?? '').trim()))
 			);
+		const needsFlows =
+			Boolean(this.agentFlowService) &&
+			entries.some((e) => e.entityType === 'agent_flow' && (e.action === 'update' || e.action === 'delete'));
+		const needsOrders = entries.some(
+			(e) => e.entityType === 'order' && (e.action === 'update' || e.action === 'delete')
+		);
 
-		if (!needsItems && !needsProducts && !needsCustomers) {
+		if (!needsItems && !needsProducts && !needsCustomers && !needsFlows && !needsOrders) {
 			return entries;
 		}
 
-		const [dbItems, dbProducts, dbCustomers] = await Promise.all([
+		const [dbItems, dbProducts, dbCustomers, dbFlows, dbOrders] = await Promise.all([
 			needsItems ? this.itemService.listItems(businessId) : Promise.resolve([]),
 			needsProducts ? this.orderService.listSalesProducts(businessId) : Promise.resolve([]),
 			needsCustomers && this.customerService
 				? this.customerService.listCustomers(businessId)
-				: Promise.resolve([])
+				: Promise.resolve([]),
+			needsFlows && this.agentFlowService
+				? this.agentFlowService.listFlows(businessId)
+				: Promise.resolve([]),
+			needsOrders ? this.orderService.listOrders(businessId) : Promise.resolve([])
 		]);
 
 		// Construir candidatos (DB + creaciones dentro del mismo borrador)
@@ -399,6 +411,28 @@ export class DraftService {
 			return `No encontré ${kindLabel} "${ref}" en el sistema ni en el borrador. Verificá el nombre o crealo primero.`;
 		};
 
+		const resolveItemLabel = (rawRef: string): string | null => {
+			const trimmed = rawRef.trim();
+			if (!trimmed) return null;
+			const lower = trimmed.toLowerCase();
+			const norm = normalizeSearchText(trimmed);
+			const dbMatch = dbItems.find(
+				(i) =>
+					i.id.toLowerCase() === lower ||
+					i.code.toLowerCase() === lower ||
+					normalizeSearchText(i.name) === norm
+			);
+			if (dbMatch) return dbMatch.name;
+			const draftMatch = entries.find(
+				(e) =>
+					e.entityType === 'item' &&
+					e.action === 'create' &&
+					(e.entryId.toLowerCase() === lower ||
+						normalizeSearchText(String(e.data?.name ?? '')) === norm)
+			);
+			return draftMatch?.data?.name ? String(draftMatch.data.name) : null;
+		};
+
 		return entries.map((entry) => {
 			// Partimos de la validación de esquema base para no acumular errores de referencias viejos
 			const schemaValidation = validateDraftEntryData(
@@ -414,40 +448,154 @@ export class DraftService {
 				activeDbProducts.some((p) => p.id === c.id)
 			);
 
+			let targetPreview: DraftTargetPreview | null = null;
+
 			if ((entry.action === 'update' || entry.action === 'delete') && entry.targetId?.trim()) {
-				if (
-					entry.entityType === 'item' &&
-					!matchesExact(entry.targetId, dbItemCandidatesOnly, new Set(), false)
-				) {
-					issues.push({
-						field: 'targetId',
-						message: buildNotFoundMessage(entry.targetId, 'el ítem', dbItemCandidatesOnly)
-					});
-				} else if (
-					entry.entityType === 'sales_product' &&
-					!matchesExact(entry.targetId, dbProdCandidatesOnly, new Set(), false)
-				) {
-					issues.push({
-						field: 'targetId',
-						message: buildNotFoundMessage(
-							entry.targetId,
-							'el producto de venta',
-							dbProdCandidatesOnly
-						)
-					});
-				} else if (entry.entityType === 'customer' && needsCustomers) {
-					const dbCustCandidatesOnly = customerCandidates.filter((c) =>
-						dbCustomers.some((cust) => cust.id === c.id)
+				const rawTarget = entry.targetId.trim();
+				const lowerTarget = rawTarget.toLowerCase();
+				const normTarget = normalizeSearchText(rawTarget);
+
+				if (entry.entityType === 'item') {
+					const m = dbItems.find(
+						(i) =>
+							i.id.toLowerCase() === lowerTarget ||
+							i.code.toLowerCase() === lowerTarget ||
+							normalizeSearchText(i.name) === normTarget
 					);
-					if (!matchesExact(entry.targetId, dbCustCandidatesOnly, new Set(), false)) {
+					if (m) {
+						targetPreview = {
+							name: m.name,
+							code: m.code,
+							currentValues: {
+								name: m.name,
+								replenishmentMode: m.replenishmentMode,
+								baseUnit: m.baseUnit,
+								referenceCost: m.referenceCost,
+								purchaseQuantity: m.purchaseQuantity,
+								yieldQuantity: m.yieldQuantity,
+								currentStock: m.currentStock,
+								minStock: m.minStock,
+								prepTimeMinutes: m.prepTimeMinutes,
+								passiveTimeMinutes: m.passiveTimeMinutes,
+								lotSizingMode: m.recipeConfig?.lotSizingMode,
+								batchStep: m.recipeConfig?.batchStep,
+								minBatchQuantity: m.recipeConfig?.minBatchQuantity,
+								isPhantom: m.recipeConfig?.isPhantom,
+								shelfLifePolicy: m.recipeConfig?.shelfLifePolicy,
+								shelfLifeValue: m.recipeConfig?.shelfLifeValue,
+								notes: m.notes
+							}
+						};
+					} else if (!matchesExact(entry.targetId, dbItemCandidatesOnly, new Set(), false)) {
+						issues.push({
+							field: 'targetId',
+							message: buildNotFoundMessage(entry.targetId, 'el ítem', dbItemCandidatesOnly)
+						});
+					}
+				} else if (entry.entityType === 'sales_product') {
+					const m = dbProducts.find(
+						(p) =>
+							p.id.toLowerCase() === lowerTarget ||
+							p.code.toLowerCase() === lowerTarget ||
+							normalizeSearchText(p.name) === normTarget
+					);
+					if (m) {
+						targetPreview = {
+							name: m.name,
+							code: m.code,
+							currentValues: {
+								name: m.name,
+								salePrice: m.salePrice,
+								description: m.description,
+								isActive: m.isActive,
+								isShortcut: m.isShortcut,
+								directCost: m.directCost,
+								directStock: m.directStock,
+								componentsCount: m.components?.length ?? 0,
+								optionGroupsCount: m.optionGroups?.length ?? 0
+							}
+						};
+					} else if (!matchesExact(entry.targetId, dbProdCandidatesOnly, new Set(), false)) {
 						issues.push({
 							field: 'targetId',
 							message: buildNotFoundMessage(
 								entry.targetId,
-								'el cliente',
-								dbCustCandidatesOnly
+								'el producto de venta',
+								dbProdCandidatesOnly
 							)
 						});
+					}
+				} else if (entry.entityType === 'customer' && needsCustomers) {
+					const m = dbCustomers.find(
+						(c) =>
+							c.id.toLowerCase() === lowerTarget ||
+							c.code.toLowerCase() === lowerTarget ||
+							normalizeSearchText(c.name) === normTarget
+					);
+					if (m) {
+						targetPreview = {
+							name: m.name,
+							code: m.code,
+							currentValues: {
+								name: m.name,
+								phone: m.phone,
+								email: m.email,
+								notes: m.notes
+							}
+						};
+					} else {
+						const dbCustCandidatesOnly = customerCandidates.filter((c) =>
+							dbCustomers.some((cust) => cust.id === c.id)
+						);
+						if (!matchesExact(entry.targetId, dbCustCandidatesOnly, new Set(), false)) {
+							issues.push({
+								field: 'targetId',
+								message: buildNotFoundMessage(
+									entry.targetId,
+									'el cliente',
+									dbCustCandidatesOnly
+								)
+							});
+						}
+					}
+				} else if (entry.entityType === 'agent_flow' && needsFlows) {
+					const m = dbFlows.find(
+						(f) =>
+							f.id.toLowerCase() === lowerTarget ||
+							normalizeSearchText(f.name) === normTarget
+					);
+					if (m) {
+						targetPreview = {
+							name: m.name,
+							currentValues: {
+								name: m.name,
+								description: m.description,
+								statesCount: m.states.length
+							}
+						};
+					}
+				} else if (entry.entityType === 'order' && needsOrders) {
+					const m = dbOrders.find(
+						(o) =>
+							o.id.toLowerCase() === lowerTarget ||
+							o.orderNumber.toLowerCase() === lowerTarget ||
+							normalizeSearchText(o.customerName) === normTarget
+					);
+					if (m) {
+						targetPreview = {
+							name: m.customerName,
+							code: m.orderNumber,
+							currentValues: {
+								customerName: m.customerName,
+								customerPhone: m.customerPhone,
+								deliveryDate: m.deliveryDate ? new Date(m.deliveryDate).toISOString() : null,
+								paymentStatus: m.paymentStatus,
+								paidAmount: m.paidAmount,
+								totalAmount: m.totalAmount,
+								status: m.status,
+								notes: m.notes
+							}
+						};
 					}
 				}
 			}
@@ -536,6 +684,17 @@ export class DraftService {
 						message: buildNotFoundMessage(compRef, 'el ingrediente', itemCandidates)
 					});
 				}
+				const resolvedParentName = resolveItemLabel(parentRef);
+				const resolvedCompName = resolveItemLabel(compRef);
+				if (resolvedParentName || resolvedCompName) {
+					targetPreview = {
+						name: `${resolvedParentName || parentRef || 'Elaboración'} ← ${resolvedCompName || compRef || 'Ingrediente'}`,
+						currentValues: {
+							parentName: resolvedParentName || parentRef,
+							componentName: resolvedCompName || compRef
+						}
+					};
+				}
 			}
 
 			if (entry.entityType === 'sales_product' && Array.isArray(entry.data?.components)) {
@@ -569,6 +728,7 @@ export class DraftService {
 
 			return {
 				...entry,
+				...(targetPreview ? { targetPreview } : {}),
 				data: schemaValidation.normalizedData,
 				isValid: issues.length === 0,
 				missingOrInvalidFields: issues
@@ -1401,7 +1561,7 @@ export class DraftService {
 					);
 					if (configRes.validationErrors.length > 0) {
 						throw new Error(
-							`Faltan opciones obligatorias para "${prod.name}": ${configRes.validationErrors.join(' ')}`
+							`Faltan opciones requeridas para "${prod.name}": ${configRes.validationErrors.join(' ')}`
 						);
 					}
 					configuration = configRes.configuration;

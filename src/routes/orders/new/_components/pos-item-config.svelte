@@ -418,7 +418,7 @@
 						<div class="flex items-center justify-between gap-2">
 							<span class="text-xs font-semibold text-foreground">{group.name}</span>
 							{#if group.required}
-								<Badge variant="default" class="text-[10px]">Obligatorio</Badge>
+								<Badge variant="default" class="text-[10px]">Requerido</Badge>
 							{:else}
 								<Badge variant="outline" class="text-[10px]">Opcional</Badge>
 							{/if}

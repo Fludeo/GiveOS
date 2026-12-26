@@ -39,7 +39,7 @@ export const BOT_TOOL_REGISTRY = [
 		parameters: emptyParams,
 		progressText: 'Consultando el catálogo de productos disponibles...',
 		resultInstruction:
-			'Si el cliente hace una consulta general y hay varios productos (más de 2), muestra primero solo la lista de productos principales (nombre y precio, o "según variante") sin desplegar todas sus opciones. Si el cliente ya eligió un producto para pedir, llama de inmediato a upsert_order_draft() para ir pidiéndole sus opciones de a 1 grupo por vez. Cuando muestres opciones de un producto, copia exactamente las líneas de opciones_formateadas (una opción por línea, con sus nombres y precios exactos).'
+			'Si el cliente hace una consulta general y hay varios productos (más de 2), muestra primero solo la lista de productos principales (nombre y precio, o "según variante") sin desplegar todas sus opciones. Si el cliente ya eligió un producto para pedir, llama de inmediato a upsert_order_draft() para ir mencionando y pidiendo TODOS sus grupos de opciones (requeridos y opcionales) de a 1 grupo por vez. Cuando muestres opciones de un producto, copia exactamente las líneas de opciones_formateadas (una opción por línea, con sus nombres y precios exactos).'
 	}),
 	defineBotTool({
 		id: 'get_business_info',
@@ -94,7 +94,7 @@ export const BOT_TOOL_REGISTRY = [
 							options: {
 								type: 'array',
 								description:
-									'Opciones, variantes o campos del producto (obligatorios u opcionales). Extrae TODAS las opciones que el cliente haya indicado en su mensaje o audio y envíalas aquí juntas; si no estás seguro del nombre exacto, envía igual lo que dijo el cliente en values para que el sistema lo valide o detecte ambigüedades.',
+									'Opciones, variantes o campos del producto (requeridos u opcionales). Extrae TODAS las opciones que el cliente haya indicado en su mensaje o audio y envíalas aquí juntas; si no estás seguro del nombre exacto, envía igual lo que dijo el cliente en values para que el sistema lo valide o detecte ambigüedades.',
 								items: {
 									type: 'object',
 									properties: {

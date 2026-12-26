@@ -70,6 +70,9 @@ export function buildBotDraftSummaryFromRecord(
 				...(Array.isArray(l.missingOptions) && l.missingOptions.length > 0
 					? { missingOptions: l.missingOptions.map(String) }
 					: {}),
+				...(Array.isArray(l.pendingOptionalOptions) && l.pendingOptionalOptions.length > 0
+					? { pendingOptionalOptions: l.pendingOptionalOptions.map(String) }
+					: {}),
 				...(l.customPriceLocked === true ? { customPriceLocked: true } : {})
 			}))
 		: [];
@@ -80,6 +83,11 @@ export function buildBotDraftSummaryFromRecord(
 	for (const item of items) {
 		if (Array.isArray(item.missingOptions) && item.missingOptions.length > 0) {
 			missingFields.push(`${item.productName}: elegir ${item.missingOptions.join(', ')}`);
+		}
+		if (Array.isArray(item.pendingOptionalOptions) && item.pendingOptionalOptions.length > 0) {
+			missingFields.push(
+				`${item.productName}: mencionar y consultar opción opcional ${item.pendingOptionalOptions.join(', ')} (o confirmar si no desea)`
+			);
 		}
 	}
 	if (!data.deliveryDate) missingFields.push('fecha y horario de entrega/retiro');
@@ -200,6 +208,9 @@ export async function updateBotOrderDraft(
 						configuration: i.configuration ?? null,
 						...(Array.isArray(i.missingOptions) && i.missingOptions.length > 0
 							? { missingOptions: i.missingOptions }
+							: {}),
+						...(Array.isArray(i.pendingOptionalOptions) && i.pendingOptionalOptions.length > 0
+							? { pendingOptionalOptions: i.pendingOptionalOptions }
 							: {})
 					}))
 			: Array.isArray(prevData.lines)
@@ -339,7 +350,7 @@ export async function finalizeBotDraftOnPaymentProof(
 	if (missingOptionEntries.length > 0) {
 		return {
 			fromDraft: false,
-			replyText: `Antes de confirmar tu pedido, necesito que completes las opciones obligatorias pendientes (${missingOptionEntries.join(' · ')}). ¿Cuál elegís?`
+			replyText: `Antes de confirmar tu pedido, necesito que completes las opciones requeridas pendientes (${missingOptionEntries.join(' · ')}). ¿Cuál elegís?`
 		};
 	}
 

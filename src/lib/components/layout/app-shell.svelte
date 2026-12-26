@@ -1806,5 +1806,6 @@
 		sidebarCollapsed={isCollapsed}
 		bind:isOpen={assistantOpen}
 		hideMobileTrigger={true}
+		currencySymbol={activeBusiness.settings?.currencySymbol || '$'}
 	/>
 {/if}

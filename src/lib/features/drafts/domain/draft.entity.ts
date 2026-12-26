@@ -28,6 +28,12 @@ export interface DraftFieldIssue {
 	description?: string;
 }
 
+export interface DraftTargetPreview {
+	name: string;
+	code?: string | null;
+	currentValues?: Record<string, any>;
+}
+
 export interface DraftEntry {
 	/** Identificador o alias simbólico dentro del borrador (ej: "harina", "bizcochuelo") para poder referenciarlo entre entidades del mismo borrador */
 	entryId: string;
@@ -35,6 +41,8 @@ export interface DraftEntry {
 	action: DraftAction;
 	/** ID o código real en la base de datos cuando action es 'update' o 'delete' */
 	targetId?: string | null;
+	/** Resumen visual de la entidad existente en DB (solo UI; no se envía al modelo) */
+	targetPreview?: DraftTargetPreview | null;
 	/** Datos dinámicos de la entidad (pueden estar parciales mientras se conversa con el usuario) */
 	data: Record<string, any>;
 	/** Indica si los datos actuales cumplen el schema de Zod completo para hacer commit */

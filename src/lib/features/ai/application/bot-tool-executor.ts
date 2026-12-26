@@ -179,7 +179,15 @@ export async function executeBotToolCall(
 				error: check.reason
 			});
 		} else {
-			let blockedByMissingOptions: string[] = [];
+			let blockedByRequired: string[] = [];
+			let blockedByOptional: string[] = [];
+			let transitionNextOptionToAsk: {
+				producto: string;
+				grupo: string;
+				requerido: boolean;
+				tipo: string;
+				texto_formateado: string;
+			} | null = null;
 			const leavingOrderState =
 				(resolvedFlow.state.allowedTools ?? []).includes('upsert_order_draft') &&
 				!(check.nextState.allowedTools ?? []).includes('upsert_order_draft');
@@ -207,15 +215,55 @@ export async function executeBotToolCall(
 					);
 					draftLines = Array.isArray(orderEntry?.data?.lines) ? orderEntry.data.lines : [];
 				}
-				blockedByMissingOptions = draftLines
+				blockedByRequired = draftLines
 					.filter((l: any) => Array.isArray(l?.missingOptions) && l.missingOptions.length > 0)
 					.map((l: any) => `${l.productName || 'Producto'}: elegir ${l.missingOptions.join(', ')}`);
+				blockedByOptional = draftLines
+					.filter(
+						(l: any) =>
+							Array.isArray(l?.pendingOptionalOptions) && l.pendingOptionalOptions.length > 0
+					)
+					.map(
+						(l: any) =>
+							`${l.productName || 'Producto'}: ofrecer ${l.pendingOptionalOptions.join(', ')}`
+					);
+
+				if (blockedByRequired.length > 0 || blockedByOptional.length > 0) {
+					const catalog = await ctx.orderService.listSalesProducts(ctx.businessId);
+					for (const l of draftLines) {
+						const nextGroupName = l?.missingOptions?.[0] ?? l?.pendingOptionalOptions?.[0];
+						if (!nextGroupName) continue;
+						const prod = catalog.find((p) => p.id === l.salesProductId);
+						if (!prod) continue;
+						const enabledGroups = (prod.optionGroups ?? []).filter((g) => g.enabled !== false);
+						const grp = enabledGroups.find((g) => g.name === nextGroupName);
+						if (!grp) continue;
+						transitionNextOptionToAsk = {
+							producto: l.productName || prod.name,
+							grupo: grp.name,
+							requerido: grp.required,
+							tipo: grp.type,
+							texto_formateado: formatOptionGroupForBot(grp, ctx.currency)
+						};
+						break;
+					}
+				}
 			}
 
-			if (blockedByMissingOptions.length > 0) {
+			if (blockedByRequired.length > 0 || blockedByOptional.length > 0) {
+				const parts: string[] = [];
+				if (blockedByRequired.length > 0) {
+					parts.push(`faltan opciones requeridas (${blockedByRequired.join('; ')})`);
+				}
+				if (blockedByOptional.length > 0) {
+					parts.push(
+						`aún no se mencionaron opciones opcionales (${blockedByOptional.join('; ')})`
+					);
+				}
 				toolResultContent = JSON.stringify({
 					exito: false,
-					error: `No se puede avanzar todavía porque faltan opciones obligatorias en el borrador: ${blockedByMissingOptions.join('; ')}. Pregúntale al cliente y actualiza el borrador con upsert_order_draft.`
+					error: `No se puede avanzar todavía porque ${parts.join(' y ')}. Menciónalas al cliente (aclarando cuáles son opcionales) y actualiza el borrador con upsert_order_draft (usa skipped: true solo si el cliente confirma que no desea un grupo opcional).`,
+					...(transitionNextOptionToAsk ? { nextOptionToAsk: transitionNextOptionToAsk } : {})
 				});
 			} else {
 			const mergedVars: Record<string, string> = { ...resolvedFlow.variables };
@@ -373,7 +421,7 @@ export async function executeBotToolCall(
 						return {
 							grupo: g.name,
 							tipo: 'campo_texto',
-							obligatorio: g.required,
+							requerido: g.required,
 							...(g.placeholder ? { ejemplo: g.placeholder } : {}),
 							...(g.priceDelta && g.priceDelta > 0
 								? { precio_adicional: `+${ctx.currency}${g.priceDelta}` }
@@ -383,7 +431,7 @@ export async function executeBotToolCall(
 					return {
 						grupo: g.name,
 						tipo: g.type === 'single_select' ? 'seleccion_unica' : 'seleccion_multiple',
-						obligatorio: g.required,
+						requerido: g.required,
 						...(g.type === 'single_select'
 							? { modo_precio: g.priceMode === 'override' ? 'reemplaza_precio_base' : 'suma_al_precio' }
 							: {
@@ -733,7 +781,7 @@ export async function executeBotToolCall(
 				}
 				if (Array.isArray(l.pendingOptionalOptions) && l.pendingOptionalOptions.length > 0) {
 					missingFields.push(
-						`${l.productName}: consultar opción opcional ${l.pendingOptionalOptions.join(', ')} (o confirmar si no desea)`
+						`${l.productName}: mencionar y consultar opción opcional ${l.pendingOptionalOptions.join(', ')} (o confirmar si no desea)`
 					);
 				}
 			}
@@ -743,7 +791,7 @@ export async function executeBotToolCall(
 			let nextOptionToAsk: {
 				producto: string;
 				grupo: string;
-				obligatorio: boolean;
+				requerido: boolean;
 				tipo: string;
 				texto_formateado: string;
 			} | null = null;
@@ -759,7 +807,7 @@ export async function executeBotToolCall(
 				nextOptionToAsk = {
 					producto: l.productName,
 					grupo: grp.name,
-					obligatorio: grp.required,
+					requerido: grp.required,
 					tipo: grp.type,
 					texto_formateado: formatOptionGroupForBot(grp, ctx.currency)
 				};
@@ -871,6 +919,9 @@ export async function executeBotToolCall(
 					...(l.configuration?.summaryText ? { opciones: l.configuration.summaryText } : {}),
 					...(l.missingOptions && l.missingOptions.length > 0
 						? { opcionesFaltantes: l.missingOptions }
+						: {}),
+					...(l.pendingOptionalOptions && l.pendingOptionalOptions.length > 0
+						? { opcionesOpcionalesPendientes: l.pendingOptionalOptions }
 						: {}),
 					...(l.notes ? { notas: l.notes } : {})
 				})),

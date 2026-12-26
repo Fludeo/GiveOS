@@ -267,7 +267,7 @@
 	<div class="flex flex-col gap-2.5 rounded-xl border border-border bg-muted/30 p-3">
 		<div class="text-xs text-muted-foreground">
 			Configura variantes, extras o campos de texto. Cualquier grupo puede marcarse como
-			<strong>obligatorio</strong> para que el POS y el bot lo soliciten al tomar pedidos.
+			<strong>requerido</strong> para que el POS y el bot lo soliciten al tomar pedidos.
 		</div>
 		<div class="flex flex-wrap gap-1.5">
 			<Button type="button" variant="outline" size="sm" class="h-9 sm:h-8 text-xs" onclick={() => addGroup('single_select')}>
@@ -318,7 +318,7 @@
 								{/if}
 							</Badge>
 							{#if group.required}
-								<Badge variant="default" class="text-[11px]">Obligatorio</Badge>
+								<Badge variant="default" class="text-[11px]">Requerido</Badge>
 							{:else}
 								<Badge variant="outline" class="text-[11px]">Opcional</Badge>
 							{/if}
@@ -394,7 +394,7 @@
 									}}
 									class="size-4 rounded border-input accent-primary"
 								/>
-								<span>Obligatorio</span>
+								<span>Requerido</span>
 							</label>
 							<label class="flex items-center gap-2 text-xs cursor-pointer py-1">
 								<input

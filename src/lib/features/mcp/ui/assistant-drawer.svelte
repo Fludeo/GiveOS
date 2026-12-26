@@ -44,12 +44,14 @@
 		businessId,
 		sidebarCollapsed = false,
 		isOpen = $bindable(false),
-		hideMobileTrigger = false
+		hideMobileTrigger = false,
+		currencySymbol = '$'
 	}: {
 		businessId: string;
 		sidebarCollapsed?: boolean;
 		isOpen?: boolean;
 		hideMobileTrigger?: boolean;
+		currencySymbol?: string;
 	} = $props();
 
 	let showHistory = $state(false);
@@ -782,6 +784,7 @@
 						{draftSummary}
 						{loadingDraft}
 						{committingDraft}
+						{currencySymbol}
 						onRefresh={refreshDraft}
 						onAction={handleDraftAction}
 						onClose={() => (showDraftPanel = false)}

@@ -7,18 +7,8 @@
 	import VoiceHoldButton from '#lib/components/ui/voice-hold-button.svelte';
 	import { Badge } from '#lib/components/ui/badge';
 	import { toast } from '#lib/components/ui/toast';
-	import {
-		DRAFT_ACTION_LABELS,
-		DRAFT_ENTITY_LABELS,
-		type DraftSummaryStatus
-	} from '#lib/features/drafts/domain/draft.entity';
-	import {
-		formatDraftEntryFields,
-		getDraftEntryTitle,
-		getDraftFieldLabel,
-		getOptionalDraftHints
-	} from '#lib/features/drafts/domain/draft-display';
-	import OrderDraftCard from '#lib/features/drafts/ui/order-draft-card.svelte';
+	import type { DraftSummaryStatus } from '#lib/features/drafts/domain/draft.entity';
+	import DraftEntryCard from '#lib/features/drafts/ui/draft-entry-card.svelte';
 	import { renderSimpleMarkdown } from '#lib/utils/simple-markdown';
 	import type { McpKeyStatus } from '#lib/features/mcp/application/mcp-tenant-auth';
 	import Bot from '@lucide/svelte/icons/bot';
@@ -810,124 +800,11 @@
 							)}</pre>
 					{:else}
 						{#each draftSummary.draft.payload.entries as entry (entry.entryId)}
-							{@const formattedFields = formatDraftEntryFields(
-								entry,
-								data.activeBusiness.settings?.currencySymbol || '$'
-							)}
-							{@const optionalHints = getOptionalDraftHints(entry)}
-							<div
-								class="rounded-xl border p-3.5 transition {entry.isValid
-									? 'border-emerald-500/40 bg-emerald-500/5'
-									: 'border-amber-500/50 bg-amber-500/5'}"
-							>
-								<div class="flex items-start justify-between gap-2">
-									<div class="flex flex-wrap items-center gap-1.5 min-w-0">
-										{#if entry.isValid}
-											<CheckCircle2 class="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-										{:else}
-											<AlertCircle class="size-4 text-amber-600 dark:text-amber-400 shrink-0" />
-										{/if}
-										<span class="text-sm font-semibold text-foreground break-words">
-											{getDraftEntryTitle(entry)}
-										</span>
-										<Badge variant="outline" class="text-[10px] shrink-0">
-											{DRAFT_ENTITY_LABELS[entry.entityType]}
-										</Badge>
-									</div>
-
-									<button
-										type="button"
-										onclick={() => handleRemoveEntry(entry.entryId)}
-										class="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-										title="Quitar del borrador"
-										aria-label="Quitar del borrador"
-									>
-										<Trash2 class="size-4" />
-									</button>
-								</div>
-
-								<!-- Datos cargados hasta el momento en formato legible -->
-								{#if entry.entityType === 'order' && entry.data}
-									{@const orderData = entry.data}
-									<div class="mt-2.5 border-t border-border/60 pt-2.5">
-										<OrderDraftCard
-											customerName={orderData.customerName ?? null}
-											customerPhone={orderData.customerPhone ?? null}
-											deliveryDate={orderData.deliveryDate ?? null}
-											fulfillmentType={orderData.fulfillmentType ?? null}
-											paymentStatus={orderData.paymentStatus ?? null}
-											notes={orderData.notes ?? null}
-											items={Array.isArray(orderData.lines) ? orderData.lines : []}
-											estimatedTotal={typeof orderData.totalAmount === 'number'
-												? orderData.totalAmount
-												: null}
-											currencySymbol={data.activeBusiness.settings?.currencySymbol || '$'}
-										/>
-									</div>
-								{:else if formattedFields.length > 0}
-									<div class="mt-2.5 space-y-2">
-										{#each formattedFields.filter((f) => f.kind === 'list') as field (field.key)}
-											<div class="rounded-lg border border-border/70 bg-background/80 p-2 text-xs">
-												<p class="mb-1 text-[11px] font-medium text-muted-foreground">
-													{field.label}
-												</p>
-												<ul class="space-y-1">
-													{#each field.items ?? [] as item, idx (idx)}
-														<li>
-															<span class="font-medium text-foreground">{item.primary}</span>
-															{#if item.secondary}
-																<p class="text-[11px] text-muted-foreground">{item.secondary}</p>
-															{/if}
-														</li>
-													{/each}
-												</ul>
-											</div>
-										{/each}
-
-										{#if formattedFields.some((f) => f.kind === 'badge')}
-											<div class="flex flex-wrap gap-1.5">
-												{#each formattedFields.filter((f) => f.kind === 'badge') as field (field.key)}
-													<span class="rounded-md border border-border bg-background px-2 py-0.5 text-xs">
-														<span class="text-muted-foreground">{field.label}:</span>
-														<span class="ml-1 font-medium text-foreground">{field.text}</span>
-													</span>
-												{/each}
-											</div>
-										{/if}
-
-										{#each formattedFields.filter((f) => f.kind === 'text') as field (field.key)}
-											<p class="rounded-lg border border-border/60 bg-background/60 px-2.5 py-1.5 text-xs text-foreground">
-												<span class="font-medium text-muted-foreground">{field.label}:</span>
-												{field.text}
-											</p>
-										{/each}
-									</div>
-								{/if}
-
-								<!-- Campos faltantes en lenguaje claro -->
-								{#if !entry.isValid && entry.missingOrInvalidFields.length > 0}
-									<div class="mt-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs">
-										<p class="font-semibold text-amber-800 dark:text-amber-300">
-											Falta completar:
-										</p>
-										<ul class="mt-1 list-inside list-disc space-y-0.5 text-xs">
-											{#each entry.missingOrInvalidFields as issue (issue.field)}
-												<li>
-													<strong class="font-medium">{getDraftFieldLabel(issue.field)}:</strong>
-													{issue.message}
-												</li>
-											{/each}
-										</ul>
-									</div>
-								{/if}
-
-								{#if optionalHints.length > 0}
-									<p class="mt-2 text-[11px] text-muted-foreground">
-										<span class="font-medium">Opcionales:</span>
-										{optionalHints.join(' · ')}
-									</p>
-								{/if}
-							</div>
+							<DraftEntryCard
+								{entry}
+								currencySymbol={data.activeBusiness.settings?.currencySymbol || '$'}
+								onRemove={handleRemoveEntry}
+							/>
 						{/each}
 					{/if}
 				</div>

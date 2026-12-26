@@ -12,48 +12,60 @@ import {
 } from './draft.entity';
 import { formatSmartDateTime } from '#lib/utils/format-date';
 
-/**
- * Genera un título legible para la tarjeta del borrador a partir de la acción y el nombre/objetivo,
- * sin gastar tokens pidiéndoselo al modelo de IA.
- */
-export function getDraftEntryTitle(entry: DraftEntry): string {
-	const actionLabel = DRAFT_ACTION_LABELS[entry.action] || entry.action;
+export function getDraftEntrySubject(entry: DraftEntry): string {
 	const data = entry.data || {};
 	let orderSubject: string | null = null;
 	if (entry.entityType === 'order') {
 		const lines = Array.isArray(data.lines) ? data.lines : [];
 		const isDirectSale =
 			lines.length > 0 && lines.every((l: any) => l?.fulfillmentType === 'immediate');
-		const customer = typeof data.customerName === 'string' ? data.customerName.trim() : '';
+		const customer =
+			typeof data.customerName === 'string' && data.customerName.trim()
+				? data.customerName.trim()
+				: entry.targetPreview?.name?.trim() || '';
 		if (isDirectSale) {
 			orderSubject = customer ? `Venta directa — ${customer}` : 'Venta directa (Mostrador)';
 		} else if (customer) {
 			orderSubject = `Pedido de ${customer}`;
 		}
 	}
-	const subject =
+	return (
 		data.name ||
 		orderSubject ||
 		data.customerName ||
+		entry.targetPreview?.name ||
 		data.parentRef ||
 		entry.targetId ||
-		DRAFT_ENTITY_LABELS[entry.entityType];
+		DRAFT_ENTITY_LABELS[entry.entityType]
+	);
+}
 
+/**
+ * Genera un título legible para la tarjeta del borrador a partir de la acción y el nombre/objetivo,
+ * sin gastar tokens pidiéndoselo al modelo de IA.
+ */
+export function getDraftEntryTitle(entry: DraftEntry): string {
+	const actionLabel = DRAFT_ACTION_LABELS[entry.action] || entry.action;
+	const subject = getDraftEntrySubject(entry);
 	return `${actionLabel}: ${subject}`;
 }
 
 const FIELD_LABELS: Record<string, string> = {
 	// Pedido / Orden
 	customerName: 'Cliente',
+	customerRef: 'Cliente asociado',
+	customerPhone: 'Teléfono',
 	lines: 'Productos',
 	deliveryDate: 'Fecha y hora de entrega',
 	paymentStatus: 'Estado de pago',
 	paidAmount: 'Seña / Abonado',
+	totalAmount: 'Total',
 	status: 'Estado',
 	notes: 'Notas',
 
 	// Ítem / Insumo / Receta
 	name: 'Nombre',
+	code: 'Código',
 	replenishmentMode: '¿Cómo se obtiene?',
 	baseUnit: 'Unidad',
 	referenceCost: 'Costo de referencia',
@@ -75,15 +87,31 @@ const FIELD_LABELS: Record<string, string> = {
 	// Línea de receta
 	parentRef: 'Elaboración',
 	componentRef: 'Ingrediente',
+	parentName: 'Elaboración',
+	componentName: 'Ingrediente',
 	quantity: 'Cantidad',
 	unit: 'Unidad',
 
 	// Producto de venta
 	salePrice: 'Precio de venta',
+	directCost: 'Costo directo',
+	directStock: 'Stock directo',
 	description: 'Descripción',
 	isShortcut: 'Acceso rápido',
 	isActive: 'Activo',
 	components: 'Composición',
+	componentsCount: 'Componentes',
+	optionGroups: 'Opciones y variantes',
+	optionGroupsCount: 'Grupos de opciones',
+
+	// Cliente
+	phone: 'Teléfono',
+	email: 'Email',
+
+	// Flujo del bot
+	initialStateId: 'Estado inicial',
+	states: 'Estados del flujo',
+	statesCount: 'Estados',
 
 	// Eliminación / Otros
 	reason: 'Motivo',
@@ -157,6 +185,95 @@ function formatDeliveryDate(value: unknown): string {
 	return formatSmartDateTime(value.trim(), { fallback: value });
 }
 
+const OPTION_GROUP_TYPE_LABELS: Record<string, string> = {
+	single_select: 'Selección única',
+	multi_select: 'Selección múltiple',
+	text_input: 'Campo de texto'
+};
+
+export function formatDraftScalarValue(
+	key: string,
+	value: unknown,
+	currencySymbol = '$',
+	contextData?: Record<string, any>
+): string {
+	if (value === undefined || value === null || value === '') return '—';
+	if (key === 'deliveryDate') return formatDeliveryDate(value);
+	if (key === 'paymentStatus') return PAYMENT_STATUS_LABELS[String(value)] || String(value);
+	if (key === 'status') return ORDER_STATUS_LABELS[String(value)] || String(value);
+	if (key === 'replenishmentMode') return REPLENISHMENT_MODE_LABELS[String(value)] || String(value);
+	if (key === 'lotSizingMode') {
+		return LOT_SIZING_MODE_LABELS[String(value) as LotSizingMode] || String(value);
+	}
+	if (key === 'batchMode') return BATCH_MODE_LABELS[String(value)] || String(value);
+	if (key === 'fulfillmentType') return FULFILLMENT_LABELS[String(value)] || String(value);
+	if (key === 'shelfLifePolicy') {
+		const policy = (SHELF_LIFE_POLICIES as readonly string[]).includes(String(value))
+			? (String(value) as ShelfLifePolicy)
+			: 'none';
+		const shelfVal =
+			typeof contextData?.shelfLifeValue === 'number' && Number.isFinite(contextData.shelfLifeValue)
+				? contextData.shelfLifeValue
+				: null;
+		return formatShelfLifeLabel(policy, shelfVal);
+	}
+	if (key === 'baseUnit' || key === 'unit') {
+		return UNIT_LABELS[String(value)] || String(value);
+	}
+	if (
+		key === 'paidAmount' ||
+		key === 'referenceCost' ||
+		key === 'salePrice' ||
+		key === 'directCost' ||
+		key === 'unitPrice' ||
+		key === 'totalAmount'
+	) {
+		return formatMoney(value, currencySymbol);
+	}
+	if (key === 'prepTimeMinutes' || key === 'passiveTimeMinutes') {
+		return `${value} min`;
+	}
+	if (typeof value === 'boolean') return value ? 'Sí' : 'No';
+	if (typeof value === 'object') return JSON.stringify(value);
+	return String(value);
+}
+
+export function formatOptionGroupSummary(
+	group: any,
+	currencySymbol = '$'
+): { primary: string; secondary?: string } {
+	const name = String(group?.name || 'Grupo');
+	const typeLabel = OPTION_GROUP_TYPE_LABELS[String(group?.type)] || String(group?.type || '');
+	const reqLabel = group?.required ? 'Requerido' : 'Opcional';
+	const primary = `${name} (${[typeLabel, reqLabel].filter(Boolean).join(' · ')})`;
+
+	if (group?.type === 'text_input') {
+		const parts: string[] = [];
+		if (group?.placeholder) parts.push(`Ej: ${group.placeholder}`);
+		if (typeof group?.maxLength === 'number') parts.push(`Máx. ${group.maxLength} car.`);
+		if (typeof group?.priceDelta === 'number' && group.priceDelta > 0) {
+			parts.push(`+${formatMoney(group.priceDelta, currencySymbol)}`);
+		}
+		return { primary, secondary: parts.length > 0 ? parts.join(' · ') : 'Texto libre' };
+	}
+
+	const options = Array.isArray(group?.options) ? group.options : [];
+	const optTexts = options
+		.filter((o: any) => o?.isActive !== false)
+		.map((o: any) => {
+			const label = String(o?.label || 'Opción');
+			const price = Number(o?.price) || 0;
+			if (group?.type === 'single_select' && group?.priceMode === 'override') {
+				return `${label} (${formatMoney(price, currencySymbol)})`;
+			}
+			return price > 0 ? `${label} (+${formatMoney(price, currencySymbol)})` : `${label} (incluido)`;
+		});
+	return {
+		primary,
+		secondary: optTexts.length > 0 ? optTexts.join(' · ') : 'Sin opciones cargadas'
+	};
+}
+
 export interface DraftLineDisplayInfo {
 	productName: string;
 	quantity: number;
@@ -165,6 +282,7 @@ export interface DraftLineDisplayInfo {
 	optionsSummary: string | null;
 	notes: string | null;
 	missingOptions: string[];
+	pendingOptionalOptions: string[];
 }
 
 export function resolveDraftLineProductName(line: any): string {
@@ -195,17 +313,38 @@ export function extractDraftLineDisplay(line: any): DraftLineDisplayInfo {
 	const fulfillmentLabel = line?.fulfillmentType
 		? FULFILLMENT_LABELS[line.fulfillmentType] || String(line.fulfillmentType)
 		: null;
-	const optionsSummary =
+	let optionsSummary: string | null =
 		typeof line?.configuration?.summaryText === 'string' &&
 		line.configuration.summaryText.trim().length > 0
 			? line.configuration.summaryText.trim()
 			: null;
+	if (!optionsSummary && Array.isArray(line?.selectedOptions) && line.selectedOptions.length > 0) {
+		const parts = line.selectedOptions
+			.map((sel: any) => {
+				if (!sel || typeof sel !== 'object') return null;
+				const gName = String(sel.groupName || sel.groupId || '').trim();
+				const val = Array.isArray(sel.values) && sel.values.length > 0
+					? sel.values.map((v: unknown) => String(v).trim()).filter(Boolean).join(', ')
+					: typeof sel.textValue === 'string' && sel.textValue.trim()
+						? sel.textValue.trim()
+						: '';
+				if (!val) return null;
+				return gName ? `${gName}: ${val}` : val;
+			})
+			.filter(Boolean);
+		if (parts.length > 0) {
+			optionsSummary = parts.join(' · ');
+		}
+	}
 	const rawNotes =
 		typeof line?.notes === 'string' && line.notes.trim().length > 0 ? line.notes.trim() : null;
 	const notes =
 		rawNotes && optionsSummary && rawNotes === optionsSummary ? null : rawNotes;
 	const missingOptions = Array.isArray(line?.missingOptions)
 		? line.missingOptions.map((m: unknown) => String(m)).filter(Boolean)
+		: [];
+	const pendingOptionalOptions = Array.isArray(line?.pendingOptionalOptions)
+		? line.pendingOptionalOptions.map((m: unknown) => String(m)).filter(Boolean)
 		: [];
 
 	return {
@@ -215,7 +354,8 @@ export function extractDraftLineDisplay(line: any): DraftLineDisplayInfo {
 		fulfillmentLabel,
 		optionsSummary,
 		notes,
-		missingOptions
+		missingOptions,
+		pendingOptionalOptions
 	};
 }
 
@@ -256,7 +396,10 @@ export function formatDraftEntryFields(
 					const secondaryParts = [
 						d.optionsSummary,
 						d.notes,
-						d.missingOptions.length > 0 ? `Falta: ${d.missingOptions.join(', ')}` : null
+						d.missingOptions.length > 0 ? `Falta: ${d.missingOptions.join(', ')}` : null,
+						d.pendingOptionalOptions.length > 0
+							? `Opcional: ${d.pendingOptionalOptions.join(', ')}`
+							: null
 					].filter(Boolean);
 					return {
 						primary,
@@ -273,7 +416,7 @@ export function formatDraftEntryFields(
 				label,
 				kind: 'list',
 				items: value.map((ing: any) => ({
-					primary: `${ing.quantity ?? '?'} ${UNIT_LABELS[ing.unit] || ing.unit || ''} de ${ing.componentRef || 'ingrediente'}`,
+					primary: `${ing.quantity ?? '?'} ${UNIT_LABELS[ing.unit] || ing.unit || ''} de ${ing.componentRef || ing.itemName || ing.name || ing.itemId || 'ingrediente'}`,
 					secondary: ing.notes ? String(ing.notes) : undefined
 				}))
 			});
@@ -292,106 +435,17 @@ export function formatDraftEntryFields(
 			continue;
 		}
 
-		if (key === 'deliveryDate') {
-			results.push({ key, label, kind: 'badge', text: formatDeliveryDate(value) });
-			continue;
-		}
-
-		if (key === 'paymentStatus') {
+		if (key === 'optionGroups' && Array.isArray(value)) {
 			results.push({
 				key,
 				label,
-				kind: 'badge',
-				text: PAYMENT_STATUS_LABELS[String(value)] || String(value)
+				kind: 'list',
+				items: value.map((group: any) => formatOptionGroupSummary(group, currencySymbol))
 			});
 			continue;
 		}
 
-		if (key === 'status') {
-			results.push({
-				key,
-				label,
-				kind: 'badge',
-				text: ORDER_STATUS_LABELS[String(value)] || String(value)
-			});
-			continue;
-		}
-
-		if (key === 'replenishmentMode') {
-			results.push({
-				key,
-				label,
-				kind: 'badge',
-				text: REPLENISHMENT_MODE_LABELS[String(value)] || String(value)
-			});
-			continue;
-		}
-
-		if (key === 'lotSizingMode') {
-			results.push({
-				key,
-				label,
-				kind: 'badge',
-				text: LOT_SIZING_MODE_LABELS[String(value) as LotSizingMode] || String(value)
-			});
-			continue;
-		}
-
-		if (key === 'batchMode') {
-			results.push({
-				key,
-				label,
-				kind: 'badge',
-				text: BATCH_MODE_LABELS[String(value)] || String(value)
-			});
-			continue;
-		}
-
-		if (key === 'shelfLifePolicy') {
-			const policy = (SHELF_LIFE_POLICIES as readonly string[]).includes(String(value))
-				? (String(value) as ShelfLifePolicy)
-				: 'none';
-			const shelfVal =
-				typeof data.shelfLifeValue === 'number' && Number.isFinite(data.shelfLifeValue)
-					? data.shelfLifeValue
-					: null;
-			results.push({
-				key,
-				label,
-				kind: 'badge',
-				text: formatShelfLifeLabel(policy, shelfVal)
-			});
-			continue;
-		}
-
-		if (key === 'shelfLifeValue') {
-			if (data.shelfLifePolicy) continue;
-			results.push({
-				key,
-				label,
-				kind: 'badge',
-				text: String(value)
-			});
-			continue;
-		}
-
-		if (key === 'baseUnit' || key === 'unit') {
-			results.push({
-				key,
-				label,
-				kind: 'badge',
-				text: UNIT_LABELS[String(value)] || String(value)
-			});
-			continue;
-		}
-
-		if (key === 'paidAmount' || key === 'referenceCost' || key === 'salePrice') {
-			results.push({
-				key,
-				label,
-				kind: 'badge',
-				text: formatMoney(value, currencySymbol)
-			});
+		if (key === 'shelfLifeValue' && data.shelfLifePolicy) {
 			continue;
 		}
 
@@ -405,21 +459,11 @@ export function formatDraftEntryFields(
 			continue;
 		}
 
-		if (typeof value === 'boolean') {
-			results.push({
-				key,
-				label,
-				kind: 'badge',
-				text: value ? 'Sí' : 'No'
-			});
-			continue;
-		}
-
 		results.push({
 			key,
 			label,
 			kind: 'badge',
-			text: typeof value === 'object' ? JSON.stringify(value) : String(value)
+			text: formatDraftScalarValue(key, value, currencySymbol, data)
 		});
 	}
 

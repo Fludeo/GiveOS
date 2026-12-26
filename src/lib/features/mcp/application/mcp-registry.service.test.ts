@@ -7,7 +7,12 @@ import {
 	draftItemCreateSchema,
 	draftItemUpdateSchema
 } from '#lib/features/drafts/domain/draft-schema-registry';
-import { formatDraftEntryFields } from '#lib/features/drafts/domain/draft-display';
+import {
+	extractDraftLineDisplay,
+	formatDraftEntryFields,
+	getDraftEntrySubject,
+	getDraftEntryTitle
+} from '#lib/features/drafts/domain/draft-display';
 import { resolveAssistantSection } from '../domain/assistant-sections';
 
 const NEW_MRP_PRODUCTION_TOOLS = [
@@ -101,5 +106,92 @@ describe('McpRegistryService MRP & Production tools', () => {
 	it('resolves /planning and /production assistant sections', () => {
 		expect(resolveAssistantSection('/planning').label).toBe('Planificación MRP');
 		expect(resolveAssistantSection('/production').label).toBe('Órdenes de Producción');
+	});
+
+	it('formats optionGroups cleanly with Requerido/Opcional labels and prices', () => {
+		const fields = formatDraftEntryFields(
+			{
+				entryId: 'prod:torta',
+				entityType: 'sales_product',
+				action: 'create',
+				targetId: null,
+				data: {
+					name: 'Torta de Chocolate',
+					salePrice: 15000,
+					optionGroups: [
+						{
+							id: 'size',
+							name: 'Tamaño',
+							type: 'single_select',
+							required: true,
+							priceMode: 'override',
+							options: [
+								{ id: 's1', label: 'Chica', price: 12000 },
+								{ id: 's2', label: 'Grande', price: 22000 }
+							]
+						},
+						{
+							id: 'dedication',
+							name: 'Dedicatoria',
+							type: 'text_input',
+							required: false,
+							priceDelta: 500,
+							placeholder: 'Feliz cumple'
+						}
+					]
+				},
+				isValid: true,
+				missingOrInvalidFields: [],
+				updatedAt: new Date().toISOString()
+			},
+			'$'
+		);
+
+		const optField = fields.find((f) => f.key === 'optionGroups');
+		expect(optField?.kind).toBe('list');
+		expect(optField?.items).toHaveLength(2);
+		expect(optField?.items?.[0].primary).toContain('Requerido');
+		expect(optField?.items?.[0].secondary).toContain('$12.000');
+		expect(optField?.items?.[0].secondary).toContain('$22.000');
+		expect(optField?.items?.[1].primary).toContain('Opcional');
+		expect(optField?.items?.[1].secondary).toContain('Feliz cumple');
+		expect(optField?.items?.[1].secondary).toContain('+$500');
+		expect(JSON.stringify(optField)).not.toContain('single_select');
+		expect(JSON.stringify(optField)).not.toContain('obligatorio');
+	});
+
+	it('uses targetPreview.name for subject and title when data.name is absent', () => {
+		const entry = {
+			entryId: 'prod:update-1',
+			entityType: 'sales_product' as const,
+			action: 'update' as const,
+			targetId: 'abc-123',
+			targetPreview: { name: 'Tarta de Frutilla', code: 'TF-01' },
+			data: { salePrice: 18500 },
+			isValid: true,
+			missingOrInvalidFields: [],
+			updatedAt: new Date().toISOString()
+		};
+
+		expect(getDraftEntrySubject(entry)).toBe('Tarta de Frutilla');
+		expect(getDraftEntryTitle(entry)).toContain('Tarta de Frutilla');
+	});
+
+	it('extracts selectedOptions summary and pendingOptionalOptions from order lines', () => {
+		const display = extractDraftLineDisplay({
+			productName: 'Torta Oreo',
+			quantity: 2,
+			unitPrice: 14000,
+			selectedOptions: [
+				{ groupName: 'Porciones', values: ['10 porciones'] },
+				{ groupName: 'Dedicatoria', textValue: 'Feliz cumple Ana' }
+			],
+			pendingOptionalOptions: ['Extras']
+		});
+
+		expect(display.productName).toBe('Torta Oreo');
+		expect(display.quantity).toBe(2);
+		expect(display.optionsSummary).toBe('Porciones: 10 porciones · Dedicatoria: Feliz cumple Ana');
+		expect(display.pendingOptionalOptions).toEqual(['Extras']);
 	});
 });

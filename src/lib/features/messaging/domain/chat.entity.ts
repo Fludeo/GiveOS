@@ -61,6 +61,7 @@ export interface ChatOrderDraftItem {
 	notes?: string | null;
 	configuration?: OrderItemConfiguration | null;
 	missingOptions?: string[];
+	pendingOptionalOptions?: string[];
 	customPriceLocked?: boolean;
 }
 

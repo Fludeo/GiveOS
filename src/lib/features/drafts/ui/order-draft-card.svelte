@@ -135,6 +135,12 @@
 								Falta: {item.missingOptions.join(', ')}
 							</span>
 						{/if}
+
+						{#if item.pendingOptionalOptions.length > 0}
+							<span class="inline-block rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-800 dark:text-sky-300">
+								Opcional: {item.pendingOptionalOptions.join(', ')}
+							</span>
+						{/if}
 					</div>
 				{/each}
 			</div>

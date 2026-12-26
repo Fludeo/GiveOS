@@ -756,7 +756,7 @@ function buildToolPromptInstruction(
 			? ` Respeta siempre el objetivo del estado actual ("${resolvedFlow.state.objective}") y no inventes productos o variantes fuera del resultado devuelto.`
 			: '';
 		const optionsReminder = hasOptions
-			? ' IMPORTANTE: Los productos con campo "opciones" tienen variantes o campos configurables; cuando el cliente elija un producto para pedir, llama a upsert_order_draft() para ir pidiendo cada grupo de opciones de a 1 por vez (incluyendo opcionales) con su texto_formateado exacto.'
+			? ' IMPORTANTE: Los productos con campo "opciones" tienen variantes o campos configurables; cuando el cliente elija un producto para pedir, llama a upsert_order_draft() para mencionar y pedir TODOS sus grupos de opciones (requeridos y opcionales) de a 1 por vez con su texto_formateado exacto.'
 			: '';
 		return `[Resultado del sistema para get_catalog]:\n${toolResultContent}\n\nInstrucción: ${registryInstruction || 'Responde usando exclusivamente los productos reales devueltos.'}${optionsReminder}${stateReminder}`;
 	}
@@ -767,6 +767,17 @@ function buildToolPromptInstruction(
 		return `[Resultado del sistema para ${toolName}]:\n${toolResultContent}\n\nInstrucción: ${registryInstruction}${stateReminder}`;
 	}
 	if (toolName === 'transition_flow') {
+		let trParsed: any = null;
+		try {
+			trParsed = JSON.parse(toolResultContent);
+		} catch {}
+		if (trParsed?.exito === false && trParsed?.nextOptionToAsk) {
+			const next = trParsed.nextOptionToAsk;
+			const optNote = next.requerido
+				? 'Es requerido elegir una opción.'
+				: 'Es opcional (no requerido): menciónale al cliente que estas opciones están disponibles aclarando que son opcionales (puede elegir o indicar que no desea agregar nada). NO las omitas ni asumas que las descarta hasta que lo confirme.';
+			return `[Resultado del sistema para transition_flow]:\n${toolResultContent}\n\nInstrucción: No se pudo avanzar todavía. Pide/menciona ÚNICAMENTE el siguiente grupo de opciones ("${next.grupo}" de **${next.producto}**). ${optNote} Copia EXACTAMENTE esta lista (una opción por línea, sin resumir ni cambiar precios):\n${next.texto_formateado}\nNo pidas todavía otros grupos, fecha ni nombre hasta resolver este.`;
+		}
 		return `[Resultado del sistema para transition_flow]:\n${toolResultContent}\n\nInstrucción: La conversación pasó al nuevo estado indicado arriba (con sus herramientas y transiciones actualizadas). Si aún falta procesar datos del último mensaje del cliente (como guardar productos/fecha/nombre en el borrador), ejecuta la herramienta correspondiente ahora; si no, responde directamente al cliente cumpliendo el nuevoObjetivo sin mencionar estados internos.`;
 	}
 	if (toolName === 'upsert_order_draft') {
@@ -789,9 +800,9 @@ function buildToolPromptInstruction(
 		}
 		if (draftParsed?.nextOptionToAsk) {
 			const next = draftParsed.nextOptionToAsk;
-			const optNote = next.obligatorio
-				? 'Es obligatorio elegir una opción.'
-				: 'Es opcional: aclara que es opcional (puede elegir o indicar que no desea nada de este grupo). NO asumas que lo omite hasta que lo confirme.';
+			const optNote = next.requerido
+				? 'Es requerido elegir una opción.'
+				: 'Es opcional (no requerido): menciónale al cliente que estas opciones están disponibles aclarando que son opcionales (puede elegir o indicar que no desea agregar nada). NO las omitas ni asumas que las descarta hasta que lo confirme.';
 			return `[Resultado del sistema para upsert_order_draft]:\n${toolResultContent}\n\nInstrucción: Pide ÚNICAMENTE el siguiente grupo de opciones ("${next.grupo}" de **${next.producto}**). ${optNote} Copia EXACTAMENTE esta lista (una opción por línea, sin resumir ni cambiar precios):\n${next.texto_formateado}\nNo pidas todavía otros grupos, fecha ni nombre hasta resolver este.`;
 		}
 		if (resolvedFlow) {

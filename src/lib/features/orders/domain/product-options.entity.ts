@@ -360,6 +360,26 @@ function matchChoicesForGroup(
 	return { matched, issues };
 }
 
+const OPTIONAL_DECLINE_REGEX =
+	/^(no|no gracias|nada|ninguno|ninguna|ningun|sin|sin extras|sin adicionales|sin toppings|sin dedicatoria|sin opciones|omitir|no quiero|no deseo|ningun extra|sin nada)$/;
+
+function isOptionalDeclineInput(
+	input: RawOptionSelectionInput | undefined,
+	activeOpts?: ProductOptionChoice[]
+): boolean {
+	if (!input) return false;
+	if (input.optionIds && input.optionIds.length > 0) return false;
+	const vals = (input.values ?? []).map((v) => v.trim()).filter(Boolean);
+	const raw = vals.length === 1 ? vals[0] : vals.length === 0 ? (input.textValue ?? '').trim() : '';
+	if (!raw) return false;
+	const norm = normalizeLabel(raw);
+	if (!norm || !OPTIONAL_DECLINE_REGEX.test(norm)) return false;
+	if (activeOpts && activeOpts.some((o) => normalizeLabel(o.label) === norm)) {
+		return false;
+	}
+	return true;
+}
+
 export function resolveProductConfiguration(
 	product: {
 		salePrice: number;
@@ -391,7 +411,8 @@ export function resolveProductConfiguration(
 		const input = findMatchingInput(group, rawSelections);
 
 		if (group.type === 'single_select') {
-			if (!group.required && input?.skipped === true) {
+			const activeOpts = group.options.filter((o) => o.isActive !== false);
+			if (!group.required && (input?.skipped === true || isOptionalDeclineInput(input, activeOpts))) {
 				selections.push({
 					groupId: group.id,
 					groupName: group.name,
@@ -401,7 +422,6 @@ export function resolveProductConfiguration(
 				continue;
 			}
 
-			const activeOpts = group.options.filter((o) => o.isActive !== false);
 			const matchRes = matchChoicesForGroup(group.options, input);
 			let chosen = matchRes.matched.slice(0, 1);
 
@@ -430,7 +450,7 @@ export function resolveProductConfiguration(
 				if (group.required) {
 					missingRequiredGroups.push(group.name);
 					validationErrors.push(`Falta elegir una opción en "${group.name}".`);
-				} else {
+				} else if (activeOpts.length > 0) {
 					missingOptionalGroups.push(group.name);
 				}
 				continue;
@@ -470,7 +490,8 @@ export function resolveProductConfiguration(
 			});
 			summaryParts.push(`${group.name}: ${opt.label}`);
 		} else if (group.type === 'multi_select') {
-			if (!group.required && input?.skipped === true) {
+			const activeOpts = group.options.filter((o) => o.isActive !== false);
+			if (!group.required && (input?.skipped === true || isOptionalDeclineInput(input, activeOpts))) {
 				selections.push({
 					groupId: group.id,
 					groupName: group.name,
@@ -480,7 +501,6 @@ export function resolveProductConfiguration(
 				continue;
 			}
 
-			const activeOpts = group.options.filter((o) => o.isActive !== false);
 			const matchRes = matchChoicesForGroup(group.options, input);
 			let chosen = matchRes.matched;
 
@@ -519,7 +539,7 @@ export function resolveProductConfiguration(
 			}
 
 			if (chosen.length === 0) {
-				if (!group.required && minReq === 0) {
+				if (!group.required && minReq === 0 && activeOpts.length > 0) {
 					missingOptionalGroups.push(group.name);
 				}
 				continue;
@@ -547,7 +567,7 @@ export function resolveProductConfiguration(
 			});
 			summaryParts.push(`${group.name}: ${chosen.map((o) => o.label).join(', ')}`);
 		} else if (group.type === 'text_input') {
-			if (!group.required && input?.skipped === true) {
+			if (!group.required && (input?.skipped === true || isOptionalDeclineInput(input))) {
 				selections.push({
 					groupId: group.id,
 					groupName: group.name,
@@ -636,7 +656,7 @@ export function resolveProductConfiguration(
  */
 export function formatOptionGroupForBot(group: ProductOptionGroup, currency = '$'): string {
 	if (group.type === 'single_select') {
-		const header = `**${group.name}** (${group.required ? 'obligatorio, elegí 1' : 'opcional, elegí 1'}):`;
+		const header = `**${group.name}** (${group.required ? 'requerido, elegí 1' : 'opcional, elegí 1'}):`;
 		const lines = group.options
 			.filter((o) => o.isActive !== false)
 			.map((o) => {
@@ -649,7 +669,7 @@ export function formatOptionGroupForBot(group: ProductOptionGroup, currency = '$
 	}
 
 	if (group.type === 'multi_select') {
-		const parts: string[] = [group.required ? 'obligatorio' : 'opcional'];
+		const parts: string[] = [group.required ? 'requerido' : 'opcional'];
 		if (group.minSelections !== undefined && group.minSelections > 0) {
 			parts.push(`mín. ${group.minSelections}`);
 		}
@@ -666,7 +686,7 @@ export function formatOptionGroupForBot(group: ProductOptionGroup, currency = '$
 		return [header, ...lines].join('\n');
 	}
 
-	const header = `**${group.name}** (${group.required ? 'obligatorio' : 'opcional'}):`;
+	const header = `**${group.name}** (${group.required ? 'requerido' : 'opcional'}):`;
 	const detail = `- Indicá el texto deseado${group.placeholder ? ` (ej. ${group.placeholder})` : ''}${group.priceDelta && group.priceDelta > 0 ? ` (+${currency}${group.priceDelta.toLocaleString('es-AR')})` : ''}`;
 	return `${header}\n${detail}`;
 }

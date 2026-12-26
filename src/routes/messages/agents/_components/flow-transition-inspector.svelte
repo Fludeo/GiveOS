@@ -407,7 +407,7 @@
 												}}
 												class="size-3 rounded border-input accent-primary"
 											/>
-											<span>Obligatorio</span>
+											<span>Requerido</span>
 										</label>
 										<label class="flex items-center gap-1 cursor-pointer">
 											<input
