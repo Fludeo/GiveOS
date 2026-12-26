@@ -1071,15 +1071,18 @@
 										<form method="POST" action="?/discardDraft" use:enhance>
 											<input type="hidden" name="businessId" value={data.activeBusiness.id} />
 											<input type="hidden" name="flowId" value={selectedFlow.id} />
-											<Button
-												type="submit"
+											<HoldConfirmButton
+												submit
 												variant="ghost"
 												size="sm"
-												class="h-9 sm:h-8 text-xs text-muted-foreground hover:text-foreground gap-1.5 cursor-pointer"
+												durationMs={1000}
+												hintLabel="Mantené..."
+												class="h-9 sm:h-8 text-xs text-muted-foreground hover:text-destructive gap-1.5"
+												title="Mantené presionado para descartar el borrador"
 											>
 												<RotateCcw class="size-3.5" />
 												<span>Descartar borrador</span>
-											</Button>
+											</HoldConfirmButton>
 										</form>
 									{/if}
 									<form method="POST" action="?/duplicateFlow" use:enhance>

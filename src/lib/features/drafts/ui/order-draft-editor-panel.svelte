@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button';
+	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Badge } from '#lib/components/ui/badge';
 	import { Input } from '#lib/components/ui/input';
 	import { toast } from '#lib/components/ui/toast';
@@ -464,16 +465,19 @@
 				<span>Convertir en Pedido</span>
 			{/if}
 		</Button>
-		<Button
-			type="button"
-			size="sm"
+		<HoldConfirmButton
 			variant="ghost"
-			class="w-full h-9 sm:h-8 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 gap-1.5 cursor-pointer"
+			size="sm"
+			durationMs={1000}
+			hintLabel="Mantené..."
+			class="w-full h-9 sm:h-8 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 gap-1.5"
 			disabled={isDiscarding}
-			onclick={handleDiscardDraft}
+			loading={isDiscarding}
+			onConfirm={handleDiscardDraft}
+			title="Mantené presionado para descartar el borrador"
 		>
 			<Trash2 class="size-3.5" />
-			<span>Descartar borrador</span>
-		</Button>
+			<span>{isDiscarding ? 'Descartando...' : 'Descartar borrador'}</span>
+		</HoldConfirmButton>
 	</div>
 </div>

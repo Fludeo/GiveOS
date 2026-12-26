@@ -192,38 +192,32 @@
 		return `${y}-${m}-${day}`;
 	}
 
+	// Fecha límite del filtro de horizonte (solo para filtrar qué preorders entran en la vista)
+	const horizonCutoffDate = $derived.by<Date | null>(() => {
+		const base = new Date();
+		const offsetDaysByHorizon: Record<string, number> = {
+			today: 0,
+			'1d': 1,
+			'2d': 2,
+			'3d': 3,
+			'4d': 4,
+			'5d': 5,
+			'6d': 6,
+			'7d': 7,
+			week: 7
+		};
+		const offset = offsetDaysByHorizon[forecastHorizon];
+		if (offset === undefined) return null; // 'all': sin límite superior
+		base.setDate(base.getDate() + offset);
+		const d = new Date(`${toDateKey(base)}T23:59:59`);
+		return Number.isNaN(d.getTime()) ? null : d;
+	});
+
+	// Fecha real más lejana de los preorders incluidos en el horizonte (o hoy si no hay fechas futuras).
+	// Evita que un filtro de 1d/2d/7d evalúe lotes perecederos recién producidos contra una fecha futura artificial.
 	const targetDateStr = $derived.by(() => {
 		const base = new Date();
-		if (forecastHorizon === 'today') return toDateKey(base);
-		if (forecastHorizon === '1d') {
-			base.setDate(base.getDate() + 1);
-			return toDateKey(base);
-		}
-		if (forecastHorizon === '2d') {
-			base.setDate(base.getDate() + 2);
-			return toDateKey(base);
-		}
-		if (forecastHorizon === '3d') {
-			base.setDate(base.getDate() + 3);
-			return toDateKey(base);
-		}
-		if (forecastHorizon === '4d') {
-			base.setDate(base.getDate() + 4);
-			return toDateKey(base);
-		}
-		if (forecastHorizon === '5d') {
-			base.setDate(base.getDate() + 5);
-			return toDateKey(base);
-		}
-		if (forecastHorizon === '6d') {
-			base.setDate(base.getDate() + 6);
-			return toDateKey(base);
-		}
-		if (forecastHorizon === '7d' || forecastHorizon === 'week') {
-			base.setDate(base.getDate() + 7);
-			return toDateKey(base);
-		}
-		// 'all': cubrir la fecha real más lejana de preorders pendientes (o hoy si no hay fechas futuras)
+		const cutoffMs = horizonCutoffDate ? horizonCutoffDate.getTime() : Infinity;
 		let maxMs = base.getTime();
 		for (const order of orders) {
 			if (order.status !== 'pending') continue;
@@ -231,7 +225,9 @@
 			for (const line of order.items) {
 				if (line.fulfillmentType !== 'preorder' || line.status !== 'pending_delivery') continue;
 				const lineDateMs = line.deliveryDate ? new Date(line.deliveryDate).getTime() : orderDateMs;
-				if (Number.isFinite(lineDateMs) && lineDateMs > maxMs) {
+				if (!Number.isFinite(lineDateMs)) continue;
+				if (lineDateMs > cutoffMs) continue;
+				if (lineDateMs > maxMs) {
 					maxMs = lineDateMs;
 				}
 			}
@@ -339,14 +335,14 @@
 	// Preorders para el motor MRP unificado
 	const preorderItems = $derived.by<MrpPreorderItemInput[]>(() => {
 		const result: MrpPreorderItemInput[] = [];
-		const targetMs = targetDate.getTime();
+		const cutoffMs = horizonCutoffDate ? horizonCutoffDate.getTime() : Infinity;
 		for (const order of orders) {
 			if (order.status !== 'pending') continue;
 			const orderDate = order.deliveryDate ? new Date(order.deliveryDate) : null;
 			for (const line of order.items) {
 				if (line.fulfillmentType !== 'preorder' || line.status !== 'pending_delivery') continue;
 				const effDate = line.deliveryDate ? new Date(line.deliveryDate) : orderDate;
-				if (effDate && effDate.getTime() > targetMs) continue;
+				if (effDate && effDate.getTime() > cutoffMs) continue;
 				result.push({
 					orderItemId: line.id,
 					salesProductId: line.salesProductId,
