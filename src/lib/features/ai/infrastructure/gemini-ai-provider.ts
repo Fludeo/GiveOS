@@ -35,7 +35,9 @@ const UNSUPPORTED_GEMINI_SCHEMA_KEYS = new Set([
 	'$schema',
 	'$id',
 	'default',
-	'examples'
+	'examples',
+	'exclusiveMinimum',
+	'exclusiveMaximum'
 ]);
 
 function sanitizeSchemaForGemini(schema: any): any {
