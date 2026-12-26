@@ -33,6 +33,7 @@
 		type ProductionOrderWithDetails
 	} from '#lib/features/production/domain/production-order.entity';
 	import { Button } from '#lib/components/ui/button';
+	import { ActionMenu, type ActionMenuItem } from '#lib/components/ui/action-menu';
 	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Input } from '#lib/components/ui/input';
 	import { Badge } from '#lib/components/ui/badge';
@@ -60,6 +61,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Minus from '@lucide/svelte/icons/minus';
 	import Play from '@lucide/svelte/icons/play';
+	import X from '@lucide/svelte/icons/x';
 	import BookOpen from '@lucide/svelte/icons/book-open';
 	import DollarSign from '@lucide/svelte/icons/dollar-sign';
 	import Truck from '@lucide/svelte/icons/truck';
@@ -765,7 +767,7 @@
 		<!-- COLUMNA 1: INSUMOS Y STOCK (COLA + PLAN SIN DOBLE CONTEO) -->
 		<!-- ========================================================= -->
 		<div
-			class="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3 overflow-hidden {mobileStep === 1
+			class="space-y-3 lg:rounded-2xl lg:border lg:border-border lg:bg-card lg:p-4 lg:shadow-xs lg:overflow-hidden {mobileStep === 1
 				? 'block'
 				: 'hidden lg:block'}"
 		>
@@ -851,13 +853,13 @@
 								capabilities.canCreateManualProductionOrder &&
 								isShort}
 							<div
-								class="rounded-xl border px-3 py-2.5 text-xs space-y-2 transition-colors {isShort
+								class="rounded-2xl lg:rounded-xl border p-4 lg:px-3 lg:py-2.5 text-sm lg:text-xs space-y-2.5 lg:space-y-2 shadow-2xs lg:shadow-none transition-colors {isShort
 									? 'border-red-500/35 bg-red-500/5'
 									: isQueued
 										? 'border-sky-500/35 bg-sky-500/5'
 										: isLow
 											? 'border-amber-500/35 bg-amber-500/5'
-											: 'border-border bg-background'}"
+											: 'border-border bg-card lg:bg-background'}"
 							>
 								<div class="flex items-start justify-between gap-2">
 									<div class="min-w-0 flex-1 space-y-0.5">
@@ -1052,7 +1054,7 @@
 		<!-- COLUMNA 2: PRODUCCIÓN (PLAN MRP + COLA BOTTOM-UP)         -->
 		<!-- ========================================================= -->
 		<div
-			class="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3 overflow-hidden {mobileStep === 2
+			class="space-y-3 lg:rounded-2xl lg:border lg:border-border lg:bg-card lg:p-4 lg:shadow-xs lg:overflow-hidden {mobileStep === 2
 				? 'block'
 				: 'hidden lg:block'}"
 		>
@@ -1212,68 +1214,108 @@
 						{#each openOrdersAll as order (order.id)}
 							{@const unit = formatUnit(order.item?.baseUnit)}
 							{@const parentName = getParentItemName(order)}
-							<div class="rounded-xl border border-border bg-background p-3 space-y-2 text-xs">
+							{@const orderMenuItems: ActionMenuItem[] = [
+								...(order.item
+									? [
+											{
+												label: 'Ver receta',
+												icon: BookOpen,
+												onclick: () => onViewRecipe(order.itemId)
+											}
+										]
+									: []),
+								...(capabilities.canExecuteProduction && order.status === 'planned'
+									? [
+											{
+												label: 'Iniciar producción',
+												icon: Play,
+												form: {
+													action: '?/startProductionOrder',
+													fields: { businessId, id: order.id }
+												}
+											}
+										]
+									: []),
+								...(capabilities.canCancelProductionOrder
+									? [
+											{
+												label: 'Cancelar orden',
+												icon: X,
+												variant: 'destructive' as const,
+												separatorBefore: true,
+												holdToConfirm: true,
+												holdDurationMs: 1100,
+												holdHintLabel: 'Mantené...',
+												form: {
+													action: '?/cancelProductionOrder',
+													fields: { businessId, id: order.id }
+												}
+											}
+										]
+									: [])
+							]}
+							<div class="rounded-2xl lg:rounded-xl border border-border bg-card lg:bg-background p-4 lg:p-3 space-y-2.5 lg:space-y-2 text-sm lg:text-xs shadow-2xs lg:shadow-none">
 								<div class="flex items-start justify-between gap-2">
 									<div class="min-w-0">
-										<div class="flex flex-wrap items-center gap-1 mb-0.5">
-											<Badge variant="outline" class="font-mono text-[9px] py-0 px-1">
+										<div class="flex flex-wrap items-center gap-1 mb-1 lg:mb-0.5">
+											<Badge variant="outline" class="hidden sm:inline-flex font-mono text-[9px] py-0 px-1">
 												N{order.bomDepth}
 											</Badge>
 											<Badge
 												variant={order.status === 'in_progress' ? 'secondary' : 'outline'}
-												class="text-[9px] py-0 px-1"
+												class="text-[10px] lg:text-[9px] py-0 px-1.5 lg:px-1"
 											>
 												{PRODUCTION_ORDER_STATUS_LABELS[order.status]}
 											</Badge>
-											<span class="text-[10px] text-muted-foreground">
+											<span class="hidden sm:inline text-[10px] text-muted-foreground">
 												{PRODUCTION_ORDER_SOURCE_LABELS[order.source]}
 											</span>
 										</div>
-										<p class="font-bold text-foreground truncate">
+										<p class="text-base lg:text-xs font-bold text-foreground truncate">
 											{order.item?.name ?? 'Artículo eliminado'}
 										</p>
 										{#if parentName}
-											<p class="text-[10px] text-muted-foreground truncate">
-												Sub-orden de <span class="font-semibold text-foreground">{parentName}</span>
+											<p class="text-xs lg:text-[10px] text-muted-foreground truncate">
+												Para <span class="font-semibold text-foreground">{parentName}</span>
 											</p>
 										{/if}
 									</div>
-									<p class="font-mono text-sm font-bold shrink-0">
+									<p class="font-mono text-base lg:text-sm font-bold shrink-0">
 										{formatQuantity(order.plannedQuantity)} {unit}
 									</p>
 								</div>
 
 								{#if order.readiness.status === 'ready'}
-									<span class="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-										<CheckCircle2 class="size-3" />
-										Lista para producir
+									<span class="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-xs lg:text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+										<CheckCircle2 class="size-3.5 lg:size-3" />
+										Lista
 									</span>
 								{:else}
-									<div class="flex flex-wrap items-center gap-1">
+									<div class="flex flex-wrap items-center gap-1.5 lg:gap-1">
 										{#each order.readiness.missingComponents as missing (missing.itemId)}
 											{@const missingItem = itemsById.get(missing.itemId)}
 											{#if missingItem && canItemBeBought(missingItem) && capabilities.canManageStock}
 												<button
 													type="button"
 													onclick={() => onOpenAddStockModal(missingItem, missing.shortageQuantity)}
-													class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300 hover:border-primary hover:text-primary cursor-pointer"
+													class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs lg:text-[10px] font-medium text-amber-800 dark:text-amber-300 hover:border-primary hover:text-primary cursor-pointer"
 													title="Cargar stock faltante"
 												>
-													<PackagePlus class="size-2.5" />
+													<PackagePlus class="size-3 lg:size-2.5" />
 													<span>{missing.itemName} -{formatQuantity(missing.shortageQuantity)}</span>
 												</button>
 											{:else if missingItem && canItemBeMade(missingItem) && !isPhantomItem(missingItem) && capabilities.canCreateManualProductionOrder}
 												<button
 													type="button"
 													onclick={() => openManualModal(missingItem.id, missing.shortageQuantity)}
-													class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300 hover:border-secondary hover:text-secondary cursor-pointer"
+													class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs lg:text-[10px] font-medium text-amber-800 dark:text-amber-300 hover:border-secondary hover:text-secondary cursor-pointer"
 													title="Crear sub-orden"
 												>
-													<Factory class="size-2.5" />
+													<Factory class="size-3 lg:size-2.5" />
 													<span>{missing.itemName} -{formatQuantity(missing.shortageQuantity)}</span>
 												</button>
 											{:else}
-												<span class="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-800 dark:text-amber-300">
+												<span class="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs lg:text-[10px] text-amber-800 dark:text-amber-300">
 													{missing.itemName} -{formatQuantity(missing.shortageQuantity)}
 												</span>
 											{/if}
@@ -1281,98 +1323,20 @@
 									</div>
 								{/if}
 
-								<div class="flex flex-wrap items-center justify-end gap-1 pt-1.5 border-t border-border/50">
-									{#if order.item}
-										<Button
-											type="button"
-											size="sm"
-											variant="ghost"
-											class="h-7 px-1.5 text-[11px] cursor-pointer"
-											onclick={() => onViewRecipe(order.itemId)}
-											title="Ver receta"
-										>
-											<BookOpen class="size-3.5" />
-										</Button>
-									{/if}
-									{#if capabilities.canExecuteProduction && order.status === 'planned'}
-										<form
-											method="POST"
-											action="?/startProductionOrder"
-											use:enhance={({ action }) => {
-												preserveActionSearchParams(action);
-												return async ({ result }) => {
-													if (result.type === 'redirect') {
-														await goto(result.location);
-														return;
-													}
-													if (result.type === 'success') {
-														toast.success('Orden iniciada');
-														await invalidateAll();
-													} else if (result.type === 'failure') {
-														toast.error(
-															'Error',
-															String((result.data as any)?.error ?? 'No se pudo iniciar')
-														);
-													}
-												};
-											}}
-										>
-											<input type="hidden" name="businessId" value={businessId} />
-											<input type="hidden" name="id" value={order.id} />
-											<Button type="submit" size="sm" variant="outline" class="h-7 px-2 gap-1 text-[11px] cursor-pointer">
-												<Play class="size-3" />
-												<span>Iniciar</span>
-											</Button>
-										</form>
-									{/if}
+								<div class="flex items-center justify-end gap-1.5 pt-2 lg:pt-1.5 border-t border-border/50">
 									{#if capabilities.canExecuteProduction}
 										<Button
 											type="button"
 											size="sm"
-											class="h-7 px-2 gap-1 text-[11px] cursor-pointer"
+											class="h-9 lg:h-7 flex-1 lg:flex-none px-3 lg:px-2 gap-1.5 lg:gap-1 text-xs lg:text-[11px] font-semibold cursor-pointer"
 											onclick={() => (completingOrder = order)}
 										>
-											<CheckCircle2 class="size-3" />
+											<CheckCircle2 class="size-4 lg:size-3" />
 											<span>Completar</span>
 										</Button>
 									{/if}
-									{#if capabilities.canCancelProductionOrder}
-										<form
-											method="POST"
-											action="?/cancelProductionOrder"
-											use:enhance={({ action }) => {
-												preserveActionSearchParams(action);
-												return async ({ result }) => {
-													if (result.type === 'redirect') {
-														await goto(result.location);
-														return;
-													}
-													if (result.type === 'success') {
-														toast.info('Orden cancelada');
-														await invalidateAll();
-													} else if (result.type === 'failure') {
-														toast.error(
-															'Error',
-															String((result.data as any)?.error ?? 'No se pudo cancelar')
-														);
-													}
-												};
-											}}
-										>
-											<input type="hidden" name="businessId" value={businessId} />
-											<input type="hidden" name="id" value={order.id} />
-											<HoldConfirmButton
-												submit
-												variant="ghost"
-												size="sm"
-												durationMs={1100}
-												hintLabel="Mantené..."
-												class="h-7 px-2 text-[11px]"
-												title="Mantené presionado para cancelar esta orden"
-											>
-												Cancelar
-											</HoldConfirmButton>
-										</form>
+									{#if orderMenuItems.length > 0}
+										<ActionMenu items={orderMenuItems} />
 									{/if}
 								</div>
 							</div>
@@ -1404,7 +1368,7 @@
 		<!-- COLUMNA 3: PEDIDOS, COBROS Y ENTREGAS                     -->
 		<!-- ========================================================= -->
 		<div
-			class="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3 overflow-hidden {mobileStep === 3
+			class="space-y-3 lg:rounded-2xl lg:border lg:border-border lg:bg-card lg:p-4 lg:shadow-xs lg:overflow-hidden {mobileStep === 3
 				? 'block'
 				: 'hidden lg:block'}"
 		>
@@ -1427,7 +1391,7 @@
 					type="button"
 					variant="secondary"
 					size="sm"
-					class="w-full h-9 justify-between px-3 font-semibold shadow-2xs cursor-pointer"
+					class="w-full h-10 lg:h-9 justify-between px-3.5 lg:px-3 font-semibold shadow-2xs cursor-pointer"
 					onclick={() => onProduceOrders(producibleOrders, activeHorizonLabel)}
 				>
 					<span class="inline-flex items-center gap-1.5">
@@ -1441,19 +1405,22 @@
 			{/if}
 
 			{#if ordersInHorizon.length === 0}
-				<div class="flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border py-8 px-3 text-center text-muted-foreground">
+				<div class="flex flex-col items-center justify-center gap-1 rounded-2xl lg:rounded-xl border border-dashed border-border bg-card lg:bg-transparent py-8 px-3 text-center text-muted-foreground">
 					<CheckCircle2 class="size-5 text-emerald-500 shrink-0" />
 					<span class="text-xs font-bold text-foreground">Sin pedidos pendientes</span>
 				</div>
 			{:else}
 				<div class="space-y-3 lg:max-h-[540px] lg:overflow-y-auto pr-0.5">
 					{#if unconfirmedOrders.length > 0}
-						<div class="space-y-2">
-							<span class="text-[10px] font-bold uppercase tracking-wider text-violet-700 dark:text-violet-400 block px-0.5">
+						<div class="space-y-2.5 lg:space-y-2">
+							<span class="text-[11px] lg:text-[10px] font-bold uppercase tracking-wider text-violet-700 dark:text-violet-400 block px-0.5">
 								Sin confirmar ({unconfirmedOrders.length})
 							</span>
 							{#each unconfirmedOrders as order (order.id)}
-								<div class="rounded-xl border border-violet-500/35 bg-violet-500/5 p-3 space-y-2 text-xs">
+								{@const menuItems: ActionMenuItem[] = [
+									{ label: 'Ver detalle', icon: Eye, onclick: () => onViewOrder(order) }
+								]}
+								<div class="rounded-2xl lg:rounded-xl border border-violet-500/35 bg-violet-500/5 p-4 lg:p-3 space-y-2.5 lg:space-y-2 text-sm lg:text-xs shadow-2xs lg:shadow-none">
 									<div class="flex items-center justify-between gap-2">
 										<div class="flex items-center gap-1.5 min-w-0">
 											<button
@@ -1463,30 +1430,27 @@
 											>
 												{order.orderNumber}
 											</button>
-											<span class="font-bold text-foreground truncate">{order.customerName}</span>
+											<span class="text-base lg:text-xs font-bold text-foreground truncate">{order.customerName}</span>
 										</div>
-										<button
-											type="button"
-											onclick={() => onViewOrder(order)}
-											class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-background hover:text-foreground cursor-pointer shrink-0"
-										>
-											<Eye class="size-3.5" />
-										</button>
+										<span class="text-xs lg:text-[11px] text-muted-foreground shrink-0">
+											{formatDeliveryShort(order.deliveryDate)}
+										</span>
 									</div>
-									<p class="text-[11px] text-muted-foreground truncate">
-										{formatDeliveryShort(order.deliveryDate)} · {order.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')}
+									<p class="text-xs lg:text-[11px] text-muted-foreground truncate">
+										{order.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')}
 									</p>
-									<div class="flex justify-end gap-1.5 pt-1.5 border-t border-violet-500/20">
+									<div class="flex items-center justify-end gap-1.5 pt-2 lg:pt-1.5 border-t border-violet-500/20">
 										<Button
 											type="button"
 											size="sm"
 											variant="secondary"
-											class="h-7 px-2.5 text-[11px] font-semibold gap-1 cursor-pointer"
+											class="h-9 lg:h-7 flex-1 lg:flex-none px-3 lg:px-2.5 text-xs lg:text-[11px] font-semibold gap-1.5 lg:gap-1 cursor-pointer"
 											onclick={() => onConfirmOrder(order)}
 										>
-											<Check class="size-3.5" />
+											<Check class="size-4 lg:size-3.5" />
 											<span>Confirmar</span>
 										</Button>
+										<ActionMenu items={menuItems} />
 									</div>
 								</div>
 							{/each}
@@ -1494,8 +1458,8 @@
 					{/if}
 
 					{#if pendingAssemblyOrders.length > 0}
-						<div class="space-y-2">
-							<span class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block px-0.5">
+						<div class="space-y-2.5 lg:space-y-2">
+							<span class="text-[11px] lg:text-[10px] font-bold uppercase tracking-wider text-muted-foreground block px-0.5">
 								Por preparar ({pendingAssemblyOrders.length})
 							</span>
 							{#each pendingAssemblyOrders as order (order.id)}
@@ -1503,7 +1467,13 @@
 									order.status === 'pending' &&
 									order.items.some((i) => i.status === 'pending_delivery')}
 								{@const isUnpaid = order.paymentStatus !== 'paid'}
-								<div class="rounded-xl border border-border bg-background p-3 space-y-2 text-xs">
+								{@const menuItems: ActionMenuItem[] = [
+									{ label: 'Ver detalle', icon: Eye, onclick: () => onViewOrder(order) },
+									...(isUnpaid
+										? [{ label: 'Registrar cobro', icon: DollarSign, onclick: () => onPayOrder(order) }]
+										: [])
+								]}
+								<div class="rounded-2xl lg:rounded-xl border border-border bg-card lg:bg-background p-4 lg:p-3 space-y-2.5 lg:space-y-2 text-sm lg:text-xs shadow-2xs lg:shadow-none">
 									<div class="flex items-center justify-between gap-2">
 										<div class="flex items-center gap-1.5 min-w-0">
 											<span class="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400">
@@ -1516,43 +1486,28 @@
 											>
 												{order.orderNumber}
 											</button>
-											<span class="font-bold text-foreground truncate">{order.customerName}</span>
+											<span class="text-base lg:text-xs font-bold text-foreground truncate">{order.customerName}</span>
 										</div>
-										<button
-											type="button"
-											onclick={() => onViewOrder(order)}
-											class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer shrink-0"
-										>
-											<Eye class="size-3.5" />
-										</button>
+										<span class="text-xs lg:text-[11px] text-muted-foreground shrink-0">
+											{formatDeliveryShort(order.deliveryDate)}
+										</span>
 									</div>
-									<p class="text-[11px] text-muted-foreground truncate">
-										{formatDeliveryShort(order.deliveryDate)} · {order.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')}
+									<p class="text-xs lg:text-[11px] text-muted-foreground truncate">
+										{order.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')}
 									</p>
-									<div class="flex flex-wrap justify-end gap-1.5 pt-1.5 border-t border-border/50">
-										{#if isUnpaid}
-											<Button
-												type="button"
-												size="sm"
-												variant="outline"
-												class="h-7 px-2 text-[11px] gap-1 cursor-pointer"
-												onclick={() => onPayOrder(order)}
-											>
-												<DollarSign class="size-3" />
-												<span>Cobrar</span>
-											</Button>
-										{/if}
+									<div class="flex items-center justify-end gap-1.5 pt-2 lg:pt-1.5 border-t border-border/50">
 										{#if canProduceSingle}
 											<Button
 												type="button"
 												size="sm"
-												class="h-7 px-2.5 text-[11px] font-semibold gap-1 cursor-pointer"
+												class="h-9 lg:h-7 flex-1 lg:flex-none px-3 lg:px-2.5 text-xs lg:text-[11px] font-semibold gap-1.5 lg:gap-1 cursor-pointer"
 												onclick={() => onProduceOrders([order], order.orderNumber)}
 											>
-												<CheckCircle2 class="size-3.5" />
+												<CheckCircle2 class="size-4 lg:size-3.5" />
 												<span>Marcar listo</span>
 											</Button>
 										{/if}
+										<ActionMenu items={menuItems} />
 									</div>
 								</div>
 							{/each}
@@ -1560,13 +1515,19 @@
 					{/if}
 
 					{#if readyOrders.length > 0}
-						<div class="space-y-2 {pendingAssemblyOrders.length > 0 || unconfirmedOrders.length > 0 ? 'pt-2 border-t border-border/60' : ''}">
-							<span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 block px-0.5">
+						<div class="space-y-2.5 lg:space-y-2 {pendingAssemblyOrders.length > 0 || unconfirmedOrders.length > 0 ? 'pt-2 border-t border-border/60' : ''}">
+							<span class="text-[11px] lg:text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 block px-0.5">
 								Listos para entregar ({readyOrders.length})
 							</span>
 							{#each readyOrders as order (order.id)}
 								{@const isUnpaid = order.paymentStatus !== 'paid'}
-								<div class="rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-3 space-y-2 text-xs">
+								{@const menuItems: ActionMenuItem[] = [
+									{ label: 'Ver detalle', icon: Eye, onclick: () => onViewOrder(order) },
+									...(isUnpaid
+										? [{ label: 'Registrar cobro', icon: DollarSign, onclick: () => onPayOrder(order) }]
+										: [])
+								]}
+								<div class="rounded-2xl lg:rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-4 lg:p-3 space-y-2.5 lg:space-y-2 text-sm lg:text-xs shadow-2xs lg:shadow-none">
 									<div class="flex items-center justify-between gap-2">
 										<div class="flex items-center gap-1.5 min-w-0">
 											<span class="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
@@ -1579,42 +1540,27 @@
 											>
 												{order.orderNumber}
 											</button>
-											<span class="font-bold text-foreground truncate">{order.customerName}</span>
+											<span class="text-base lg:text-xs font-bold text-foreground truncate">{order.customerName}</span>
 										</div>
-										<button
-											type="button"
-											onclick={() => onViewOrder(order)}
-											class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-background hover:text-foreground cursor-pointer shrink-0"
-										>
-											<Eye class="size-3.5" />
-										</button>
+										<span class="text-xs lg:text-[11px] text-muted-foreground shrink-0">
+											{formatDeliveryShort(order.deliveryDate)}
+										</span>
 									</div>
-									<p class="text-[11px] text-muted-foreground truncate">
-										{formatDeliveryShort(order.deliveryDate)} · {order.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')}
+									<p class="text-xs lg:text-[11px] text-muted-foreground truncate">
+										{order.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')}
 									</p>
-									<div class="flex flex-wrap justify-end gap-1.5 pt-1.5 border-t border-emerald-500/20">
-										{#if isUnpaid}
-											<Button
-												type="button"
-												size="sm"
-												variant="outline"
-												class="h-7 px-2 text-[11px] gap-1 cursor-pointer bg-background"
-												onclick={() => onPayOrder(order)}
-											>
-												<DollarSign class="size-3" />
-												<span>Cobrar</span>
-											</Button>
-										{/if}
+									<div class="flex items-center justify-end gap-1.5 pt-2 lg:pt-1.5 border-t border-emerald-500/20">
 										<Button
 											type="button"
 											size="sm"
 											variant="default"
-											class="h-7 px-2.5 text-[11px] font-semibold gap-1 cursor-pointer"
+											class="h-9 lg:h-7 flex-1 lg:flex-none px-3 lg:px-2.5 text-xs lg:text-[11px] font-semibold gap-1.5 lg:gap-1 cursor-pointer"
 											onclick={() => onDeliverOrder(order)}
 										>
-											<Truck class="size-3.5" />
+											<Truck class="size-4 lg:size-3.5" />
 											<span>Entregar</span>
 										</Button>
+										<ActionMenu items={menuItems} />
 									</div>
 								</div>
 							{/each}
