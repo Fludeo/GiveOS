@@ -281,6 +281,25 @@
 						class="flex h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs"
 					/>
 				</div>
+				<div class="space-y-1">
+					<Label for="inspector-block-reply-message" class="text-xs font-semibold">
+						Mensaje de respuesta al tocar el botón (opcional · 0 créditos IA)
+					</Label>
+					<textarea
+						id="inspector-block-reply-message"
+						rows="3"
+						value={block.replyMessage ?? ''}
+						oninput={(e) => {
+							const val = e.currentTarget.value;
+							onUpdateBlock(block.id, (b) => ({ ...b, replyMessage: val }));
+						}}
+						placeholder="Ej. ¡Gracias {{nombreCliente}}! Tu pedido #{{order_number}} quedó confirmado por ${{order_total}}."
+						class="flex w-full rounded-md border border-input bg-background px-2.5 py-2 text-xs leading-relaxed resize-y"
+					></textarea>
+					<p class="text-[10px] text-muted-foreground leading-snug">
+						Si lo completás, se envía automáticamente al cliente (soporta <code>{'{{nombreCliente}}'}</code>, <code>{'{{order_number}}'}</code>, <code>{'{{order_total}}'}</code> y claves de los campos completados) sin gastar créditos IA.
+					</p>
+				</div>
 				<label class="flex items-start gap-2 text-[11px] cursor-pointer">
 					<input
 						type="checkbox"

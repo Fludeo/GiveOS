@@ -418,6 +418,7 @@
 								? {
 										mode: tr.mode,
 										buttonLabel: tr.buttonLabel ?? '',
+										...(tr.replyMessage ? { replyMessage: tr.replyMessage } : {}),
 										autoRespond: tr.autoRespond !== false,
 										...(tr.inputFields && tr.inputFields.length > 0
 											? { inputFields: structuredClone($state.snapshot(tr.inputFields)) }
@@ -471,6 +472,9 @@
 							? {
 									mode: block.mode,
 									...(block.buttonLabel?.trim() ? { buttonLabel: block.buttonLabel.trim() } : {}),
+									...(block.replyMessage?.trim()
+										? { replyMessage: block.replyMessage.trim() }
+										: {}),
 									...(block.autoRespond === false ? { autoRespond: false } : {}),
 									...(block.inputFields && block.inputFields.length > 0
 										? { inputFields: block.inputFields }

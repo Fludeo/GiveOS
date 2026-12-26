@@ -313,7 +313,25 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	let autoResponded = false;
 	let replyText = '';
 
-	if (transition.autoRespond !== false) {
+	const templateVars: Record<string, string> = {
+		...hookRes.variables,
+		customerName,
+		customerPhone: targetPhone,
+		nombreCliente: customerName,
+		telefonoCliente: targetPhone
+	};
+
+	if (transition.replyMessage?.trim()) {
+		const rendered = interpolateLifecycleTemplate(
+			transition.replyMessage.trim(),
+			templateVars
+		).trim();
+		if (rendered) {
+			await chatService.sendMessage(businessId, targetPhone, rendered, activeChannel, true);
+			autoResponded = true;
+			replyText = rendered;
+		}
+	} else if (transition.autoRespond !== false) {
 		const latestSession = sessionChatId
 			? await db.query.chatSessions.findFirst({ where: eq(chatSessions.id, sessionChatId) })
 			: await db.query.chatSessions.findFirst({
@@ -327,13 +345,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		const stillPaused = isBotPauseActive(latestSession ?? null, now);
 		if (!stillPaused) {
 			if (check.nextState.mode === 'static' && check.nextState.staticMessage?.trim()) {
-				const templateVars: Record<string, string> = {
-					...hookRes.variables,
-					customerName,
-					customerPhone: targetPhone,
-					nombreCliente: customerName,
-					telefonoCliente: targetPhone
-				};
 				const rendered = interpolateLifecycleTemplate(
 					check.nextState.staticMessage.trim(),
 					templateVars

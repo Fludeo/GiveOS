@@ -197,6 +197,10 @@ const flowStateInputSchema = z.object({
 					.string()
 					.optional()
 					.describe('Solo si mode es "manual": texto del botón que aparece al operador en el chat.'),
+				replyMessage: z
+					.string()
+					.optional()
+					.describe('Solo si mode es "manual": mensaje fijo opcional (0 tokens, soporta {{variables}} como {{nombreCliente}}, {{order_number}}, {{order_total}} y claves de inputFields) que se envía al cliente al presionar el botón.'),
 				autoRespond: z
 					.boolean()
 					.optional()

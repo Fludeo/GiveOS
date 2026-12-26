@@ -34,6 +34,8 @@ export interface AgentFlowTransition {
 	patterns?: string[];
 	buttonLabel?: string;
 	autoRespond?: boolean;
+	/** Mensaje fijo opcional (0 tokens, soporta {{variables}}) que se envía al cliente al presionar el botón manual. */
+	replyMessage?: string;
 	inputFields?: AgentFlowManualInputField[];
 	/** Acciones programáticas (0 tokens) ejecutadas al presionar el botón de transición manual. */
 	actions?: StateLifecycleAction[];

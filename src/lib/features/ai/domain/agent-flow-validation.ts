@@ -194,6 +194,10 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 								typeof t.buttonLabel === 'string' && t.buttonLabel.trim()
 									? t.buttonLabel.trim()
 									: undefined;
+							const replyMessage =
+								typeof t.replyMessage === 'string' && t.replyMessage.trim()
+									? t.replyMessage.trim()
+									: undefined;
 							const autoRespond = t.autoRespond === false ? false : undefined;
 							let inputFields: AgentFlowManualInputField[] | undefined = undefined;
 							if (trMode === 'manual' && Array.isArray(t.inputFields)) {
@@ -235,6 +239,7 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 										? {
 												mode: trMode,
 												...(buttonLabel ? { buttonLabel } : {}),
+												...(replyMessage ? { replyMessage } : {}),
 												...(autoRespond === false ? { autoRespond: false } : {}),
 												...(inputFields ? { inputFields } : {}),
 												...(actions ? { actions } : {})

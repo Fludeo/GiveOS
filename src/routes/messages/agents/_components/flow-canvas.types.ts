@@ -13,6 +13,7 @@ export interface TransitionBlock {
 	patterns?: string[];
 	buttonLabel?: string;
 	autoRespond?: boolean;
+	replyMessage?: string;
 	inputFields?: AgentFlowManualInputField[];
 	actions?: StateLifecycleAction[];
 	sourceStateIds: string[];
