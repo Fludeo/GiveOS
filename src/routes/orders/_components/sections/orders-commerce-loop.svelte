@@ -221,18 +221,16 @@
 			base.setDate(base.getDate() + 7);
 			return toDateKey(base);
 		}
-		// 'all': cubrir la fecha más lejana de preorders pendientes o +365 días
-		let maxMs = base.getTime() + 365 * 86_400_000;
+		// 'all': cubrir la fecha real más lejana de preorders pendientes (o hoy si no hay fechas futuras)
+		let maxMs = base.getTime();
 		for (const order of orders) {
 			if (order.status !== 'pending') continue;
-			if (order.deliveryDate) {
-				const dMs = new Date(order.deliveryDate).getTime();
-				if (Number.isFinite(dMs) && dMs > maxMs) maxMs = dMs;
-			}
+			const orderDateMs = order.deliveryDate ? new Date(order.deliveryDate).getTime() : NaN;
 			for (const line of order.items) {
-				if (line.deliveryDate) {
-					const lMs = new Date(line.deliveryDate).getTime();
-					if (Number.isFinite(lMs) && lMs > maxMs) maxMs = lMs;
+				if (line.fulfillmentType !== 'preorder' || line.status !== 'pending_delivery') continue;
+				const lineDateMs = line.deliveryDate ? new Date(line.deliveryDate).getTime() : orderDateMs;
+				if (Number.isFinite(lineDateMs) && lineDateMs > maxMs) {
+					maxMs = lineDateMs;
 				}
 			}
 		}
