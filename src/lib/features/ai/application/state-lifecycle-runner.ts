@@ -10,8 +10,13 @@ import {
 	type NotificationTopic
 } from '#lib/features/notifications/domain/notification-topic.entity';
 import type { DraftService } from '#lib/features/drafts/application/draft.service';
+import type { OrderService } from '#lib/features/orders/application/order.service';
+import type { CustomerService } from '#lib/features/customers/application/customer.service';
 import type { AgentFlowState, StateLifecycleAction } from '../domain/agent-flow.entity';
-import { discardBotOrderDraft, getBotDraftSessionId } from './bot-order-drafts.helper';
+import {
+	discardBotOrderDraft,
+	finalizeBotDraftOnPaymentProof
+} from './bot-order-drafts.helper';
 
 export interface StateLifecycleRunnerContext {
 	businessId: string;
@@ -26,6 +31,8 @@ export interface StateLifecycleRunnerContext {
 	db: AppDb;
 	chatService: ChatService;
 	draftService?: DraftService;
+	orderService?: OrderService;
+	customerService?: CustomerService;
 	eventBus?: DomainEventBus;
 }
 
@@ -226,29 +233,32 @@ export async function runStateTransitionHooks(params: {
 				sandboxLogs.push(`[${hookLabel}] Confirmar borrador de pedido`);
 				return;
 			}
-			if (!ctx.draftService) {
-				throw new Error('Servicio de borradores no disponible para confirmar el borrador.');
+			if (!ctx.draftService || !ctx.orderService) {
+				throw new Error('Servicios de borradores/pedidos no disponibles para confirmar el borrador.');
 			}
-			const draftSessionId = getBotDraftSessionId(ctx.channel, ctx.customerPhone);
-			const commitResult = await ctx.draftService.commitDraft(
-				ctx.businessId,
-				undefined,
-				draftSessionId
+			const finalized = await finalizeBotDraftOnPaymentProof(
+				{
+					getDb: () => ctx.db,
+					getDraftService: () => ctx.draftService!,
+					getOrderService: () => ctx.orderService!,
+					...(ctx.customerService ? { getCustomerService: () => ctx.customerService! } : {}),
+					getChatService: () => ctx.chatService
+				},
+				{
+					businessId: ctx.businessId,
+					channel: ctx.channel,
+					customerPhone: ctx.customerPhone,
+					customerName: ctx.customerName
+				}
 			);
-			const orderRes = commitResult.results?.find((r) => r.entityType === 'order');
-			if (orderRes?.id) {
-				nextVariables.order_id = orderRes.id;
+			if (!finalized.fromDraft || !finalized.orderCreated) {
+				throw new Error(
+					finalized.replyText || 'No se encontró un borrador de pedido completo para confirmar.'
+				);
 			}
-			if (orderRes?.label) {
-				nextVariables.order_label = orderRes.label;
-			}
-			ctx.chatService.broadcast(ctx.businessId, {
-				type: 'whatsapp:draft_updated',
-				businessId: ctx.businessId,
-				channel: ctx.channel,
-				phone: ctx.customerPhone,
-				draft: null
-			});
+			nextVariables.order_id = finalized.orderCreated.orderId;
+			nextVariables.order_number = finalized.orderCreated.orderNumber;
+			nextVariables.order_total = String(finalized.orderCreated.totalAmount);
 		}
 	};
 

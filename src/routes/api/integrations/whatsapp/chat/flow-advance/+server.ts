@@ -56,7 +56,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			: String(contactId).trim();
 
 	const db = getDb();
-	const { agentFlowService, chatService, draftService, eventBus } = getServices();
+	const { agentFlowService, chatService, draftService, orderService, customerService, eventBus } =
+		getServices();
 	const now = new Date();
 
 	const [business, rawFlows, directSession] = await Promise.all([
@@ -297,6 +298,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				db,
 				chatService,
 				draftService,
+				orderService,
+				customerService,
 				eventBus
 			},
 			persistState: persistManualTransition
