@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { goto, invalidateAll } from '$app/navigation';
+	import { preserveActionSearchParams } from '#lib/utils/url-params';
 	import {
 		formatUnit,
 		getActiveUsableStock,
@@ -184,18 +186,25 @@
 			<form
 				method="POST"
 				action="?/completeProductionOrder"
-				use:enhance={() => {
-					return async ({ result, update }) => {
+				use:enhance={({ action }) => {
+					preserveActionSearchParams(action);
+					return async ({ result }) => {
+						if (result.type === 'redirect') {
+							await goto(result.location);
+							return;
+						}
 						if (result.type === 'success') {
 							toast.success(String((result.data as any)?.message ?? 'Orden completada'));
+							await invalidateAll();
 							close();
 						} else if (result.type === 'failure') {
 							toast.error(
 								'Error',
 								String((result.data as any)?.error ?? 'No se pudo completar')
 							);
+						} else if (result.type === 'error') {
+							toast.error('Error', 'Ocurrió un error inesperado al completar la orden');
 						}
-						await update();
 					};
 				}}
 				class="flex flex-1 flex-col overflow-hidden"

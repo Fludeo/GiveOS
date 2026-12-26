@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { goto, invalidateAll } from '$app/navigation';
+	import { preserveActionSearchParams } from '#lib/utils/url-params';
 	import {
 		canItemBeMade,
 		formatUnit,
@@ -133,18 +135,25 @@
 			<form
 				method="POST"
 				action="?/createManualProductionOrder"
-				use:enhance={() => {
-					return async ({ result, update }) => {
+				use:enhance={({ action }) => {
+					preserveActionSearchParams(action);
+					return async ({ result }) => {
+						if (result.type === 'redirect') {
+							await goto(result.location);
+							return;
+						}
 						if (result.type === 'success') {
 							toast.success(String((result.data as any)?.message ?? 'Orden creada'));
+							await invalidateAll();
 							close();
 						} else if (result.type === 'failure') {
 							toast.error(
 								'Error',
 								String((result.data as any)?.error ?? 'No se pudo crear la orden')
 							);
+						} else if (result.type === 'error') {
+							toast.error('Error', 'Ocurrió un error inesperado al crear la orden');
 						}
-						await update();
 					};
 				}}
 				class="flex flex-1 flex-col overflow-hidden"

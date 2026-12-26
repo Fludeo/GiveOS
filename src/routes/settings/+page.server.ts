@@ -21,8 +21,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const requestedBusinessId = url.searchParams.get('business');
 	if (url.searchParams.get('tab') === 'costs') {
 		const target = requestedBusinessId
-			? `/inventory?tab=costs&business=${encodeURIComponent(requestedBusinessId)}`
-			: '/inventory?tab=costs';
+			? `/inventory/costs?business=${encodeURIComponent(requestedBusinessId)}`
+			: '/inventory/costs';
 		throw redirect(302, target);
 	}
 	const { businessesForShell, activeMembership, activeBusiness } = await resolveBusinessOrRedirect(

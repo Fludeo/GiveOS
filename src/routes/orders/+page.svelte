@@ -1,26 +1,20 @@
 <script lang="ts">
-	import { goto, replaceState } from '$app/navigation';
-	import { page } from '$app/state';
+	import { replaceState } from '$app/navigation';
 	import type { PageProps } from './$types';
-	import type { Item } from '#lib/features/items/domain/item.entity';
 	import type { OrderWithItems } from '#lib/features/orders/domain/order.entity';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { toast } from '#lib/components/ui/toast';
 	import { draftOrderStore } from '#lib/features/orders/ui/draft-order.svelte';
 
-	// Componentes modulares
 	import OrdersSummaryCards from './_components/sections/orders-summary-cards.svelte';
 	import OrdersListSection from './_components/sections/orders-list-section.svelte';
-	import OrdersCommerceLoop from './_components/sections/orders-commerce-loop.svelte';
 	import ViewOrderModal from './_components/modals/view-order-modal.svelte';
 	import PayOrderModal from './_components/modals/pay-order-modal.svelte';
 	import CancelOrderModal from './_components/modals/cancel-order-modal.svelte';
 	import DeliverOrderModal from './_components/modals/deliver-order-modal.svelte';
 	import ConfirmOrderModal from './_components/modals/confirm-order-modal.svelte';
 	import ProduceOrdersModal from './_components/modals/produce-orders-modal.svelte';
-	import ViewRecipeModal from '../inventory/_components/modals/view-recipe-modal.svelte';
-	import AddStockModal from '../inventory/_components/modals/add-stock-modal.svelte';
 	import Plus from '@lucide/svelte/icons/plus';
 
 	let { data }: PageProps = $props();
@@ -35,40 +29,6 @@
 		ordersPageData.monthlyLossesByPeriod ?? {}
 	);
 	const totalAllTimeLosses = $derived<number>(ordersPageData.totalAllTimeLosses ?? 0);
-
-	type TabType = 'orders' | 'loop';
-	// Pestaña activa: 'orders' | 'loop'
-	let activeTab = $state<TabType | null>(null);
-
-	let lastUrlTab = $state<string | null>(null);
-	$effect(() => {
-		const currentUrlTab = page.url.searchParams.get('tab');
-		if (currentUrlTab !== lastUrlTab) {
-			lastUrlTab = currentUrlTab;
-			if (currentUrlTab === 'loop') {
-				activeTab = 'loop';
-			} else {
-				activeTab = 'orders';
-			}
-		}
-	});
-
-	const currentTab = $derived<TabType>(
-		activeTab ?? (data.initialTab as TabType) ?? 'orders'
-	);
-
-	function switchTab(tab: TabType) {
-		activeTab = tab;
-		if (typeof window !== 'undefined') {
-			const url = new URL(window.location.href);
-			if (tab === 'orders') {
-				url.searchParams.delete('tab');
-			} else {
-				url.searchParams.set('tab', tab);
-			}
-			goto(`${url.pathname}${url.search}`, { replaceState: true });
-		}
-	}
 
 	$effect(() => {
 		if (data.createdOrderNumber) {
@@ -85,7 +45,6 @@
 		}
 	});
 
-	// Modales
 	let viewingOrderId = $state<string | null>(null);
 	let payingOrderId = $state<string | null>(null);
 	let cancellingOrderId = $state<string | null>(null);
@@ -93,29 +52,6 @@
 	let confirmingOrderId = $state<string | null>(null);
 	let producingOrders = $state<OrderWithItems[]>([]);
 	let producingPeriodLabel = $state<string>('Seleccionados');
-	let showAddStockModal = $state(false);
-	let selectedStockItemId = $state<string | null>(null);
-	let selectedStockSuggestedQty = $state<number | ''>('');
-	let showViewRecipeModal = $state(false);
-	let viewingRecipeItemId = $state<string | null>(null);
-	const viewingRecipeItem = $derived(
-		viewingRecipeItemId ? (data.items?.find((i) => i.id === viewingRecipeItemId) ?? null) : null
-	);
-
-	function openViewRecipeModal(itemId: string) {
-		viewingRecipeItemId = itemId;
-		showViewRecipeModal = true;
-	}
-
-	const selectedStockItem = $derived(
-		selectedStockItemId ? (data.items?.find((i) => i.id === selectedStockItemId) ?? null) : null
-	);
-
-	function openAddStockForItem(item: Item, suggestedQty?: number) {
-		selectedStockItemId = item.id;
-		selectedStockSuggestedQty = suggestedQty !== undefined && suggestedQty > 0 ? suggestedQty : '';
-		showAddStockModal = true;
-	}
 
 	const viewingOrder = $derived(
 		viewingOrderId ? (data.orders.find((o) => o.id === viewingOrderId) ?? null) : null
@@ -145,65 +81,34 @@
 	currentSection="orders"
 	title="Pedidos y Ventas"
 	description="Gestión de pedidos, producción, entregas y cobranzas"
-	hideMobileDock={currentTab === 'loop'}
-	hideMobileHeader={currentTab === 'loop'}
 >
 	{#snippet headerActions()}
-		{#if currentTab !== 'loop'}
-			<Button href="/orders/new" size="sm" variant="tertiary" class="h-8 gap-1.5 text-xs font-semibold cursor-pointer">
-				<Plus class="size-3.5" />
-				<span>Nueva Orden</span>
-			</Button>
-		{/if}
+		<Button href="/orders/new" size="sm" variant="tertiary" class="h-8 gap-1.5 text-xs font-semibold cursor-pointer">
+			<Plus class="size-3.5" />
+			<span>Nueva Orden</span>
+		</Button>
 	{/snippet}
 
-	{#if currentTab === 'loop'}
-		<OrdersCommerceLoop
-			businessId={data.activeBusiness.id}
-			items={data.items ?? []}
-			recipeLines={data.recipeLines ?? []}
-			salesProducts={data.allSalesProducts ?? data.salesProducts}
-			orders={data.orders}
-			productionOrders={data.productionOrders ?? []}
-			capabilities={data.capabilities}
-			forecastHorizon={data.forecastHorizon}
-			onViewOrder={(order: OrderWithItems) => (viewingOrderId = order.id)}
-			onConfirmOrder={(order: OrderWithItems) => (confirmingOrderId = order.id)}
-			onProduceOrders={(ordersToProduce: OrderWithItems[], periodLabel: string) => {
-				producingOrders = ordersToProduce;
-				producingPeriodLabel = periodLabel;
-			}}
-			onDeliverOrder={(order: OrderWithItems) => (deliveringOrderId = order.id)}
-			onPayOrder={(order: OrderWithItems) => (payingOrderId = order.id)}
-			onOpenAddStockModal={openAddStockForItem}
-			onViewRecipe={openViewRecipeModal}
-			onSwitchToDetailedTabs={() => switchTab('orders')}
-		/>
-	{:else if currentTab === 'orders'}
-		<!-- 1. Tarjetas de Resumen y KPIs -->
-		<OrdersSummaryCards
-			orders={data.orders}
-			salesProducts={data.allSalesProducts ?? data.salesProducts}
-			{monthlyLossesByPeriod}
-			{totalAllTimeLosses}
-		/>
+	<OrdersSummaryCards
+		orders={data.orders}
+		salesProducts={data.allSalesProducts ?? data.salesProducts}
+		{monthlyLossesByPeriod}
+		{totalAllTimeLosses}
+	/>
 
-		<!-- 2. Listado, Filtros y Paginación de Órdenes -->
-		<OrdersListSection
-			orders={data.orders}
-			onViewOrder={(order: OrderWithItems) => (viewingOrderId = order.id)}
-			onPayOrder={(order: OrderWithItems) => (payingOrderId = order.id)}
-			onDeliverOrder={(order: OrderWithItems) => (deliveringOrderId = order.id)}
-			onCancelOrder={(order: OrderWithItems) => (cancellingOrderId = order.id)}
-			onConfirmOrder={(order: OrderWithItems) => (confirmingOrderId = order.id)}
-			onProduceOrders={(ordersToProduce: OrderWithItems[], periodLabel: string) => {
-				producingOrders = ordersToProduce;
-				producingPeriodLabel = periodLabel;
-			}}
-		/>
-	{/if}
+	<OrdersListSection
+		orders={data.orders}
+		onViewOrder={(order: OrderWithItems) => (viewingOrderId = order.id)}
+		onPayOrder={(order: OrderWithItems) => (payingOrderId = order.id)}
+		onDeliverOrder={(order: OrderWithItems) => (deliveringOrderId = order.id)}
+		onCancelOrder={(order: OrderWithItems) => (cancellingOrderId = order.id)}
+		onConfirmOrder={(order: OrderWithItems) => (confirmingOrderId = order.id)}
+		onProduceOrders={(ordersToProduce: OrderWithItems[], periodLabel: string) => {
+			producingOrders = ordersToProduce;
+			producingPeriodLabel = periodLabel;
+		}}
+	/>
 
-	<!-- 3. Modales Modulares -->
 	<ViewOrderModal
 		order={viewingOrder}
 		businessId={data.activeBusiness.id}
@@ -252,35 +157,5 @@
 		periodLabel={producingPeriodLabel}
 		defaultUseDisplayStock={!data.preserveDisplayStock}
 		onClose={() => (producingOrders = [])}
-	/>
-
-	<AddStockModal
-		bind:open={showAddStockModal}
-		formData={data.addStockBatchForm}
-		item={selectedStockItem}
-		businessId={data.activeBusiness.id}
-		allItems={data.items ?? []}
-		recipeSummary={selectedStockItem ? data.recipeSummaries?.[selectedStockItem.id] : undefined}
-		recipeSummaries={data.recipeSummaries}
-		estimatedUnitCost={selectedStockItem ? (data.recipeSummaries?.[selectedStockItem.id]?.estimatedUnitCost ?? 0) : 0}
-		initialQty={selectedStockSuggestedQty}
-		onClose={() => {
-			showAddStockModal = false;
-			selectedStockItemId = null;
-			selectedStockSuggestedQty = '';
-		}}
-	/>
-
-	<ViewRecipeModal
-		bind:open={showViewRecipeModal}
-		item={viewingRecipeItem}
-		recipeSummary={viewingRecipeItem ? data.recipeSummaries?.[viewingRecipeItem.id] : undefined}
-		showCosts={data.capabilities.canViewCosts}
-		onClose={() => {
-			viewingRecipeItemId = null;
-		}}
-		onOpenRecipeStructure={data.capabilities.canManageRecipes
-			? (itemId) => goto(`/inventory?tab=recipes&item=${encodeURIComponent(itemId)}`)
-			: undefined}
 	/>
 </AppShell>

@@ -88,7 +88,7 @@
 			viewingRecipeItemId = null;
 		}}
 		onOpenRecipeStructure={data.capabilities.canManageRecipes
-			? (itemId) => goto(`/inventory?tab=recipes&item=${encodeURIComponent(itemId)}`)
+			? (itemId) => goto(`/inventory/recipes?item=${encodeURIComponent(itemId)}`)
 			: undefined}
 	/>
 
@@ -106,7 +106,7 @@
 				: 0}
 			initialQty={selectedStockSuggestedQty}
 			onOpenRecipeStructure={data.capabilities.canManageRecipes
-				? (itemId) => goto(`/inventory?tab=recipes&item=${encodeURIComponent(itemId)}`)
+				? (itemId) => goto(`/inventory/recipes?item=${encodeURIComponent(itemId)}`)
 				: undefined}
 			onClose={() => {
 				showAddStockModal = false;

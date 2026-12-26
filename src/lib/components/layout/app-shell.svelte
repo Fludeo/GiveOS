@@ -281,9 +281,7 @@
 	const parsedSchedule = $derived(parseWeeklySchedule(activeBusiness.openingHours));
 	const isNewOrderRoute = $derived(page.url.pathname.startsWith('/orders/new'));
 	const isAgentsRoute = $derived(page.url.pathname.startsWith('/messages/agents'));
-	const isLoopRoute = $derived(
-		page.url.pathname === '/orders' && page.url.searchParams.get('tab') === 'loop'
-	);
+	const isLoopRoute = $derived(page.url.pathname.startsWith('/orders/loop'));
 	const shouldHideMobileDock = $derived(hideMobileDock);
 
 	$effect(() => {
@@ -448,38 +446,29 @@
 				const subs = [
 					{
 						label: 'Stock',
-						href: '/inventory?tab=stock',
+						href: '/inventory/stock',
 						icon: Package,
 						active:
-							page.url.pathname === '/inventory' &&
-							(page.url.searchParams.get('tab') === 'stock' ||
-								(!page.url.searchParams.get('tab') && !page.url.searchParams.get('item')))
+							page.url.pathname === '/inventory/stock' ||
+							page.url.pathname === '/inventory'
 					},
 					{
 						label: 'Recetas',
-						href: '/inventory?tab=recipes',
+						href: '/inventory/recipes',
 						icon: GraphHub,
-						active:
-							page.url.pathname === '/inventory' &&
-							(page.url.searchParams.get('tab') === 'recipes' ||
-								page.url.searchParams.get('tab') === 'bom' ||
-								Boolean(page.url.searchParams.get('item')))
+						active: page.url.pathname.startsWith('/inventory/recipes')
 					},
 					{
 						label: 'Costos Operativos',
-						href: '/inventory?tab=costs',
+						href: '/inventory/costs',
 						icon: Coins,
-						active:
-							page.url.pathname === '/inventory' &&
-							page.url.searchParams.get('tab') === 'costs'
+						active: page.url.pathname.startsWith('/inventory/costs')
 					},
 					{
 						label: 'Mermas',
-						href: '/inventory?tab=losses',
+						href: '/inventory/losses',
 						icon: Flame,
-						active:
-							page.url.pathname === '/inventory' &&
-							page.url.searchParams.get('tab') === 'losses'
+						active: page.url.pathname.startsWith('/inventory/losses')
 					}
 				];
 				return [
@@ -488,7 +477,7 @@
 						group: 'management' as const,
 						label: 'Inventario',
 						mobileLabel: 'Inventario',
-						href: '/inventory',
+						href: '/inventory/stock',
 						icon: Package,
 						isActive: currentSection === 'inventory' || currentSection === 'recipes',
 						subItems: subs
@@ -756,7 +745,7 @@
 						{/if}
 					</Button>
 					<a
-						href="/orders?tab=loop"
+						href="/orders/loop"
 						title="Flujo Operativo"
 						class="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm transition-colors {isLoopRoute
 							? 'bg-muted font-semibold text-foreground'
@@ -788,7 +777,7 @@
 						{/if}
 					</div>
 					<a
-						href="/orders?tab=loop"
+						href="/orders/loop"
 						title="Flujo Operativo"
 						class="flex items-center justify-center rounded-xl py-2.5 px-0 text-sm transition-colors {isLoopRoute
 							? 'bg-muted font-semibold text-foreground'
@@ -1190,7 +1179,7 @@
 
 					<!-- 2. Flujo Operativo -->
 					<a
-						href="/orders?tab=loop"
+						href="/orders/loop"
 						class="group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-center transition-colors {isLoopRoute
 							? 'text-primary'
 							: 'text-muted-foreground hover:text-foreground'}"

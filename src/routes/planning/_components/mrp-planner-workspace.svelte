@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { goto, invalidateAll } from '$app/navigation';
+	import { preserveActionSearchParams } from '#lib/utils/url-params';
 	import { formatUnit, type Item } from '#lib/features/items/domain/item.entity';
 	import type { OperationalCapabilities } from '#lib/features/businesses/domain/permissions';
 	import type { RecipeLine } from '#lib/features/recipes/domain/recipe.entity';
@@ -1075,17 +1077,22 @@
 					method="POST"
 					action="?/confirmMrpPlan"
 					class="w-full sm:w-auto"
-					use:enhance={() => {
-						return async ({ result, update }) => {
+					use:enhance={({ action }) => {
+						preserveActionSearchParams(action);
+						return async ({ result }) => {
+							if (result.type === 'redirect') {
+								await goto(result.location);
+								return;
+							}
 							if (result.type === 'success') {
 								const data = result.data as any;
 								lastConfirmedBatchId = data?.planningBatchId ?? null;
 								toast.success(String(data?.message ?? 'Plan MRP confirmado'));
 								overrides = {};
+								await invalidateAll();
 							} else if (result.type === 'failure') {
 								toast.error('Error', String((result.data as any)?.error ?? 'No se pudo confirmar'));
 							}
-							await update();
 						};
 					}}
 				>

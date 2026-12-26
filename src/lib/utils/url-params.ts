@@ -47,3 +47,18 @@ export function syncUrlParams(
 		window.history.replaceState(window.history.state, '', next);
 	}
 }
+
+/**
+ * Copia los query params de la URL actual (como `tab`, `business`, `horizon`, etc.)
+ * a la URL `action` de un `<form use:enhance>` para evitar perder la pestaña o filtros
+ * activos al enviar acciones.
+ */
+export function preserveActionSearchParams(action: URL): void {
+	if (typeof window === 'undefined') return;
+	const currentUrl = new URL(window.location.href);
+	for (const [k, v] of currentUrl.searchParams.entries()) {
+		if (!action.searchParams.has(k)) {
+			action.searchParams.set(k, v);
+		}
+	}
+}

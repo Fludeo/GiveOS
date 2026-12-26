@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
+	import { preserveActionSearchParams } from '#lib/utils/url-params';
 	import {
 		canItemBeBought,
 		canItemBeMade,
@@ -174,7 +175,6 @@
 	function setHorizon(horizon: ForecastHorizon) {
 		if (typeof window === 'undefined') return;
 		const url = new URL(window.location.href);
-		url.searchParams.set('tab', 'loop');
 		if (horizon === 'all') {
 			url.searchParams.delete('horizon');
 		} else {
@@ -1098,20 +1098,25 @@
 								<form
 									method="POST"
 									action="?/confirmMrpPlan"
-									use:enhance={() => {
-										return async ({ result, update }) => {
+									use:enhance={({ action }) => {
+										preserveActionSearchParams(action);
+										return async ({ result }) => {
+											if (result.type === 'redirect') {
+												await goto(result.location);
+												return;
+											}
 											if (result.type === 'success') {
 												overrides = {};
 												toast.success(
 													String((result.data as any)?.message ?? 'Órdenes enviadas a cola')
 												);
+												await invalidateAll();
 											} else if (result.type === 'failure') {
 												toast.error(
 													'Error',
 													String((result.data as any)?.error ?? 'No se pudo confirmar el plan')
 												);
 											}
-											await update();
 										};
 									}}
 								>
@@ -1295,17 +1300,22 @@
 										<form
 											method="POST"
 											action="?/startProductionOrder"
-											use:enhance={() => {
-												return async ({ result, update }) => {
+											use:enhance={({ action }) => {
+												preserveActionSearchParams(action);
+												return async ({ result }) => {
+													if (result.type === 'redirect') {
+														await goto(result.location);
+														return;
+													}
 													if (result.type === 'success') {
 														toast.success('Orden iniciada');
+														await invalidateAll();
 													} else if (result.type === 'failure') {
 														toast.error(
 															'Error',
 															String((result.data as any)?.error ?? 'No se pudo iniciar')
 														);
 													}
-													await update();
 												};
 											}}
 										>
@@ -1332,17 +1342,22 @@
 										<form
 											method="POST"
 											action="?/cancelProductionOrder"
-											use:enhance={() => {
-												return async ({ result, update }) => {
+											use:enhance={({ action }) => {
+												preserveActionSearchParams(action);
+												return async ({ result }) => {
+													if (result.type === 'redirect') {
+														await goto(result.location);
+														return;
+													}
 													if (result.type === 'success') {
 														toast.info('Orden cancelada');
+														await invalidateAll();
 													} else if (result.type === 'failure') {
 														toast.error(
 															'Error',
 															String((result.data as any)?.error ?? 'No se pudo cancelar')
 														);
 													}
-													await update();
 												};
 											}}
 										>

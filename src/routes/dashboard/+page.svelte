@@ -131,7 +131,7 @@
 				</a>
 
 				<a
-					href="/orders?tab=loop"
+					href="/orders/loop"
 					class="flex items-center gap-3 rounded-2xl border border-border bg-card p-3.5 transition-all hover:border-primary/40 hover:bg-muted/30 active:scale-[0.98]"
 				>
 					<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary/15 text-secondary">
@@ -161,7 +161,7 @@
 
 			{#if can('inventory')}
 				<a
-					href="/inventory?tab=stock"
+					href="/inventory/stock"
 					class="flex items-center gap-3 rounded-2xl border border-border bg-card p-3.5 transition-all hover:border-primary/40 hover:bg-muted/30 active:scale-[0.98]"
 				>
 					<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
@@ -231,7 +231,7 @@
 
 			{#if can('inventory')}
 				<a
-					href="/inventory?tab=stock&low=1"
+					href="/inventory/stock?low=1"
 					class="rounded-2xl border p-4 transition-colors hover:border-primary/40 {lowStockItems.length > 0
 						? 'border-destructive/40 bg-destructive/5'
 						: 'border-border bg-card'}"
@@ -328,7 +328,7 @@
 					<CardHeader class="flex flex-row items-center justify-between gap-2 pb-3">
 						<CardTitle class="text-base font-bold">Stock para reponer</CardTitle>
 						<a
-							href="/inventory?tab=stock&low=1"
+							href="/inventory/stock?low=1"
 							class="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
 						>
 							<span>Ver inventario</span>
@@ -347,7 +347,7 @@
 						{:else}
 							{#each lowStockItems.slice(0, 6) as item (item.id)}
 								<a
-									href={`/inventory?tab=stock&q=${encodeURIComponent(item.name)}`}
+									href={`/inventory/stock?q=${encodeURIComponent(item.name)}`}
 									class="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/15 px-3.5 py-2.5 transition-colors hover:border-primary/40 hover:bg-muted/35"
 								>
 									<div class="min-w-0">

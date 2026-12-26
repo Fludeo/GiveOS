@@ -25,7 +25,7 @@
 	}
 
 	function selectCatalogItem(itemId: string) {
-		goto(`/inventory?tab=recipes&item=${encodeURIComponent(itemId)}`);
+		goto(`/inventory/recipes?item=${encodeURIComponent(itemId)}`);
 	}
 
 	const nextSalesProductCode = $derived(
@@ -74,7 +74,7 @@
 		recipeSummaries={data.recipeSummaries}
 		nextCode={nextSalesProductCode}
 		onClose={() => {}}
-		onOpenNewItem={() => goto('/inventory?tab=stock')}
+		onOpenNewItem={() => goto('/inventory/stock')}
 	/>
 
 	<EditSalesProductModal

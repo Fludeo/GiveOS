@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import { v7 as uuidv7 } from 'uuid';
 	import type { OperationalCostResource } from '#lib/features/businesses/domain/business.entity';
 	import { ActionMenu } from '#lib/components/ui/action-menu';
@@ -106,14 +107,14 @@
 						}
 					}
 				}
-				return async ({ result, update }) => {
+				return async ({ result }) => {
 					isSaving = false;
-					await update({ navigate: false, reset: false });
 					if (result.type === 'success') {
 						toast.success(
 							'Costos operativos guardados',
 							'Las tarifas se actualizaron correctamente.'
 						);
+						await invalidateAll();
 					} else if (result.type === 'failure') {
 						const errMsg =
 							(result.data as { error?: string } | undefined)?.error ??

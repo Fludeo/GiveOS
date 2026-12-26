@@ -38,8 +38,9 @@
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import Copy from '@lucide/svelte/icons/copy';
 	import Package from '@lucide/svelte/icons/package';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { formatCurrency, formatDate, formatQuantity } from '../../inventory/_components/utils';
-	import { readUrlParam, syncUrlParams } from '#lib/utils/url-params';
+	import { preserveActionSearchParams, readUrlParam, syncUrlParams } from '#lib/utils/url-params';
 	import ManualProductionOrderModal from './manual-production-order-modal.svelte';
 	import CompleteProductionOrderModal from './complete-production-order-modal.svelte';
 
@@ -451,14 +452,19 @@
 				<form
 					method="POST"
 					action="?/startProductionOrder"
-					use:enhance={() => {
-						return async ({ result, update }) => {
+					use:enhance={({ action }) => {
+						preserveActionSearchParams(action);
+						return async ({ result }) => {
+							if (result.type === 'redirect') {
+								await goto(result.location);
+								return;
+							}
 							if (result.type === 'success') {
 								toast.success('Orden iniciada');
+								await invalidateAll();
 							} else if (result.type === 'failure') {
 								toast.error('Error', String((result.data as any)?.error ?? 'No se pudo iniciar'));
 							}
-							await update();
 						};
 					}}
 				>
@@ -485,14 +491,19 @@
 				<form
 					method="POST"
 					action="?/cancelProductionOrder"
-					use:enhance={() => {
-						return async ({ result, update }) => {
+					use:enhance={({ action }) => {
+						preserveActionSearchParams(action);
+						return async ({ result }) => {
+							if (result.type === 'redirect') {
+								await goto(result.location);
+								return;
+							}
 							if (result.type === 'success') {
 								toast.info('Orden cancelada');
+								await invalidateAll();
 							} else if (result.type === 'failure') {
 								toast.error('Error', String((result.data as any)?.error ?? 'No se pudo cancelar'));
 							}
-							await update();
 						};
 					}}
 				>

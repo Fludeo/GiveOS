@@ -228,7 +228,7 @@
 							</button>
 						{:else}
 							<a
-								href="/inventory?tab=costs"
+								href="/inventory/costs"
 								class="flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
 							>
 								<Settings class="size-3" />
@@ -252,7 +252,7 @@
 								</button>
 							{:else}
 								<a
-									href="/inventory?tab=costs"
+									href="/inventory/costs"
 									class="text-xs font-semibold text-secondary hover:underline mt-1 inline-block"
 								>
 									Crear recursos en Costos Operativos →

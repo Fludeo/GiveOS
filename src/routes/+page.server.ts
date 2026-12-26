@@ -17,7 +17,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 
 	const selectedItem = url.searchParams.get('item');
 	if (selectedItem && canAccessSection(activeMembership, 'inventory')) {
-		throw redirect(302, `/inventory?tab=recipes&item=${encodeURIComponent(selectedItem)}`);
+		throw redirect(302, `/inventory/recipes?item=${encodeURIComponent(selectedItem)}`);
 	}
 
 	throw redirect(302, getDefaultRouteForMembership(activeMembership));
