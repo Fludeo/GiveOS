@@ -294,7 +294,7 @@
 							const val = e.currentTarget.value;
 							onUpdateBlock(block.id, (b) => ({ ...b, replyMessage: val }));
 						}}
-						placeholder="Ej. ¡Gracias {{nombreCliente}}! Tu pedido #{{order_number}} quedó confirmado por ${{order_total}}."
+						placeholder={'Ej. ¡Gracias {{nombreCliente}}! Tu pedido #{{order_number}} quedó confirmado por ${{order_total}}.'}
 						class="flex w-full rounded-md border border-input bg-background px-2.5 py-2 text-xs leading-relaxed resize-y"
 					></textarea>
 					<p class="text-[10px] text-muted-foreground leading-snug">
