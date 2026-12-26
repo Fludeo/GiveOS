@@ -1,6 +1,6 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { requireBusinessApiAccess } from '#lib/server/business-resolver';
-import { getEcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
+import { getServices } from '#lib/server/container';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!locals.user) {
@@ -60,7 +60,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				? '[El cliente adjuntó 1 audio]'
 				: '[El cliente adjuntó 1 video]');
 
-	const botService = getEcommerceBotService();
+	const { ecommerceBotService: botService } = getServices();
 	const startTime = Date.now();
 
 	try {

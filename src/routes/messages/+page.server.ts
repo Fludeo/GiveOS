@@ -13,7 +13,6 @@ import { orders, orderItems, chatSessions } from '#lib/server/db/schema';
 import { eq, and, desc, isNotNull } from 'drizzle-orm';
 import { DEFAULT_BOT_CONFIG, type BotSettingsConfig } from '#lib/features/ai/domain/bot-config.entity';
 import { getEffectiveNotificationTopics } from '#lib/features/notifications/domain/notification-topic.entity';
-import { getEcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
 
 export const load: PageServerLoad = async ({ url, locals }) => {
 	if (!locals.user) {
@@ -33,7 +32,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		chatService,
 		orderService,
 		agentFlowService,
-		customerService
+		customerService,
+		ecommerceBotService: botService
 	} = getServices();
 	const initialWhatsAppSession = await zernioWhatsAppAdapter.getSessionInfoAsync(activeBusiness.id);
 
@@ -81,7 +81,6 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	};
 
 	// Cargar drafts de pedidos activos, sesiones con bot pausado y catálogo activo para edición de drafts
-	const botService = getEcommerceBotService();
 	const [activeOrderDrafts, pausedSessions, allCatalogProducts, sessionFlowStates, allAgentFlows, alertSessions, rawCustomers] =
 		await Promise.all([
 			botService.listActiveOrderDrafts(activeBusiness.id),

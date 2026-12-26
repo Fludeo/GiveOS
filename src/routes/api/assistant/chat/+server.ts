@@ -2,7 +2,7 @@ import { dev } from '$app/env';
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
 import type { AiProviderType } from '#lib/features/ai/application/ai-provider-factory';
-import { getAssistantChatService } from '#lib/features/mcp/application/assistant-chat.service';
+import { getServices } from '#lib/server/container';
 import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 import { getDb } from '#lib/server/db';
 import { assistantSessions, type AssistantSessionMessage } from '#lib/server/db/schema';
@@ -34,7 +34,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const providerOverride: AiProviderType | undefined =
 		dev && (aiProvider === 'ollama' || aiProvider === 'gemini') ? aiProvider : undefined;
 
-	const chatService = getAssistantChatService();
+	const { assistantChatService: chatService } = getServices();
 	const startTime = Date.now();
 
 	try {

@@ -4,7 +4,6 @@ import { getDb } from '#lib/server/db/index';
 import { businesses, chatSessions, orderItems, orders } from '#lib/server/db/schema';
 import { getServices } from '#lib/server/container';
 import { requireBusinessApiAccess } from '#lib/server/business-resolver';
-import { getEcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
 import {
 	buildBotDraftSummaryFromRecord,
 	getBotDraftSessionId
@@ -346,7 +345,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 					}))
 					.filter((m) => Boolean(m.text));
 
-				const botService = getEcommerceBotService();
+				const { ecommerceBotService: botService } = getServices();
 				const botOutput = await botService.processMessage({
 					businessId,
 					channel: activeChannel,

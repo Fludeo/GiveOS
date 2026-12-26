@@ -262,6 +262,7 @@
 			};
 
 			messages = [...messages, botMsg];
+			window.dispatchEvent(new CustomEvent('giveos:ai-credits-updated'));
 		} catch (err: any) {
 			toast.error(err.message || 'No se pudo procesar tu mensaje');
 			messages = [

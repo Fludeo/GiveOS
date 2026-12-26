@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
 import { orders, orderItems } from '#lib/server/db/schema';
 import { requireBusinessApiAccess } from '#lib/server/business-resolver';
-import { getEcommerceBotService } from '#lib/features/ai/application/ecommerce-bot.service';
+import { getServices } from '#lib/server/container';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
 	const body = await request.json().catch(() => ({}));
@@ -26,7 +26,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const access = await requireBusinessApiAccess(locals, businessId, 'messages');
 	if (!access.ok) return access.response;
 
-	const botService = getEcommerceBotService();
+	const { ecommerceBotService: botService } = getServices();
 
 	try {
 		if (action === 'update') {

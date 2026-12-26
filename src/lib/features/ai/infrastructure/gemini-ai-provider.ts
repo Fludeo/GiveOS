@@ -2,8 +2,8 @@ import { v7 as uuidv7 } from 'uuid';
 import { createHash } from 'crypto';
 import { eq } from 'drizzle-orm';
 import { getDb } from '#lib/server/db';
+import { getServices } from '#lib/server/container';
 import { aiPromptCaches } from '#lib/server/db/schema';
-import { recordAiUsage } from '../application/ai-credits.service';
 import type {
 	AiChatRequest,
 	AiChatResponse,
@@ -429,7 +429,7 @@ export async function transcribeAudioWithGemini(params: {
 			const cachedTokens = Number(meta.cachedContentTokenCount ?? 0);
 			const outputTokens = Number(meta.candidatesTokenCount ?? 0);
 			const totalTokens = Number(meta.totalTokenCount ?? inputTokens + outputTokens);
-			await recordAiUsage({
+			await getServices().aiCreditsService.recordAiUsage({
 				businessId: params.businessId,
 				source: 'bot',
 				operation: 'audio_transcription',
