@@ -2504,39 +2504,6 @@
 								</div>
 							{/if}
 
-							<!-- Chips de Respuestas Rápidas -->
-							<div class="flex items-center gap-1.5 overflow-x-auto pb-1 text-[11px] text-muted-foreground">
-								<span class="text-[10px] font-semibold shrink-0">Atajos:</span>
-								<button
-									type="button"
-									class="h-8 sm:h-7 px-2.5 rounded-full border border-border bg-muted/30 hover:bg-muted text-foreground cursor-pointer shrink-0 transition-colors"
-									onclick={() =>
-										(replyText = '¡Hola! Te paso los datos para realizar la transferencia bancaria y enviarnos el comprobante por aquí.')
-									}
-								>
-									💳 Datos de Pago
-								</button>
-								<button
-									type="button"
-									class="h-8 sm:h-7 px-2.5 rounded-full border border-border bg-muted/30 hover:bg-muted text-foreground cursor-pointer shrink-0 transition-colors"
-									onclick={() => {
-										const formattedHours = formatWeeklyScheduleSummary(
-											data.activeBusiness?.openingHours || ''
-										);
-										replyText = `Nuestro horario de atención es: ${formattedHours || 'Lunes a Sábado de 09:00 a 19:00 hs.'}`;
-									}}
-								>
-									🕒 Horarios
-								</button>
-								<button
-									type="button"
-									class="h-8 sm:h-7 px-2.5 rounded-full border border-border bg-muted/30 hover:bg-muted text-foreground cursor-pointer shrink-0 transition-colors"
-									onclick={() => (replyText = '¡Hola! Con gusto te paso nuestro catálogo disponible de productos y servicios.')}
-								>
-									🛍️ Catálogo
-								</button>
-							</div>
-
 							<!-- Input de Texto y Botón Enviar -->
 							<form onsubmit={handleSendMessage} class="flex items-center gap-2">
 								<Input
