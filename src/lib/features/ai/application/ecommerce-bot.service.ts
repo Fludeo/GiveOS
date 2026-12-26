@@ -30,7 +30,8 @@ import { normalizeBotMarkdown } from '../domain/bot-message-formatter';
 import {
 	isPromptExtractionAttempt,
 	getSafeGuardRefusal,
-	sanitizeBotOutput
+	sanitizeBotOutput,
+	stripLeakedInternalContext
 } from '../domain/prompt-guard.utils';
 import { getEffectiveNotificationTopics } from '#lib/features/notifications/domain/notification-topic.entity';
 import {
@@ -523,7 +524,9 @@ export class EcommerceBotService {
 			},
 			...stableHistory.map((h) => ({
 				role: (h.role === 'assistant' ? 'assistant' : 'user') as any,
-				content: `${formatHistoryTimestamp(h.timestamp)}${h.text}`
+				content: `${formatHistoryTimestamp(h.timestamp)}${
+					h.role === 'assistant' ? stripLeakedInternalContext(h.text) : h.text
+				}`
 			})),
 			{ role: 'user', content: userMessageWithTime }
 		];
@@ -686,11 +689,13 @@ export class EcommerceBotService {
 			});
 		}
 
+		const sanitizedForFallback = stripLeakedInternalContext(finalReply);
+
 		if (
 			toolExecuted &&
-			(!finalReply ||
-				finalReply.includes('[Ejecutando') ||
-				finalReply.toLowerCase().includes('no tengo acceso a un catálogo'))
+			(!sanitizedForFallback ||
+				sanitizedForFallback.includes('[Ejecutando') ||
+				sanitizedForFallback.toLowerCase().includes('no tengo acceso a un catálogo'))
 		) {
 			finalReply = buildToolFallbackReply(toolExecuted, lastToolResultContent, paymentInstructions);
 		}
