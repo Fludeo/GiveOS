@@ -5,6 +5,10 @@ import {
 	getBusinessOpenStatus,
 	parseWeeklySchedule
 } from '#lib/features/businesses/domain/business.entity';
+import {
+	getEnabledDeliveryMethods,
+	getEnabledPaymentMethods
+} from '#lib/features/businesses/domain/commerce-methods.entity';
 import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/features/orders/domain/order.entity';
 import { PUBLIC_ROOT_DOMAIN } from '#lib/utils/tenant-host';
 
@@ -87,6 +91,8 @@ export const load: PageServerLoad = async ({ params, url }) => {
 		},
 		schedule,
 		openStatus,
-		products: publicProducts
+		products: publicProducts,
+		deliveryMethods: getEnabledDeliveryMethods(business.settings),
+		paymentMethods: getEnabledPaymentMethods(business.settings)
 	};
 };

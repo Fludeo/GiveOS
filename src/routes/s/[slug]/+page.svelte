@@ -5,6 +5,11 @@
 		calculateEffectiveUnitPrice,
 		type PriceTier
 	} from '#lib/features/orders/domain/order.entity';
+	import {
+		PAYMENT_CONFIRMATION_LABELS,
+		formatBankDetailsSummary,
+		formatDeliveryCostLabel
+	} from '#lib/features/businesses/domain/commerce-methods.entity';
 	import { readUrlParam, syncUrlParams } from '#lib/utils/url-params';
 	import Store from '@lucide/svelte/icons/store';
 	import Clock from '@lucide/svelte/icons/clock';
@@ -39,7 +44,8 @@
 	let cartQuantities = $state<Record<string, number>>({});
 	let cartHydrated = $state(false);
 	let customerName = $state('');
-	let fulfillmentMode = $state<'' | 'pickup' | 'delivery'>('');
+	let selectedDeliveryMethodId = $state<string>('');
+	let selectedPaymentMethodId = $state<string>('');
 	let orderNote = $state('');
 	let orderSentBanner = $state(false);
 
@@ -109,6 +115,12 @@
 	const currency = $derived(data.store.currencySymbol || '$');
 	const whatsappDigits = $derived(data.store.whatsapp.replace(/\D/g, ''));
 	const hasCombos = $derived(data.products.some((p) => p.isCombo));
+	const selectedDeliveryMethod = $derived(
+		data.deliveryMethods.find((m) => m.id === selectedDeliveryMethodId) ?? null
+	);
+	const selectedPaymentMethod = $derived(
+		data.paymentMethods.find((m) => m.id === selectedPaymentMethodId) ?? null
+	);
 
 	function buildWhatsAppLink(message: string): string {
 		if (!whatsappDigits) return '';
@@ -154,7 +166,8 @@
 	function clearCart() {
 		cartQuantities = {};
 		orderNote = '';
-		fulfillmentMode = '';
+		selectedDeliveryMethodId = '';
+		selectedPaymentMethodId = '';
 		orderSentBanner = false;
 		showCartSheet = false;
 	}
@@ -197,6 +210,14 @@
 	const cartTotalAmount = $derived(
 		Number(cartItems.reduce((sum, item) => sum + item.subtotal, 0).toFixed(2))
 	);
+	const deliveryFee = $derived(
+		selectedDeliveryMethod?.costMode === 'fixed' &&
+			typeof selectedDeliveryMethod.cost === 'number' &&
+			selectedDeliveryMethod.cost > 0
+			? selectedDeliveryMethod.cost
+			: 0
+	);
+	const cartGrandTotal = $derived(Number((cartTotalAmount + deliveryFee).toFixed(2)));
 
 	const cartWhatsAppUrl = $derived.by(() => {
 		if (!whatsappDigits || cartItems.length === 0) return mainWhatsAppUrl;
@@ -208,10 +229,17 @@
 		if (customerName.trim()) {
 			extraDetails.push(`Nombre: ${customerName.trim()}`);
 		}
-		if (fulfillmentMode === 'pickup') {
-			extraDetails.push('Modalidad: Retiro en local');
-		} else if (fulfillmentMode === 'delivery') {
-			extraDetails.push('Modalidad: Envío a domicilio');
+		if (selectedDeliveryMethod) {
+			const costNote =
+				deliveryFee > 0
+					? ` (+${formatPrice(deliveryFee)})`
+					: selectedDeliveryMethod.costMode === 'to_coordinate'
+						? ' (a coordinar)'
+						: '';
+			extraDetails.push(`Entrega: ${selectedDeliveryMethod.name}${costNote}`);
+		}
+		if (selectedPaymentMethod) {
+			extraDetails.push(`Forma de pago: ${selectedPaymentMethod.name}`);
 		}
 		if (orderNote.trim()) {
 			extraDetails.push(`Nota: ${orderNote.trim()}`);
@@ -221,7 +249,7 @@
 			'',
 			...lines,
 			'',
-			`Total estimado: ${formatPrice(cartTotalAmount)}`
+			`Total estimado: ${formatPrice(cartGrandTotal)}`
 		];
 		if (extraDetails.length > 0) {
 			messageParts.push('', ...extraDetails);
@@ -916,60 +944,135 @@
 					</div>
 
 					<!-- Datos opcionales para incluir en el mensaje de WhatsApp -->
-					<div class="border-t border-border py-4 space-y-3">
+					<div class="border-t border-border py-4 space-y-4">
 						<p class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
 							Datos para el pedido (opcional)
 						</p>
 
-						<div class="grid grid-cols-2 gap-2">
-							<button
-								type="button"
-								onclick={() => (fulfillmentMode = fulfillmentMode === 'pickup' ? '' : 'pickup')}
-								class="h-10 sm:h-9 rounded-xl border px-3 text-xs font-semibold transition-colors cursor-pointer {fulfillmentMode ===
-								'pickup'
-									? 'border-primary bg-primary/10 text-primary'
-									: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
-							>
-								Retiro en local
-							</button>
-							<button
-								type="button"
-								onclick={() => (fulfillmentMode = fulfillmentMode === 'delivery' ? '' : 'delivery')}
-								class="h-10 sm:h-9 rounded-xl border px-3 text-xs font-semibold transition-colors cursor-pointer {fulfillmentMode ===
-								'delivery'
-									? 'border-primary bg-primary/10 text-primary'
-									: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
-							>
-								Envío a domicilio
-							</button>
+						{#if data.deliveryMethods.length > 0}
+							<div class="space-y-2">
+								<p class="text-xs font-semibold text-foreground">Método de entrega</p>
+								<div class="grid gap-2 {data.deliveryMethods.length >= 2 ? 'grid-cols-2' : 'grid-cols-1'}">
+									{#each data.deliveryMethods as method (method.id)}
+										{@const isSelected = selectedDeliveryMethodId === method.id}
+										<button
+											type="button"
+											onclick={() =>
+												(selectedDeliveryMethodId = isSelected ? '' : method.id)}
+											class="min-h-11 rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer {isSelected
+												? 'border-primary bg-primary/10 text-primary'
+												: 'border-border bg-background text-foreground hover:bg-muted/40'}"
+										>
+											<span class="block text-xs font-semibold leading-tight">
+												{method.name}
+											</span>
+											<span class="block font-mono text-[10px] mt-0.5 {isSelected ? 'text-primary/80' : 'text-muted-foreground'}">
+												{formatDeliveryCostLabel(method, currency)}
+											</span>
+										</button>
+									{/each}
+								</div>
+
+								{#if selectedDeliveryMethod && (selectedDeliveryMethod.locationOrZone || selectedDeliveryMethod.instructions)}
+									<div class="rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground space-y-1">
+										{#if selectedDeliveryMethod.locationOrZone}
+											<p class="text-foreground font-medium">
+												{selectedDeliveryMethod.locationOrZone}
+											</p>
+										{/if}
+										{#if selectedDeliveryMethod.instructions}
+											<p>{selectedDeliveryMethod.instructions}</p>
+										{/if}
+									</div>
+								{/if}
+							</div>
+						{/if}
+
+						{#if data.paymentMethods.length > 0}
+							{@const selectedBankSummary =
+								selectedPaymentMethod?.type === 'bank_transfer'
+									? formatBankDetailsSummary(selectedPaymentMethod.bankDetails)
+									: ''}
+							<div class="space-y-2">
+								<p class="text-xs font-semibold text-foreground">Forma de pago</p>
+								<div class="grid gap-2 {data.paymentMethods.length >= 2 ? 'grid-cols-2' : 'grid-cols-1'}">
+									{#each data.paymentMethods as method (method.id)}
+										{@const isSelected = selectedPaymentMethodId === method.id}
+										<button
+											type="button"
+											onclick={() =>
+												(selectedPaymentMethodId = isSelected ? '' : method.id)}
+											class="min-h-11 rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer {isSelected
+												? 'border-primary bg-primary/10 text-primary'
+												: 'border-border bg-background text-foreground hover:bg-muted/40'}"
+										>
+											<span class="block text-xs font-semibold leading-tight">
+												{method.name}
+											</span>
+											<span class="block text-[10px] mt-0.5 {isSelected ? 'text-primary/80' : 'text-muted-foreground'}">
+												{PAYMENT_CONFIRMATION_LABELS[method.confirmationMode]}
+											</span>
+										</button>
+									{/each}
+								</div>
+
+								{#if selectedPaymentMethod && (selectedBankSummary || selectedPaymentMethod.instructions)}
+									<div class="rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground space-y-1">
+										{#if selectedBankSummary}
+											<p class="font-mono text-[11px] text-foreground break-words">
+												{selectedBankSummary}
+											</p>
+										{/if}
+										{#if selectedPaymentMethod.instructions}
+											<p>{selectedPaymentMethod.instructions}</p>
+										{/if}
+									</div>
+								{/if}
+							</div>
+						{/if}
+
+						<div class="space-y-2">
+							<Input
+								type="text"
+								placeholder="Tu nombre"
+								autocomplete="name"
+								bind:value={customerName}
+								class="h-10 sm:h-9 text-base sm:text-sm"
+							/>
+
+							<Input
+								type="text"
+								placeholder={selectedDeliveryMethod?.requiresAddress
+									? 'Dirección de entrega y aclaraciones (fecha, piso, sabores...)'
+									: 'Aclaraciones (fecha, sabores...)'}
+								bind:value={orderNote}
+								class="h-10 sm:h-9 text-base sm:text-sm"
+							/>
 						</div>
-
-						<Input
-							type="text"
-							placeholder="Tu nombre"
-							autocomplete="name"
-							bind:value={customerName}
-							class="h-10 sm:h-9 text-base sm:text-sm"
-						/>
-
-						<Input
-							type="text"
-							placeholder="Aclaraciones (fecha, dirección, sabores...)"
-							bind:value={orderNote}
-							class="h-10 sm:h-9 text-base sm:text-sm"
-						/>
 					</div>
 				</div>
 
 				<div
 					class="border-t border-border bg-muted/20 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-4 space-y-3"
 				>
+					{#if deliveryFee > 0 && selectedDeliveryMethod}
+						<div class="space-y-1 text-xs text-muted-foreground">
+							<div class="flex items-center justify-between">
+								<span>Subtotal productos</span>
+								<span class="font-mono">{formatPrice(cartTotalAmount)}</span>
+							</div>
+							<div class="flex items-center justify-between">
+								<span>Entrega ({selectedDeliveryMethod.name})</span>
+								<span class="font-mono">{formatPrice(deliveryFee)}</span>
+							</div>
+						</div>
+					{/if}
 					<div class="flex items-center justify-between">
 						<span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
 							Total estimado
 						</span>
 						<span class="font-mono text-lg font-extrabold text-foreground">
-							{formatPrice(cartTotalAmount)}
+							{formatPrice(cartGrandTotal)}
 						</span>
 					</div>
 
@@ -1011,7 +1114,7 @@
 									Ver pedido
 								</span>
 								<span class="font-mono text-sm font-bold text-foreground">
-									{formatPrice(cartTotalAmount)}
+									{formatPrice(cartGrandTotal)}
 								</span>
 							</div>
 						</div>

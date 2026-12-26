@@ -1,4 +1,10 @@
 import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
+import {
+	formatDeliveryMethodsForBot,
+	formatPaymentMethodsForBot,
+	type DeliveryMethod,
+	type PaymentMethod
+} from '#lib/features/businesses/domain/commerce-methods.entity';
 
 export type BotCatalogMode = 'all' | 'selected';
 export type BotAiProviderOverride = 'ollama' | 'gemini';
@@ -218,6 +224,8 @@ export function buildBusinessContextBlock(params: {
 	openingHours?: string | null;
 	currencySymbol?: string | null;
 	paymentInstructions?: string | null;
+	deliveryMethods?: DeliveryMethod[];
+	paymentMethods?: PaymentMethod[];
 	toneLevel?: BotToneLevel;
 	useEmojis?: boolean;
 	customRules?: string | null;
@@ -232,6 +240,12 @@ export function buildBusinessContextBlock(params: {
 	const tonePreset = BOT_TONE_PRESETS[toneLevel];
 	const useEmojis = params.useEmojis === true;
 	const payment = params.paymentInstructions?.trim();
+	const deliverySummary = Array.isArray(params.deliveryMethods)
+		? formatDeliveryMethodsForBot(params.deliveryMethods, currency)
+		: '';
+	const paymentMethodsSummary = Array.isArray(params.paymentMethods)
+		? formatPaymentMethodsForBot(params.paymentMethods)
+		: '';
 	const customRules = params.customRules?.trim();
 
 	const lines = [
@@ -244,6 +258,12 @@ export function buildBusinessContextBlock(params: {
 		`- Emojis: ${useEmojis ? 'SÍ (máximo 1 emoji sutil por mensaje)' : 'NO (prohibido usar emojis o íconos)'}`
 	];
 
+	if (deliverySummary) {
+		lines.push(`- Métodos de entrega habilitados: ${deliverySummary}`);
+	}
+	if (paymentMethodsSummary) {
+		lines.push(`- Métodos de pago habilitados: ${paymentMethodsSummary}`);
+	}
 	if (payment) {
 		lines.push(`- Datos de pago / seña: ${payment}`);
 	}
@@ -269,6 +289,8 @@ export function buildBotSystemPrompt(business: {
 	openingHours?: string | null;
 	currencySymbol?: string | null;
 	paymentInstructions?: string | null;
+	deliveryMethods?: DeliveryMethod[];
+	paymentMethods?: PaymentMethod[];
 	toneLevel?: BotToneLevel;
 	useEmojis?: boolean;
 	customRules?: string | null;

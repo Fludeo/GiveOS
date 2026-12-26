@@ -23,16 +23,24 @@ export async function updateBusinessAction({ request, locals, url }: RequestEven
 	const { businessService } = getServices();
 	try {
 		const trimmedSlug = form.data.slug?.trim().toLowerCase();
+		const hasSettingsPatch =
+			form.data.settings !== undefined &&
+			form.data.settings !== null &&
+			Object.keys(form.data.settings).length > 0;
 		await businessService.updateBusinessForUser(locals.user.id, activeBusiness.id, {
 			name: form.data.name.trim(),
 			...(trimmedSlug ? { slug: trimmedSlug } : {}),
 			description: form.data.description?.trim() ?? '',
 			whatsapp: form.data.whatsapp?.trim() ?? '',
 			openingHours: form.data.openingHours?.trim() ?? '',
-			settings: {
-				...(activeBusiness.settings ?? {}),
-				...(form.data.settings ?? {})
-			}
+			...(hasSettingsPatch
+				? {
+						settings: {
+							...(activeBusiness.settings ?? {}),
+							...form.data.settings
+						}
+					}
+				: {})
 		});
 		return {
 			form,

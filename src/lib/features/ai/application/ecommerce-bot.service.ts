@@ -33,6 +33,10 @@ import {
 	sanitizeBotOutput
 } from '../domain/prompt-guard.utils';
 import { getEffectiveNotificationTopics } from '#lib/features/notifications/domain/notification-topic.entity';
+import {
+	getEnabledDeliveryMethods,
+	getEnabledPaymentMethods
+} from '#lib/features/businesses/domain/commerce-methods.entity';
 import type { AgentFlowState, ChatAgentFlowState } from '../domain/agent-flow.entity';
 import {
 	buildBotDraftSummaryFromRecord,
@@ -295,6 +299,8 @@ export class EcommerceBotService {
 			openingHours: business?.openingHours,
 			currencySymbol: currency,
 			paymentInstructions,
+			deliveryMethods: getEnabledDeliveryMethods(business?.settings),
+			paymentMethods: getEnabledPaymentMethods(business?.settings),
 			toneLevel,
 			useEmojis,
 			customRules,

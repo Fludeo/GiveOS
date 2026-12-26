@@ -26,6 +26,13 @@ import type {
 import { getPushNotificationService } from '#lib/features/notifications/application/push-notification.service';
 import { getEffectiveNotificationTopics } from '#lib/features/notifications/domain/notification-topic.entity';
 import {
+	PAYMENT_CONFIRMATION_LABELS,
+	formatBankDetailsSummary,
+	formatDeliveryCostLabel,
+	getEnabledDeliveryMethods,
+	getEnabledPaymentMethods
+} from '#lib/features/businesses/domain/commerce-methods.entity';
+import {
 	dispatchCustomTopicNotification,
 	runStateTransitionHooks
 } from './state-lifecycle-runner';
@@ -480,12 +487,44 @@ export async function executeBotToolCall(
 			toolResultContent = JSON.stringify(catalogSummary);
 		}
 	} else if (toolCall.name === 'get_business_info') {
+		const enabledDeliveries = getEnabledDeliveryMethods(ctx.business?.settings);
+		const enabledPayments = getEnabledPaymentMethods(ctx.business?.settings);
 		toolResultContent = JSON.stringify({
 			negocio: ctx.businessName,
 			descripcion: ctx.business?.description || 'Venta de productos y atención al cliente',
 			horarios: ctx.business?.openingHours || 'Consultar por mensaje',
 			contacto: ctx.business?.whatsapp || '',
 			moneda: ctx.currency,
+			...(enabledDeliveries.length > 0
+				? {
+						metodosEntrega: enabledDeliveries.map((m) => ({
+							id: m.id,
+							tipo: m.type,
+							nombre: m.name,
+							costo: formatDeliveryCostLabel(m, ctx.currency),
+							requiereDireccion: m.requiresAddress,
+							...(m.locationOrZone ? { ubicacionOZona: m.locationOrZone } : {}),
+							...(m.instructions ? { instrucciones: m.instructions } : {})
+						}))
+					}
+				: {}),
+			...(enabledPayments.length > 0
+				? {
+						metodosPago: enabledPayments.map((m) => {
+							const bankSummary =
+								m.type === 'bank_transfer' ? formatBankDetailsSummary(m.bankDetails) : '';
+							return {
+								id: m.id,
+								tipo: m.type,
+								nombre: m.name,
+								confirmacion: m.confirmationMode,
+								confirmacionEtiqueta: PAYMENT_CONFIRMATION_LABELS[m.confirmationMode],
+								...(bankSummary ? { datosBancarios: bankSummary } : {}),
+								...(m.instructions ? { instrucciones: m.instructions } : {})
+							};
+						})
+					}
+				: {}),
 			...(ctx.paymentInstructions ? { datosPago: ctx.paymentInstructions } : {})
 		});
 	} else if (toolCall.name === 'get_customer_orders') {
@@ -936,6 +975,19 @@ export async function executeBotToolCall(
 				estimatedTotal: `${ctx.currency}${estimatedTotal.toLocaleString('es-AR')}`,
 				missingFields,
 				readyForPayment,
+				deliveryMethods: getEnabledDeliveryMethods(ctx.business?.settings).map((m) => ({
+					id: m.id,
+					type: m.type,
+					name: m.name,
+					cost: formatDeliveryCostLabel(m, ctx.currency),
+					requiresAddress: m.requiresAddress
+				})),
+				paymentMethods: getEnabledPaymentMethods(ctx.business?.settings).map((m) => ({
+					id: m.id,
+					type: m.type,
+					name: m.name,
+					confirmationMode: m.confirmationMode
+				})),
 				paymentInstructions: ctx.paymentInstructions || null
 			});
 		} catch (err: any) {

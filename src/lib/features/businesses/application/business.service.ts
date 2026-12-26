@@ -2,10 +2,19 @@ import {
 	parseWeeklySchedule,
 	validateWeeklySchedule,
 	type Business,
+	type BusinessSettings,
 	type CreateBusinessForUserInput,
 	type UpdateBusinessInput,
 	type UserBusinessMembership
 } from '../domain/business.entity';
+import {
+	getEffectiveDeliveryMethods,
+	getEffectivePaymentMethods,
+	sanitizeDeliveryMethods,
+	sanitizePaymentMethods,
+	type DeliveryMethod,
+	type PaymentMethod
+} from '../domain/commerce-methods.entity';
 import type { IBusinessRepository } from '../domain/business.repository';
 import {
 	SLUG_MAX_LENGTH,
@@ -236,5 +245,43 @@ export class BusinessService {
 			}
 			throw err;
 		}
+	}
+
+	async updateCommerceMethods(
+		userId: string,
+		businessId: string,
+		input: {
+			deliveryMethods?: unknown[];
+			paymentMethods?: unknown[];
+		}
+	): Promise<{
+		deliveryMethods: DeliveryMethod[];
+		paymentMethods: PaymentMethod[];
+	}> {
+		const membership = await this.businessRepo.findByIdForUser(businessId, userId);
+		if (!membership) {
+			throw new Error('No tienes permiso para editar este negocio.');
+		}
+
+		const existingSettings: BusinessSettings = membership.business.settings ?? {};
+		const nextSettings: BusinessSettings = {
+			...existingSettings,
+			...(input.deliveryMethods !== undefined
+				? { deliveryMethods: sanitizeDeliveryMethods(input.deliveryMethods) }
+				: {}),
+			...(input.paymentMethods !== undefined
+				? { paymentMethods: sanitizePaymentMethods(input.paymentMethods) }
+				: {})
+		};
+
+		const updated = await this.businessRepo.update(businessId, { settings: nextSettings });
+		if (!updated) {
+			throw new Error('No se pudieron actualizar los métodos de entrega y pago.');
+		}
+
+		return {
+			deliveryMethods: getEffectiveDeliveryMethods(updated.settings),
+			paymentMethods: getEffectivePaymentMethods(updated.settings)
+		};
 	}
 }

@@ -1,4 +1,5 @@
 import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
+import type { DeliveryMethod, PaymentMethod } from './commerce-methods.entity';
 import type { MemberSection } from './permissions';
 
 export const BUSINESS_ROLES = ['owner', 'admin', 'member'] as const;
@@ -27,6 +28,10 @@ export interface BusinessSettings {
 	timezone?: string;
 	/** Categorías de notificación custom del negocio */
 	notificationTopics?: NotificationTopic[];
+	/** Métodos de entrega configurados para la tienda pública y el bot */
+	deliveryMethods?: DeliveryMethod[];
+	/** Métodos de pago configurados para la tienda pública y el bot */
+	paymentMethods?: PaymentMethod[];
 	integrations?: {
 		whatsapp?: {
 			provider?: 'zernio';

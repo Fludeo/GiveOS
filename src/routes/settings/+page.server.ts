@@ -9,6 +9,10 @@ import { getDefaultAiProviderType } from '#lib/features/ai/application/ai-provid
 import { isZernioConfigured } from '#lib/features/integrations/zernio/infrastructure/zernio-client';
 import { DEFAULT_BOT_CONFIG, type BotSettingsConfig } from '#lib/features/ai/domain/bot-config.entity';
 import { getEffectiveNotificationTopics } from '#lib/features/notifications/domain/notification-topic.entity';
+import {
+	getEffectiveDeliveryMethods,
+	getEffectivePaymentMethods
+} from '#lib/features/businesses/domain/commerce-methods.entity';
 import { getBusinessMcpKeyStatus } from '#lib/features/mcp/application/mcp-tenant-auth';
 import { updateBusinessSchema } from '#lib/schemas/business.schema';
 import * as settingsActions from './_actions';
@@ -60,8 +64,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			slug: activeBusiness.slug ?? '',
 			description: activeBusiness.description ?? '',
 			whatsapp: activeBusiness.whatsapp ?? '',
-			openingHours: activeBusiness.openingHours ?? '',
-			settings: (activeBusiness.settings as Record<string, any>) ?? {}
+			openingHours: activeBusiness.openingHours ?? ''
 		},
 		zod4(updateBusinessSchema)
 	);
@@ -82,6 +85,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		botCatalogProducts,
 		botSettings,
 		notificationTopics: getEffectiveNotificationTopics(activeBusiness.settings),
+		deliveryMethods: getEffectiveDeliveryMethods(activeBusiness.settings),
+		paymentMethods: getEffectivePaymentMethods(activeBusiness.settings),
 		form
 	};
 };

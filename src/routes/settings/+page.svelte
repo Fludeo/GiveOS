@@ -38,10 +38,16 @@
 	import Users from '@lucide/svelte/icons/users';
 	import Globe from '@lucide/svelte/icons/globe';
 	import Palette from '@lucide/svelte/icons/palette';
+	import Truck from '@lucide/svelte/icons/truck';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import WhatsAppSettingsPanel from '#lib/features/integrations/whatsapp/ui/whatsapp-settings-panel.svelte';
 	import McpKeySettingsCard from '#lib/features/mcp/ui/mcp-key-settings-card.svelte';
 	import TeamSettingsPanel from '#lib/features/businesses/ui/team-settings-panel.svelte';
+	import CommerceMethodsPanel from '#lib/features/businesses/ui/commerce-methods-panel.svelte';
+	import type {
+		DeliveryMethod,
+		PaymentMethod
+	} from '#lib/features/businesses/domain/commerce-methods.entity';
 	import SlugField, { type SlugCheckStatus } from '#lib/features/businesses/ui/slug-field.svelte';
 	import PushSettingsCard from '#lib/features/notifications/ui/push-settings-card.svelte';
 	import NotificationTopicsCard from '#lib/features/notifications/ui/notification-topics-card.svelte';
@@ -51,8 +57,18 @@
 	let { data, form: actionForm }: PageProps = $props();
 	// svelte-ignore state_referenced_locally
 	let notificationTopics = $state<NotificationTopic[]>(data.notificationTopics ?? []);
+	// svelte-ignore state_referenced_locally
+	let deliveryMethods = $state<DeliveryMethod[]>(data.deliveryMethods ?? []);
+	// svelte-ignore state_referenced_locally
+	let paymentMethods = $state<PaymentMethod[]>(data.paymentMethods ?? []);
 	$effect(() => {
 		notificationTopics = data.notificationTopics ?? [];
+	});
+	$effect(() => {
+		deliveryMethods = data.deliveryMethods ?? [];
+	});
+	$effect(() => {
+		paymentMethods = data.paymentMethods ?? [];
 	});
 
 	let slugStatus = $state<SlugCheckStatus>('idle');
@@ -76,9 +92,6 @@
 				$form.slug = $form.slug.trim().replace(/^-+|-+$/g, '');
 			}
 			$form.openingHours = serializedOpeningHours;
-			$form.settings = {
-				...data.activeBusiness.settings
-			};
 		},
 		onResult: ({ result }) => {
 			if (result.type === 'success') {
@@ -92,7 +105,7 @@
 		}
 	});
 
-	type SettingsTab = 'general' | 'schedule' | 'integrations' | 'team';
+	type SettingsTab = 'general' | 'schedule' | 'commerce' | 'integrations' | 'team';
 	let currentTab = $state<SettingsTab>('general');
 
 	function switchTab(tab: SettingsTab) {
@@ -111,7 +124,7 @@
 	// Sincronizar pestaña si viene en el query param (ej: /settings?tab=integrations)
 	$effect(() => {
 		const tabParam = page.url.searchParams.get('tab');
-		if (tabParam && ['general', 'schedule', 'integrations', 'team'].includes(tabParam)) {
+		if (tabParam && ['general', 'schedule', 'commerce', 'integrations', 'team'].includes(tabParam)) {
 			currentTab = tabParam as SettingsTab;
 		}
 	});
@@ -134,7 +147,6 @@
 	});
 
 	const serializedOpeningHours = $derived(JSON.stringify(weeklySchedule));
-	const serializedSettings = $derived(JSON.stringify(data.activeBusiness.settings ?? {}));
 
 	function toggleDay(dayIndex: number) {
 		const target = weeklySchedule[dayIndex];
@@ -203,15 +215,15 @@
 	businesses={data.businesses}
 	currentSection="settings"
 	title="Configuración"
-	description="Administra la identidad, bloques horarios, integraciones y equipo de tu negocio"
+	description="Administra la identidad, bloques horarios, entregas, pagos, integraciones y equipo de tu negocio"
 >
 	<div class="max-w-4xl space-y-5 sm:space-y-6">
 		<!-- Barra de Pestañas Unificada de Configuración (1 fila compacta en mobile, horizontal en sm+) -->
-		<div class="sticky top-1.5 sm:top-2 z-20 grid grid-cols-4 gap-1 rounded-2xl border border-border bg-card/95 p-1 sm:p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
+		<div class="sticky top-1.5 sm:top-2 z-20 grid grid-cols-5 gap-1 rounded-2xl border border-border bg-card/95 p-1 sm:p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
 			<button
 				type="button"
 				onclick={() => switchTab('general')}
-				class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1.5 py-2 text-[11px] sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
+				class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1 py-2 text-[10px] sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
 				'general'
 					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
 					: 'text-muted-foreground hover:text-foreground'}"
@@ -224,7 +236,7 @@
 			<button
 				type="button"
 				onclick={() => switchTab('schedule')}
-				class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1.5 py-2 text-[11px] sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
+				class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1 py-2 text-[10px] sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
 				'schedule'
 					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
 					: 'text-muted-foreground hover:text-foreground'}"
@@ -236,8 +248,21 @@
 
 			<button
 				type="button"
+				onclick={() => switchTab('commerce')}
+				class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1 py-2 text-[10px] sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
+				'commerce'
+					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
+					: 'text-muted-foreground hover:text-foreground'}"
+			>
+				<Truck class="size-4 shrink-0" />
+				<span class="truncate sm:hidden">Entregas</span>
+				<span class="hidden sm:inline">Entregas y Pagos</span>
+			</button>
+
+			<button
+				type="button"
 				onclick={() => switchTab('integrations')}
-				class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1.5 py-2 text-[11px] sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
+				class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1 py-2 text-[10px] sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
 				'integrations'
 					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
 					: 'text-muted-foreground hover:text-foreground'}"
@@ -250,7 +275,7 @@
 			<button
 				type="button"
 				onclick={() => switchTab('team')}
-				class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1.5 py-2 text-[11px] sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
+				class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1 py-2 text-[10px] sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
 				'team'
 					? 'bg-primary text-primary-foreground shadow-xs font-semibold'
 					: 'text-muted-foreground hover:text-foreground'}"
@@ -266,6 +291,13 @@
 				businessSlug={data.activeBusiness.slug}
 				currentUserId={data.user.id}
 				actorRole={data.activeRole}
+			/>
+		{:else if currentTab === 'commerce'}
+			<CommerceMethodsPanel
+				businessId={data.activeBusiness.id}
+				currencySymbol={data.activeBusiness.settings?.currencySymbol || '$'}
+				bind:deliveryMethods
+				bind:paymentMethods
 			/>
 		{:else if currentTab === 'integrations'}
 			<div class="space-y-6">
@@ -310,7 +342,6 @@
 				<form method="POST" action="?/updateBusiness" use:enhance class="space-y-5 sm:space-y-6">
 					<input type="hidden" name="businessId" value={data.activeBusiness.id} />
 					<input type="hidden" name="openingHours" value={serializedOpeningHours} />
-					<input type="hidden" name="settings" value={serializedSettings} />
 
 					<!-- PESTAÑA 1: DATOS GENERALES -->
 					<div class={currentTab === 'general' ? 'grid grid-cols-1 gap-4 sm:gap-5 sm:grid-cols-2' : 'hidden'}>

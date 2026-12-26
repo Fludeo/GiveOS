@@ -44,6 +44,10 @@ import {
 	slugifyTopicName
 } from '#lib/features/notifications/domain/notification-topic.entity';
 import {
+	getEffectiveDeliveryMethods,
+	getEffectivePaymentMethods
+} from '#lib/features/businesses/domain/commerce-methods.entity';
+import {
 	getLotSizingMode,
 	isPhantomItem,
 	type Item
@@ -255,10 +259,14 @@ async function buildFlowValidationContext(businessId: string, excludeFlowId?: st
 		})
 	]);
 	const notificationTopics = getEffectiveNotificationTopics(biz?.settings);
+	const deliveryMethods = getEffectiveDeliveryMethods(biz?.settings);
+	const paymentMethods = getEffectivePaymentMethods(biz?.settings);
 	return {
 		activeProducts: products.filter((p) => p.isActive),
 		flows,
 		notificationTopics,
+		deliveryMethods,
+		paymentMethods,
 		ctx: {
 			activeProductIds: new Set(products.filter((p) => p.isActive).map((p) => p.id)),
 			otherFlowIds: new Set(flows.filter((f) => f.id !== excludeFlowId).map((f) => f.id)),
@@ -912,7 +920,8 @@ export class McpRegistryService {
 				'Devuelve todo lo necesario para diseñar un flujo del bot de ventas: herramientas disponibles para los estados (id, etiqueta, descripción), modos de catálogo, modos de transición, acciones de ciclo de vida, productos activos, otros flujos existentes y reglas de validación. Llámala SIEMPRE antes de create_flow.',
 			schema: z.object({}),
 			execute: async (ctx) => {
-				const { activeProducts, flows, notificationTopics } = await buildFlowValidationContext(ctx.businessId);
+				const { activeProducts, flows, notificationTopics, deliveryMethods, paymentMethods } =
+					await buildFlowValidationContext(ctx.businessId);
 				return {
 					tools: describeBotToolsForAssistant(),
 					notificationTopics: notificationTopics.map((t) => ({
@@ -922,6 +931,21 @@ export class McpRegistryService {
 						priority: t.priority,
 						allowAiTrigger: Boolean(t.allowAiTrigger),
 						enabled: t.enabled
+					})),
+					deliveryMethods: deliveryMethods.map((m) => ({
+						id: m.id,
+						type: m.type,
+						name: m.name,
+						enabled: m.enabled,
+						costMode: m.costMode,
+						requiresAddress: m.requiresAddress
+					})),
+					paymentMethods: paymentMethods.map((m) => ({
+						id: m.id,
+						type: m.type,
+						name: m.name,
+						enabled: m.enabled,
+						confirmationMode: m.confirmationMode
 					})),
 					transitionModes: {
 						ai: 'Evaluada por el LLM según la condición (when).',
