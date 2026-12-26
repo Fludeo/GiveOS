@@ -8,6 +8,7 @@
 	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Label } from '#lib/components/ui/label';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import GitBranch from '@lucide/svelte/icons/git-branch';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Power from '@lucide/svelte/icons/power';
@@ -315,35 +316,39 @@
 					</span>
 				</label>
 
-				<div class="border-t border-violet-500/20 pt-2.5 space-y-2">
-					<div class="flex items-center justify-between gap-2">
+				<details class="group border-t border-violet-500/20 pt-2">
+					<summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
 						<span class="text-[11px] font-semibold text-foreground">
 							Campos a completar al avanzar ({(block.inputFields ?? []).length})
 						</span>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							class="h-6 px-2 text-[10px] gap-1 cursor-pointer"
-							onclick={() => {
-								onUpdateBlock(block.id, (b) => ({
-									...b,
-									inputFields: [
-										...(b.inputFields ?? []),
-										{
-											key: `campo_${(b.inputFields ?? []).length + 1}`,
-											label: '',
-											placeholder: '',
-											required: true
-										}
-									]
-								}));
-							}}
-						>
-							<Plus class="size-3" />
-							<span>Agregar campo</span>
-						</Button>
-					</div>
+						<ChevronDown class="size-3.5 text-muted-foreground transition-transform group-open:rotate-180" />
+					</summary>
+					<div class="pt-2 space-y-2">
+						<div class="flex justify-end">
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								class="h-6 px-2 text-[10px] gap-1 cursor-pointer"
+								onclick={() => {
+									onUpdateBlock(block.id, (b) => ({
+										...b,
+										inputFields: [
+											...(b.inputFields ?? []),
+											{
+												key: `campo_${(b.inputFields ?? []).length + 1}`,
+												label: '',
+												placeholder: '',
+												required: true
+											}
+										]
+									}));
+								}}
+							>
+								<Plus class="size-3" />
+								<span>Agregar campo</span>
+							</Button>
+						</div>
 
 					{#if (block.inputFields ?? []).length > 0}
 						<div class="space-y-2">
@@ -451,162 +456,168 @@
 							{/each}
 						</div>
 					{/if}
-				</div>
+					</div>
+				</details>
 
 				<!-- Acciones programáticas (0 créditos IA) al presionar el botón -->
-				<div class="space-y-1.5 border-t border-sky-500/20 pt-2">
-					<div class="flex items-center justify-between gap-2">
+				<details class="group border-t border-sky-500/20 pt-2">
+					<summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
 						<span class="text-[11px] font-semibold">
 							Acciones al presionar ({(block.actions ?? []).length})
 						</span>
-						<select
-							aria-label="Agregar acción al botón"
-							value=""
-							onchange={(e) => {
-								const chosen = e.currentTarget.value as StateLifecycleAction['type'] | '';
-								if (!chosen) return;
-								e.currentTarget.value = '';
-								const id = `act_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-								let nextAction: StateLifecycleAction;
-								if (chosen === 'commit_draft') {
-									nextAction = { id, type: 'commit_draft' };
-								} else if (chosen === 'discard_draft') {
-									nextAction = { id, type: 'discard_draft' };
-								} else if (chosen === 'resume_bot') {
-									nextAction = { id, type: 'resume_bot' };
-								} else if (chosen === 'pause_bot') {
-									nextAction = { id, type: 'pause_bot', mode: 'minutes', durationMinutes: 60 };
-								} else if (chosen === 'set_variables') {
-									nextAction = { id, type: 'set_variables', values: { estado_manual: 'ok' } };
-								} else if (chosen === 'reset_flow') {
-									nextAction = { id, type: 'reset_flow' };
-								} else {
-									return;
-								}
-								onUpdateBlock(block.id, (b) => ({
-									...b,
-									actions: [...(b.actions ?? []), nextAction]
-								}));
-							}}
-							class="h-6 rounded-md border border-sky-500/40 bg-background px-1.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300 cursor-pointer"
-						>
-							<option value="">+ Agregar acción</option>
-							<option value="commit_draft">Confirmar borrador (crear pedido)</option>
-							<option value="discard_draft">Descartar borrador</option>
-							<option value="resume_bot">Reanudar bot</option>
-							<option value="pause_bot">Pausar bot</option>
-							<option value="set_variables">Guardar variables</option>
-							<option value="reset_flow">Reiniciar flujo (volver al inicio)</option>
-						</select>
-					</div>
-					<p class="text-[10px] text-muted-foreground leading-snug">
-						Se ejecutan de forma programática (0 créditos IA) antes de pasar al siguiente estado. Si confirmar borrador falla, el estado no avanza.
-					</p>
-					{#if (block.actions ?? []).length > 0}
-						<div class="space-y-1.5">
-							{#each block.actions ?? [] as action, ai (action.id)}
-								<div class="space-y-1.5 rounded-lg border border-border bg-background/80 p-2">
-									<div class="flex items-center justify-between gap-1.5">
-										<span class="text-[11px] font-semibold">
-											{#if action.type === 'commit_draft'}
-												Confirmar borrador (crear pedido)
-											{:else if action.type === 'discard_draft'}
-												Descartar borrador
-											{:else if action.type === 'resume_bot'}
-												Reanudar bot
-											{:else if action.type === 'pause_bot'}
-												Pausar bot
-											{:else if action.type === 'set_variables'}
-												Guardar variables
-											{:else if action.type === 'reset_flow'}
-												Reiniciar flujo (volver al inicio)
-											{:else if action.type === 'notify'}
-												Notificar ({action.topicId})
-											{/if}
-										</span>
-										<button
-											type="button"
-											onclick={() =>
-												onUpdateBlock(block.id, (b) => ({
-													...b,
-													actions: (b.actions ?? []).filter((_, idx) => idx !== ai)
-												}))}
-											class="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-											title="Quitar acción"
-										>
-											<X class="size-3" />
-										</button>
-									</div>
-									{#if action.type === 'pause_bot'}
-										<div class="flex items-center gap-1.5">
-											<select
-												value={action.mode}
-												onchange={(e) => {
-													const mode = e.currentTarget.value as 'minutes' | 'end_of_day';
+						<ChevronDown class="size-3.5 text-muted-foreground transition-transform group-open:rotate-180" />
+					</summary>
+					<div class="pt-2 space-y-1.5">
+						<div class="flex justify-end">
+							<select
+								aria-label="Agregar acción al botón"
+								value=""
+								onchange={(e) => {
+									const chosen = e.currentTarget.value as StateLifecycleAction['type'] | '';
+									if (!chosen) return;
+									e.currentTarget.value = '';
+									const id = `act_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+									let nextAction: StateLifecycleAction;
+									if (chosen === 'commit_draft') {
+										nextAction = { id, type: 'commit_draft' };
+									} else if (chosen === 'discard_draft') {
+										nextAction = { id, type: 'discard_draft' };
+									} else if (chosen === 'resume_bot') {
+										nextAction = { id, type: 'resume_bot' };
+									} else if (chosen === 'pause_bot') {
+										nextAction = { id, type: 'pause_bot', mode: 'minutes', durationMinutes: 60 };
+									} else if (chosen === 'set_variables') {
+										nextAction = { id, type: 'set_variables', values: { estado_manual: 'ok' } };
+									} else if (chosen === 'reset_flow') {
+										nextAction = { id, type: 'reset_flow' };
+									} else {
+										return;
+									}
+									onUpdateBlock(block.id, (b) => ({
+										...b,
+										actions: [...(b.actions ?? []), nextAction]
+									}));
+								}}
+								class="h-6 rounded-md border border-sky-500/40 bg-background px-1.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300 cursor-pointer"
+							>
+								<option value="">+ Agregar acción</option>
+								<option value="commit_draft">Confirmar borrador</option>
+								<option value="discard_draft">Descartar borrador</option>
+								<option value="resume_bot">Reanudar bot</option>
+								<option value="pause_bot">Pausar bot</option>
+								<option value="set_variables">Guardar variables</option>
+								<option value="reset_flow">Reiniciar flujo (volver al inicio)</option>
+							</select>
+						</div>
+						<p class="text-[10px] text-muted-foreground leading-snug">
+							Se ejecutan de forma programática (0 créditos IA) antes de pasar al siguiente estado. Si confirmar borrador falla, el estado no avanza.
+						</p>
+						{#if (block.actions ?? []).length > 0}
+							<div class="space-y-1.5">
+								{#each block.actions ?? [] as action, ai (action.id)}
+									<div class="space-y-1.5 rounded-lg border border-border bg-background/80 p-2">
+										<div class="flex items-center justify-between gap-1.5">
+											<span class="text-[11px] font-semibold">
+												{#if action.type === 'commit_draft'}
+													Confirmar borrador
+												{:else if action.type === 'discard_draft'}
+													Descartar borrador
+												{:else if action.type === 'resume_bot'}
+													Reanudar bot
+												{:else if action.type === 'pause_bot'}
+													Pausar bot
+												{:else if action.type === 'set_variables'}
+													Guardar variables
+												{:else if action.type === 'reset_flow'}
+													Reiniciar flujo (volver al inicio)
+												{:else if action.type === 'notify'}
+													Notificar ({action.topicId})
+												{/if}
+											</span>
+											<button
+												type="button"
+												onclick={() =>
 													onUpdateBlock(block.id, (b) => ({
 														...b,
-														actions: (b.actions ?? []).map((a, idx) =>
-															idx === ai && a.type === 'pause_bot'
-																? { ...a, mode, durationMinutes: mode === 'minutes' ? a.durationMinutes ?? 60 : undefined }
-																: a
-														)
-													}));
-												}}
-												class="h-7 rounded border border-input bg-background px-1.5 text-[11px]"
+														actions: (b.actions ?? []).filter((_, idx) => idx !== ai)
+													}))}
+												class="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+												title="Quitar acción"
 											>
-												<option value="minutes">Minutos</option>
-												<option value="end_of_day">Hasta fin del día</option>
-											</select>
-											{#if action.mode === 'minutes'}
-												<input
-													type="number"
-													min="1"
-													value={action.durationMinutes ?? 60}
-													oninput={(e) => {
-														const mins = Math.max(1, Number(e.currentTarget.value) || 60);
+												<X class="size-3" />
+											</button>
+										</div>
+										{#if action.type === 'pause_bot'}
+											<div class="flex items-center gap-1.5">
+												<select
+													value={action.mode}
+													onchange={(e) => {
+														const mode = e.currentTarget.value as 'minutes' | 'end_of_day';
 														onUpdateBlock(block.id, (b) => ({
 															...b,
 															actions: (b.actions ?? []).map((a, idx) =>
-																idx === ai && a.type === 'pause_bot' ? { ...a, durationMinutes: mins } : a
+																idx === ai && a.type === 'pause_bot'
+																	? { ...a, mode, durationMinutes: mode === 'minutes' ? a.durationMinutes ?? 60 : undefined }
+																	: a
 															)
 														}));
 													}}
-													class="h-7 w-20 rounded border border-input bg-background px-2 text-[11px]"
-												/>
-											{/if}
-										</div>
-									{:else if action.type === 'set_variables'}
-										<input
-											type="text"
-											value={Object.entries(action.values)
-												.map(([k, v]) => `${k}=${v}`)
-												.join(', ')}
-											oninput={(e) => {
-												const parsed: Record<string, string> = {};
-												for (const part of e.currentTarget.value.split(',')) {
-													const eqIdx = part.indexOf('=');
-													if (eqIdx > 0) {
-														const k = part.slice(0, eqIdx).trim();
-														const v = part.slice(eqIdx + 1).trim();
-														if (k) parsed[k] = v;
+													class="h-7 rounded border border-input bg-background px-1.5 text-[11px]"
+												>
+													<option value="minutes">Minutos</option>
+													<option value="end_of_day">Hasta fin del día</option>
+												</select>
+												{#if action.mode === 'minutes'}
+													<input
+														type="number"
+														min="1"
+														value={action.durationMinutes ?? 60}
+														oninput={(e) => {
+															const mins = Math.max(1, Number(e.currentTarget.value) || 60);
+															onUpdateBlock(block.id, (b) => ({
+																...b,
+																actions: (b.actions ?? []).map((a, idx) =>
+																	idx === ai && a.type === 'pause_bot' ? { ...a, durationMinutes: mins } : a
+																)
+															}));
+														}}
+														class="h-7 w-20 rounded border border-input bg-background px-2 text-[11px]"
+													/>
+												{/if}
+											</div>
+										{:else if action.type === 'set_variables'}
+											<input
+												type="text"
+												value={Object.entries(action.values)
+													.map(([k, v]) => `${k}=${v}`)
+													.join(', ')}
+												oninput={(e) => {
+													const parsed: Record<string, string> = {};
+													for (const part of e.currentTarget.value.split(',')) {
+														const eqIdx = part.indexOf('=');
+														if (eqIdx > 0) {
+															const k = part.slice(0, eqIdx).trim();
+															const v = part.slice(eqIdx + 1).trim();
+															if (k) parsed[k] = v;
+														}
 													}
-												}
-												onUpdateBlock(block.id, (b) => ({
-													...b,
-													actions: (b.actions ?? []).map((a, idx) =>
-														idx === ai && a.type === 'set_variables' ? { ...a, values: parsed } : a
-													)
-												}));
-											}}
-											placeholder="clave=valor, otra=valor"
-											class="h-7 w-full rounded border border-input bg-background px-2 font-mono text-[11px]"
-										/>
-									{/if}
-								</div>
-							{/each}
-						</div>
-					{/if}
-				</div>
+													onUpdateBlock(block.id, (b) => ({
+														...b,
+														actions: (b.actions ?? []).map((a, idx) =>
+															idx === ai && a.type === 'set_variables' ? { ...a, values: parsed } : a
+														)
+													}));
+												}}
+												placeholder="clave=valor, otra=valor"
+												class="h-7 w-full rounded border border-input bg-background px-2 font-mono text-[11px]"
+											/>
+										{/if}
+									</div>
+								{/each}
+							</div>
+						{/if}
+					</div>
+				</details>
 			</div>
 		{:else if block.mode === 'deterministic'}
 			{@const isMediaMatch =
@@ -684,30 +695,35 @@
 			></textarea>
 		</div>
 
-		<div class="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
-			<span class="font-semibold text-foreground block">
-				Estados de origen ({block.sourceStateIds.length})
-			</span>
-			<p class="text-[11px] text-muted-foreground">
-				Puedes conectar 1 o varios estados a esta transición (también arrastrando en el mapa).
-			</p>
-			<div class="flex flex-wrap gap-1.5 pt-1">
-				{#each states as st (st.id)}
-					{@const connected = block.sourceStateIds.includes(st.id)}
-					<button
-						type="button"
-						onclick={() => onToggleBlockSource(block.id, st.id)}
-						class="rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer {connected
-							? 'border-primary bg-primary/10 text-primary font-semibold'
-							: 'border-border bg-card text-muted-foreground hover:text-foreground'} {!st.enabled
-							? 'opacity-60 line-through'
-							: ''}"
-					>
-						{st.name}{st.enabled ? '' : ' (off)'}
-					</button>
-				{/each}
+		<details class="group rounded-xl border border-border bg-muted/20 p-3">
+			<summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
+				<span class="font-semibold text-foreground">
+					Estados de origen ({block.sourceStateIds.length})
+				</span>
+				<ChevronDown class="size-3.5 text-muted-foreground transition-transform group-open:rotate-180" />
+			</summary>
+			<div class="pt-2 space-y-2">
+				<p class="text-[11px] text-muted-foreground">
+					Puedes conectar 1 o varios estados a esta transición (también arrastrando en el mapa).
+				</p>
+				<div class="flex flex-wrap gap-1.5 pt-1">
+					{#each states as st (st.id)}
+						{@const connected = block.sourceStateIds.includes(st.id)}
+						<button
+							type="button"
+							onclick={() => onToggleBlockSource(block.id, st.id)}
+							class="rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer {connected
+								? 'border-primary bg-primary/10 text-primary font-semibold'
+								: 'border-border bg-card text-muted-foreground hover:text-foreground'} {!st.enabled
+								? 'opacity-60 line-through'
+								: ''}"
+						>
+							{st.name}{st.enabled ? '' : ' (off)'}
+						</button>
+					{/each}
+				</div>
 			</div>
-		</div>
+		</details>
 
 		<div class="space-y-1.5">
 			<Label for="inspector-block-target" class="text-xs font-semibold">Destino</Label>

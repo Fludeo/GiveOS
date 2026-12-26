@@ -21,6 +21,7 @@
 	import { Badge } from '#lib/components/ui/badge';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import CalendarClock from '@lucide/svelte/icons/calendar-clock';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Clock from '@lucide/svelte/icons/clock';
 	import Hand from '@lucide/svelte/icons/hand';
 	import ImageIcon from '@lucide/svelte/icons/image';
@@ -379,12 +380,16 @@
 	{/if}
 
 	<!-- Reinicio al principio por inactividad -->
-	<div class="space-y-2.5 rounded-xl border border-border bg-muted/15 p-3">
-		<div class="flex items-center gap-1.5">
-			<RefreshCw class="size-3.5 text-primary" />
-			<span class="font-semibold text-foreground">Reinicio al principio</span>
-		</div>
+	<details class="group rounded-xl border border-border bg-muted/15 p-3">
+		<summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
+			<div class="flex items-center gap-1.5">
+				<RefreshCw class="size-3.5 text-primary" />
+				<span class="font-semibold text-foreground">Reinicio al principio</span>
+			</div>
+			<ChevronDown class="size-3.5 text-muted-foreground transition-transform group-open:rotate-180" />
+		</summary>
 
+		<div class="pt-2.5 space-y-2.5">
 		<div class="inline-flex w-full rounded-lg border border-border bg-background p-0.5 gap-0.5">
 			<button
 				type="button"
@@ -482,11 +487,16 @@
 				Permanece en este estado hasta que reinicies la conversación manualmente desde el chat.
 			</p>
 		{/if}
-	</div>
+		</div>
+	</details>
 
 	<!-- Adjuntos permitidos en este estado -->
-	<div class="space-y-2 rounded-xl border border-border bg-muted/15 p-3">
-		<span class="block text-xs font-semibold text-foreground">Adjuntos permitidos</span>
+	<details class="group rounded-xl border border-border bg-muted/15 p-3">
+		<summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
+			<span class="text-xs font-semibold text-foreground">Adjuntos permitidos</span>
+			<ChevronDown class="size-3.5 text-muted-foreground transition-transform group-open:rotate-180" />
+		</summary>
+		<div class="pt-2 space-y-2">
 		<div class="grid grid-cols-3 gap-1.5">
 			<button
 				type="button"
@@ -525,7 +535,8 @@
 				<span>Video</span>
 			</button>
 		</div>
-	</div>
+		</div>
+	</details>
 
 	{#if flowState.mode === 'static'}
 		<div class="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">
@@ -559,9 +570,12 @@
 			></textarea>
 		</div>
 
-		<div class="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
-			<div class="flex flex-wrap items-center justify-between gap-2">
+		<details class="group rounded-xl border border-border bg-muted/20 p-3">
+			<summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
 				<span class="font-semibold text-foreground">Productos disponibles</span>
+				<ChevronDown class="size-3.5 text-muted-foreground transition-transform group-open:rotate-180" />
+			</summary>
+			<div class="pt-2 space-y-2">
 				<div class="inline-flex rounded-lg border border-border bg-background p-0.5 gap-0.5">
 					{#each [
 						{ id: 'all', label: 'Todos' },
@@ -579,7 +593,6 @@
 						</button>
 					{/each}
 				</div>
-			</div>
 
 			{#if flowState.catalogMode === 'selected'}
 				{#if activeProducts.length === 0}
@@ -637,11 +650,15 @@
 					{/if}
 				{/if}
 			{/if}
-		</div>
+			</div>
+		</details>
 
-		<div class="space-y-2">
-			<span class="font-semibold text-foreground block">Herramientas (Tools)</span>
-			<div class="flex flex-wrap gap-1.5">
+		<details class="group rounded-xl border border-border bg-muted/15 p-3">
+			<summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
+				<span class="font-semibold text-foreground">Herramientas ({flowState.allowedTools.length})</span>
+				<ChevronDown class="size-3.5 text-muted-foreground transition-transform group-open:rotate-180" />
+			</summary>
+			<div class="pt-2 flex flex-wrap gap-1.5">
 				{#each AGENT_FLOW_TOOLS as toolId (toolId)}
 					{@const checked = flowState.allowedTools.includes(toolId)}
 					<button
@@ -655,16 +672,22 @@
 					</button>
 				{/each}
 			</div>
-		</div>
+		</details>
 	{/if}
 
 	<!-- Acciones automáticas (onEnter / onExit / onMessage) -->
-	<div class="space-y-2.5 rounded-xl border border-border bg-muted/15 p-3">
-		<div class="flex flex-wrap items-center justify-between gap-2">
+	<details class="group rounded-xl border border-border bg-muted/15 p-3">
+		<summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
 			<div class="flex items-center gap-1.5">
 				<Bell class="size-3.5 text-primary" />
-				<span class="font-semibold text-foreground">Acciones automáticas</span>
+				<span class="font-semibold text-foreground">
+					Acciones automáticas ({(flowState.onEnter?.length ?? 0) + (flowState.onExit?.length ?? 0) + (flowState.onMessage?.length ?? 0)})
+				</span>
 			</div>
+			<ChevronDown class="size-3.5 text-muted-foreground transition-transform group-open:rotate-180" />
+		</summary>
+		<div class="pt-2.5 space-y-2.5">
+		<div class="flex flex-wrap items-center justify-between gap-2">
 			<div class="inline-flex flex-wrap rounded-lg border border-border bg-background p-0.5 text-[11px]">
 				<button
 					type="button"
@@ -1027,50 +1050,56 @@
 				</div>
 			{/if}
 		</div>
-	</div>
+		</div>
+	</details>
 
 	<!-- Salidas rápidas -->
-	<div class="space-y-2 rounded-xl border border-border bg-muted/15 p-3">
-		<div class="flex items-center justify-between gap-2">
+	<details class="group rounded-xl border border-border bg-muted/15 p-3">
+		<summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
 			<span class="font-semibold text-foreground">
 				Transiciones salientes ({outgoingBlocks.length})
 			</span>
-			<Button
-				type="button"
-				size="sm"
-				variant="ghost"
-				class="h-7 px-2 text-[11px] gap-1 cursor-pointer"
-				onclick={() => onCreateTransition(flowState.id)}
-			>
-				<Plus class="size-3" />
-				<span>Transición</span>
-			</Button>
-		</div>
-
-		{#if outgoingBlocks.length === 0}
-			<p class="text-[11px] text-muted-foreground">
-				Sin salidas. Arrastra desde el punto inferior de este estado hacia un bloque de transición o hacia otro estado.
-			</p>
-		{:else}
-			<div class="flex flex-wrap gap-1.5">
-				{#each outgoingBlocks as ob (ob.id)}
-					{@const destName =
-						ob.targetType === 'flow'
-							? `Flujo: ${otherFlows.find((f) => f.id === ob.targetId)?.name ?? 'Externo'}`
-							: ob.targetType === 'state'
-								? (states.find((s) => s.id === ob.targetId)?.name ?? 'Estado')
-								: 'Sin destino'}
-					<button
-						type="button"
-						onclick={() => onSelectTransitionBlock(ob.id)}
-						class="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:border-primary hover:text-primary transition-colors cursor-pointer"
-						title={ob.when}
-					>
-						<ArrowRight class="size-3 text-muted-foreground shrink-0" />
-						<span class="truncate max-w-[230px]">{destName}</span>
-					</button>
-				{/each}
+			<ChevronDown class="size-3.5 text-muted-foreground transition-transform group-open:rotate-180" />
+		</summary>
+		<div class="pt-2 space-y-2">
+			<div class="flex justify-end">
+				<Button
+					type="button"
+					size="sm"
+					variant="ghost"
+					class="h-7 px-2 text-[11px] gap-1 cursor-pointer"
+					onclick={() => onCreateTransition(flowState.id)}
+				>
+					<Plus class="size-3" />
+					<span>Transición</span>
+				</Button>
 			</div>
-		{/if}
-	</div>
+
+			{#if outgoingBlocks.length === 0}
+				<p class="text-[11px] text-muted-foreground">
+					Sin salidas. Arrastra desde el punto inferior de este estado hacia un bloque de transición o hacia otro estado.
+				</p>
+			{:else}
+				<div class="flex flex-wrap gap-1.5">
+					{#each outgoingBlocks as ob (ob.id)}
+						{@const destName =
+							ob.targetType === 'flow'
+								? `Flujo: ${otherFlows.find((f) => f.id === ob.targetId)?.name ?? 'Externo'}`
+								: ob.targetType === 'state'
+									? (states.find((s) => s.id === ob.targetId)?.name ?? 'Estado')
+									: 'Sin destino'}
+						<button
+							type="button"
+							onclick={() => onSelectTransitionBlock(ob.id)}
+							class="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:border-primary hover:text-primary transition-colors cursor-pointer"
+							title={ob.when}
+						>
+							<ArrowRight class="size-3 text-muted-foreground shrink-0" />
+							<span class="truncate max-w-[230px]">{destName}</span>
+						</button>
+					{/each}
+				</div>
+			{/if}
+		</div>
+	</details>
 </div>
