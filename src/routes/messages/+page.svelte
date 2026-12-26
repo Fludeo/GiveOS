@@ -971,15 +971,31 @@
 		}
 	});
 
-	// Auto-scroll al final del chat al abrir o recibir mensajes
+	// Auto-scroll al final del chat al abrir, cambiar de conversación, abrir vista móvil o recibir mensajes
 	$effect(() => {
-		if (activeConversation?.messages.length && chatScrollContainer) {
-			setTimeout(() => {
-				if (chatScrollContainer) {
-					chatScrollContainer.scrollTop = chatScrollContainer.scrollHeight;
-				}
-			}, 30);
-		}
+		const recipient = selectedRecipient;
+		const view = mobileView;
+		const msgs = activeConversation?.messages;
+		const count = msgs?.length ?? 0;
+		const lastMsgId = count > 0 ? msgs![count - 1]?.id : null;
+		const container = chatScrollContainer;
+		if (!recipient || count === 0 || !container) return;
+		// En móvil, esperar a que la vista del chat esté visible
+		if (view === 'list' && !isDesktopViewport()) return;
+		void lastMsgId;
+
+		const scrollToBottom = () => {
+			if (chatScrollContainer) {
+				chatScrollContainer.scrollTop = chatScrollContainer.scrollHeight;
+			}
+		};
+
+		requestAnimationFrame(() => {
+			scrollToBottom();
+			requestAnimationFrame(scrollToBottom);
+		});
+		const timer = setTimeout(scrollToBottom, 120);
+		return () => clearTimeout(timer);
 	});
 
 	async function handleToggleBot(newVal?: boolean) {
@@ -2263,6 +2279,48 @@
 							{/if}
 						</div>
 
+						<!-- Resumen de Borrador en curso fijado arriba del hilo -->
+						{#if activeDraft}
+							<div class="shrink-0 border-b border-primary/25 bg-primary/5 px-3.5 py-2.5 text-xs">
+								<div class="flex flex-wrap items-start justify-between gap-2">
+									<div class="min-w-0 flex-1 space-y-1">
+										<div class="flex items-center gap-2">
+											<FilePenLine class="size-3.5 text-primary shrink-0" />
+											<span class="font-bold text-foreground">Borrador en curso</span>
+											<span class="font-mono font-bold text-foreground">
+												${activeDraft.estimatedTotal.toLocaleString('es-AR')}
+											</span>
+										</div>
+										{#if activeDraft.items.length > 0}
+											<div class="text-[11px] text-foreground/90 flex flex-wrap gap-x-2.5 gap-y-0.5">
+												{#each activeDraft.items as item}
+													<span>· {item.quantity}× {item.productName}</span>
+												{/each}
+											</div>
+										{/if}
+										{#if activeDraft.missingFields.length > 0}
+											<p class="text-[11px] text-amber-700 dark:text-amber-300">
+												Falta: {activeDraft.missingFields.join(', ')}
+											</p>
+										{:else}
+											<p class="text-[11px] text-emerald-700 dark:text-emerald-400">
+												Datos completos · esperando comprobante o confirmación manual
+											</p>
+										{/if}
+									</div>
+									<Button
+										type="button"
+										size="sm"
+										variant="outline"
+										class="h-8 sm:h-7 px-2.5 text-xs sm:text-[11px] font-semibold cursor-pointer shrink-0"
+										onclick={() => (showOrderPanel = true)}
+									>
+										Editar borrador
+									</Button>
+								</div>
+							</div>
+						{/if}
+
 						<!-- Área de Mensajes del Chat con Scroll (flex-1 min-h-0 overflow-y-auto) -->
 						<div
 							bind:this={chatScrollContainer}
@@ -2412,50 +2470,6 @@
 									</div>
 								</div>
 							{/each}
-
-							<!-- Tarjeta inline en el hilo: solo para Borrador de pedido en curso -->
-							{#if activeDraft}
-								<div class="pt-2 flex justify-center">
-									<div class="w-full max-w-md rounded-2xl border border-primary/30 bg-primary/5 p-3.5 text-xs space-y-2 shadow-xs">
-										<div class="flex items-center justify-between gap-2">
-											<div class="flex items-center gap-2 font-bold text-foreground">
-												<FilePenLine class="size-4 text-primary shrink-0" />
-												<span>Borrador en curso</span>
-											</div>
-											<span class="font-mono font-bold text-foreground">
-												${activeDraft.estimatedTotal.toLocaleString('es-AR')}
-											</span>
-										</div>
-										{#if activeDraft.items.length > 0}
-											<div class="text-[11px] text-foreground/90 space-y-0.5">
-												{#each activeDraft.items as item}
-													<div>· {item.quantity}× {item.productName}</div>
-												{/each}
-											</div>
-										{/if}
-										{#if activeDraft.missingFields.length > 0}
-											<p class="text-[11px] text-amber-700 dark:text-amber-300">
-												Falta: {activeDraft.missingFields.join(', ')}
-											</p>
-										{:else}
-											<p class="text-[11px] text-emerald-700 dark:text-emerald-400">
-												Datos completos · esperando comprobante o confirmación manual
-											</p>
-										{/if}
-										<div class="flex items-center justify-end gap-1.5 pt-1">
-											<Button
-												type="button"
-												size="sm"
-												variant="outline"
-												class="h-9 sm:h-7 px-3 text-xs sm:text-[11px] font-semibold cursor-pointer"
-												onclick={() => (showOrderPanel = true)}
-											>
-												Editar borrador
-											</Button>
-										</div>
-									</div>
-								</div>
-							{/if}
 						</div>
 
 						<!-- Barra Inferior de Composición y Respuestas Rápidas (shrink-0) -->
