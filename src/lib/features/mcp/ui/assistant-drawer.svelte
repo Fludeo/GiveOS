@@ -650,6 +650,20 @@
 										{currentSection.label} · Preguntá, creá pedidos, recetas o insumos
 									</p>
 								</div>
+
+								{#if currentSection.suggestions.length > 0}
+									<div class="flex flex-wrap justify-center gap-2 pt-2">
+										{#each currentSection.suggestions.slice(0, 4) as sug (sug)}
+											<button
+												type="button"
+												onclick={() => handleSend(sug)}
+												class="rounded-full border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground shadow-2xs transition hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
+											>
+												{sug}
+											</button>
+										{/each}
+									</div>
+								{/if}
 							</div>
 						{:else}
 							{#each messages as msg (msg.id)}

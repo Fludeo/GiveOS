@@ -28,6 +28,25 @@
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import MessageSquare from '@lucide/svelte/icons/message-square';
 
+	const QUICK_PROMPTS = [
+		{
+			label: '📦 Agregar insumos',
+			prompt: 'Quiero agregar nuevos insumos a mi inventario'
+		},
+		{
+			label: '📝 Crear una receta',
+			prompt: 'Quiero crear una nueva receta o elaboración'
+		},
+		{
+			label: '🛍️ Nuevo producto',
+			prompt: 'Quiero agregar un nuevo producto de venta al catálogo'
+		},
+		{
+			label: '❓ ¿Qué falta completar?',
+			prompt: '¿Qué datos faltan completar?'
+		}
+	] as const;
+
 	let { data }: PageProps = $props();
 
 	interface ChatMessage {
@@ -582,6 +601,18 @@
 									Escribe o dicta con el micrófono para crear insumos, recetas, productos o pedidos en tu borrador.
 								</p>
 							</div>
+
+							<div class="grid w-full max-w-md grid-cols-1 gap-2 sm:grid-cols-2">
+								{#each QUICK_PROMPTS as item (item.label)}
+									<button
+										type="button"
+										onclick={() => handleSendMessage(item.prompt)}
+										class="rounded-xl border border-border bg-muted/30 px-3.5 py-3 text-left text-xs font-medium text-foreground transition hover:border-primary/40 hover:bg-primary/5 active:scale-[0.99] cursor-pointer"
+									>
+										{item.label}
+									</button>
+								{/each}
+							</div>
 						</div>
 					{:else}
 						{#each messages as msg (msg.id)}
@@ -646,8 +677,22 @@
 					{/if}
 				</div>
 
-				<!-- Barra de envío -->
-				<div class="shrink-0 border-t border-border bg-background p-3">
+				<!-- Sugerencias rápidas (1 fila compacta en conversación activa) y barra de envío -->
+				<div class="shrink-0 border-t border-border bg-background p-3 space-y-2">
+					{#if messages.length > 0}
+						<div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
+							{#each QUICK_PROMPTS as item (item.label)}
+								<button
+									type="button"
+									onclick={() => handleSendMessage(item.prompt)}
+									class="shrink-0 whitespace-nowrap rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground transition hover:bg-muted hover:text-foreground cursor-pointer"
+								>
+									{item.label}
+								</button>
+							{/each}
+						</div>
+					{/if}
+
 					<form
 						onsubmit={(e) => {
 							e.preventDefault();
