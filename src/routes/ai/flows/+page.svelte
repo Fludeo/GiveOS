@@ -4,6 +4,10 @@
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 	import { resolveDefaultFlow } from '#lib/features/ai/domain/agent-flow.entity';
+	import {
+		FLOW_TEMPLATES,
+		type FlowTemplateId
+	} from '#lib/features/ai/domain/agent-flow-templates';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import FlowCardsGrid from '../_components/flow-cards-grid.svelte';
 	import AgentTestDrawer from '../_components/agent-test-drawer.svelte';
@@ -11,6 +15,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
+	import { Badge } from '#lib/components/ui/badge';
 	import { toast } from '#lib/components/ui/toast';
 	import Bot from '@lucide/svelte/icons/bot';
 	import Workflow from '@lucide/svelte/icons/workflow';
@@ -26,9 +31,14 @@
 	let showTestDrawer = $state(false);
 	let testingFlowId = $state<string | null>(null);
 	let showNewFlowModal = $state(false);
+	let newFlowTemplateId = $state<FlowTemplateId>('blank');
 	let newFlowName = $state('');
 	let newFlowDescription = $state('');
 	let isCreatingFlow = $state(false);
+
+	const selectedTemplateMeta = $derived(
+		FLOW_TEMPLATES.find((t) => t.id === newFlowTemplateId) ?? FLOW_TEMPLATES[0]
+	);
 
 	const businessSuffix = $derived.by(() => {
 		const b = page.url.searchParams.get('business');
@@ -48,6 +58,7 @@
 	});
 
 	function openNewFlowModal() {
+		newFlowTemplateId = 'blank';
 		newFlowName = '';
 		newFlowDescription = '';
 		showNewFlowModal = true;
@@ -56,6 +67,20 @@
 	function openTestFlow(flowId: string | null) {
 		testingFlowId = flowId;
 		showTestDrawer = true;
+	}
+
+	function openAiFlowBuilder() {
+		showNewFlowModal = false;
+		if (typeof window !== 'undefined') {
+			window.dispatchEvent(
+				new CustomEvent('giveos:open-assistant', {
+					detail: {
+						prompt:
+							'Quiero crear un nuevo flujo para mi bot. Te cuento cómo atiendo a mis clientes: '
+					}
+				})
+			);
+		}
 	}
 
 	let lastFormRef: unknown = null;
@@ -85,7 +110,7 @@
 	businesses={data.businesses}
 	currentSection="ai"
 	title="Agentes y Flujos"
-	description="Elegí un flujo para editarlo en el canvas o creá uno nuevo"
+	description="Elegí un flujo para editarlo en el canvas o creá uno desde una plantilla o con IA"
 	fullBleed={false}
 >
 	{#snippet headerActions()}
@@ -106,6 +131,15 @@
 				size="sm"
 				variant="outline"
 				class="h-9 sm:h-8 gap-1.5 text-xs cursor-pointer"
+				onclick={openAiFlowBuilder}
+			>
+				<Sparkles class="size-3.5 text-primary" />
+				<span class="hidden sm:inline">Crear con IA</span>
+			</Button>
+			<Button
+				type="button"
+				size="sm"
+				class="h-9 sm:h-8 gap-1.5 text-xs font-semibold cursor-pointer"
 				onclick={openNewFlowModal}
 			>
 				<Plus class="size-3.5" />
@@ -167,19 +201,18 @@
 					<div class="max-w-md space-y-1.5">
 						<h2 class="text-lg font-bold text-foreground">Crea tu primer flujo de agente</h2>
 						<p class="text-xs text-muted-foreground leading-relaxed">
-							Define paso a paso qué objetivo tiene el bot en cada etapa, qué productos puede ofrecer,
-							qué herramientas usar y cuándo saltar a otro estado o flujo. Mientras no haya flujos activos,
-							el bot sigue funcionando con su comportamiento estándar.
+							Elegí una plantilla lista para usar, arrancá desde cero o describile al Asistente IA cómo atendés a tus clientes.
 						</p>
 					</div>
 					<div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-						<form method="POST" action="?/createFlow" use:enhance>
-							<input type="hidden" name="businessId" value={data.activeBusiness.id} />
-							<Button type="submit" class="gap-1.5 cursor-pointer">
-								<Sparkles class="size-4" />
-								<span>Crear Nuevo Flujo</span>
-							</Button>
-						</form>
+						<Button type="button" class="gap-1.5 cursor-pointer" onclick={openNewFlowModal}>
+							<Plus class="size-4" />
+							<span>Elegir plantilla</span>
+						</Button>
+						<Button type="button" variant="outline" class="gap-1.5 cursor-pointer" onclick={openAiFlowBuilder}>
+							<Sparkles class="size-4 text-primary" />
+							<span>Crear con IA</span>
+						</Button>
 					</div>
 				</CardContent>
 			</Card>
@@ -236,9 +269,14 @@
 				if (e.target === e.currentTarget && !isCreatingFlow) showNewFlowModal = false;
 			}}
 		>
-			<div class="w-full max-w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 shadow-2xl space-y-4">
+			<div class="w-full max-w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 shadow-2xl space-y-4">
 				<div class="flex items-center justify-between gap-2">
-					<h2 class="text-base font-bold text-foreground">Nuevo flujo</h2>
+					<div>
+						<h2 class="text-base font-bold text-foreground">Nuevo flujo</h2>
+						<p class="text-[11px] text-muted-foreground">
+							Elegí una plantilla para empezar en segundos (duplicar solo está en las tarjetas).
+						</p>
+					</div>
 					<button
 						type="button"
 						onclick={() => (showNewFlowModal = false)}
@@ -263,6 +301,30 @@
 					class="space-y-3.5 text-xs"
 				>
 					<input type="hidden" name="businessId" value={data.activeBusiness.id} />
+					<input type="hidden" name="templateId" value={newFlowTemplateId} />
+
+					<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+						{#each FLOW_TEMPLATES as tpl (tpl.id)}
+							{@const active = newFlowTemplateId === tpl.id}
+							<button
+								type="button"
+								onclick={() => (newFlowTemplateId = tpl.id)}
+								class="flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-all cursor-pointer {active
+									? 'border-primary bg-primary/10 ring-1 ring-primary/30'
+									: 'border-border bg-muted/20 hover:border-primary/40 hover:bg-muted/40'}"
+							>
+								<div class="flex w-full items-center justify-between gap-1.5">
+									<span class="text-xs font-bold text-foreground">{tpl.label}</span>
+									<Badge variant="outline" class="shrink-0 text-[9px] px-1.5 py-0">
+										{tpl.stateCount} {tpl.stateCount === 1 ? 'paso' : 'pasos'}
+									</Badge>
+								</div>
+								<p class="text-[11px] leading-snug text-muted-foreground">
+									{tpl.description}
+								</p>
+							</button>
+						{/each}
+					</div>
 
 					<div class="space-y-1">
 						<Label for="new-flow-name" class="text-xs font-semibold">Nombre del flujo</Label>
@@ -270,7 +332,7 @@
 							id="new-flow-name"
 							name="name"
 							bind:value={newFlowName}
-							placeholder="Ej. Flujo de Ventas"
+							placeholder={selectedTemplateMeta.defaultName}
 							required
 							class="h-10 sm:h-9 text-base sm:text-xs"
 						/>
@@ -282,29 +344,40 @@
 							id="new-flow-desc"
 							name="description"
 							bind:value={newFlowDescription}
-							placeholder="Ej. Atención para pedidos por encargo y consultas"
+							placeholder={selectedTemplateMeta.defaultDescription || 'Ej. Atención para pedidos por encargo y consultas'}
 							class="h-10 sm:h-9 text-base sm:text-xs"
 						/>
 					</div>
 
-					<div class="flex items-center justify-end gap-2 pt-2">
-						<Button
+					<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
+						<button
 							type="button"
-							variant="outline"
-							size="sm"
-							class="h-10 sm:h-8 text-xs cursor-pointer"
-							onclick={() => (showNewFlowModal = false)}
+							onclick={openAiFlowBuilder}
+							class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
 						>
-							Cancelar
-						</Button>
-						<Button
-							type="submit"
-							size="sm"
-							disabled={isCreatingFlow}
-							class="h-10 sm:h-8 text-xs font-semibold cursor-pointer"
-						>
-							{isCreatingFlow ? 'Creando...' : 'Crear flujo'}
-						</Button>
+							<Sparkles class="size-3.5" />
+							<span>¿Preferís describirlo? Generar con IA</span>
+						</button>
+
+						<div class="flex items-center gap-2">
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								class="h-10 sm:h-8 text-xs cursor-pointer"
+								onclick={() => (showNewFlowModal = false)}
+							>
+								Cancelar
+							</Button>
+							<Button
+								type="submit"
+								size="sm"
+								disabled={isCreatingFlow}
+								class="h-10 sm:h-8 text-xs font-semibold cursor-pointer"
+							>
+								{isCreatingFlow ? 'Creando...' : 'Crear flujo'}
+							</Button>
+						</div>
 					</div>
 				</form>
 			</div>

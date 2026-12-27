@@ -17,6 +17,8 @@
 	import Variable from '@lucide/svelte/icons/variable';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import Zap from '@lucide/svelte/icons/zap';
+	import Activity from '@lucide/svelte/icons/activity';
+	import Plus from '@lucide/svelte/icons/plus';
 	import {
 		NOTIFICATION_TOPIC_COLOR_STYLES,
 		type NotificationTopicColor
@@ -46,6 +48,7 @@
 		onToggleAllowImages?: () => void;
 		onToggleAllowAudio?: () => void;
 		onToggleAllowVideo?: () => void;
+		onQuickAdd?: () => void;
 		catalogMode: AgentFlowCatalogMode;
 		allowedProductCount: number;
 		availableProductNames?: string[];
@@ -56,7 +59,7 @@
 		lifecycleBadges?: Array<{
 			label: string;
 			color: NotificationTopicColor;
-			icon: 'bell' | 'pause' | 'play' | 'var' | 'trash' | 'check' | 'reset';
+			icon: 'bell' | 'pause' | 'play' | 'var' | 'trash' | 'check' | 'reset' | 'activity';
 			phase?: 'Al entrar' | 'Al salir' | 'Al recibir mensaje';
 		}>;
 		outgoingHandleIds: string[];
@@ -321,6 +324,8 @@
 										<Check class="size-2.5" />
 									{:else if lb.icon === 'reset'}
 										<RefreshCw class="size-2.5" />
+									{:else if lb.icon === 'activity'}
+										<Activity class="size-2.5" />
 									{:else}
 										<Trash2 class="size-2.5" />
 									{/if}
@@ -399,34 +404,51 @@
 			</button>
 		</div>
 
-		{#if data.onToggleEnabled && !data.isInitial}
-			<button
-				type="button"
-				disabled={!canToggle}
-				onclick={(e) => {
-					e.stopPropagation();
-					if (canToggle) data.onToggleEnabled?.();
-				}}
-				title={!canToggle
-					? (data.toggleDisabledReason || 'Conecta este estado a un camino activo para activarlo')
-					: isDisabled
-						? 'Activar estado'
-						: 'Desactivar estado y su rama'}
-				aria-label={isDisabled ? 'Activar estado' : 'Desactivar estado'}
-				aria-pressed={!isDisabled}
-				class="nodrag nopan relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors {!canToggle
-					? 'border-border bg-muted/60 opacity-45 cursor-not-allowed'
-					: !isDisabled
-						? 'border-emerald-600/40 bg-emerald-500 cursor-pointer'
-						: 'border-muted-foreground/30 bg-muted-foreground/25 hover:bg-muted-foreground/35 cursor-pointer'}"
-			>
-				<span
-					class="pointer-events-none inline-block size-3 rounded-full bg-white shadow-xs transition-transform {!isDisabled
-						? 'translate-x-3.5'
-						: 'translate-x-0.5'}"
-				></span>
-			</button>
-		{/if}
+		<div class="flex items-center gap-1.5">
+			{#if data.onQuickAdd}
+				<button
+					type="button"
+					onclick={(e) => {
+						e.stopPropagation();
+						data.onQuickAdd?.();
+					}}
+					title="Agregar siguiente paso conectado"
+					aria-label="Agregar siguiente paso conectado"
+					class="nodrag nopan inline-flex size-5 items-center justify-center rounded-md border border-primary/35 bg-primary/10 text-primary hover:bg-primary/20 transition-colors cursor-pointer"
+				>
+					<Plus class="size-3" />
+				</button>
+			{/if}
+
+			{#if data.onToggleEnabled && !data.isInitial}
+				<button
+					type="button"
+					disabled={!canToggle}
+					onclick={(e) => {
+						e.stopPropagation();
+						if (canToggle) data.onToggleEnabled?.();
+					}}
+					title={!canToggle
+						? (data.toggleDisabledReason || 'Conecta este estado a un camino activo para activarlo')
+						: isDisabled
+							? 'Activar estado'
+							: 'Desactivar estado y su rama'}
+					aria-label={isDisabled ? 'Activar estado' : 'Desactivar estado'}
+					aria-pressed={!isDisabled}
+					class="nodrag nopan relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors {!canToggle
+						? 'border-border bg-muted/60 opacity-45 cursor-not-allowed'
+						: !isDisabled
+							? 'border-emerald-600/40 bg-emerald-500 cursor-pointer'
+							: 'border-muted-foreground/30 bg-muted-foreground/25 hover:bg-muted-foreground/35 cursor-pointer'}"
+				>
+					<span
+						class="pointer-events-none inline-block size-3 rounded-full bg-white shadow-xs transition-transform {!isDisabled
+							? 'translate-x-3.5'
+							: 'translate-x-0.5'}"
+					></span>
+				</button>
+			{/if}
+		</div>
 	</div>
 
 	{#if data.outgoingHandleIds && data.outgoingHandleIds.length > 1}

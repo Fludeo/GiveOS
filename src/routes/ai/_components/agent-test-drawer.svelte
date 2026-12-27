@@ -64,6 +64,8 @@
 		defaultProvider: 'ollama' | 'gemini';
 		flows?: Array<{ id: string; name: string; isDefault: boolean }>;
 		initialFlowId?: string | null;
+		initialStateId?: string | null;
+		initialStateName?: string | null;
 		draftFlowOverride?: {
 			id: string;
 			name: string;
@@ -80,6 +82,8 @@
 		defaultProvider,
 		flows = [],
 		initialFlowId = null,
+		initialStateId = null,
+		initialStateName = null,
 		draftFlowOverride = null,
 		hasUnsavedDraft = false,
 		onClose
@@ -97,6 +101,17 @@
 	let lastModel = $state<string | null>(null);
 	let liveDraft = $state<ChatOrderDraftSummary | null>(null);
 	let sandboxFlowState = $state<ChatAgentFlowState | null>(null);
+	let activeStartStateId = $state<string | null>(null);
+
+	function buildInitialSandboxState(flowId: string, stateId: string | null): ChatAgentFlowState | null {
+		if (!flowId || !stateId) return null;
+		return {
+			activeFlowId: flowId,
+			currentStateId: stateId,
+			variables: {},
+			updatedAt: new Date().toISOString()
+		};
+	}
 
 	let wasOpen = false;
 	$effect(() => {
@@ -108,12 +123,18 @@
 				flows.find((f) => f.isDefault)?.id ??
 				flows[0]?.id ??
 				'';
-			if (preferred && preferred !== selectedTestFlowId) {
+			const flowChanged = Boolean(preferred && preferred !== selectedTestFlowId);
+			const startStateChanged = (initialStateId ?? null) !== activeStartStateId;
+			if (flowChanged) {
 				selectedTestFlowId = preferred;
+			}
+			if (flowChanged || startStateChanged) {
+				activeStartStateId = initialStateId ?? null;
 				messages = [];
 				lastFlowTrace = null;
+				lastModel = null;
 				liveDraft = null;
-				sandboxFlowState = null;
+				sandboxFlowState = buildInitialSandboxState(preferred, activeStartStateId);
 			}
 		} else if (!open && wasOpen) {
 			wasOpen = false;
@@ -122,6 +143,16 @@
 
 	function handleChangeTestFlow(nextFlowId: string) {
 		selectedTestFlowId = nextFlowId;
+		activeStartStateId = null;
+		messages = [];
+		lastFlowTrace = null;
+		lastModel = null;
+		liveDraft = null;
+		sandboxFlowState = null;
+	}
+
+	function clearStartStateOverride() {
+		activeStartStateId = null;
 		messages = [];
 		lastFlowTrace = null;
 		lastModel = null;
@@ -264,7 +295,7 @@
 		lastFlowTrace = null;
 		lastModel = null;
 		liveDraft = null;
-		sandboxFlowState = null;
+		sandboxFlowState = buildInitialSandboxState(selectedTestFlowId, activeStartStateId);
 		isResetting = false;
 		toast.success('Simulación reiniciada', 'El estado del flujo, borrador y tokens volvieron a 0.');
 	}
@@ -381,6 +412,21 @@
 						<span class="hidden sm:inline text-[11px] text-muted-foreground">Estado inicial al enviar</span>
 					{/if}
 				</div>
+
+				{#if activeStartStateId}
+					<div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/35 bg-primary/10 px-2.5 py-1.5 text-[11px]">
+						<span class="font-medium text-foreground">
+							Iniciando en: <strong class="font-bold text-primary">{initialStateName || activeStartStateId}</strong>
+						</span>
+						<button
+							type="button"
+							onclick={clearStartStateOverride}
+							class="font-semibold text-primary hover:underline cursor-pointer"
+						>
+							Volver al inicio
+						</button>
+					</div>
+				{/if}
 
 				<!-- Tabs mobile (< lg): Chat vs Estado y Borrador -->
 				<div class="grid grid-cols-2 gap-1 rounded-xl border border-border bg-background p-0.5 lg:hidden">

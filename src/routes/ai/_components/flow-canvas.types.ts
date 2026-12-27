@@ -1,5 +1,9 @@
 import type { AgentFlowTransition } from '#lib/features/ai/domain/agent-flow.entity';
 
+export type LayoutDirection = 'TB' | 'LR';
+export type LayoutPreset = 'TB' | 'LR' | 'COMPACT';
+export type StatePresetId = 'ai_chat' | 'ai_order' | 'static_message';
+
 export interface TransitionBlock
 	extends Omit<AgentFlowTransition, 'id' | 'targetType' | 'position' | 'enabled' | 'groupId'> {
 	id: string;

@@ -86,6 +86,24 @@
 		}
 	});
 
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		const onOpenAssistant = (event: Event) => {
+			const custom = event as CustomEvent<{ prompt?: string }>;
+			isOpen = true;
+			if (typeof custom.detail?.prompt === 'string' && custom.detail.prompt.trim()) {
+				inputText = custom.detail.prompt;
+			}
+			void tick().then(() => {
+				drawerInputEl?.focus();
+			});
+		};
+		window.addEventListener('giveos:open-assistant', onOpenAssistant);
+		return () => {
+			window.removeEventListener('giveos:open-assistant', onOpenAssistant);
+		};
+	});
+
 	function saveLayoutPrefs() {
 		if (typeof window === 'undefined') return;
 		try {

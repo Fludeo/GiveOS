@@ -4,6 +4,8 @@
 
 	export interface FlowExternalNodeData extends Record<string, unknown> {
 		flowName: string;
+		targetFlowId?: string;
+		onOpenExternalFlow?: (flowId: string) => void;
 		direction?: 'TB' | 'LR' | 'BT' | 'RL';
 	}
 
@@ -38,4 +40,16 @@
 	<p class="mt-1 truncate text-xs font-bold text-foreground">
 		{data.flowName}
 	</p>
+	{#if data.targetFlowId && data.onOpenExternalFlow}
+		<button
+			type="button"
+			onclick={(e) => {
+				e.stopPropagation();
+				if (data.targetFlowId) data.onOpenExternalFlow?.(data.targetFlowId);
+			}}
+			class="nodrag nopan mt-2 inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-background/80 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 transition-colors cursor-pointer"
+		>
+			<span>Abrir →</span>
+		</button>
+	{/if}
 </div>

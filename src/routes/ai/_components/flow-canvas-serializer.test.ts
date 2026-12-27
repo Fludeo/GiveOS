@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest';
+import type { AgentFlowState } from '#lib/features/ai/domain/agent-flow.entity';
+import {
+	duplicateFlowState,
+	hydrateBlocksFromStates,
+	serializeBlocksToStates
+} from './flow-canvas-serializer';
+import { computeNextStepPositions, computeStatePositions } from './flow-canvas-layout';
+
+describe('flow-canvas-serializer & layout', () => {
+	const baseStates: AgentFlowState[] = [
+		{
+			id: 'start',
+			name: '1. Inicio',
+			mode: 'ai',
+			objective: 'Atender',
+			enabled: true,
+			catalogMode: 'all',
+			allowedProductIds: [],
+			allowedTools: ['get_catalog'],
+			position: { x: 80, y: 140 },
+			transitions: [
+				{
+					id: 't_ai',
+					groupId: 'blk_ai',
+					when: 'Pide evento',
+					targetType: 'state',
+					targetId: 'end',
+					mode: 'ai',
+					actions: [
+						{ id: 'a1', type: 'log_event', title: 'Interesado', color: 'emerald' }
+					],
+					position: { x: 95, y: 310 }
+				},
+				{
+					id: 't_det',
+					groupId: 'blk_det',
+					when: 'Imagen',
+					targetType: 'state',
+					targetId: 'end',
+					mode: 'deterministic',
+					matchType: 'media_image',
+					patterns: [],
+					actions: [
+						{ id: 'a2', type: 'notify', topicId: 'human_attention' }
+					],
+					position: { x: 350, y: 310 }
+				},
+				{
+					id: 't_man',
+					groupId: 'blk_man',
+					when: 'Confirmar',
+					targetType: 'state',
+					targetId: 'end',
+					mode: 'manual',
+					buttonLabel: 'Confirmar',
+					actions: [
+						{ id: 'a3', type: 'commit_draft', orderStatus: 'pending' }
+					],
+					position: { x: 600, y: 310 }
+				}
+			]
+		},
+		{
+			id: 'end',
+			name: '2. Fin',
+			mode: 'static',
+			objective: '',
+			staticMessage: 'Gracias',
+			enabled: true,
+			catalogMode: 'none',
+			allowedProductIds: [],
+			allowedTools: [],
+			position: { x: 80, y: 500 },
+			transitions: []
+		}
+	];
+
+	it('preserves actions on ai, deterministic, and manual transitions during round-trip', () => {
+		const blocks = hydrateBlocksFromStates(baseStates, 'start', 'TB');
+		expect(blocks).toHaveLength(3);
+
+		const roundTrip = serializeBlocksToStates(baseStates, blocks);
+		const start = roundTrip.find((s) => s.id === 'start')!;
+		expect(start.transitions).toHaveLength(3);
+		expect(start.transitions.find((t) => t.groupId === 'blk_ai')?.actions?.[0].type).toBe('log_event');
+		expect(start.transitions.find((t) => t.groupId === 'blk_det')?.actions?.[0].type).toBe('notify');
+		expect(start.transitions.find((t) => t.groupId === 'blk_man')?.actions?.[0]).toEqual({
+			id: 'a3',
+			type: 'commit_draft',
+			orderStatus: 'pending'
+		});
+	});
+
+	it('duplicates a state cleanly with unique id, disabled flag, no transitions, and offset position', () => {
+		const dup1 = duplicateFlowState(baseStates[0], baseStates);
+		expect(dup1.id).toBe('start_copia');
+		expect(dup1.name).toBe('1. Inicio (copia)');
+		expect(dup1.enabled).toBe(false);
+		expect(dup1.transitions).toEqual([]);
+		expect(dup1.position).toEqual({ x: 140, y: 220 });
+
+		const dup2 = duplicateFlowState(baseStates[0], [...baseStates, dup1]);
+		expect(dup2.id).toBe('start_copia_2');
+	});
+
+	it('computes state positions for TB, LR, and COMPACT layouts and offsets next steps', () => {
+		const tb = computeStatePositions(baseStates, 'start', 'TB');
+		const lr = computeStatePositions(baseStates, 'start', 'LR');
+		const compact = computeStatePositions(baseStates, 'start', 'COMPACT');
+
+		expect(tb.get('end')!.y).toBeGreaterThan(tb.get('start')!.y);
+		expect(lr.get('end')!.x).toBeGreaterThan(lr.get('start')!.x);
+		expect(compact.get('end')!.x).toBeLessThan(lr.get('end')!.x);
+
+		const step0 = computeNextStepPositions({ x: 100, y: 100 }, 'TB', 0);
+		const step1 = computeNextStepPositions({ x: 100, y: 100 }, 'TB', 1);
+		expect(step1.statePos.x).toBeGreaterThan(step0.statePos.x);
+	});
+});

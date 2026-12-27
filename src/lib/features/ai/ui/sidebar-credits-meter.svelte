@@ -188,7 +188,7 @@
 				<div class="border-t border-border/60 pt-2 space-y-1.5">
 					{#if canBilling}
 						<a
-							href="/plan?business={encodeURIComponent(businessId)}"
+							href="/settings?tab=plan&business={encodeURIComponent(businessId)}"
 							class="flex w-full items-center justify-center rounded-lg bg-primary/10 px-2.5 py-1.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20"
 						>
 							Ver plan y recargar créditos

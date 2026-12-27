@@ -48,7 +48,6 @@
 	import Bell from '@lucide/svelte/icons/bell';
 	import Users from '@lucide/svelte/icons/users';
 	import Shield from '@lucide/svelte/icons/shield';
-	import CreditCard from '@lucide/svelte/icons/credit-card';
 	import Coins from '@lucide/svelte/icons/coins';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { toast } from '#lib/components/ui/toast';
@@ -95,7 +94,6 @@
 			| 'ai'
 			| 'settings'
 			| 'integrations'
-			| 'plan'
 			| 'messages';
 		title: string;
 		description: string;
@@ -610,17 +608,6 @@
 				]
 			: []),
 		...(canSettings ? [settingsNavItem] : []),
-		...(canBilling
-			? [
-					{
-						id: 'plan' as const,
-						label: 'Mi Plan y Créditos',
-						mobileLabel: 'Plan',
-						href: '/plan',
-						icon: CreditCard
-					}
-				]
-			: []),
 		...(isSuperAdmin
 			? [
 					{
@@ -640,7 +627,6 @@
 		currentSection === 'dashboard' ||
 			currentSection === 'products' ||
 			currentSection === 'customers' ||
-			currentSection === 'plan' ||
 			(!isProductionDockLayout &&
 				(currentSection === 'inventory' ||
 					currentSection === 'planning' ||
@@ -1014,26 +1000,6 @@
 					/>
 					{#if !isCollapsed}
 						<span class="truncate flex-1">{settingsNavItem.label}</span>
-					{/if}
-				</a>
-			{/if}
-
-			{#if canBilling}
-				<a
-					href="/plan"
-					title="Mi Plan y Créditos"
-					class="flex items-center gap-3 rounded-xl py-2 text-sm transition-colors {isCollapsed
-						? 'justify-center px-0'
-						: 'px-3.5'} {currentSection === 'plan'
-						? 'bg-muted font-semibold text-foreground'
-						: 'font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground'}"
-				>
-					<CreditCard
-						class="size-4 shrink-0"
-						strokeWidth={currentSection === 'plan' ? 2.25 : 2}
-					/>
-					{#if !isCollapsed}
-						<span class="truncate flex-1">Mi Plan</span>
 					{/if}
 				</a>
 			{/if}

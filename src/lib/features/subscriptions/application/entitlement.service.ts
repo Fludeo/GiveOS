@@ -155,7 +155,7 @@ export class EntitlementService {
 
 		if (entitlements.usage.teamMemberCount >= limit) {
 			throw new Error(
-				`Tu plan ${entitlements.plan.name} permite hasta ${limit} miembros activos. Actualiza tu plan en Mi Plan para sumar más.`
+				`Tu plan ${entitlements.plan.name} permite hasta ${limit} miembros activos. Actualiza tu plan en Configuración → Mi Plan para sumar más.`
 			);
 		}
 	}
@@ -169,7 +169,7 @@ export class EntitlementService {
 
 		if (entitlements.usage.businessCount >= limit) {
 			throw new Error(
-				`Tu plan ${entitlements.plan.name} permite hasta ${limit} ${limit === 1 ? 'sucursal' : 'sucursales'}. Mejora tu plan en Mi Plan para agregar más.`
+				`Tu plan ${entitlements.plan.name} permite hasta ${limit} ${limit === 1 ? 'sucursal' : 'sucursales'}. Mejora tu plan en Configuración → Mi Plan para agregar más.`
 			);
 		}
 	}

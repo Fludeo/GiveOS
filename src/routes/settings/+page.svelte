@@ -39,11 +39,13 @@
 	import Globe from '@lucide/svelte/icons/globe';
 	import Palette from '@lucide/svelte/icons/palette';
 	import Truck from '@lucide/svelte/icons/truck';
+	import CreditCard from '@lucide/svelte/icons/credit-card';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import WhatsAppSettingsPanel from '#lib/features/integrations/whatsapp/ui/whatsapp-settings-panel.svelte';
 	import McpKeySettingsCard from '#lib/features/mcp/ui/mcp-key-settings-card.svelte';
 	import TeamSettingsPanel from '#lib/features/businesses/ui/team-settings-panel.svelte';
 	import CommerceMethodsPanel from '#lib/features/businesses/ui/commerce-methods-panel.svelte';
+	import PlanBillingPanel from '#lib/features/subscriptions/ui/plan-billing-panel.svelte';
 	import type {
 		DeliveryMethod,
 		PaymentMethod
@@ -105,7 +107,7 @@
 		}
 	});
 
-	type SettingsTab = 'general' | 'schedule' | 'commerce' | 'integrations' | 'team';
+	type SettingsTab = 'general' | 'schedule' | 'commerce' | 'integrations' | 'team' | 'plan';
 	let currentTab = $state<SettingsTab>('general');
 
 	function switchTab(tab: SettingsTab) {
@@ -117,6 +119,9 @@
 			} else {
 				url.searchParams.set('tab', tab);
 			}
+			if (tab !== 'plan') {
+				url.searchParams.delete('payment');
+			}
 			replaceState(url, {});
 		}
 	}
@@ -124,8 +129,15 @@
 	// Sincronizar pestaña si viene en el query param (ej: /settings?tab=integrations)
 	$effect(() => {
 		const tabParam = page.url.searchParams.get('tab');
-		if (tabParam && ['general', 'schedule', 'commerce', 'integrations', 'team'].includes(tabParam)) {
+		if (tabParam === 'plan') {
+			currentTab = data.canBilling ? 'plan' : 'general';
+		} else if (
+			tabParam &&
+			['general', 'schedule', 'commerce', 'integrations', 'team'].includes(tabParam)
+		) {
 			currentTab = tabParam as SettingsTab;
+		} else if (currentTab === 'plan' && !data.canBilling) {
+			currentTab = 'general';
 		}
 	});
 	let weeklySchedule = $state<DaySchedule[]>(createDefaultWeeklySchedule());
@@ -215,11 +227,11 @@
 	businesses={data.businesses}
 	currentSection="settings"
 	title="Configuración"
-	description="Administra la identidad, bloques horarios, entregas, pagos, integraciones y equipo de tu negocio"
+	description="Administra la identidad, bloques horarios, entregas, pagos, integraciones, equipo y plan de tu negocio"
 >
-	<div class="max-w-4xl space-y-5 sm:space-y-6">
-		<!-- Barra de Pestañas Unificada de Configuración (1 fila compacta en mobile, horizontal en sm+) -->
-		<div class="sticky top-1.5 sm:top-2 z-20 grid grid-cols-5 gap-1 rounded-2xl border border-border bg-card/95 p-1 sm:p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
+	<div class="{currentTab === 'plan' ? 'max-w-5xl' : 'max-w-4xl'} space-y-5 sm:space-y-6">
+		<!-- Barra de Pestañas Unificada de Configuración (2x3 en mobile cuando incluye Mi Plan, horizontal en sm+) -->
+		<div class="sticky top-1.5 sm:top-2 z-20 grid {data.canBilling ? 'grid-cols-3' : 'grid-cols-5'} gap-1 rounded-2xl border border-border bg-card/95 p-1 sm:p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
 			<button
 				type="button"
 				onclick={() => switchTab('general')}
@@ -283,9 +295,31 @@
 				<Users class="size-4 shrink-0" />
 				<span class="truncate">Equipo</span>
 			</button>
+
+			{#if data.canBilling}
+				<button
+					type="button"
+					onclick={() => switchTab('plan')}
+					class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1 py-2 text-[10px] sm:px-3.5 sm:text-sm font-medium transition-colors cursor-pointer {currentTab ===
+					'plan'
+						? 'bg-primary text-primary-foreground shadow-xs font-semibold'
+						: 'text-muted-foreground hover:text-foreground'}"
+				>
+					<CreditCard class="size-4 shrink-0" />
+					<span class="truncate">Mi Plan</span>
+				</button>
+			{/if}
 		</div>
 
-		{#if currentTab === 'team'}
+		{#if currentTab === 'plan' && data.canBilling}
+			<PlanBillingPanel
+				businessId={data.activeBusiness.id}
+				entitlements={data.entitlements}
+				catalog={data.catalog}
+				payments={data.payments}
+				paymentReturnStatus={data.paymentReturnStatus}
+			/>
+		{:else if currentTab === 'team'}
 			<TeamSettingsPanel
 				businessId={data.activeBusiness.id}
 				businessSlug={data.activeBusiness.slug}

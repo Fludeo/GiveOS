@@ -77,9 +77,9 @@ export class SubscriptionCheckoutService {
 			price,
 			payerEmail: account.billingEmail || input.actorEmail || null,
 			notificationUrl: origin ? `${origin}/api/webhooks/mercadopago` : null,
-			successUrl: `${origin}/plan?payment=success`,
-			failureUrl: `${origin}/plan?payment=failure`,
-			pendingUrl: `${origin}/plan?payment=pending`
+			successUrl: `${origin}/settings?tab=plan&payment=success`,
+			failureUrl: `${origin}/settings?tab=plan&payment=failure`,
+			pendingUrl: `${origin}/settings?tab=plan&payment=pending`
 		};
 
 		const checkoutResult =

@@ -14,6 +14,12 @@ import {
 	getEffectivePaymentMethods
 } from '#lib/features/businesses/domain/commerce-methods.entity';
 import { getBusinessMcpKeyStatus } from '#lib/features/mcp/application/mcp-tenant-auth';
+import { canAccessSection } from '#lib/features/businesses/domain/permissions';
+import type {
+	EffectiveEntitlements,
+	SubscriptionPayment
+} from '#lib/features/subscriptions/domain/subscription.entity';
+import type { CatalogProductWithPrices } from '#lib/features/subscriptions/application/subscription-catalog.service';
 import { updateBusinessSchema } from '#lib/schemas/business.schema';
 import * as settingsActions from './_actions';
 
@@ -35,13 +41,49 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		{ requiredSection: 'settings', isStaffAccount: locals.user.isStaffAccount }
 	);
 
-	const { zernioWhatsAppAdapter, orderService } = getServices();
+	const {
+		zernioWhatsAppAdapter,
+		orderService,
+		entitlementService,
+		subscriptionCatalogService,
+		subscriptionRepository
+	} = getServices();
 	const initialWhatsAppSession = await zernioWhatsAppAdapter.getSessionInfoAsync(activeBusiness.id);
 
 	const [allProducts, mcpKeyStatus] = await Promise.all([
 		orderService.listSalesProducts(activeBusiness.id),
 		getBusinessMcpKeyStatus(activeBusiness.id)
 	]);
+
+	const canBilling = canAccessSection(activeMembership, 'billing');
+	let entitlements: EffectiveEntitlements | null = null;
+	let catalog: CatalogProductWithPrices[] = [];
+	let payments: SubscriptionPayment[] = [];
+	let paymentReturnStatus: 'success' | 'pending' | 'failure' | null = null;
+
+	if (canBilling) {
+		await entitlementService.ensureBusinessLinkedToAccount(
+			locals.user.id,
+			activeBusiness.id,
+			activeBusiness.name
+		);
+		entitlements = await entitlementService.getEntitlementsForBusiness(activeBusiness.id);
+		const countryCode = entitlements?.account.countryCode ?? 'AR';
+		[catalog, payments] = await Promise.all([
+			subscriptionCatalogService.listCatalogForCountry(countryCode),
+			entitlements
+				? subscriptionRepository.listPaymentsByAccountId(entitlements.account.id, 25)
+				: Promise.resolve([])
+		]);
+		const rawReturnStatus = url.searchParams.get('payment');
+		paymentReturnStatus =
+			rawReturnStatus === 'success' ||
+			rawReturnStatus === 'pending' ||
+			rawReturnStatus === 'failure'
+				? rawReturnStatus
+				: null;
+	}
+
 	const botCatalogProducts = allProducts
 		.filter((p) => p.isActive)
 		.map((p) => ({
@@ -73,6 +115,11 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		user: locals.user,
 		activeBusiness,
 		activeRole: activeMembership.role,
+		canBilling,
+		entitlements,
+		catalog,
+		payments,
+		paymentReturnStatus,
 		mcpKeyStatus,
 		businesses: businessesForShell,
 		initialWhatsAppSession,

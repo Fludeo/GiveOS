@@ -2,6 +2,12 @@ import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
+import {
+	FLOW_TEMPLATES,
+	buildFlowFromTemplate,
+	isFlowTemplateId
+} from '#lib/features/ai/domain/agent-flow-templates';
+import { getEffectiveNotificationTopics } from '#lib/features/notifications/domain/notification-topic.entity';
 
 export const load: PageServerLoad = async ({ parent }) => {
 	const { activeBusiness } = await parent();
@@ -25,28 +31,25 @@ export const actions: Actions = {
 		});
 		const { agentFlowService } = getServices();
 
-		const name = String(formData.get('name') ?? '').trim() || 'Nuevo Flujo';
-		const description = String(formData.get('description') ?? '').trim();
-		const initialStateId = 'start';
+		const rawTemplateId = String(formData.get('templateId') ?? 'blank').trim();
+		const templateId = isFlowTemplateId(rawTemplateId) ? rawTemplateId : 'blank';
+		const templateMeta = FLOW_TEMPLATES.find((t) => t.id === templateId) ?? FLOW_TEMPLATES[0];
+
+		const topics = getEffectiveNotificationTopics(activeBusiness.settings);
+		const firstTopicId = topics.find((t) => t.enabled)?.id ?? topics[0]?.id ?? 'human_attention';
+		const built = buildFlowFromTemplate(templateId, { topicId: firstTopicId });
+
+		const name = String(formData.get('name') ?? '').trim() || templateMeta.defaultName;
+		const description =
+			String(formData.get('description') ?? '').trim() || templateMeta.defaultDescription;
 
 		const created = await agentFlowService.createFlow({
 			businessId: activeBusiness.id,
 			name,
 			description,
 			isActive: true,
-			initialStateId,
-			states: [
-				{
-					id: initialStateId,
-					name: '1. Inicio',
-					objective: 'Saludar al cliente y entender su consulta.',
-					enabled: true,
-					catalogMode: 'all',
-					allowedProductIds: [],
-					allowedTools: ['get_catalog', 'get_business_info'],
-					transitions: []
-				}
-			]
+			initialStateId: built.initialStateId,
+			states: built.states
 		});
 
 		return {
