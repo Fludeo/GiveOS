@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AGENT_FLOW_TOOLS, type AgentFlowToolId } from './bot-tool-registry';
+import { CHAT_EVENT_COLORS } from '#lib/features/messaging/domain/chat-event.entity';
 
 export const AGENT_FLOW_LIFECYCLE_ACTION_TYPES = [
 	'notify',
@@ -8,7 +9,8 @@ export const AGENT_FLOW_LIFECYCLE_ACTION_TYPES = [
 	'set_variables',
 	'discard_draft',
 	'commit_draft',
-	'reset_flow'
+	'reset_flow',
+	'log_event'
 ] as const;
 
 export type AgentFlowLifecycleActionType = (typeof AGENT_FLOW_LIFECYCLE_ACTION_TYPES)[number];
@@ -19,8 +21,9 @@ export const AGENT_FLOW_LIFECYCLE_ACTION_LABELS: Record<AgentFlowLifecycleAction
 	resume_bot: 'Reanudar bot',
 	set_variables: 'Guardar variables',
 	discard_draft: 'Descartar borrador',
-	commit_draft: 'Confirmar borrador',
-	reset_flow: 'Reiniciar flujo (volver al inicio)'
+	commit_draft: 'Crear pedido desde borrador',
+	reset_flow: 'Reiniciar flujo (volver al inicio)',
+	log_event: 'Registrar evento'
 };
 
 export function createStateLifecycleActionSchema<T extends z.ZodTypeAny>(idSchema: T) {
@@ -76,11 +79,33 @@ export function createStateLifecycleActionSchema<T extends z.ZodTypeAny>(idSchem
 		z.object({
 			id: idSchema,
 			type: z.literal('commit_draft'),
+			orderStatus: z
+				.enum(['pending', 'unconfirmed'])
+				.optional()
+				.describe('"pending" (confirmado/en producción, default) o "unconfirmed" (por confirmar pago en chat).'),
+			paidAmountVar: z
+				.string()
+				.optional()
+				.describe('Nombre opcional de variable del flujo con el monto pagado/señado.'),
 			enabled: z.boolean().optional()
 		}),
 		z.object({
 			id: idSchema,
 			type: z.literal('reset_flow'),
+			enabled: z.boolean().optional()
+		}),
+		z.object({
+			id: idSchema,
+			type: z.literal('log_event'),
+			eventKey: z.string().optional().describe('Clave técnica opcional (ej. lead_calificado).'),
+			title: z
+				.string()
+				.describe('Título visible en el historial de eventos (soporta {{variables}}).'),
+			description: z
+				.string()
+				.optional()
+				.describe('Detalle opcional (soporta {{variables}}).'),
+			color: z.enum(CHAT_EVENT_COLORS).optional(),
 			enabled: z.boolean().optional()
 		})
 	]);
@@ -156,7 +181,7 @@ export const agentFlowTransitionInputSchema = z.object({
 		.array(stateLifecycleActionInputSchema)
 		.optional()
 		.describe(
-			'Solo si mode es "manual": acciones programáticas (0 tokens) ejecutadas al presionar el botón (ej. commit_draft, discard_draft, resume_bot, pause_bot, set_variables, notify, reset_flow).'
+			'Acciones programáticas (0 tokens) ejecutadas al disparar la transición en cualquier modo (ai, deterministic o manual): commit_draft, discard_draft, log_event, resume_bot, pause_bot, set_variables, notify, reset_flow.'
 		),
 	groupId: z
 		.string()

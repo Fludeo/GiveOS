@@ -1,5 +1,6 @@
 import { getChatService } from '../application/chat.service';
 import type { ChannelSessionInfo, ChatMessage, ChatMessageKey } from '../domain/chat.entity';
+import type { ChatActorInfo } from '../domain/chat-event.entity';
 import type { MessagingChannelPort } from '../domain/messaging-channel.port';
 import { DrizzleChatRepository } from './drizzle-chat.repository';
 
@@ -52,14 +53,17 @@ export class WebChatAdapter implements MessagingChannelPort {
 		businessId: string,
 		toContact: string,
 		text: string,
-		isBot = false
+		isBot = false,
+		actor?: ChatActorInfo
 	): Promise<ChatMessage> {
 		const saved = await this.chatRepository.saveOutgoingMessage({
 			businessId,
 			channel: 'web',
 			toPhone: toContact,
 			text,
-			isBot
+			isBot,
+			actorUserId: actor?.userId ?? null,
+			actorName: actor?.name ?? null
 		});
 
 		getChatService().broadcast(businessId, {

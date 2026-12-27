@@ -27,9 +27,19 @@ import {
 	type RealtimeChatEvent
 } from '../domain/chat.entity';
 import type { ChatRepository } from '../domain/chat.repository';
+import type {
+	ChatActorInfo,
+	ChatEvent,
+	CreateChatEventInput
+} from '../domain/chat-event.entity';
+import type { IChatEventRepository } from '../domain/chat-event.repository';
 import type { MessagingChannelPort } from '../domain/messaging-channel.port';
 import type { IBotProcessorPort } from '../domain/bot-processor.port';
+import type { DraftService } from '#lib/features/drafts/application/draft.service';
+import type { OrderService } from '#lib/features/orders/application/order.service';
+import type { CustomerService } from '#lib/features/customers/application/customer.service';
 import { DrizzleChatRepository } from '../infrastructure/drizzle-chat.repository';
+import { DrizzleChatEventRepository } from '../infrastructure/drizzle-chat-event.repository';
 import { getPublishedFlowView, resolveActiveStateForTurn } from '#lib/features/ai/domain/agent-flow.entity';
 import { runStateOnMessageHooks } from '#lib/features/ai/application/state-lifecycle-runner';
 import { DrizzleAgentFlowRepository } from '#lib/features/ai/infrastructure/drizzle-agent-flow.repository';
@@ -47,6 +57,10 @@ export interface ChatServiceDeps {
 	eventBus?: DomainEventBus;
 	getBotProcessor?: () => IBotProcessorPort;
 	jobQueue?: IJobQueue;
+	chatEventRepository?: IChatEventRepository;
+	getDraftService?: () => DraftService;
+	getOrderService?: () => OrderService;
+	getCustomerService?: () => CustomerService;
 }
 
 export class ChatService {
@@ -59,6 +73,10 @@ export class ChatService {
 	private eventBus?: DomainEventBus;
 	private getBotProcessor?: () => IBotProcessorPort;
 	private jobQueue?: IJobQueue;
+	private chatEventRepository?: IChatEventRepository;
+	private getDraftService?: () => DraftService;
+	private getOrderService?: () => OrderService;
+	private getCustomerService?: () => CustomerService;
 
 	constructor(
 		private readonly chatRepository: ChatRepository = new DrizzleChatRepository(),
@@ -67,12 +85,74 @@ export class ChatService {
 		this.eventBus = deps?.eventBus;
 		this.getBotProcessor = deps?.getBotProcessor;
 		this.jobQueue = deps?.jobQueue;
+		this.chatEventRepository = deps?.chatEventRepository;
+		this.getDraftService = deps?.getDraftService;
+		this.getOrderService = deps?.getOrderService;
+		this.getCustomerService = deps?.getCustomerService;
 	}
 
 	configureDependencies(deps: ChatServiceDeps): void {
 		if (deps.eventBus) this.eventBus = deps.eventBus;
 		if (deps.getBotProcessor) this.getBotProcessor = deps.getBotProcessor;
 		if (deps.jobQueue) this.jobQueue = deps.jobQueue;
+		if (deps.chatEventRepository) this.chatEventRepository = deps.chatEventRepository;
+		if (deps.getDraftService) this.getDraftService = deps.getDraftService;
+		if (deps.getOrderService) this.getOrderService = deps.getOrderService;
+		if (deps.getCustomerService) this.getCustomerService = deps.getCustomerService;
+	}
+
+	private getChatEventRepo(): IChatEventRepository {
+		return this.chatEventRepository ?? new DrizzleChatEventRepository(getDb());
+	}
+
+	async recordChatEvent(
+		input: Omit<CreateChatEventInput, 'sessionId'> & { sessionId?: string | null }
+	): Promise<ChatEvent | null> {
+		try {
+			const channel: MessagingChannelId = input.channel || 'whatsapp';
+			const cleanContact =
+				channel === 'whatsapp'
+					? input.customerPhone.replace(/\D/g, '') || input.customerPhone.trim()
+					: input.customerPhone.trim();
+			const sessionId =
+				input.sessionId ||
+				(await this.chatRepository.getOrCreateSession(
+					input.businessId,
+					cleanContact,
+					undefined,
+					channel
+				));
+			const event = await this.getChatEventRepo().create({
+				...input,
+				sessionId,
+				channel,
+				customerPhone: cleanContact
+			});
+			this.broadcast(input.businessId, {
+				type: 'chat:event_created',
+				businessId: input.businessId,
+				channel,
+				phone: cleanContact,
+				event
+			});
+			return event;
+		} catch (err) {
+			console.warn('[ChatService] No se pudo registrar evento de chat:', err);
+			return null;
+		}
+	}
+
+	async listChatEvents(businessId: string, limit = 400): Promise<ChatEvent[]> {
+		return this.getChatEventRepo().listByBusiness(businessId, limit);
+	}
+
+	async listContactChatEvents(
+		businessId: string,
+		customerPhone: string,
+		channel?: MessagingChannelId,
+		limit = 200
+	): Promise<ChatEvent[]> {
+		return this.getChatEventRepo().listByContact(businessId, customerPhone, channel, limit);
 	}
 
 	registerChannelAdapter(adapter: MessagingChannelPort): void {
@@ -472,6 +552,7 @@ export class ChatService {
 			} catch {}
 
 			// 6. Ejecutar el servicio de Bot de IA agnóstico al canal
+			const triggerMessageId = unrepliedUserMsgs[unrepliedUserMsgs.length - 1]?.id ?? null;
 			const botService = this.getBotProcessor ? this.getBotProcessor() : getEcommerceBotService();
 			const botOutput = await botService.processMessage({
 				businessId,
@@ -481,7 +562,8 @@ export class ChatService {
 				messageText: combinedText,
 				chatHistory,
 				customSystemPrompt: botConfig?.systemPrompt,
-				incomingMedia: { imageCount, audioCount, videoCount }
+				incomingMedia: { imageCount, audioCount, videoCount },
+				triggerMessageId
 			});
 
 			// 7. Pausar presencia y enviar respuesta por el adaptador del canal
@@ -510,13 +592,15 @@ export class ChatService {
 				};
 
 				onOrderCreated?.(enrichedOrder);
-				this.broadcast(businessId, {
-					type: 'whatsapp:unconfirmed_order_created',
-					businessId,
-					channel,
-					phone: customerPhone,
-					order: enrichedOrder
-				});
+				if (!(botOutput.orderCreated as any)?.alreadyBroadcasted) {
+					this.broadcast(businessId, {
+						type: 'whatsapp:unconfirmed_order_created',
+						businessId,
+						channel,
+						phone: customerPhone,
+						order: enrichedOrder
+					});
+				}
 			}
 		} catch (err) {
 			console.error('[ChatService] Error ejecutando bot de IA tras espera humana:', err);
@@ -528,22 +612,38 @@ export class ChatService {
 		toContact: string,
 		text: string,
 		channel: MessagingChannelId = 'whatsapp',
-		isBot = false
+		isBot = false,
+		actor?: ChatActorInfo
 	): Promise<ChatMessage> {
 		this.cancelPendingBotResponse(businessId, toContact, channel);
 		const adapter = this.getChannelAdapter(channel);
 		if (!adapter) {
 			throw new Error(`No hay un adaptador registrado para el canal "${channel}".`);
 		}
-		const sent = await adapter.sendMessage(businessId, toContact, text, isBot);
+		const sent = await adapter.sendMessage(businessId, toContact, text, isBot, actor);
 
 		if (!isBot) {
-			await this.applyManualReplyAutoPause(businessId, toContact, channel).catch((err) => {
+			await this.recordChatEvent({
+				businessId,
+				channel,
+				customerPhone: toContact,
+				type: 'human_message',
+				mode: 'manual',
+				actorType: actor?.type ?? 'user',
+				actorUserId: actor?.userId ?? null,
+				actorName: actor?.name?.trim() || sent.senderName || 'Equipo',
+				messageId: sent.id,
+				title: 'Respuesta manual enviada',
+				summary: text.trim().slice(0, 180)
+			});
+			await this.applyManualReplyAutoPause(businessId, toContact, channel, actor).catch((err) => {
 				console.warn('[ChatService] No se pudo aplicar auto-pausa por respuesta manual:', err);
 			});
-			await this.acknowledgeSessionAlert(businessId, toContact, channel).catch((err) => {
-				console.warn('[ChatService] No se pudo marcar alerta como atendida:', err);
-			});
+			await this.acknowledgeSessionAlert(businessId, toContact, channel, true, actor).catch(
+				(err) => {
+					console.warn('[ChatService] No se pudo marcar alerta como atendida:', err);
+				}
+			);
 		}
 
 		return sent;
@@ -552,7 +652,8 @@ export class ChatService {
 	private async applyManualReplyAutoPause(
 		businessId: string,
 		contactId: string,
-		channel: MessagingChannelId
+		channel: MessagingChannelId,
+		actor?: ChatActorInfo
 	): Promise<void> {
 		const db = getDb();
 		const biz = await db.query.businesses.findFirst({
@@ -588,7 +689,9 @@ export class ChatService {
 		}
 
 		await this.setSessionBotPaused(businessId, cleanContact, true, channel, {
-			pausedUntil: candidateUntil
+			pausedUntil: candidateUntil,
+			actor,
+			reason: 'Auto-pausa por respuesta manual'
 		});
 	}
 
@@ -671,10 +774,12 @@ export class ChatService {
 		if (activeOnMessage.length === 0) return;
 
 		let latestText = '';
+		let latestMsgId: string | null = null;
 		if (params.getRecentMessages) {
 			const recent = params.getRecentMessages();
 			const lastClientMsg = [...recent].reverse().find((m) => !m.fromMe && !m.isBot);
 			latestText = lastClientMsg?.text ?? '';
+			latestMsgId = lastClientMsg?.id ?? null;
 		} else {
 			const allMsgs = await this.chatRepository.getConversationsWithMessages(
 				params.businessId,
@@ -683,9 +788,10 @@ export class ChatService {
 			const contactMsgs = allMsgs.filter((m) => contactsMatch(m.from, params.cleanContact));
 			const lastClientMsg = [...contactMsgs].reverse().find((m) => !m.fromMe && !m.isBot);
 			latestText = lastClientMsg?.text ?? '';
+			latestMsgId = lastClientMsg?.id ?? null;
 		}
 
-		await runStateOnMessageHooks({
+		const hookRes = await runStateOnMessageHooks({
 			state: resolved.state,
 			variables: resolved.variables,
 			messageText: latestText,
@@ -696,11 +802,19 @@ export class ChatService {
 				customerPhone: params.cleanContact,
 				customerName: params.customerName,
 				messageText: latestText,
+				triggerMessageId: latestMsgId,
+				flowId: resolved.flow.id,
+				flowName: resolved.flow.name,
+				stateId: resolved.state.id,
+				stateName: resolved.state.name,
 				sessionChatId: sessionStateInfo?.chatSessionId ?? null,
 				isSandbox: false,
 				now: new Date(),
 				db,
 				chatService: this,
+				draftService: this.getDraftService?.(),
+				orderService: this.getOrderService?.(),
+				customerService: this.getCustomerService?.(),
 				eventBus: this.eventBus
 			},
 			persistVariables: async (nextVars) => {
@@ -718,6 +832,33 @@ export class ChatService {
 				);
 			}
 		});
+
+		if (hookRes.executedActions.length > 0) {
+			await this.recordChatEvent({
+				businessId: params.businessId,
+				sessionId: sessionStateInfo?.chatSessionId ?? null,
+				channel: params.channel,
+				customerPhone: params.cleanContact,
+				type: 'flow_on_message',
+				mode: 'system',
+				actorType: 'customer',
+				actorName: params.customerName || params.cleanContact,
+				messageId: latestMsgId,
+				flowId: resolved.flow.id,
+				flowName: resolved.flow.name,
+				fromStateId: resolved.state.id,
+				fromStateName: resolved.state.name,
+				toStateId: resolved.state.id,
+				toStateName: resolved.state.name,
+				title: `Acción al recibir mensaje en "${resolved.state.name}"`,
+				summary: hookRes.executedActions.join(' · '),
+				payload: {
+					triggerMessageText: latestText.trim().slice(0, 240),
+					actions: hookRes.executedActions,
+					variables: hookRes.variables
+				}
+			});
+		}
 	}
 
 	private async isSessionPauseActiveOrExpire(
@@ -766,7 +907,8 @@ export class ChatService {
 		businessId: string,
 		contactId: string,
 		channel: MessagingChannelId = 'whatsapp',
-		acknowledged: boolean = true
+		acknowledged: boolean = true,
+		actor?: ChatActorInfo
 	): Promise<{ topicId: string | null; alertAt: string | null; acknowledgedAt: string | null }> {
 		const db = getDb();
 		const now = new Date();
@@ -782,6 +924,7 @@ export class ChatService {
 			return { topicId: null, alertAt: null, acknowledgedAt: null };
 		}
 
+		const hadPendingAlert = matching.some((s) => !s.lastAlertAcknowledgedAt);
 		const nextAcknowledgedAt = acknowledged ? now : null;
 		const acknowledgedAtIso = nextAcknowledgedAt ? nextAcknowledgedAt.toISOString() : null;
 		for (const session of matching) {
@@ -804,6 +947,25 @@ export class ChatService {
 			alertAt: primary.lastAlertAt ? primary.lastAlertAt.toISOString() : null,
 			acknowledgedAt: acknowledgedAtIso
 		});
+
+		if ((acknowledged && hadPendingAlert) || (!acknowledged && actor?.type === 'user')) {
+			await this.recordChatEvent({
+				businessId,
+				sessionId: primary.id,
+				channel,
+				customerPhone: primary.customerPhone,
+				type: 'alert_acknowledged',
+				mode: actor?.type === 'user' ? 'manual' : 'system',
+				actorType: actor?.type ?? 'system',
+				actorUserId: actor?.userId ?? null,
+				actorName: actor?.name ?? null,
+				title: acknowledged ? 'Alerta marcada como atendida' : 'Alerta reabierta',
+				payload: {
+					topicId: primary.lastAlertTopicId ?? undefined,
+					acknowledged
+				}
+			});
+		}
 
 		return {
 			topicId: primary.lastAlertTopicId ?? null,
@@ -861,6 +1023,13 @@ export class ChatService {
 			mode?: BotPauseMode;
 			durationMinutes?: number;
 			pausedUntil?: Date | null;
+			actor?: ChatActorInfo;
+			reason?: string;
+			messageId?: string | null;
+			flowId?: string | null;
+			flowName?: string | null;
+			stateId?: string | null;
+			stateName?: string | null;
 		}
 	): Promise<{ botPaused: boolean; botPausedAt: string | null; botPausedUntil: string | null }> {
 		const db = getDb();
@@ -879,6 +1048,11 @@ export class ChatService {
 			undefined,
 			channel
 		);
+
+		const existing = await db.query.chatSessions.findFirst({
+			where: eq(chatSessions.id, sessionId),
+			columns: { botPaused: true, botPausedUntil: true }
+		});
 
 		const now = new Date();
 		const pausedAt = paused ? now : null;
@@ -925,6 +1099,46 @@ export class ChatService {
 			botPausedAt: pausedAtIso,
 			botPausedUntil: pausedUntilIso
 		});
+
+		const wasActive = Boolean(existing?.botPaused);
+		const prevUntilMs = existing?.botPausedUntil ? existing.botPausedUntil.getTime() : 0;
+		const nextUntilMs = pausedUntil ? pausedUntil.getTime() : 0;
+		const shouldLogPause = paused && (!wasActive || nextUntilMs !== prevUntilMs);
+		const shouldLogResume = !paused && wasActive;
+
+		if (shouldLogPause || shouldLogResume) {
+			await this.recordChatEvent({
+				businessId,
+				sessionId,
+				channel,
+				customerPhone: cleanContact,
+				type: paused ? 'bot_paused' : 'bot_resumed',
+				mode: options?.actor?.type === 'user' ? 'manual' : 'system',
+				actorType: options?.actor?.type ?? 'system',
+				actorUserId: options?.actor?.userId ?? null,
+				actorName: options?.actor?.name ?? null,
+				messageId: options?.messageId ?? null,
+				flowId: options?.flowId ?? null,
+				flowName: options?.flowName ?? null,
+				fromStateId: options?.stateId ?? null,
+				fromStateName: options?.stateName ?? null,
+				toStateId: options?.stateId ?? null,
+				toStateName: options?.stateName ?? null,
+				title: paused ? 'Bot pausado' : 'Bot reanudado',
+				summary:
+					options?.reason ??
+					(paused
+						? options?.mode === 'minutes'
+							? `Por ${options.durationMinutes ?? 30} min`
+							: 'Hasta fin del día'
+						: null),
+				payload: {
+					pauseMode: options?.mode,
+					pausedUntil: pausedUntilIso,
+					reason: options?.reason
+				}
+			});
+		}
 
 		return { botPaused: paused, botPausedAt: pausedAtIso, botPausedUntil: pausedUntilIso };
 	}

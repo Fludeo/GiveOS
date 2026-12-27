@@ -71,6 +71,8 @@ export interface BotToolExecutionContext {
 	channelLabel: string;
 	customerPhone: string;
 	customerName?: string;
+	messageText?: string;
+	triggerMessageId?: string | null;
 	now: Date;
 	isSandbox: boolean;
 	sessionChatId: string | null;
@@ -92,8 +94,18 @@ export interface BotToolExecutionContext {
 		customerPhone: string;
 		customerName?: string;
 		paymentNotes?: string;
+		orderStatus?: 'pending' | 'unconfirmed';
+		paidAmount?: number;
+		triggerMessageId?: string | null;
 	}) => Promise<{
-		orderCreated?: { orderId: string; orderNumber: string; totalAmount: number };
+		orderCreated?: {
+			orderId: string;
+			orderNumber: string;
+			totalAmount: number;
+			status?: string;
+			paidAmount?: number;
+			alreadyBroadcasted?: boolean;
+		};
 		replyText: string;
 		fromDraft: boolean;
 	}>;
@@ -116,6 +128,9 @@ export interface BotToolExecutionResult {
 		orderId: string;
 		orderNumber: string;
 		totalAmount: number;
+		status?: string;
+		paidAmount?: number;
+		alreadyBroadcasted?: boolean;
 	};
 }
 
@@ -293,10 +308,32 @@ export async function executeBotToolCall(
 			);
 			const aiTrigger = matchedAiTransition?.when?.trim() || 'Decisión de la IA';
 			let nextTraceState: FlowTraceEvent[] = prevTrace ?? [];
+			const hasResetFlowAction = (matchedAiTransition?.actions ?? []).some(
+				(a) => a.enabled !== false && a.type === 'reset_flow'
+			);
 			const persistAiTransition = async (
 				finalVars: Record<string, string>,
 				executedActions?: string[]
 			) => {
+				if (hasResetFlowAction && !ctx.isSandbox) {
+					await ctx.agentFlowService.saveSessionFlowState(
+						ctx.businessId,
+						ctx.channel,
+						ctx.customerPhone,
+						null
+					);
+					await ctx.chatService
+						.clearSessionAlert(ctx.businessId, ctx.customerPhone, ctx.channel)
+						.catch(() => {});
+					ctx.chatService.broadcast(ctx.businessId, {
+						type: 'whatsapp:flow_state_updated',
+						businessId: ctx.businessId,
+						channel: ctx.channel,
+						phone: ctx.customerPhone,
+						flowState: null
+					});
+					return;
+				}
 				nextTraceState = appendFlowTrace(prevTrace, {
 					at: ctx.now.toISOString(),
 					kind: 'transition',
@@ -318,7 +355,7 @@ export async function executeBotToolCall(
 				};
 
 				if (ctx.isSandbox) {
-					currentSandboxFlowState = nextFlowStatePayload;
+					currentSandboxFlowState = hasResetFlowAction ? null : nextFlowStatePayload;
 				} else {
 					await ctx.agentFlowService.saveSessionFlowState(
 						ctx.businessId,
@@ -350,55 +387,109 @@ export async function executeBotToolCall(
 				}
 			};
 
-			const hookRes = await runStateTransitionHooks({
-				fromState: resolvedFlow.state,
-				toState: check.nextState,
-				variables: mergedVars,
-				ctx: {
-					businessId: ctx.businessId,
-					businessSettings: ctx.business?.settings,
-					channel: ctx.channel,
-					customerPhone: ctx.customerPhone,
-					customerName: ctx.customerName,
-					sessionChatId: ctx.sessionChatId,
-					isSandbox: ctx.isSandbox,
-					now: ctx.now,
-					db: ctx.db,
-					chatService: ctx.chatService,
-					eventBus: ctx.eventBus
-				},
-				persistState: persistAiTransition
-			});
-
-			const finalVars = hookRes.variables;
-			if (hookRes.sandboxLogs.length > 0) {
-				lifecycleLogs = [...lifecycleLogs, ...hookRes.sandboxLogs];
+			let hookRes;
+			try {
+				hookRes = await runStateTransitionHooks({
+					fromState: resolvedFlow.state,
+					toState: check.nextState,
+					transitionActions: matchedAiTransition?.actions,
+					variables: mergedVars,
+					ctx: {
+						businessId: ctx.businessId,
+						businessSettings: ctx.business?.settings,
+						channel: ctx.channel,
+						customerPhone: ctx.customerPhone,
+						customerName: ctx.customerName,
+						messageText: ctx.messageText,
+						triggerMessageId: ctx.triggerMessageId,
+						flowId: check.nextFlow.id,
+						flowName: check.nextFlow.name,
+						stateId: check.nextState.id,
+						stateName: check.nextState.name,
+						sessionChatId: ctx.sessionChatId,
+						isSandbox: ctx.isSandbox,
+						now: ctx.now,
+						db: ctx.db,
+						chatService: ctx.chatService,
+						draftService: ctx.draftService,
+						orderService: ctx.orderService,
+						customerService: ctx.customerService,
+						eventBus: ctx.eventBus
+					},
+					persistState: persistAiTransition
+				});
+			} catch (hookErr) {
+				const errMsg =
+					hookErr instanceof Error ? hookErr.message : 'No se pudo ejecutar la acción de transición.';
+				toolResultContent = JSON.stringify({
+					exito: false,
+					error: errMsg
+				});
+				hookRes = null;
 			}
 
-			resolvedFlow = {
-				flow: check.nextFlow,
-				state: check.nextState,
-				variables: finalVars,
-				wasReset: false,
-				trace: nextTraceState
-			};
+			if (hookRes) {
+				const finalVars = hookRes.variables;
+				if (hookRes.orderCreated) orderCreated = hookRes.orderCreated;
+				if (hookRes.sandboxLogs.length > 0) {
+					lifecycleLogs = [...lifecycleLogs, ...hookRes.sandboxLogs];
+				}
 
-			flowTransitionedTo = {
-				flowId: check.nextFlow.id,
-				flowName: check.nextFlow.name,
-				stateId: check.nextState.id,
-				stateName: check.nextState.name,
-				variables: finalVars
-			};
+				if (!ctx.isSandbox) {
+					await ctx.chatService.recordChatEvent?.({
+						businessId: ctx.businessId,
+						sessionId: ctx.sessionChatId,
+						channel: ctx.channel,
+						customerPhone: ctx.customerPhone,
+						type: hasResetFlowAction ? 'flow_reset' : 'flow_transition',
+						mode: 'ai',
+						actorType: 'bot',
+						actorName: 'Bot IA',
+						messageId: ctx.triggerMessageId ?? null,
+						flowId: check.nextFlow.id,
+						flowName: check.nextFlow.name,
+						fromStateId: fromState.id,
+						fromStateName: fromState.name,
+						toStateId: hasResetFlowAction ? null : check.nextState.id,
+						toStateName: hasResetFlowAction ? null : check.nextState.name,
+						title: hasResetFlowAction
+							? 'Flujo reiniciado por IA'
+							: `${fromState.name} → ${check.nextState.name}`,
+						summary: aiTrigger,
+						payload: {
+							trigger: aiTrigger,
+							...(ctx.messageText ? { triggerMessageText: ctx.messageText.trim().slice(0, 240) } : {}),
+							...(hookRes.executedActions.length > 0 ? { actions: hookRes.executedActions } : {}),
+							variables: finalVars
+						}
+					});
+				}
 
-			toolResultContent = JSON.stringify({
-				exito: true,
-				nuevoFlujo: check.nextFlow.name,
-				nuevoEstado: check.nextState.name,
-				nuevoObjetivo: check.nextState.objective,
-				transicionesPermitidas: formatFlowTransitionsList(resolvedFlow, ctx.allFlows),
-				variables: finalVars
-			});
+				resolvedFlow = {
+					flow: check.nextFlow,
+					state: check.nextState,
+					variables: finalVars,
+					wasReset: false,
+					trace: nextTraceState
+				};
+
+				flowTransitionedTo = {
+					flowId: check.nextFlow.id,
+					flowName: check.nextFlow.name,
+					stateId: check.nextState.id,
+					stateName: check.nextState.name,
+					variables: finalVars
+				};
+
+				toolResultContent = JSON.stringify({
+					exito: true,
+					nuevoFlujo: check.nextFlow.name,
+					nuevoEstado: check.nextState.name,
+					nuevoObjetivo: check.nextState.objective,
+					transicionesPermitidas: formatFlowTransitionsList(resolvedFlow, ctx.allFlows),
+					variables: finalVars
+				});
+			}
 			}
 		}
 	} else if (toolCall.name === 'get_catalog') {
@@ -801,9 +892,7 @@ export async function executeBotToolCall(
 							? prevMatch!.unitPrice
 							: configRes.effectiveUnitPrice,
 						quantity: qty,
-						fulfillmentType: (args.delivery_date || prevData.deliveryDate
-							? 'preorder'
-							: 'immediate') as 'preorder' | 'immediate',
+						fulfillmentType: 'preorder' as const,
 						notes: itemNotes,
 						...(hasLockedCustomPrice ? { customPriceLocked: true } : {}),
 						...(configRes.configuration.selections.length > 0 ||

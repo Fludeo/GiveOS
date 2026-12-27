@@ -1,10 +1,11 @@
 import { and, desc, eq } from 'drizzle-orm';
 import type { AppDb } from '#lib/server/db/index';
-import { businesses, drafts, orders } from '#lib/server/db/schema';
+import { businesses, drafts, orderItems, orders } from '#lib/server/db/schema';
 import type { DraftService } from '#lib/features/drafts/application/draft.service';
 import type { OrderService } from '#lib/features/orders/application/order.service';
 import type { CustomerService } from '#lib/features/customers/application/customer.service';
 import type { ChatService } from '#lib/features/messaging/application/chat.service';
+import type { ChatActorInfo } from '#lib/features/messaging/domain/chat-event.entity';
 import type {
 	ChatOrderDraftItem,
 	ChatOrderDraftSummary,
@@ -203,7 +204,7 @@ export async function updateBotOrderDraft(
 						productName: i.productName || 'Producto',
 						unitPrice: Number(i.unitPrice) || 0,
 						quantity: Number(i.quantity) || 1,
-						fulfillmentType: i.fulfillmentType === 'immediate' ? 'immediate' : 'preorder',
+						fulfillmentType: 'preorder' as const,
 						notes: typeof i.notes === 'string' && i.notes.trim() ? i.notes.trim() : null,
 						configuration: i.configuration ?? null,
 						...(Array.isArray(i.missingOptions) && i.missingOptions.length > 0
@@ -254,6 +255,9 @@ export async function discardBotOrderDraft(
 		channel?: MessagingChannelId;
 		customerPhone: string;
 		pauseBot?: boolean;
+		actor?: ChatActorInfo;
+		reason?: string;
+		triggerMessageId?: string | null;
 	}
 ): Promise<void> {
 	const db = deps.getDb();
@@ -287,9 +291,25 @@ export async function discardBotOrderDraft(
 		draft: null
 	});
 
+	await chatService.recordChatEvent?.({
+		businessId: params.businessId,
+		channel,
+		customerPhone: params.customerPhone,
+		type: 'draft_discarded',
+		mode: params.actor?.type === 'user' ? 'manual' : 'system',
+		actorType: params.actor?.type ?? 'system',
+		actorUserId: params.actor?.userId ?? null,
+		actorName: params.actor?.name ?? null,
+		messageId: params.triggerMessageId ?? null,
+		title: 'Borrador descartado',
+		summary: params.reason ?? null,
+		payload: params.reason ? { reason: params.reason } : {}
+	});
+
 	if (params.pauseBot !== false) {
 		await chatService.setSessionBotPaused(params.businessId, params.customerPhone, true, channel, {
-			mode: 'end_of_day'
+			mode: 'end_of_day',
+			...(params.actor ? { actor: params.actor } : {})
 		});
 	}
 }
@@ -302,12 +322,20 @@ export async function finalizeBotDraftOnPaymentProof(
 		customerPhone: string;
 		customerName?: string;
 		paymentNotes?: string;
+		orderStatus?: 'pending' | 'unconfirmed';
+		paidAmount?: number;
+		actor?: ChatActorInfo;
+		triggerMessageId?: string | null;
+		broadcastOrder?: boolean;
 	}
 ): Promise<{
 	orderCreated?: {
 		orderId: string;
 		orderNumber: string;
 		totalAmount: number;
+		status?: string;
+		paidAmount?: number;
+		alreadyBroadcasted?: boolean;
 	};
 	replyText: string;
 	fromDraft: boolean;
@@ -331,7 +359,7 @@ export async function finalizeBotDraftOnPaymentProof(
 		salesProductId: string;
 		quantity: number;
 		unitPrice?: number;
-		fulfillmentType: 'preorder' | 'immediate';
+		fulfillmentType?: 'preorder' | 'immediate';
 		notes?: string | null;
 		configuration?: any;
 	}> = Array.isArray(draftData.lines) ? draftData.lines : [];
@@ -414,13 +442,21 @@ export async function finalizeBotDraftOnPaymentProof(
 		}
 	}
 
+	const targetOrderStatus: 'pending' | 'unconfirmed' =
+		params.orderStatus === 'unconfirmed' ? 'unconfirmed' : 'pending';
+	const hasValidPaidAmount =
+		typeof params.paidAmount === 'number' &&
+		Number.isFinite(params.paidAmount) &&
+		params.paidAmount >= 0;
+
 	const created = await orderService.createOrder({
 		businessId: params.businessId,
 		customerId: linkedCustomer?.id ?? null,
 		customerName:
 			draftData.customerName || linkedCustomer?.name || params.customerName || `Cliente ${channelLabel}`,
 		customerPhone: linkedCustomer?.phone || params.customerPhone,
-		status: 'pending',
+		status: targetOrderStatus,
+		...(hasValidPaidAmount ? { paidAmount: params.paidAmount } : {}),
 		transactionId: params.customerPhone,
 		deliveryDate: parsedDeliveryDate,
 		notes: `[Bot ${channelLabel} ${params.customerPhone}]${extraNotes ? ` ${extraNotes}` : ''}`.trim(),
@@ -428,7 +464,7 @@ export async function finalizeBotDraftOnPaymentProof(
 			salesProductId: l.salesProductId,
 			quantity: l.quantity,
 			...(typeof l.unitPrice === 'number' ? { unitPrice: l.unitPrice } : {}),
-			fulfillmentType: l.fulfillmentType,
+			fulfillmentType: 'preorder' as const,
 			...(l.notes ? { notes: l.notes } : {}),
 			...(l.configuration ? { configuration: l.configuration } : {})
 		}))
@@ -452,6 +488,30 @@ export async function finalizeBotDraftOnPaymentProof(
 		draft: null
 	});
 
+	const shouldBroadcastOrder = params.broadcastOrder !== false;
+	if (shouldBroadcastOrder) {
+		try {
+			const fullOrder = await db.query.orders.findFirst({
+				where: eq(orders.id, created.id)
+			});
+			const createdItems = await db.query.orderItems.findMany({
+				where: eq(orderItems.orderId, created.id)
+			});
+			chatService.broadcast(params.businessId, {
+				type: 'whatsapp:unconfirmed_order_created',
+				businessId: params.businessId,
+				channel,
+				phone: params.customerPhone,
+				order: {
+					...(fullOrder || created),
+					items: createdItems || []
+				}
+			});
+		} catch (broadcastErr) {
+			console.warn('[BotOrderDrafts] No se pudo emitir SSE del pedido creado:', broadcastErr);
+		}
+	}
+
 	const business = await db.query.businesses.findFirst({
 		where: eq(businesses.id, params.businessId)
 	});
@@ -459,12 +519,36 @@ export async function finalizeBotDraftOnPaymentProof(
 	const useEmojis = business?.settings?.integrations?.bot?.useEmojis === true;
 	const displayName = draftData.customerName || params.customerName || '';
 
+	await chatService.recordChatEvent?.({
+		businessId: params.businessId,
+		channel,
+		customerPhone: params.customerPhone,
+		type: 'order_created',
+		mode: params.actor?.type === 'user' ? 'manual' : 'system',
+		actorType: params.actor?.type ?? 'system',
+		actorUserId: params.actor?.userId ?? null,
+		actorName: params.actor?.name ?? null,
+		messageId: params.triggerMessageId ?? null,
+		title: `Pedido #${created.orderNumber} creado`,
+		summary: `${targetOrderStatus === 'unconfirmed' ? 'Por confirmar pago' : 'En producción'} · ${currency}${created.totalAmount.toLocaleString('es-AR')}`,
+		payload: {
+			orderId: created.id,
+			orderNumber: created.orderNumber,
+			orderStatus: created.status,
+			totalAmount: created.totalAmount,
+			paidAmount: created.paidAmount
+		}
+	});
+
 	return {
 		fromDraft: true,
 		orderCreated: {
 			orderId: created.id,
 			orderNumber: created.orderNumber,
-			totalAmount: created.totalAmount
+			totalAmount: created.totalAmount,
+			status: created.status,
+			paidAmount: created.paidAmount,
+			alreadyBroadcasted: shouldBroadcastOrder
 		},
 		replyText: normalizeBotMarkdown(
 			`¡Muchas gracias${displayName ? ` ${displayName}` : ''}! Recibimos tu comprobante y registramos tu pedido **#${created.orderNumber}** por **${currency}${created.totalAmount.toLocaleString('es-AR')}**. Un encargado verificará el pago para confirmarlo a la brevedad.`,

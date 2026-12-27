@@ -7,6 +7,7 @@ import {
 	UNITS_OF_MEASURE
 } from '#lib/features/items/domain/item.entity';
 import { PAYMENT_STATUSES } from '#lib/features/orders/domain/order.entity';
+import { CHAT_EVENT_COLORS } from '#lib/features/messaging/domain/chat-event.entity';
 import type { DraftAction, DraftEntityType, DraftFieldIssue } from './draft.entity';
 
 /**
@@ -605,6 +606,27 @@ export const draftStateLifecycleActionSchema = z.discriminatedUnion('type', [
 		id: z.string().optional(),
 		type: z.literal('discard_draft'),
 		enabled: z.boolean().optional()
+	}),
+	z.object({
+		id: z.string().optional(),
+		type: z.literal('commit_draft'),
+		orderStatus: z.enum(['pending', 'unconfirmed']).optional(),
+		paidAmountVar: z.string().optional(),
+		enabled: z.boolean().optional()
+	}),
+	z.object({
+		id: z.string().optional(),
+		type: z.literal('reset_flow'),
+		enabled: z.boolean().optional()
+	}),
+	z.object({
+		id: z.string().optional(),
+		type: z.literal('log_event'),
+		eventKey: z.string().optional(),
+		title: z.string(),
+		description: z.string().optional(),
+		color: z.enum(CHAT_EVENT_COLORS).optional(),
+		enabled: z.boolean().optional()
 	})
 ]);
 
@@ -620,8 +642,10 @@ export const draftAgentFlowTransitionSchema = z.object({
 		.optional(),
 	patterns: z.array(z.string()).optional(),
 	buttonLabel: z.string().optional(),
+	replyMessage: z.string().optional(),
 	autoRespond: z.boolean().optional(),
 	inputFields: z.array(draftAgentFlowManualInputFieldSchema).optional(),
+	actions: z.array(draftStateLifecycleActionSchema).optional(),
 	groupId: z.string().optional(),
 	position: z.object({ x: z.number(), y: z.number() }).optional()
 });

@@ -1,5 +1,6 @@
 import { AGENT_FLOW_TOOLS, AGENT_FLOW_TOOL_LABELS, type AgentFlowToolId } from './bot-tool-registry';
 import { DEFAULT_BUSINESS_TIMEZONE } from '#lib/shared/kernel';
+import type { ChatEventColor } from '#lib/features/messaging/domain/chat-event.entity';
 
 // Fuente única: ver bot-tool-registry.ts. Se re-exporta para no romper los imports existentes.
 export { AGENT_FLOW_TOOLS, AGENT_FLOW_TOOL_LABELS, type AgentFlowToolId };
@@ -37,7 +38,7 @@ export interface AgentFlowTransition {
 	/** Mensaje fijo opcional (0 tokens, soporta {{variables}}) que se envía al cliente al presionar el botón manual. */
 	replyMessage?: string;
 	inputFields?: AgentFlowManualInputField[];
-	/** Acciones programáticas (0 tokens) ejecutadas al presionar el botón de transición manual. */
+	/** Acciones programáticas (0 tokens) ejecutadas al disparar la transición (ai, deterministic o manual). */
 	actions?: StateLifecycleAction[];
 	groupId?: string;
 	position?: { x: number; y: number };
@@ -64,8 +65,23 @@ export type StateLifecycleAction =
 	| { id: string; type: 'resume_bot'; enabled?: boolean }
 	| { id: string; type: 'set_variables'; values: Record<string, string>; enabled?: boolean }
 	| { id: string; type: 'discard_draft'; enabled?: boolean }
-	| { id: string; type: 'commit_draft'; enabled?: boolean }
-	| { id: string; type: 'reset_flow'; enabled?: boolean };
+	| {
+			id: string;
+			type: 'commit_draft';
+			orderStatus?: 'pending' | 'unconfirmed';
+			paidAmountVar?: string;
+			enabled?: boolean;
+	  }
+	| { id: string; type: 'reset_flow'; enabled?: boolean }
+	| {
+			id: string;
+			type: 'log_event';
+			eventKey?: string;
+			title: string;
+			description?: string;
+			color?: ChatEventColor;
+			enabled?: boolean;
+	  };
 
 export interface AgentFlowState {
 	id: string;

@@ -8,6 +8,7 @@ import {
 } from './agent-flow.entity';
 import { AGENT_FLOW_TOOLS } from './bot-tool-registry';
 import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
+import { isValidChatEventColor } from '#lib/features/messaging/domain/chat-event.entity';
 
 function normalizeLifecycleActions(rawActions: unknown, prefix: string): StateLifecycleAction[] | undefined {
 	if (!Array.isArray(rawActions) || rawActions.length === 0) return undefined;
@@ -83,13 +84,26 @@ function normalizeLifecycleActions(rawActions: unknown, prefix: string): StateLi
 					...(enabled === false ? { enabled: false } : {})
 				});
 				break;
-			case 'commit_draft':
+			case 'commit_draft': {
+				const orderStatus =
+					raw.orderStatus === 'unconfirmed'
+						? ('unconfirmed' as const)
+						: raw.orderStatus === 'pending'
+							? ('pending' as const)
+							: undefined;
+				const paidAmountVar =
+					typeof raw.paidAmountVar === 'string' && raw.paidAmountVar.trim()
+						? raw.paidAmountVar.trim()
+						: undefined;
 				result.push({
 					id,
 					type: 'commit_draft',
+					...(orderStatus ? { orderStatus } : {}),
+					...(paidAmountVar ? { paidAmountVar } : {}),
 					...(enabled === false ? { enabled: false } : {})
 				});
 				break;
+			}
 			case 'reset_flow':
 				result.push({
 					id,
@@ -97,6 +111,28 @@ function normalizeLifecycleActions(rawActions: unknown, prefix: string): StateLi
 					...(enabled === false ? { enabled: false } : {})
 				});
 				break;
+			case 'log_event': {
+				const title = typeof raw.title === 'string' ? raw.title.trim() : '';
+				const description =
+					typeof raw.description === 'string' && raw.description.trim()
+						? raw.description.trim()
+						: undefined;
+				const eventKey =
+					typeof raw.eventKey === 'string' && raw.eventKey.trim()
+						? raw.eventKey.trim()
+						: undefined;
+				const color = isValidChatEventColor(raw.color) ? raw.color : undefined;
+				result.push({
+					id,
+					type: 'log_event',
+					title,
+					...(description ? { description } : {}),
+					...(eventKey ? { eventKey } : {}),
+					...(color ? { color } : {}),
+					...(enabled === false ? { enabled: false } : {})
+				});
+				break;
+			}
 		}
 	});
 	return result.length > 0 ? result : undefined;
@@ -232,10 +268,7 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 								}
 								if (cleaned.length > 0) inputFields = cleaned;
 							}
-							const actions =
-								trMode === 'manual'
-									? normalizeLifecycleActions(t.actions, `tr_${idx}_${tIdx}_act`)
-									: undefined;
+							const actions = normalizeLifecycleActions(t.actions, `tr_${idx}_${tIdx}_act`);
 							return {
 								id: String(t.id || `tr_${idx}_${tIdx}`),
 								when: String(t.when || '').trim(),
@@ -250,10 +283,10 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 												...(buttonLabel ? { buttonLabel } : {}),
 												...(replyMessage ? { replyMessage } : {}),
 												...(autoRespond === false ? { autoRespond: false } : {}),
-												...(inputFields ? { inputFields } : {}),
-												...(actions ? { actions } : {})
+												...(inputFields ? { inputFields } : {})
 											}
 										: {}),
+								...(actions ? { actions } : {}),
 								...(groupId ? { groupId } : {}),
 								...(trPosition ? { position: trPosition } : {})
 							};
@@ -381,7 +414,8 @@ export type FlowGraphIssueCode =
 	| 'invalid_end_reset_minutes'
 	| 'invalid_lifecycle_topic'
 	| 'conflicting_lifecycle_pause'
-	| 'conflicting_transition_actions';
+	| 'conflicting_transition_actions'
+	| 'empty_log_event_title';
 
 export interface FlowGraphIssue {
 	severity: 'error' | 'warning';
@@ -572,6 +606,8 @@ export function validateFlowGraph(
 			const enabledActions = actions.filter((a) => a.enabled !== false);
 			const hasPause = enabledActions.some((a) => a.type === 'pause_bot');
 			const hasResume = enabledActions.some((a) => a.type === 'resume_bot');
+			const hasCommit = enabledActions.some((a) => a.type === 'commit_draft');
+			const hasDiscard = enabledActions.some((a) => a.type === 'discard_draft');
 			if (hasPause && hasResume) {
 				pushIssue({
 					severity: 'warning',
@@ -580,18 +616,32 @@ export function validateFlowGraph(
 					stateId: s.id
 				});
 			}
-			if (ctx.notificationTopics) {
-				for (const act of enabledActions) {
-					if (act.type === 'notify') {
-						const topic = ctx.notificationTopics.find((t) => t.id === act.topicId);
-						if (!topic || !topic.enabled) {
-							pushIssue({
-								severity: 'warning',
-								code: 'invalid_lifecycle_topic',
-								message: `${label} (${hookName}): referencia una categoría de notificación inexistente o deshabilitada ("${act.topicId}").`,
-								stateId: s.id
-							});
-						}
+			if (hasCommit && hasDiscard) {
+				pushIssue({
+					severity: 'warning',
+					code: 'conflicting_transition_actions',
+					message: `${label} (${hookName}): mezcla "Crear pedido desde borrador" y "Descartar borrador" en el mismo evento.`,
+					stateId: s.id
+				});
+			}
+			for (const act of enabledActions) {
+				if (act.type === 'log_event' && !act.title.trim()) {
+					pushIssue({
+						severity: 'warning',
+						code: 'empty_log_event_title',
+						message: `${label} (${hookName}): la acción "Registrar evento" no tiene título.`,
+						stateId: s.id
+					});
+				}
+				if (ctx.notificationTopics && act.type === 'notify') {
+					const topic = ctx.notificationTopics.find((t) => t.id === act.topicId);
+					if (!topic || !topic.enabled) {
+						pushIssue({
+							severity: 'warning',
+							code: 'invalid_lifecycle_topic',
+							message: `${label} (${hookName}): referencia una categoría de notificación inexistente o deshabilitada ("${act.topicId}").`,
+							stateId: s.id
+						});
 					}
 				}
 			}
@@ -650,20 +700,20 @@ export function validateFlowGraph(
 					}
 				}
 			}
-			if (t.mode === 'manual' && t.actions && t.actions.length > 0) {
+			if (t.actions && t.actions.length > 0) {
 				const enabledTrActions = t.actions.filter((a) => a.enabled !== false);
 				const trHasPause = enabledTrActions.some((a) => a.type === 'pause_bot');
 				const trHasResume = enabledTrActions.some((a) => a.type === 'resume_bot');
 				const trHasCommit = enabledTrActions.some((a) => a.type === 'commit_draft');
 				const trHasDiscard = enabledTrActions.some((a) => a.type === 'discard_draft');
 				const trHasReset = enabledTrActions.some((a) => a.type === 'reset_flow');
-				const trLabel = t.buttonLabel?.trim() || t.id;
+				const trLabel = t.buttonLabel?.trim() || t.when?.trim() || t.id;
 
 				if (trHasPause && trHasResume) {
 					pushIssue({
 						severity: 'warning',
 						code: 'conflicting_transition_actions',
-						message: `${label}: la transición manual "${trLabel}" mezcla "Pausar bot" y "Reanudar bot".`,
+						message: `${label}: la transición "${trLabel}" mezcla "Pausar bot" y "Reanudar bot".`,
 						stateId: s.id,
 						transitionId: t.id,
 						groupId: t.groupId
@@ -673,26 +723,34 @@ export function validateFlowGraph(
 					pushIssue({
 						severity: 'warning',
 						code: 'conflicting_transition_actions',
-						message: `${label}: la transición manual "${trLabel}" mezcla "Confirmar borrador" y "Descartar borrador".`,
+						message: `${label}: la transición "${trLabel}" mezcla "Crear pedido desde borrador" y "Descartar borrador".`,
 						stateId: s.id,
 						transitionId: t.id,
 						groupId: t.groupId
 					});
 				}
-				if (ctx.notificationTopics) {
-					for (const act of enabledTrActions) {
-						if (act.type === 'notify') {
-							const topic = ctx.notificationTopics.find((top) => top.id === act.topicId);
-							if (!topic || !topic.enabled) {
-								pushIssue({
-									severity: 'warning',
-									code: 'invalid_lifecycle_topic',
-									message: `${label}: la transición manual "${trLabel}" referencia una categoría de notificación inexistente o deshabilitada ("${act.topicId}").`,
-									stateId: s.id,
-									transitionId: t.id,
-									groupId: t.groupId
-								});
-							}
+				for (const act of enabledTrActions) {
+					if (act.type === 'log_event' && !act.title.trim()) {
+						pushIssue({
+							severity: 'warning',
+							code: 'empty_log_event_title',
+							message: `${label}: la transición "${trLabel}" tiene una acción "Registrar evento" sin título.`,
+							stateId: s.id,
+							transitionId: t.id,
+							groupId: t.groupId
+						});
+					}
+					if (ctx.notificationTopics && act.type === 'notify') {
+						const topic = ctx.notificationTopics.find((top) => top.id === act.topicId);
+						if (!topic || !topic.enabled) {
+							pushIssue({
+								severity: 'warning',
+								code: 'invalid_lifecycle_topic',
+								message: `${label}: la transición "${trLabel}" referencia una categoría de notificación inexistente o deshabilitada ("${act.topicId}").`,
+								stateId: s.id,
+								transitionId: t.id,
+								groupId: t.groupId
+							});
 						}
 					}
 				}

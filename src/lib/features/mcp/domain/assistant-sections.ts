@@ -12,7 +12,7 @@ export interface AssistantSection {
 
 export const ASSISTANT_SECTIONS: AssistantSection[] = [
 	{
-		prefix: '/messages/agents',
+		prefix: '/ai',
 		label: 'Flujos del bot',
 		suggestions: [
 			'Crear un flujo del bot a partir de una descripción',

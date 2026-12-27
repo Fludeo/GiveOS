@@ -80,28 +80,37 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		...savedBot
 	};
 
-	// Cargar drafts de pedidos activos, sesiones con bot pausado y catálogo activo para edición de drafts
-	const [activeOrderDrafts, pausedSessions, allCatalogProducts, sessionFlowStates, allAgentFlows, alertSessions, rawCustomers] =
-		await Promise.all([
-			botService.listActiveOrderDrafts(activeBusiness.id),
-			chatService.getPausedSessions(activeBusiness.id),
-			orderService.listSalesProducts(activeBusiness.id),
-			agentFlowService.listSessionFlowStates(activeBusiness.id),
-			agentFlowService.listFlows(activeBusiness.id),
-			db.query.chatSessions.findMany({
-				where: and(
-					eq(chatSessions.businessId, activeBusiness.id),
-					isNotNull(chatSessions.lastAlertTopicId)
-				),
-				columns: {
-					customerPhone: true,
-					lastAlertTopicId: true,
-					lastAlertAt: true,
-					lastAlertAcknowledgedAt: true
-				}
-			}),
-			customerService.listCustomers(activeBusiness.id)
-		]);
+	// Cargar drafts de pedidos activos, sesiones con bot pausado, eventos de chat y catálogo activo para edición de drafts
+	const [
+		activeOrderDrafts,
+		pausedSessions,
+		allCatalogProducts,
+		sessionFlowStates,
+		allAgentFlows,
+		alertSessions,
+		rawCustomers,
+		chatEvents
+	] = await Promise.all([
+		botService.listActiveOrderDrafts(activeBusiness.id),
+		chatService.getPausedSessions(activeBusiness.id),
+		orderService.listSalesProducts(activeBusiness.id),
+		agentFlowService.listSessionFlowStates(activeBusiness.id),
+		agentFlowService.listFlows(activeBusiness.id),
+		db.query.chatSessions.findMany({
+			where: and(
+				eq(chatSessions.businessId, activeBusiness.id),
+				isNotNull(chatSessions.lastAlertTopicId)
+			),
+			columns: {
+				customerPhone: true,
+				lastAlertTopicId: true,
+				lastAlertAt: true,
+				lastAlertAcknowledgedAt: true
+			}
+		}),
+		customerService.listCustomers(activeBusiness.id),
+		chatService.listChatEvents(activeBusiness.id, 400)
+	]);
 
 	const publishedActiveFlows = allAgentFlows
 		.map((f) => getPublishedFlowView(f))
@@ -165,6 +174,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		hasConfiguredSession,
 		unconfirmedOrders,
 		chatOrders,
+		chatEvents,
 		activeOrderDrafts,
 		pausedSessions,
 		sessionFlowStates,

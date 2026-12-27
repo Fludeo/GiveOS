@@ -305,14 +305,236 @@ describe('state-lifecycle-runner', () => {
 
 		expect(persistState).toHaveBeenCalledTimes(1);
 		expect(sandboxRes.executedActions).toEqual([
-			'Confirmar borrador',
+			'Crear pedido desde borrador',
 			'Reanudar bot',
 			'Reiniciar flujo'
 		]);
 		expect(sandboxRes.sandboxLogs).toEqual([
-			'[transition] Confirmar borrador de pedido',
+			'[transition] Crear pedido desde borrador (confirmado)',
 			'[transition] Reanudar bot',
 			'[transition] Reiniciar flujo (volver al inicio)'
 		]);
+	});
+
+	it('ejecuta log_event interpolando variables en sandbox y en vivo', async () => {
+		const fromState = makeState({ id: 'lead', name: 'Lead' });
+		const toState = makeState({ id: 'qualified', name: 'Calificado' });
+		const recordChatEvent = vi.fn(async (input: any) => ({ id: 'ev-1', ...input }));
+
+		const sandboxRes = await runStateTransitionHooks({
+			fromState,
+			toState,
+			transitionActions: [
+				{
+					id: 'ev_act',
+					type: 'log_event',
+					eventKey: 'lead_calificado',
+					title: 'Lead caliente: {{nombreCliente}}',
+					description: 'Presupuesto {{presupuesto}}',
+					color: 'emerald'
+				}
+			],
+			variables: { presupuesto: '50000' },
+			ctx: {
+				businessId: 'biz-1',
+				channel: 'whatsapp',
+				customerPhone: '5491199999999',
+				customerName: 'Ana',
+				sessionChatId: null,
+				isSandbox: true,
+				now: new Date('2026-12-27T12:00:00Z'),
+				db: {} as any,
+				chatService: { recordChatEvent } as any
+			},
+			persistState: async () => {}
+		});
+
+		expect(sandboxRes.sandboxLogs).toEqual([
+			'[transition] Evento (Lead caliente: Ana): Presupuesto 50000'
+		]);
+		expect(recordChatEvent).not.toHaveBeenCalled();
+
+		await runStateTransitionHooks({
+			fromState,
+			toState,
+			transitionActions: [
+				{
+					id: 'ev_act',
+					type: 'log_event',
+					eventKey: 'lead_calificado',
+					title: 'Lead caliente: {{nombreCliente}}',
+					description: 'Presupuesto {{presupuesto}}',
+					color: 'emerald'
+				}
+			],
+			variables: { presupuesto: '50000' },
+			ctx: {
+				businessId: 'biz-1',
+				channel: 'whatsapp',
+				customerPhone: '5491199999999',
+				customerName: 'Ana',
+				triggerMessageId: 'msg-42',
+				flowId: 'flow-1',
+				flowName: 'Ventas',
+				sessionChatId: 'sess-1',
+				isSandbox: false,
+				now: new Date('2026-12-27T12:00:00Z'),
+				db: {} as any,
+				chatService: { recordChatEvent } as any
+			},
+			persistState: async () => {}
+		});
+
+		expect(recordChatEvent).toHaveBeenCalledWith(
+			expect.objectContaining({
+				businessId: 'biz-1',
+				sessionId: 'sess-1',
+				type: 'custom_event',
+				messageId: 'msg-42',
+				flowId: 'flow-1',
+				flowName: 'Ventas',
+				title: 'Lead caliente: Ana',
+				summary: 'Presupuesto 50000',
+				payload: expect.objectContaining({
+					eventKey: 'lead_calificado',
+					color: 'emerald'
+				})
+			})
+		);
+	});
+
+	it('commit_draft respeta orderStatus unconfirmed, paidAmountVar y fulfillmentType preorder', async () => {
+		const createOrder = vi.fn(async (input: any) => ({
+			id: 'ord-1',
+			orderNumber: 'ORD-100',
+			status: input.status,
+			totalAmount: 20000,
+			paidAmount: input.paidAmount ?? 0
+		}));
+		const broadcast = vi.fn();
+		const recordChatEvent = vi.fn(async (input: any) => ({ id: 'ev-ord', ...input }));
+		const updateChain = {
+			set: vi.fn().mockReturnThis(),
+			where: vi.fn().mockResolvedValue(undefined)
+		};
+		const fakeDb: any = {
+			update: vi.fn(() => updateChain),
+			query: {
+				businesses: {
+					findFirst: vi.fn(async () => ({ settings: { currencySymbol: '$' } }))
+				},
+				orders: {
+					findFirst: vi.fn(async () => ({
+						id: 'ord-1',
+						orderNumber: 'ORD-100',
+						status: 'unconfirmed',
+						totalAmount: 20000,
+						paidAmount: 7500.5
+					}))
+				},
+				orderItems: {
+					findMany: vi.fn(async () => [])
+				}
+			}
+		};
+		const fakeDraftService: any = {
+			getOrCreateActiveDraft: vi.fn(async () => ({
+				draft: {
+					id: 'draft-1',
+					payload: {
+						entries: [
+							{
+								entityType: 'order',
+								data: {
+									customerName: 'Juan',
+									lines: [
+										{
+											salesProductId: 'prod-1',
+											productName: 'Torta',
+											quantity: 1,
+											unitPrice: 20000,
+											fulfillmentType: 'immediate'
+										}
+									]
+								}
+							}
+						]
+					}
+				}
+			}))
+		};
+		const persistState = vi.fn(async () => {});
+
+		const res = await runStateTransitionHooks({
+			fromState: makeState({ id: 'checkout', name: 'Checkout' }),
+			toState: makeState({ id: 'pending_review', name: 'Revisión' }),
+			transitionActions: [
+				{
+					id: 'c1',
+					type: 'commit_draft',
+					orderStatus: 'unconfirmed',
+					paidAmountVar: 'monto_sena'
+				}
+			],
+			variables: { monto_sena: '$ 7500,50' },
+			ctx: {
+				businessId: 'biz-1',
+				channel: 'whatsapp',
+				customerPhone: '5491199999999',
+				customerName: 'Juan',
+				triggerMessageId: 'msg-99',
+				sessionChatId: 'sess-1',
+				isSandbox: false,
+				now: new Date('2026-12-27T12:00:00Z'),
+				db: fakeDb,
+				chatService: { broadcast, recordChatEvent } as any,
+				draftService: fakeDraftService,
+				orderService: { createOrder } as any
+			},
+			persistState
+		});
+
+		expect(createOrder).toHaveBeenCalledWith(
+			expect.objectContaining({
+				status: 'unconfirmed',
+				paidAmount: 7500.5,
+				lines: [
+					expect.objectContaining({
+						salesProductId: 'prod-1',
+						fulfillmentType: 'preorder'
+					})
+				]
+			})
+		);
+		expect(broadcast).toHaveBeenCalledWith(
+			'biz-1',
+			expect.objectContaining({
+				type: 'whatsapp:unconfirmed_order_created',
+				order: expect.objectContaining({ id: 'ord-1', status: 'unconfirmed' })
+			})
+		);
+		expect(recordChatEvent).toHaveBeenCalledWith(
+			expect.objectContaining({
+				type: 'order_created',
+				messageId: 'msg-99',
+				payload: expect.objectContaining({
+					orderId: 'ord-1',
+					orderNumber: 'ORD-100',
+					orderStatus: 'unconfirmed',
+					totalAmount: 20000,
+					paidAmount: 7500.5
+				})
+			})
+		);
+		expect(res.variables.order_id).toBe('ord-1');
+		expect(res.variables.order_number).toBe('ORD-100');
+		expect(res.variables.order_total).toBe('20000');
+		expect(res.variables.order_status).toBe('unconfirmed');
+		expect(res.orderCreated).toMatchObject({
+			orderId: 'ord-1',
+			orderNumber: 'ORD-100',
+			status: 'unconfirmed',
+			alreadyBroadcasted: true
+		});
 	});
 });

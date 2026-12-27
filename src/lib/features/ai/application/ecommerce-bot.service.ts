@@ -78,6 +78,7 @@ export interface BotProcessInput {
 		audioCount: number;
 		videoCount?: number;
 	};
+	triggerMessageId?: string | null;
 	sandbox?: {
 		flowState?: ChatAgentFlowState | null;
 		draft?: ChatOrderDraftSummary | null;
@@ -129,6 +130,9 @@ export interface BotProcessOutput {
 		orderId: string;
 		orderNumber: string;
 		totalAmount: number;
+		status?: string;
+		paidAmount?: number;
+		alreadyBroadcasted?: boolean;
 	};
 }
 
@@ -224,6 +228,9 @@ export class EcommerceBotService {
 		draftId?: string | null;
 		channel?: MessagingChannelId;
 		customerPhone: string;
+		actor?: { type?: 'customer' | 'bot' | 'user' | 'system'; userId?: string | null; name?: string | null };
+		reason?: string;
+		triggerMessageId?: string | null;
 	}): Promise<void> {
 		return discardBotOrderDraft(this.getDraftDeps(), params);
 	}
@@ -234,6 +241,11 @@ export class EcommerceBotService {
 		customerPhone: string;
 		customerName?: string;
 		paymentNotes?: string;
+		orderStatus?: 'pending' | 'unconfirmed';
+		paidAmount?: number;
+		actor?: { type?: 'customer' | 'bot' | 'user' | 'system'; userId?: string | null; name?: string | null };
+		triggerMessageId?: string | null;
+		broadcastOrder?: boolean;
 	}): Promise<{
 		orderCreated?: BotProcessOutput['orderCreated'];
 		replyText: string;
@@ -336,6 +348,9 @@ export class EcommerceBotService {
 		const sessionIdForDraft = getBotDraftSessionId(activeChannel, input.customerPhone);
 		const agentFlowService = this.getAgentFlowServiceInstance();
 		const chatService = this.getChatServiceInstance();
+		const draftService = this.getDraftServiceInstance();
+		const orderService = this.getOrderServiceInstance();
+		const customerService = this.getCustomerServiceInstance();
 
 		// 2. Resolver flujo activo y motor determinista pre-LLM (0 tokens)
 		const flowSetup = await resolveBotFlowForTurn({
@@ -344,6 +359,7 @@ export class EcommerceBotService {
 			activeChannel,
 			customerPhone: input.customerPhone,
 			customerName: input.customerName,
+			triggerMessageId: input.triggerMessageId,
 			now,
 			isSandbox,
 			sandboxFlowState: currentSandboxFlowState,
@@ -351,6 +367,9 @@ export class EcommerceBotService {
 			sandboxInitialFlowId: input.sandbox?.initialFlowId,
 			agentFlowService,
 			chatService,
+			draftService,
+			orderService,
+			customerService,
 			db,
 			eventBus: this.deps?.eventBus
 		});
@@ -360,6 +379,7 @@ export class EcommerceBotService {
 		const sessionChatId = flowSetup.sessionChatId;
 		currentSandboxFlowState = flowSetup.sandboxFlowState;
 		let turnLifecycleLogs: string[] = [...flowSetup.lifecycleLogs];
+		let deterministicOrderCreated: BotProcessOutput['orderCreated'] = undefined;
 
 		if (resolvedFlow) {
 			// Guard de adjuntos permitidos por estado (0 tokens si el estado bloquea imágenes, audios o videos)
@@ -437,6 +457,7 @@ export class EcommerceBotService {
 				customerPhone: input.customerPhone,
 				customerName: input.customerName,
 				messageText: input.messageText,
+				triggerMessageId: input.triggerMessageId,
 				incomingMedia: input.incomingMedia,
 				now,
 				isSandbox,
@@ -446,6 +467,9 @@ export class EcommerceBotService {
 				sandboxFlowState: currentSandboxFlowState,
 				agentFlowService,
 				chatService,
+				draftService,
+				orderService,
+				customerService,
 				db,
 				eventBus: this.deps?.eventBus,
 				initialLifecycleLogs: turnLifecycleLogs
@@ -453,6 +477,7 @@ export class EcommerceBotService {
 			resolvedFlow = detOutcome.resolvedFlow;
 			currentSandboxFlowState = detOutcome.sandboxFlowState;
 			turnLifecycleLogs = detOutcome.lifecycleLogs;
+			if (detOutcome.orderCreated) deterministicOrderCreated = detOutcome.orderCreated;
 
 			if (detOutcome.shortCircuitReply) {
 				return {
@@ -465,6 +490,7 @@ export class EcommerceBotService {
 						totalTokens: 0
 					},
 					flowTrace: detOutcome.shortCircuitReply.flowTrace,
+					...(deterministicOrderCreated ? { orderCreated: deterministicOrderCreated } : {}),
 					...(isSandbox ? { sandboxFlowState: currentSandboxFlowState } : {})
 				};
 			}
@@ -538,7 +564,7 @@ export class EcommerceBotService {
 		let toolRounds = 0;
 		let lastToolArgs: any = undefined;
 		let lastToolResultContent = '';
-		let orderCreated: BotProcessOutput['orderCreated'] = undefined;
+		let orderCreated: BotProcessOutput['orderCreated'] = deterministicOrderCreated;
 		let accInputTokens = 0;
 		let accCachedTokens = 0;
 		let accOutputTokens = 0;
@@ -600,6 +626,8 @@ export class EcommerceBotService {
 					channelLabel,
 					customerPhone: input.customerPhone,
 					customerName: input.customerName,
+					messageText: input.messageText,
+					triggerMessageId: input.triggerMessageId,
 					now,
 					isSandbox,
 					sessionChatId,
@@ -609,9 +637,9 @@ export class EcommerceBotService {
 					sandboxFlowState: currentSandboxFlowState,
 					sandboxDraft: currentSandboxDraft,
 					db,
-					orderService: this.getOrderServiceInstance(),
-					customerService: this.getCustomerServiceInstance(),
-					draftService: this.getDraftServiceInstance(),
+					orderService,
+					customerService,
+					draftService,
 					agentFlowService,
 					chatService,
 					eventBus: this.deps?.eventBus,
@@ -698,6 +726,35 @@ export class EcommerceBotService {
 				sanitizedForFallback.toLowerCase().includes('no tengo acceso a un catálogo'))
 		) {
 			finalReply = buildToolFallbackReply(toolExecuted, lastToolResultContent, paymentInstructions);
+		}
+
+		if (
+			!isSandbox &&
+			toolsExecutedList.length > 0 &&
+			!toolsExecutedList.includes('transition_flow')
+		) {
+			await chatService.recordChatEvent?.({
+				businessId: input.businessId,
+				sessionId: sessionChatId,
+				channel: activeChannel,
+				customerPhone: input.customerPhone,
+				type: 'bot_action',
+				mode: 'ai',
+				actorType: 'bot',
+				actorName: 'Bot IA',
+				messageId: input.triggerMessageId ?? null,
+				flowId: resolvedFlow?.flow.id ?? null,
+				flowName: resolvedFlow?.flow.name ?? null,
+				toStateId: resolvedFlow?.state.id ?? null,
+				toStateName: resolvedFlow?.state.name ?? null,
+				title: `Acción del bot (${toolsExecutedList.join(', ')})`,
+				summary: input.messageText.trim().slice(0, 180) || null,
+				payload: {
+					toolsUsed: toolsExecutedList,
+					triggerMessageText: input.messageText.trim().slice(0, 240),
+					...(resolvedFlow ? { variables: resolvedFlow.variables } : {})
+				}
+			});
 		}
 
 		const computedTotal = accTotalTokens > 0 ? accTotalTokens : accInputTokens + accOutputTokens;

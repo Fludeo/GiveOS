@@ -18,6 +18,7 @@ export interface BotProcessorMessageInput {
 		audioCount: number;
 		videoCount?: number;
 	};
+	triggerMessageId?: string | null;
 }
 
 export interface BotCreatedOrderSummary {
@@ -41,6 +42,7 @@ export interface BotPaymentProofInput {
 	customerName?: string;
 	messageText?: string;
 	paymentNotes?: string;
+	triggerMessageId?: string | null;
 }
 
 export interface BotPaymentProofOutput {

@@ -123,6 +123,37 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		phone: customerContact || null
 	});
 
+	const actor = {
+		type: 'user' as const,
+		userId: locals.user?.id ?? null,
+		name: locals.user?.name || locals.user?.email || 'Equipo'
+	};
+
+	if (customerContact) {
+		await chatService.recordChatEvent({
+			businessId,
+			channel,
+			customerPhone: customerContact,
+			type: 'order_confirmed',
+			mode: 'manual',
+			actorType: 'user',
+			actorUserId: actor.userId,
+			actorName: actor.name,
+			title: `Pedido #${confirmedOrder.orderNumber} confirmado`,
+			summary:
+				confirmedOrder.paidAmount > 0
+					? `Pago: $${confirmedOrder.paidAmount.toLocaleString('es-AR')} / $${confirmedOrder.totalAmount.toLocaleString('es-AR')}`
+					: `Total: $${confirmedOrder.totalAmount.toLocaleString('es-AR')}`,
+			payload: {
+				orderId: confirmedOrder.id,
+				orderNumber: confirmedOrder.orderNumber,
+				orderStatus: confirmedOrder.status,
+				totalAmount: confirmedOrder.totalAmount,
+				paidAmount: confirmedOrder.paidAmount
+			}
+		});
+	}
+
 	// Notificar al cliente por el canal de mensajería activo si hay un contacto registrado
 	if (customerContact && sendWhatsApp) {
 		const currency = '$';
@@ -130,7 +161,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			confirmedOrder.paidAmount > 0
 				? `¡Hola ${confirmedOrder.customerName}! Confirmamos el pago de ${currency}${confirmedOrder.paidAmount.toLocaleString('es-AR')} para tu pedido #${confirmedOrder.orderNumber}. Ya está agendado y en preparación. ¡Muchas gracias por tu compra!`
 				: `¡Hola ${confirmedOrder.customerName}! Confirmamos tu pedido #${confirmedOrder.orderNumber}. Ya está agendado y en preparación. ¡Muchas gracias por tu compra!`;
-		chatService.sendMessage(businessId, customerContact, msg, channel).catch((err) => {
+		chatService.sendMessage(businessId, customerContact, msg, channel, false, actor).catch((err) => {
 			console.error('[Confirm Order] Error enviando notificación al cliente:', err);
 		});
 	}

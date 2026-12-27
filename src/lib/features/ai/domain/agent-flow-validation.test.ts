@@ -309,9 +309,102 @@ describe('autoLayoutStates', () => {
 			true
 		);
 		expect(
-			conflictMessages.some((m) => m.includes('Confirmar borrador') && m.includes('Descartar borrador'))
+			conflictMessages.some(
+				(m) => m.includes('Crear pedido desde borrador') && m.includes('Descartar borrador')
+			)
 		).toBe(true);
 		expect(conflictMessages.some((m) => m.includes('pausa al entrar'))).toBe(true);
 		expect(conflictMessages.some((m) => m.includes('reinicia el flujo al inicio'))).toBe(true);
+	});
+
+	it('preserva actions en modos ai, deterministic y manual, opciones de commit_draft y advierte log_event sin título', () => {
+		const normalized = normalizeStates([
+			{
+				id: 'start',
+				name: 'Inicio',
+				objective: 'Clasificar',
+				onEnter: [{ type: 'log_event', title: '   ', color: 'violet' }],
+				transitions: [
+					{
+						id: 'tr_ai',
+						mode: 'ai',
+						when: 'Pide confirmar',
+						targetType: 'state',
+						targetId: 'end',
+						actions: [
+							{
+								type: 'commit_draft',
+								orderStatus: 'unconfirmed',
+								paidAmountVar: ' sena '
+							},
+							{ type: 'discard_draft' },
+							{
+								type: 'log_event',
+								eventKey: ' pedido_ia ',
+								title: ' Pedido creado ',
+								description: ' Por IA ',
+								color: 'emerald'
+							}
+						]
+					},
+					{
+						id: 'tr_det',
+						mode: 'deterministic',
+						matchType: 'exact',
+						patterns: ['ok'],
+						when: 'Dice ok',
+						targetType: 'state',
+						targetId: 'end',
+						actions: [
+							{ type: 'log_event', title: '', color: 'invalid_color' }
+						]
+					}
+				]
+			},
+			{
+				id: 'end',
+				name: 'Fin',
+				objective: 'Cerrar',
+				transitions: []
+			}
+		]);
+
+		expect(normalized[0].transitions[0].actions).toEqual([
+			{
+				id: 'tr_0_0_act_1',
+				type: 'commit_draft',
+				orderStatus: 'unconfirmed',
+				paidAmountVar: 'sena'
+			},
+			{
+				id: 'tr_0_0_act_2',
+				type: 'discard_draft'
+			},
+			{
+				id: 'tr_0_0_act_3',
+				type: 'log_event',
+				eventKey: 'pedido_ia',
+				title: 'Pedido creado',
+				description: 'Por IA',
+				color: 'emerald'
+			}
+		]);
+		expect(normalized[0].transitions[1].actions).toEqual([
+			{
+				id: 'tr_0_1_act_1',
+				type: 'log_event',
+				title: ''
+			}
+		]);
+
+		const validation = validateFlowGraph(normalized, 'start', ctx);
+		expect(
+			validation.issues.some(
+				(i) => i.code === 'conflicting_transition_actions' && i.transitionId === 'tr_ai'
+			)
+		).toBe(true);
+		expect(
+			validation.issues.filter((i) => i.code === 'empty_log_event_title').length
+		).toBe(2);
 	});
 });

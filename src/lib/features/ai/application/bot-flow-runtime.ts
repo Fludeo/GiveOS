@@ -18,10 +18,14 @@ import { matchDeterministicTransition } from '../domain/agent-flow-validation';
 import type { AgentFlowService } from './agent-flow.service';
 import type { ChatService } from '#lib/features/messaging/application/chat.service';
 import type { MessagingChannelId } from '#lib/features/messaging/domain/chat.entity';
+import type { DraftService } from '#lib/features/drafts/application/draft.service';
+import type { OrderService } from '#lib/features/orders/application/order.service';
+import type { CustomerService } from '#lib/features/customers/application/customer.service';
 import {
 	interpolateLifecycleTemplate,
 	runStateOnMessageHooks,
-	runStateTransitionHooks
+	runStateTransitionHooks,
+	type CreatedOrderActionResult
 } from './state-lifecycle-runner';
 
 export interface FlowTurnSetupResult {
@@ -38,6 +42,7 @@ export async function resolveBotFlowForTurn(params: {
 	activeChannel: MessagingChannelId;
 	customerPhone: string;
 	customerName?: string;
+	triggerMessageId?: string | null;
 	now: Date;
 	isSandbox: boolean;
 	sandboxFlowState: ChatAgentFlowState | null;
@@ -50,6 +55,9 @@ export async function resolveBotFlowForTurn(params: {
 	sandboxInitialFlowId?: string | null;
 	agentFlowService: AgentFlowService;
 	chatService: ChatService;
+	draftService?: DraftService;
+	orderService?: OrderService;
+	customerService?: CustomerService;
 	db?: AppDb;
 	eventBus?: DomainEventBus;
 }): Promise<FlowTurnSetupResult> {
@@ -110,11 +118,19 @@ export async function resolveBotFlowForTurn(params: {
 								channel: params.activeChannel,
 								customerPhone: params.customerPhone,
 								customerName: params.customerName,
+								triggerMessageId: params.triggerMessageId,
+								flowId: resolvedFlow.flow.id,
+								flowName: resolvedFlow.flow.name,
+								stateId: resolvedFlow.state.id,
+								stateName: resolvedFlow.state.name,
 								sessionChatId: null,
 								isSandbox: true,
 								now: params.now,
 								db: params.db,
 								chatService: params.chatService,
+								draftService: params.draftService,
+								orderService: params.orderService,
+								customerService: params.customerService,
 								eventBus: params.eventBus
 							},
 							persistState: async (nextVars) => {
@@ -227,16 +243,49 @@ export async function resolveBotFlowForTurn(params: {
 								channel: params.activeChannel,
 								customerPhone: params.customerPhone,
 								customerName: params.customerName,
+								triggerMessageId: params.triggerMessageId,
+								flowId: resolvedFlow.flow.id,
+								flowName: resolvedFlow.flow.name,
+								stateId: resolvedFlow.state.id,
+								stateName: resolvedFlow.state.name,
 								sessionChatId,
 								isSandbox: false,
 								now: params.now,
 								db: params.db,
 								chatService: params.chatService,
+								draftService: params.draftService,
+								orderService: params.orderService,
+								customerService: params.customerService,
 								eventBus: params.eventBus
 							},
 							persistState: persistInitial
 						});
 						resolvedFlow = { ...resolvedFlow, variables: hookRes.variables };
+						await params.chatService.recordChatEvent?.({
+							businessId: params.businessId,
+							sessionId: sessionChatId,
+							channel: params.activeChannel,
+							customerPhone: params.customerPhone,
+							type: 'flow_reset',
+							mode: 'system',
+							actorType: 'system',
+							messageId: params.triggerMessageId ?? null,
+							flowId: resolvedFlow.flow.id,
+							flowName: resolvedFlow.flow.name,
+							fromStateId: prevStateObj?.id ?? null,
+							fromStateName: prevStateObj?.name ?? null,
+							toStateId: resolvedFlow.state.id,
+							toStateName: resolvedFlow.state.name,
+							title: prevSessionState ? 'Reinicio automático del flujo' : 'Inicio de conversación',
+							summary: `Estado: "${resolvedFlow.state.name}"`,
+							payload: {
+								trigger: prevSessionState
+									? 'Reinicio automático del flujo'
+									: 'Inicio de conversación',
+								...(hookRes.executedActions.length > 0 ? { actions: hookRes.executedActions } : {}),
+								variables: hookRes.variables
+							}
+						});
 					} else {
 						await persistInitial(resolvedFlow.variables);
 					}
@@ -263,6 +312,7 @@ export async function evaluateDeterministicFlowTurn(params: {
 	customerPhone: string;
 	customerName?: string;
 	messageText: string;
+	triggerMessageId?: string | null;
 	incomingMedia?: {
 		imageCount: number;
 		audioCount: number;
@@ -276,6 +326,9 @@ export async function evaluateDeterministicFlowTurn(params: {
 	sandboxFlowState: ChatAgentFlowState | null;
 	agentFlowService: AgentFlowService;
 	chatService: ChatService;
+	draftService?: DraftService;
+	orderService?: OrderService;
+	customerService?: CustomerService;
 	db?: AppDb;
 	eventBus?: DomainEventBus;
 	initialLifecycleLogs?: string[];
@@ -283,6 +336,7 @@ export async function evaluateDeterministicFlowTurn(params: {
 	resolvedFlow: ResolvedFlowTurn;
 	sandboxFlowState: ChatAgentFlowState | null;
 	lifecycleLogs: string[];
+	orderCreated?: CreatedOrderActionResult;
 	shortCircuitReply?: {
 		replyText: string;
 		flowTrace: {
@@ -303,6 +357,7 @@ export async function evaluateDeterministicFlowTurn(params: {
 }> {
 	let resolvedFlow = params.resolvedFlow;
 	let currentSandboxFlowState = params.sandboxFlowState;
+	let orderCreated: CreatedOrderActionResult | undefined = undefined;
 	const lifecycleLogs: string[] = [...(params.initialLifecycleLogs ?? [])];
 	const prevFlow = resolvedFlow.flow;
 	const prevState = resolvedFlow.state;
@@ -318,11 +373,19 @@ export async function evaluateDeterministicFlowTurn(params: {
 				customerPhone: params.customerPhone,
 				customerName: params.customerName,
 				messageText: params.messageText,
+				triggerMessageId: params.triggerMessageId,
+				flowId: prevFlow.id,
+				flowName: prevFlow.name,
+				stateId: prevState.id,
+				stateName: prevState.name,
 				sessionChatId: params.sessionChatId,
 				isSandbox: true,
 				now: params.now,
 				db: params.db,
 				chatService: params.chatService,
+				draftService: params.draftService,
+				orderService: params.orderService,
+				customerService: params.customerService,
 				eventBus: params.eventBus
 			},
 			persistVariables: async (nextVars) => {
@@ -370,11 +433,33 @@ export async function evaluateDeterministicFlowTurn(params: {
 					: matchedDet.patterns && matchedDet.patterns.length > 0
 						? `Regla (${matchedDet.matchType ?? 'exact'}): ${matchedDet.patterns.slice(0, 3).join(', ')}`
 						: matchedDet.when?.trim() || 'Regla determinista';
+			const hasResetFlowAction = (matchedDet.actions ?? []).some(
+				(a) => a.enabled !== false && a.type === 'reset_flow'
+			);
 			let nextTraceState: FlowTraceEvent[] = resolvedFlow.trace ?? [];
 			const persistDetTransition = async (
 				nextVars: Record<string, string>,
 				executedActions?: string[]
 			) => {
+				if (hasResetFlowAction && !params.isSandbox && params.sessionChatId) {
+					await params.agentFlowService.saveSessionFlowState(
+						params.businessId,
+						params.activeChannel,
+						params.customerPhone,
+						null
+					);
+					await params.chatService
+						.clearSessionAlert(params.businessId, params.customerPhone, params.activeChannel)
+						.catch(() => {});
+					params.chatService.broadcast(params.businessId, {
+						type: 'whatsapp:flow_state_updated',
+						businessId: params.businessId,
+						channel: params.activeChannel,
+						phone: params.customerPhone,
+						flowState: null
+					});
+					return;
+				}
 				nextTraceState = appendFlowTrace(resolvedFlow.trace, {
 					at: params.now.toISOString(),
 					kind: 'transition',
@@ -395,7 +480,7 @@ export async function evaluateDeterministicFlowTurn(params: {
 					trace: nextTraceState
 				};
 				if (params.isSandbox) {
-					currentSandboxFlowState = nextFlowState;
+					currentSandboxFlowState = hasResetFlowAction ? null : nextFlowState;
 				} else if (params.sessionChatId) {
 					await params.agentFlowService.saveSessionFlowState(
 						params.businessId,
@@ -428,68 +513,125 @@ export async function evaluateDeterministicFlowTurn(params: {
 			};
 
 			let nextVars = resolvedFlow.variables;
+			let transitionFailed = false;
+			let executedActions: string[] = [];
 			if (params.db) {
-				const hookRes = await runStateTransitionHooks({
-					fromState: prevState,
-					toState: check.nextState,
-					variables: resolvedFlow.variables,
-					ctx: {
-						businessId: params.businessId,
-						businessSettings: params.businessSettings,
-						channel: params.activeChannel,
-						customerPhone: params.customerPhone,
-						customerName: params.customerName,
-						sessionChatId: params.sessionChatId,
-						isSandbox: params.isSandbox,
-						now: params.now,
-						db: params.db,
-						chatService: params.chatService,
-						eventBus: params.eventBus
-					},
-					persistState: persistDetTransition
-				});
-				nextVars = hookRes.variables;
-				lifecycleLogs.push(...hookRes.sandboxLogs);
+				try {
+					const hookRes = await runStateTransitionHooks({
+						fromState: prevState,
+						toState: check.nextState,
+						transitionActions: matchedDet.actions,
+						variables: resolvedFlow.variables,
+						ctx: {
+							businessId: params.businessId,
+							businessSettings: params.businessSettings,
+							channel: params.activeChannel,
+							customerPhone: params.customerPhone,
+							customerName: params.customerName,
+							messageText: params.messageText,
+							triggerMessageId: params.triggerMessageId,
+							flowId: check.nextFlow.id,
+							flowName: check.nextFlow.name,
+							stateId: check.nextState.id,
+							stateName: check.nextState.name,
+							sessionChatId: params.sessionChatId,
+							isSandbox: params.isSandbox,
+							now: params.now,
+							db: params.db,
+							chatService: params.chatService,
+							draftService: params.draftService,
+							orderService: params.orderService,
+							customerService: params.customerService,
+							eventBus: params.eventBus
+						},
+						persistState: persistDetTransition
+					});
+					nextVars = hookRes.variables;
+					executedActions = hookRes.executedActions;
+					if (hookRes.orderCreated) orderCreated = hookRes.orderCreated;
+					lifecycleLogs.push(...hookRes.sandboxLogs);
+				} catch (hookErr) {
+					transitionFailed = true;
+					const errMsg =
+						hookErr instanceof Error ? hookErr.message : 'Error ejecutando acción de transición.';
+					console.warn('[BotFlowRuntime] Transición determinista abortada por error en acción:', errMsg);
+					if (params.isSandbox) {
+						lifecycleLogs.push(`[transition] Error (abortada): ${errMsg}`);
+					}
+				}
 			} else {
 				await persistDetTransition(nextVars);
 			}
 
-			resolvedFlow = {
-				flow: check.nextFlow,
-				state: check.nextState,
-				variables: nextVars,
-				wasReset: false,
-				trace: nextTraceState
-			};
+			if (!transitionFailed) {
+				if (!params.isSandbox) {
+					await params.chatService.recordChatEvent?.({
+						businessId: params.businessId,
+						sessionId: params.sessionChatId,
+						channel: params.activeChannel,
+						customerPhone: params.customerPhone,
+						type: hasResetFlowAction ? 'flow_reset' : 'flow_transition',
+						mode: 'deterministic',
+						actorType: 'customer',
+						actorName: params.customerName || params.customerPhone,
+						messageId: params.triggerMessageId ?? null,
+						flowId: check.nextFlow.id,
+						flowName: check.nextFlow.name,
+						fromStateId: prevState.id,
+						fromStateName: prevState.name,
+						toStateId: hasResetFlowAction ? null : check.nextState.id,
+						toStateName: hasResetFlowAction ? null : check.nextState.name,
+						title: hasResetFlowAction
+							? 'Flujo reiniciado por regla'
+							: `${prevState.name} → ${check.nextState.name}`,
+						summary: detTrigger,
+						payload: {
+							trigger: detTrigger,
+							triggerMessageText: params.messageText.trim().slice(0, 240),
+							...(executedActions.length > 0 ? { actions: executedActions } : {}),
+							variables: nextVars
+						}
+					});
+				}
 
-			if (check.nextState.mode === 'static' && check.nextState.staticMessage?.trim()) {
-				const renderedStatic =
-					interpolateLifecycleTemplate(
-						check.nextState.staticMessage.trim(),
-						buildStaticTemplateVars(resolvedFlow.variables)
-					).trim() || check.nextState.staticMessage.trim();
-				return {
-					resolvedFlow,
-					sandboxFlowState: currentSandboxFlowState,
-					lifecycleLogs,
-					shortCircuitReply: {
-						replyText: renderedStatic,
-						flowTrace: {
-							flowId: prevFlow.id,
-							flowName: prevFlow.name,
-							stateId: prevState.id,
-							stateName: prevState.name,
-							variables: resolvedFlow.variables,
-							...(lifecycleLogs.length > 0 ? { lifecycleLogs } : {}),
-							transitionedTo: {
-								flowId: check.nextFlow.id,
-								flowName: check.nextFlow.name,
-								stateId: check.nextState.id,
-								stateName: check.nextState.name
+				resolvedFlow = {
+					flow: check.nextFlow,
+					state: check.nextState,
+					variables: nextVars,
+					wasReset: false,
+					trace: nextTraceState
+				};
+
+				if (check.nextState.mode === 'static' && check.nextState.staticMessage?.trim()) {
+					const renderedStatic =
+						interpolateLifecycleTemplate(
+							check.nextState.staticMessage.trim(),
+							buildStaticTemplateVars(resolvedFlow.variables)
+						).trim() || check.nextState.staticMessage.trim();
+					return {
+						resolvedFlow,
+						sandboxFlowState: currentSandboxFlowState,
+						lifecycleLogs,
+						...(orderCreated ? { orderCreated } : {}),
+						shortCircuitReply: {
+							replyText: renderedStatic,
+							flowTrace: {
+								flowId: prevFlow.id,
+								flowName: prevFlow.name,
+								stateId: prevState.id,
+								stateName: prevState.name,
+								variables: resolvedFlow.variables,
+								...(lifecycleLogs.length > 0 ? { lifecycleLogs } : {}),
+								transitionedTo: {
+									flowId: check.nextFlow.id,
+									flowName: check.nextFlow.name,
+									stateId: check.nextState.id,
+									stateName: check.nextState.name
+								}
 							}
 						}
-					}
-				};
+					};
+				}
 			}
 		}
 	} else if (prevState.mode === 'static') {
@@ -529,7 +671,8 @@ export async function evaluateDeterministicFlowTurn(params: {
 	return {
 		resolvedFlow,
 		sandboxFlowState: currentSandboxFlowState,
-		lifecycleLogs
+		lifecycleLogs,
+		...(orderCreated ? { orderCreated } : {})
 	};
 }
 

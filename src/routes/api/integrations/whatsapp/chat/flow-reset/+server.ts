@@ -19,6 +19,22 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			: String(contactId).trim();
 
 	const { agentFlowService, chatService } = getServices();
+	const actor = {
+		type: 'user' as const,
+		userId: locals.user?.id ?? null,
+		name: locals.user?.name || locals.user?.email || 'Equipo'
+	};
+	const [prevSessionInfo, allFlows] = await Promise.all([
+		agentFlowService.getSessionFlowState(businessId, channel, cleanContact).catch(() => null),
+		agentFlowService.listFlows(businessId).catch(() => [])
+	]);
+	const prevState = prevSessionInfo?.state ?? null;
+	const prevFlow = prevState ? allFlows.find((f) => f.id === prevState.activeFlowId) : undefined;
+	const prevStateObj = prevFlow
+		? (prevFlow.publishedStates ?? prevFlow.states).find((s) => s.id === prevState?.currentStateId) ??
+			prevFlow.states.find((s) => s.id === prevState?.currentStateId)
+		: undefined;
+
 	await agentFlowService.saveSessionFlowState(businessId, channel, cleanContact, null);
 
 	// También limpiar cualquier sesión cuyo teléfono normalizado coincida por sufijo (ej. prefijo 9 de Argentina)
@@ -36,7 +52,26 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	await chatService.clearSessionAlert(businessId, cleanContact, channel);
-	await chatService.setSessionBotPaused(businessId, cleanContact, false, channel);
+	await chatService.setSessionBotPaused(businessId, cleanContact, false, channel, { actor });
+
+	await chatService.recordChatEvent({
+		businessId,
+		sessionId: prevSessionInfo?.chatSessionId ?? null,
+		channel,
+		customerPhone: cleanContact,
+		type: 'flow_reset',
+		mode: 'manual',
+		actorType: 'user',
+		actorUserId: actor.userId,
+		actorName: actor.name,
+		flowId: prevFlow?.id ?? null,
+		flowName: prevFlow?.name ?? null,
+		fromStateId: prevStateObj?.id ?? prevState?.currentStateId ?? null,
+		fromStateName: prevStateObj?.name ?? null,
+		title: 'Flujo reiniciado manualmente',
+		summary: prevStateObj?.name ? `Desde "${prevStateObj.name}"` : null,
+		payload: prevState?.variables ? { variables: prevState.variables } : {}
+	});
 
 	chatService.broadcast(businessId, {
 		type: 'whatsapp:flow_state_updated',

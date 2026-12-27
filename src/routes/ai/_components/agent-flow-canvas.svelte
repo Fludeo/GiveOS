@@ -60,6 +60,7 @@
 		otherFlows: Array<{ id: string; name: string }>;
 		salesProducts: Array<{ id: string; name: string; isActive?: boolean }>;
 		notificationTopics?: NotificationTopic[];
+		initialSelectedStateId?: string | null;
 		onTopicCreated?: (topic: NotificationTopic) => void;
 		onAddState: () => string | void;
 		onRemoveState: (stateId: string) => void;
@@ -73,6 +74,7 @@
 		otherFlows,
 		salesProducts,
 		notificationTopics = [],
+		initialSelectedStateId = null,
 		onTopicCreated,
 		onAddState,
 		onRemoveState
@@ -520,9 +522,6 @@
 									...(extraFields.autoRespond === false ? { autoRespond: false } : {}),
 									...(extraFields.inputFields && extraFields.inputFields.length > 0
 										? { inputFields: extraFields.inputFields }
-										: {}),
-									...(extraFields.actions && extraFields.actions.length > 0
-										? { actions: extraFields.actions }
 										: {})
 								}
 							: {};
@@ -533,6 +532,9 @@
 					targetId,
 					...(blockEnabled ? {} : { enabled: false }),
 					...normalizedExtra,
+					...(extraFields.actions && extraFields.actions.length > 0
+						? { actions: extraFields.actions }
+						: {}),
 					groupId: blockId,
 					position: { x: Math.round(position.x), y: Math.round(position.y) }
 				});
@@ -547,6 +549,7 @@
 	// Hidratar al cambiar de flujo (y asegurar hidratación si states llega después del primer render)
 	let lastFlowId = $state<string | null>(null);
 	let hasHydratedCurrentFlow = $state(false);
+	let appliedInitialStateKey = $state<string | null>(null);
 	$effect(() => {
 		if (flowId !== lastFlowId) {
 			lastFlowId = flowId;
@@ -559,6 +562,16 @@
 			if (states.length > 0) {
 				hasHydratedCurrentFlow = true;
 				transitionBlocks = hydrateBlocksFromStates(states, initialStateId);
+				if (initialSelectedStateId) {
+					const targetKey = `${flowId}:${initialSelectedStateId}`;
+					if (
+						appliedInitialStateKey !== targetKey &&
+						states.some((s) => s.id === initialSelectedStateId)
+					) {
+						appliedInitialStateKey = targetKey;
+						selectedStateId = initialSelectedStateId;
+					}
+				}
 			} else {
 				transitionBlocks = [];
 			}

@@ -369,6 +369,35 @@ export async function runMigrations() {
 						CREATE INDEX IF NOT EXISTS "production_orders_planning_batch_idx" ON "production_orders" ("planning_batch_id");
 						CREATE INDEX IF NOT EXISTS "production_orders_parent_idx" ON "production_orders" ("parent_production_order_id");
 						CREATE INDEX IF NOT EXISTS "production_orders_reference_order_item_idx" ON "production_orders" ("reference_order_item_id");
+
+						ALTER TABLE "chat_messages" ADD COLUMN IF NOT EXISTS "actor_user_id" text REFERENCES "user"("id") ON DELETE SET NULL;
+						CREATE TABLE IF NOT EXISTS "chat_events" (
+							"id" text PRIMARY KEY NOT NULL,
+							"business_id" text NOT NULL REFERENCES "businesses"("id") ON DELETE CASCADE,
+							"session_id" text NOT NULL REFERENCES "chat_sessions"("id") ON DELETE CASCADE,
+							"channel" text DEFAULT 'whatsapp' NOT NULL,
+							"customer_phone" text NOT NULL,
+							"type" text NOT NULL,
+							"mode" text,
+							"actor_type" text DEFAULT 'system' NOT NULL,
+							"actor_user_id" text REFERENCES "user"("id") ON DELETE SET NULL,
+							"actor_name" text,
+							"message_id" text REFERENCES "chat_messages"("id") ON DELETE SET NULL,
+							"flow_id" text,
+							"flow_name" text,
+							"from_state_id" text,
+							"from_state_name" text,
+							"to_state_id" text,
+							"to_state_name" text,
+							"title" text NOT NULL,
+							"summary" text,
+							"payload" jsonb DEFAULT '{}'::jsonb NOT NULL,
+							"created_at" timestamp DEFAULT now() NOT NULL
+						);
+						CREATE INDEX IF NOT EXISTS "chat_events_business_created_idx" ON "chat_events" ("business_id", "created_at");
+						CREATE INDEX IF NOT EXISTS "chat_events_session_created_idx" ON "chat_events" ("session_id", "created_at");
+						CREATE INDEX IF NOT EXISTS "chat_events_business_phone_idx" ON "chat_events" ("business_id", "customer_phone", "created_at");
+						CREATE INDEX IF NOT EXISTS "chat_events_message_idx" ON "chat_events" ("message_id");
 					`)
 					.catch(() => {});
 			}
@@ -728,6 +757,46 @@ export async function runMigrations() {
 				`.catch(() => {});
 				await migrationClient`
 					CREATE INDEX IF NOT EXISTS "production_orders_reference_order_item_idx" ON "production_orders" ("reference_order_item_id");
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "chat_messages" ADD COLUMN IF NOT EXISTS "actor_user_id" text REFERENCES "user"("id") ON DELETE SET NULL;
+				`.catch(() => {});
+				await migrationClient`
+					CREATE TABLE IF NOT EXISTS "chat_events" (
+						"id" text PRIMARY KEY NOT NULL,
+						"business_id" text NOT NULL REFERENCES "businesses"("id") ON DELETE CASCADE,
+						"session_id" text NOT NULL REFERENCES "chat_sessions"("id") ON DELETE CASCADE,
+						"channel" text DEFAULT 'whatsapp' NOT NULL,
+						"customer_phone" text NOT NULL,
+						"type" text NOT NULL,
+						"mode" text,
+						"actor_type" text DEFAULT 'system' NOT NULL,
+						"actor_user_id" text REFERENCES "user"("id") ON DELETE SET NULL,
+						"actor_name" text,
+						"message_id" text REFERENCES "chat_messages"("id") ON DELETE SET NULL,
+						"flow_id" text,
+						"flow_name" text,
+						"from_state_id" text,
+						"from_state_name" text,
+						"to_state_id" text,
+						"to_state_name" text,
+						"title" text NOT NULL,
+						"summary" text,
+						"payload" jsonb DEFAULT '{}'::jsonb NOT NULL,
+						"created_at" timestamp DEFAULT now() NOT NULL
+					);
+				`.catch(() => {});
+				await migrationClient`
+					CREATE INDEX IF NOT EXISTS "chat_events_business_created_idx" ON "chat_events" ("business_id", "created_at");
+				`.catch(() => {});
+				await migrationClient`
+					CREATE INDEX IF NOT EXISTS "chat_events_session_created_idx" ON "chat_events" ("session_id", "created_at");
+				`.catch(() => {});
+				await migrationClient`
+					CREATE INDEX IF NOT EXISTS "chat_events_business_phone_idx" ON "chat_events" ("business_id", "customer_phone", "created_at");
+				`.catch(() => {});
+				await migrationClient`
+					CREATE INDEX IF NOT EXISTS "chat_events_message_idx" ON "chat_events" ("message_id");
 				`.catch(() => {});
 				const db = drizzlePostgres(migrationClient);
 

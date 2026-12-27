@@ -638,7 +638,15 @@
 
 		<FlowActionListEditor
 			actions={activeHookActions}
-			allowedTypes={['notify', 'pause_bot', 'resume_bot', 'set_variables', 'discard_draft']}
+			allowedTypes={[
+				'notify',
+				'log_event',
+				'pause_bot',
+				'resume_bot',
+				'set_variables',
+				'commit_draft',
+				'discard_draft'
+			]}
 			onChange={setHookActions}
 			emptyText={`Sin acciones ${
 				lifecycleTab === 'onEnter'

@@ -5,6 +5,7 @@
 	import { Badge } from '#lib/components/ui/badge';
 	import { Input } from '#lib/components/ui/input';
 	import MessageSquare from '@lucide/svelte/icons/message-square';
+	import Activity from '@lucide/svelte/icons/activity';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import X from '@lucide/svelte/icons/x';
 	import Send from '@lucide/svelte/icons/send';
@@ -55,6 +56,7 @@
 		ChatMessageAttachment,
 		ChatOrderDraftSummary
 	} from '#lib/features/messaging/domain/chat.entity';
+	import type { ChatEvent } from '#lib/features/messaging/domain/chat-event.entity';
 	import { DEFAULT_BOT_PROMPT } from '#lib/features/ai/domain/bot-prompt.constants';
 	import {
 		NOTIFICATION_TOPIC_COLOR_STYLES,
@@ -98,6 +100,9 @@
 
 	let unconfirmedOrders = $state<any[]>([]);
 	let allChatOrders = $state<any[]>([]);
+	let chatEvents = $state<ChatEvent[]>([]);
+	let highlightedMessageId = $state<string | null>(null);
+	let highlightTimeout: ReturnType<typeof setTimeout> | null = null;
 	let activeOrderDrafts = $state<ChatOrderDraftSummary[]>([]);
 	let sessionFlowStates = $state<ChatFlowStateSummary[]>([]);
 	let pausedSessionsMap = $state<
@@ -187,6 +192,9 @@
 		}
 		if (data.chatOrders) {
 			allChatOrders = data.chatOrders;
+		}
+		if (data.chatEvents) {
+			chatEvents = data.chatEvents;
 		}
 		if (data.activeOrderDrafts) {
 			activeOrderDrafts = data.activeOrderDrafts;
@@ -283,15 +291,27 @@
 			try {
 				const payload = JSON.parse(e.data);
 				if (payload.order) {
-					unconfirmedOrders = [
-						payload.order,
-						...unconfirmedOrders.filter((o: any) => o.id !== payload.order.id)
-					];
+					if (payload.order.status === 'unconfirmed') {
+						unconfirmedOrders = [
+							payload.order,
+							...unconfirmedOrders.filter((o: any) => o.id !== payload.order.id)
+						];
+					}
 					allChatOrders = [
 						payload.order,
 						...allChatOrders.filter((o: any) => o.id !== payload.order.id)
 					];
 					if (isWideDesktop()) showOrderPanel = true;
+				}
+			} catch (_) {}
+		});
+
+		es.addEventListener('chat:event_created', (e) => {
+			try {
+				const payload = JSON.parse(e.data);
+				const ev = payload.event as ChatEvent | undefined;
+				if (ev?.id) {
+					chatEvents = [ev, ...chatEvents.filter((item) => item.id !== ev.id)].slice(0, 600);
 				}
 			} catch (_) {}
 		});
@@ -805,6 +825,43 @@
 			phonesMatch(ord.transactionId, activeConversation.phone)
 		);
 	});
+
+	// Eventos persistentes (transiciones, reglas, pausas, equipo, pedidos, custom) del chat activo
+	const activeChatEvents = $derived.by<ChatEvent[]>(() => {
+		if (!activeConversation) return [];
+		return chatEvents.filter((ev) => phonesMatch(ev.customerPhone, activeConversation.phone));
+	});
+
+	function jumpToMessage(messageId: string) {
+		if (!messageId) return;
+		if (!isWideDesktop()) {
+			showOrderPanel = false;
+		}
+		const escapedId =
+			typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+				? CSS.escape(messageId)
+				: messageId.replace(/"/g, '\\"');
+		const selector = `[data-message-id="${escapedId}"]`;
+		const target =
+			(chatScrollContainer?.querySelector(selector) as HTMLElement | null) ??
+			(typeof document !== 'undefined' ? (document.querySelector(selector) as HTMLElement | null) : null);
+		if (!target) {
+			toast.info(
+				'Mensaje fuera del historial cargado',
+				'Este evento corresponde a un mensaje anterior al rango visible.'
+			);
+			return;
+		}
+		target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+		highlightedMessageId = messageId;
+		if (highlightTimeout) clearTimeout(highlightTimeout);
+		highlightTimeout = setTimeout(() => {
+			if (highlightedMessageId === messageId) {
+				highlightedMessageId = null;
+			}
+			highlightTimeout = null;
+		}, 2600);
+	}
 
 	// Otros pedidos de este chat (excluyendo el que ya se muestra arriba como principal)
 	const activeChatHistoryOrders = $derived.by<any[]>(() =>
@@ -1591,7 +1648,7 @@
 								<PanelRightOpen class="hidden xl:inline size-3.5 opacity-70" />
 							{/if}
 						</Button>
-					{:else if activeChatOrders.length > 0}
+					{:else}
 						<Button
 							type="button"
 							variant="outline"
@@ -1600,10 +1657,14 @@
 								? 'bg-muted border-border text-foreground'
 								: 'border-border text-muted-foreground hover:text-foreground'}"
 							onclick={() => (showOrderPanel = !showOrderPanel)}
-							title={showOrderPanel ? 'Ocultar historial de pedidos' : 'Ver historial de pedidos del chat'}
+							title={showOrderPanel ? 'Ocultar eventos del chat' : 'Ver eventos del chat'}
 						>
-							<ShoppingBag class="size-3.5 shrink-0" />
-							<span>Pedidos ({activeChatOrders.length})</span>
+							<Activity class="size-3.5 shrink-0" />
+							<span>
+								{activeChatEvents.length > 0
+									? `Eventos (${activeChatEvents.length})`
+									: 'Eventos'}
+							</span>
 							{#if showOrderPanel}
 								<PanelRightClose class="hidden xl:inline size-3.5 opacity-70" />
 							{:else}
@@ -1967,7 +2028,14 @@
 									<div class="flex items-center justify-between gap-2">
 										<p class="text-[11px] text-muted-foreground truncate">
 											{#if conv.lastMessage.fromMe}
-												<span class="text-amber-700 dark:text-tertiary font-semibold">Tú: </span>
+												<span class="text-amber-700 dark:text-tertiary font-semibold">
+													{conv.lastMessage.isBot
+														? 'Bot IA'
+														: conv.lastMessage.senderName &&
+															  conv.lastMessage.senderName !== 'Yo (GiveOS)'
+															? conv.lastMessage.senderName
+															: 'Equipo'}:
+												</span>
 											{/if}
 											{conv.lastMessage.text}
 										</p>
@@ -2135,16 +2203,17 @@
 												<FilePenLine class="size-3.5 shrink-0" />
 												<span>{activeDraft.items.length}</span>
 											</Button>
-										{:else if activeChatOrders.length > 0}
+										{:else}
 											<Button
 												type="button"
 												variant="outline"
 												size="sm"
 												class="h-8 px-2 text-[11px] gap-1 font-semibold cursor-pointer"
 												onclick={() => (showOrderPanel = !showOrderPanel)}
+												title="Ver eventos del chat"
 											>
-												<ShoppingBag class="size-3.5 shrink-0" />
-												<span>{activeChatOrders.length}</span>
+												<Activity class="size-3.5 shrink-0" />
+												<span>{activeChatEvents.length > 0 ? activeChatEvents.length : 'Eventos'}</span>
 											</Button>
 										{/if}
 									</div>
@@ -2399,9 +2468,14 @@
 								{/if}
 								{@const attachments = getMessageAttachments(msg)}
 								{@const hasImageAttachment = attachments.some((a) => a.type === 'image' || a.type === 'sticker')}
-								<div class="flex flex-col {msg.fromMe ? 'items-end' : 'items-start'}">
+								<div
+									data-message-id={msg.id}
+									class="flex flex-col {msg.fromMe ? 'items-end' : 'items-start'}"
+								>
 									<div
-										class="max-w-[85%] sm:max-w-lg lg:max-w-xl rounded-2xl text-xs shadow-2xs relative group overflow-hidden {hasImageAttachment
+										class="max-w-[85%] sm:max-w-lg lg:max-w-xl rounded-2xl text-xs shadow-2xs relative group overflow-hidden transition-all duration-300 {highlightedMessageId === msg.id
+											? 'ring-2 ring-primary ring-offset-2 ring-offset-background'
+											: ''} {hasImageAttachment
 											? 'p-0'
 											: 'p-3 space-y-1.5'} {msg.fromMe
 											? msg.isBot
@@ -2415,7 +2489,11 @@
 													<Bot class="size-3 text-tertiary" />
 													<span>Bot IA</span>
 												{:else}
-													<span>Tú</span>
+													<span>
+														{msg.senderName && msg.senderName !== 'Yo (GiveOS)'
+															? msg.senderName
+															: 'Equipo'}
+													</span>
 												{/if}
 											</div>
 										{/if}
@@ -2584,11 +2662,14 @@
 						{activeUnconfirmedOrder}
 						{activeDraft}
 						{activeChatOrders}
+						{activeChatEvents}
+						activeMessages={activeConversation.messages}
 						{formatPhoneNumber}
 						{getOrderStatusMeta}
 						onClose={() => (showOrderPanel = false)}
 						onOpenRejectOrderModal={openRejectOrderModal}
 						onOpenConfirmOrderModal={openConfirmOrderModal}
+						onJumpToMessage={jumpToMessage}
 						onDraftUpdated={(updated) => {
 							activeOrderDrafts = [
 								updated,

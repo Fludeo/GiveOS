@@ -27,6 +27,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!access.ok) return access.response;
 
 	const { ecommerceBotService: botService } = getServices();
+	const actor = {
+		type: 'user' as const,
+		userId: locals.user?.id ?? null,
+		name: locals.user?.name || locals.user?.email || 'Equipo'
+	};
 
 	try {
 		if (action === 'update') {
@@ -48,7 +53,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				businessId,
 				draftId,
 				channel,
-				customerPhone: contactId
+				customerPhone: contactId,
+				actor
 			});
 			return json({ success: true });
 		}
@@ -58,7 +64,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				businessId,
 				channel,
 				customerPhone: contactId,
-				customerName
+				customerName,
+				actor
 			});
 
 			if (!finalized.orderCreated) {

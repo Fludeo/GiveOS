@@ -10,9 +10,15 @@
 		type NotificationTopic,
 		type NotificationTopicColor
 	} from '#lib/features/notifications/domain/notification-topic.entity';
+	import {
+		CHAT_EVENT_COLORS,
+		CHAT_EVENT_COLOR_STYLES,
+		type ChatEventColor
+	} from '#lib/features/messaging/domain/chat-event.entity';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { toast } from '#lib/components/ui/toast';
+	import Activity from '@lucide/svelte/icons/activity';
 	import Bell from '@lucide/svelte/icons/bell';
 	import Check from '@lucide/svelte/icons/check';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -76,10 +82,20 @@
 			return { id, type: 'set_variables', values: { '': '' } };
 		}
 		if (type === 'commit_draft') {
-			return { id, type: 'commit_draft' };
+			return { id, type: 'commit_draft', orderStatus: 'pending' };
 		}
 		if (type === 'reset_flow') {
 			return { id, type: 'reset_flow' };
+		}
+		if (type === 'log_event') {
+			return {
+				id,
+				type: 'log_event',
+				title: '',
+				description: '',
+				eventKey: '',
+				color: 'indigo'
+			};
 		}
 		return { id, type: 'discard_draft' };
 	}
@@ -106,10 +122,17 @@
 	function appendTemplateVariable(actionId: string, varKey: string) {
 		const token = `{{${varKey}}}`;
 		updateAction(actionId, (prev) => {
-			if (prev.type !== 'notify') return prev;
-			const current = prev.messageTemplate ?? '';
-			const needsSpace = current.length > 0 && !/\s$/.test(current);
-			return { ...prev, messageTemplate: `${current}${needsSpace ? ' ' : ''}${token}` };
+			if (prev.type === 'notify') {
+				const current = prev.messageTemplate ?? '';
+				const needsSpace = current.length > 0 && !/\s$/.test(current);
+				return { ...prev, messageTemplate: `${current}${needsSpace ? ' ' : ''}${token}` };
+			}
+			if (prev.type === 'log_event') {
+				const current = prev.title ?? '';
+				const needsSpace = current.length > 0 && !/\s$/.test(current);
+				return { ...prev, title: `${current}${needsSpace ? ' ' : ''}${token}` };
+			}
+			return prev;
 		});
 	}
 
@@ -420,9 +443,142 @@
 							Descarta el borrador de pedido activo sin pausar el bot.
 						</p>
 					{:else if act.type === 'commit_draft'}
-						<p class="text-[10px] text-muted-foreground">
-							Confirma el borrador de pedido activo antes de avanzar. Si falla, el estado no cambia.
-						</p>
+						<div class="space-y-1.5">
+							<p class="text-[10px] text-muted-foreground leading-snug">
+								Crea el pedido desde el borrador activo antes de avanzar. Si falla, el estado no cambia.
+							</p>
+							<select
+								value={act.orderStatus ?? 'pending'}
+								onchange={(e) => {
+									const nextStatus =
+										e.currentTarget.value === 'unconfirmed' ? 'unconfirmed' : 'pending';
+									updateAction(act.id, (prev) =>
+										prev.type === 'commit_draft' ? { ...prev, orderStatus: nextStatus } : prev
+									);
+								}}
+								class="h-7 w-full rounded-md border border-input bg-background px-2 text-[11px] text-foreground"
+							>
+								<option value="pending">Confirmado / En producción</option>
+								<option value="unconfirmed">Por confirmar pago en chat</option>
+							</select>
+							<div class="space-y-1">
+								<Input
+									value={act.paidAmountVar ?? ''}
+									oninput={(e) =>
+										updateAction(act.id, (prev) =>
+											prev.type === 'commit_draft'
+												? { ...prev, paidAmountVar: e.currentTarget.value }
+												: prev
+										)}
+									placeholder="Variable de seña/pago opcional (ej. sena)"
+									class="h-7 text-[11px] font-mono"
+								/>
+								{#if definedVariableKeys.length > 0}
+									<div class="flex flex-wrap items-center gap-1">
+										{#each definedVariableKeys as varKey (varKey)}
+											<button
+												type="button"
+												onclick={() =>
+													updateAction(act.id, (prev) =>
+														prev.type === 'commit_draft'
+															? { ...prev, paidAmountVar: varKey }
+															: prev
+													)}
+												class="rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/20 cursor-pointer"
+											>
+												{varKey}
+											</button>
+										{/each}
+									</div>
+								{/if}
+							</div>
+						</div>
+					{:else if act.type === 'log_event'}
+						{@const activeColor: ChatEventColor = act.color ?? 'indigo'}
+						<div class="space-y-1.5">
+							<Input
+								value={act.title}
+								oninput={(e) =>
+									updateAction(act.id, (prev) =>
+										prev.type === 'log_event' ? { ...prev, title: e.currentTarget.value } : prev
+									)}
+								placeholder={'Título (ej. Lead calificado: {{nombreCliente}})'}
+								class="h-7 text-[11px]"
+							/>
+							<div class="flex flex-wrap items-center gap-1">
+								<button
+									type="button"
+									onclick={() => appendTemplateVariable(act.id, 'nombreCliente')}
+									class="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted cursor-pointer"
+								>
+									+ Nombre
+								</button>
+								<button
+									type="button"
+									onclick={() => appendTemplateVariable(act.id, 'telefonoCliente')}
+									class="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted cursor-pointer"
+								>
+									+ Teléfono
+								</button>
+								{#if includeMessageVariable}
+									<button
+										type="button"
+										onclick={() => appendTemplateVariable(act.id, 'mensaje')}
+										class="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted cursor-pointer"
+									>
+										+ Mensaje
+									</button>
+								{/if}
+								{#each definedVariableKeys as varKey (varKey)}
+									<button
+										type="button"
+										onclick={() => appendTemplateVariable(act.id, varKey)}
+										class="rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/20 cursor-pointer"
+									>
+										+ {varKey}
+									</button>
+								{/each}
+							</div>
+							<Input
+								value={act.description ?? ''}
+								oninput={(e) =>
+									updateAction(act.id, (prev) =>
+										prev.type === 'log_event'
+											? { ...prev, description: e.currentTarget.value }
+											: prev
+									)}
+								placeholder={'Descripción opcional (soporta {{variables}})'}
+								class="h-7 text-[11px]"
+							/>
+							<Input
+								value={act.eventKey ?? ''}
+								oninput={(e) =>
+									updateAction(act.id, (prev) =>
+										prev.type === 'log_event'
+											? { ...prev, eventKey: e.currentTarget.value }
+											: prev
+									)}
+								placeholder="Clave técnica opcional (ej. lead_caliente)"
+								class="h-7 text-[11px] font-mono"
+							/>
+							<div class="flex items-center gap-1.5 pt-0.5">
+								<span class="text-[10px] text-muted-foreground">Color:</span>
+								{#each CHAT_EVENT_COLORS as c (c)}
+									<button
+										type="button"
+										onclick={() =>
+											updateAction(act.id, (prev) =>
+												prev.type === 'log_event' ? { ...prev, color: c } : prev
+											)}
+										aria-label={CHAT_EVENT_COLOR_STYLES[c].label}
+										title={CHAT_EVENT_COLOR_STYLES[c].label}
+										class="size-3.5 rounded-full cursor-pointer {CHAT_EVENT_COLOR_STYLES[c].dot} {activeColor === c
+											? 'ring-2 ring-offset-1 ring-foreground'
+											: 'opacity-55 hover:opacity-90'}"
+									></button>
+								{/each}
+							</div>
+						</div>
 					{:else if act.type === 'reset_flow'}
 						<p class="text-[10px] text-muted-foreground">
 							Limpia el estado actual y devuelve la conversación al inicio del flujo.
@@ -458,6 +614,8 @@
 					>
 						{#if type === 'notify'}
 							<Bell class="size-3 text-indigo-500" />
+						{:else if type === 'log_event'}
+							<Activity class="size-3 text-violet-500" />
 						{:else if type === 'pause_bot'}
 							<Hand class="size-3 text-amber-500" />
 						{:else if type === 'resume_bot'}

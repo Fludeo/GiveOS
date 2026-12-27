@@ -14,8 +14,20 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!access.ok) return access.response;
 
 	const { chatService } = getServices();
+	const actor = {
+		type: 'user' as const,
+		userId: locals.user?.id ?? null,
+		name: locals.user?.name || locals.user?.email || 'Equipo'
+	};
 	try {
-		const sentMessage = await chatService.sendMessage(businessId, to, text.trim(), channel);
+		const sentMessage = await chatService.sendMessage(
+			businessId,
+			to,
+			text.trim(),
+			channel,
+			false,
+			actor
+		);
 		return json({ success: true, message: sentMessage });
 	} catch (e: any) {
 		console.error('[API Chat Send] Error:', e);

@@ -92,6 +92,7 @@
 			| 'planning'
 			| 'production'
 			| 'assistant'
+			| 'ai'
 			| 'settings'
 			| 'integrations'
 			| 'plan'
@@ -280,7 +281,9 @@
 	const openStatus = $derived(getBusinessOpenStatus(activeBusiness.openingHours));
 	const parsedSchedule = $derived(parseWeeklySchedule(activeBusiness.openingHours));
 	const isNewOrderRoute = $derived(page.url.pathname.startsWith('/orders/new'));
-	const isAgentsRoute = $derived(page.url.pathname.startsWith('/messages/agents'));
+	const isAgentsRoute = $derived(
+		page.url.pathname.startsWith('/ai') || page.url.pathname.startsWith('/messages/agents')
+	);
 	const isLoopRoute = $derived(page.url.pathname.startsWith('/orders/loop'));
 	const shouldHideMobileDock = $derived(hideMobileDock);
 
@@ -299,7 +302,7 @@
 			openGroupId = 'production';
 		} else if (currentSection === 'inventory' || currentSection === 'recipes') {
 			openGroupId = 'inventory';
-		} else if (currentSection === 'assistant' || isAgentsRoute) {
+		} else if (currentSection === 'assistant' || currentSection === 'ai' || isAgentsRoute) {
 			openGroupId = 'ai';
 		}
 	});
@@ -491,21 +494,22 @@
 							group: 'automation' as const,
 							label: 'Agentes y Flujos',
 							mobileLabel: 'IA',
-							href: '/messages/agents',
+							href: '/ai/flows',
 							icon: Bot,
-							isActive: isAgentsRoute,
+							isActive: currentSection === 'ai' || isAgentsRoute,
 							subItems: [
 								{
 									label: 'Flujos',
-									href: '/messages/agents',
+									href: '/ai/flows',
 									icon: Bot,
-									active: isAgentsRoute && page.url.searchParams.get('tab') !== 'personality'
+									active:
+										page.url.pathname.startsWith('/ai/flows') || page.url.pathname === '/ai'
 								},
 								{
 									label: 'Bot Config',
-									href: '/messages/agents?tab=personality',
+									href: '/ai/config',
 									icon: Settings,
-									active: isAgentsRoute && page.url.searchParams.get('tab') === 'personality'
+									active: page.url.pathname.startsWith('/ai/config')
 								}
 							]
 						}
@@ -600,7 +604,7 @@
 						id: 'agents' as const,
 						label: 'Agentes y Flujos',
 						mobileLabel: 'Agentes',
-						href: '/messages/agents',
+						href: '/ai/flows',
 						icon: Bot
 					}
 				]
@@ -645,6 +649,7 @@
 			currentSection === 'assistant' ||
 			currentSection === 'settings' ||
 			currentSection === 'integrations' ||
+			currentSection === 'ai' ||
 			isAgentsRoute
 	);
 </script>
@@ -1538,7 +1543,7 @@
 				<div class="grid grid-cols-2 gap-2">
 					{#each mobileMoreItems as item (item.id)}
 						{@const Icon = item.icon}
-						{@const active = item.id === 'agents' ? isAgentsRoute : currentSection === item.id}
+						{@const active = item.id === 'agents' ? (currentSection === 'ai' || isAgentsRoute) : currentSection === item.id}
 						<a
 							href={item.href}
 							onclick={() => (showMobileMoreMenu = false)}

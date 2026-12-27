@@ -56,6 +56,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			? String(contactId).replace(/\D/g, '') || String(contactId).trim()
 			: String(contactId).trim();
 
+	const actor = {
+		type: 'user' as const,
+		userId: locals.user?.id ?? null,
+		name: locals.user?.name || locals.user?.email || 'Equipo'
+	};
+
 	const db = getDb();
 	const { agentFlowService, chatService, draftService, orderService, customerService, eventBus } =
 		getServices();
@@ -163,7 +169,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	// Marcar la alerta actual como atendida antes de ejecutar onEnter del nuevo estado
-	await chatService.acknowledgeSessionAlert(businessId, targetPhone, activeChannel).catch(() => {});
+	await chatService
+		.acknowledgeSessionAlert(businessId, targetPhone, activeChannel, true, actor)
+		.catch(() => {});
 
 	const mergedVars: Record<string, string> = { ...resolved.variables };
 	for (const [k, v] of Object.entries(rawVarsObj)) {
@@ -314,7 +322,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		});
 	};
 
-	let hookRes: { variables: Record<string, string>; sandboxLogs: string[]; executedActions: string[] };
+	let hookRes: Awaited<ReturnType<typeof runStateTransitionHooks>>;
 	try {
 		hookRes = await runStateTransitionHooks({
 			fromState: resolved.state,
@@ -327,6 +335,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				channel: activeChannel,
 				customerPhone: targetPhone,
 				customerName,
+				actor,
+				flowId: check.nextFlow.id,
+				flowName: check.nextFlow.name,
+				stateId: check.nextState.id,
+				stateName: check.nextState.name,
 				sessionChatId,
 				isSandbox: false,
 				now,
@@ -344,6 +357,35 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			err instanceof Error ? err.message : 'No se pudo ejecutar la acción de la transición manual.';
 		return json({ error: message }, { status: 400 });
 	}
+
+	const manualTriggerLabel =
+		transition.buttonLabel?.trim() || transition.when?.trim() || 'Avance manual';
+	await chatService.recordChatEvent({
+		businessId,
+		sessionId: sessionChatId,
+		channel: activeChannel,
+		customerPhone: targetPhone,
+		type: hasResetFlowAction ? 'flow_reset' : 'flow_transition',
+		mode: 'manual',
+		actorType: 'user',
+		actorUserId: actor.userId,
+		actorName: actor.name,
+		flowId: check.nextFlow.id,
+		flowName: check.nextFlow.name,
+		fromStateId: resolved.state.id,
+		fromStateName: resolved.state.name,
+		toStateId: hasResetFlowAction ? null : check.nextState.id,
+		toStateName: hasResetFlowAction ? null : check.nextState.name,
+		title: hasResetFlowAction
+			? `Flujo reiniciado (${manualTriggerLabel})`
+			: `${resolved.state.name} → ${check.nextState.name}`,
+		summary: manualTriggerLabel,
+		payload: {
+			trigger: manualTriggerLabel,
+			...(hookRes.executedActions.length > 0 ? { actions: hookRes.executedActions } : {}),
+			variables: hookRes.variables
+		}
+	});
 
 	let autoResponded = false;
 	let replyText = '';
@@ -427,7 +469,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 					replyText = botOutput.replyText;
 				}
 
-				if (botOutput.orderCreated) {
+				if (botOutput.orderCreated && !botOutput.orderCreated.alreadyBroadcasted) {
 					const fullOrder = await db.query.orders.findFirst({
 						where: eq(orders.id, botOutput.orderCreated.orderId)
 					});
@@ -453,6 +495,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		success: true,
 		flowState: finalFlowStateSummary,
 		autoResponded,
-		replyText
+		replyText,
+		orderCreated: hookRes.orderCreated ?? null
 	});
 };

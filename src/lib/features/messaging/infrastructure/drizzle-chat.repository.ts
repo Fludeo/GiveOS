@@ -170,6 +170,7 @@ export class DrizzleChatRepository implements ChatRepository {
 					text: existingMsg.text,
 					fromMe: true,
 					isBot: existingMsg.isBot,
+					actorUserId: existingMsg.actorUserId ?? null,
 					timestamp: existingMsg.timestamp.getTime(),
 					isRead: true,
 					key: existingMsg.rawKey as any
@@ -180,6 +181,8 @@ export class DrizzleChatRepository implements ChatRepository {
 		const now = input.timestamp || Date.now();
 		const msgDate = new Date(now);
 		const isBotMessage = input.isBot ?? false;
+		const resolvedSenderName = isBotMessage ? 'Bot IA' : input.actorName?.trim() || 'Equipo';
+		const resolvedActorUserId = isBotMessage ? null : (input.actorUserId ?? null);
 
 		await db.insert(chatMessages).values({
 			id: msgId,
@@ -187,7 +190,8 @@ export class DrizzleChatRepository implements ChatRepository {
 			businessId: input.businessId,
 			fromMe: true,
 			isBot: isBotMessage,
-			senderName: isBotMessage ? 'Bot IA' : 'Yo (GiveOS)',
+			actorUserId: resolvedActorUserId,
+			senderName: resolvedSenderName,
 			text: input.text,
 			isRead: true,
 			rawKey: input.rawKey || null,
@@ -209,10 +213,11 @@ export class DrizzleChatRepository implements ChatRepository {
 			businessId: input.businessId,
 			channel,
 			from: cleanContact,
-			senderName: isBotMessage ? 'Bot IA' : 'Yo (GiveOS)',
+			senderName: resolvedSenderName,
 			text: input.text,
 			fromMe: true,
 			isBot: isBotMessage,
+			actorUserId: resolvedActorUserId,
 			timestamp: now,
 			isRead: true,
 			key: input.rawKey
@@ -237,6 +242,7 @@ export class DrizzleChatRepository implements ChatRepository {
 				channel: chatSessions.channel,
 				fromMe: chatMessages.fromMe,
 				isBot: chatMessages.isBot,
+				actorUserId: chatMessages.actorUserId,
 				senderName: chatMessages.senderName,
 				text: chatMessages.text,
 				isRead: chatMessages.isRead,
@@ -256,10 +262,13 @@ export class DrizzleChatRepository implements ChatRepository {
 			businessId: m.businessId,
 			channel: (m.channel as MessagingChannelId) || 'whatsapp',
 			from: m.customerPhone,
-			senderName: m.customerName || m.senderName,
+			senderName: m.fromMe
+				? m.senderName || (m.isBot ? 'Bot IA' : 'Equipo')
+				: m.customerName || m.senderName,
 			text: m.text,
 			fromMe: m.fromMe,
 			isBot: m.isBot,
+			actorUserId: m.actorUserId ?? null,
 			timestamp: m.timestamp.getTime(),
 			isRead: m.isRead,
 			key: m.rawKey as any

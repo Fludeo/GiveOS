@@ -4,6 +4,7 @@ import type {
 	ChatMessageKey,
 	ChannelSessionInfo
 } from './chat.entity';
+import type { ChatActorInfo } from './chat-event.entity';
 
 /**
  * Puerto de salida (Hexagonal Architecture) para cualquier canal de mensajería
@@ -19,7 +20,8 @@ export interface MessagingChannelPort {
 		businessId: string,
 		toContact: string,
 		text: string,
-		isBot?: boolean
+		isBot?: boolean,
+		actor?: ChatActorInfo
 	): Promise<ChatMessage>;
 
 	/**

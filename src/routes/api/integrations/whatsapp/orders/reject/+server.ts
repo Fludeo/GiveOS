@@ -90,11 +90,39 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		phone: customerContact || null
 	});
 
+	const actor = {
+		type: 'user' as const,
+		userId: locals.user?.id ?? null,
+		name: locals.user?.name || locals.user?.email || 'Equipo'
+	};
+
+	if (customerContact) {
+		await chatService.recordChatEvent({
+			businessId,
+			channel,
+			customerPhone: customerContact,
+			type: 'order_cancelled',
+			mode: 'manual',
+			actorType: 'user',
+			actorUserId: actor.userId,
+			actorName: actor.name,
+			title: `Pedido #${order.orderNumber} rechazado`,
+			summary: reason ? `Motivo: ${reason}` : null,
+			payload: {
+				orderId: order.id,
+				orderNumber: order.orderNumber,
+				orderStatus: 'cancelled',
+				totalAmount: order.totalAmount,
+				...(reason ? { reason } : {})
+			}
+		});
+	}
+
 	// Notificar al cliente por el canal de mensajería activo si hay un contacto registrado
 	if (customerContact && sendWhatsApp) {
 		const reasonText = reason ? ` Motivo: ${reason}.` : '';
 		const msg = `¡Hola ${order.customerName}! Te informamos que tu pedido #${order.orderNumber} no pudo ser confirmado.${reasonText} Si deseas consultar alternativas o reprogramar tu pedido, escríbenos por aquí. ¡Muchas gracias!`;
-		chatService.sendMessage(businessId, customerContact, msg, channel).catch((err) => {
+		chatService.sendMessage(businessId, customerContact, msg, channel, false, actor).catch((err) => {
 			console.error('[Reject Order] Error enviando notificación al cliente:', err);
 		});
 	}

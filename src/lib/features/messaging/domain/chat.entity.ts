@@ -3,6 +3,7 @@ import type {
 	NotificationTopicPriority
 } from '#lib/features/notifications/domain/notification-topic.entity';
 import type { OrderItemConfiguration } from '#lib/features/orders/domain/product-options.entity';
+import type { ChatEvent } from './chat-event.entity';
 
 export type MessagingChannelId = 'whatsapp' | 'telegram' | 'instagram' | 'web' | (string & {});
 
@@ -36,6 +37,7 @@ export interface ChatMessage {
 	text: string;
 	fromMe: boolean;
 	isBot?: boolean;
+	actorUserId?: string | null;
 	timestamp: number;
 	isRead: boolean;
 	key?: ChatMessageKey;
@@ -224,6 +226,13 @@ export type RealtimeChatEvent =
 			name: string;
 			customerId?: string | null;
 			customerCode?: string | null;
+	  }
+	| {
+			type: 'chat:event_created';
+			businessId: string;
+			channel?: MessagingChannelId;
+			phone: string;
+			event: ChatEvent;
 	  };
 
 /**

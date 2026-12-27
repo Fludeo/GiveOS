@@ -17,6 +17,8 @@ export interface SaveOutgoingMessageInput {
 	toPhone: string;
 	text: string;
 	isBot?: boolean;
+	actorUserId?: string | null;
+	actorName?: string | null;
 	timestamp?: number;
 	messageId?: string;
 	rawKey?: any;

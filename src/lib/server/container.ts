@@ -70,7 +70,12 @@ import {
 	getZernioWhatsAppAdapter,
 	type ZernioWhatsAppAdapter
 } from '#lib/features/integrations/zernio/application/zernio-whatsapp.adapter';
-import { getChatService, type ChatService } from '#lib/features/messaging/application/chat.service';
+import {
+	getChatService,
+	type ChatService
+} from '#lib/features/messaging/application/chat.service';
+import type { IChatEventRepository } from '#lib/features/messaging/domain/chat-event.repository';
+import { DrizzleChatEventRepository } from '#lib/features/messaging/infrastructure/drizzle-chat-event.repository';
 import {
 	getWebChatAdapter,
 	type WebChatAdapter
@@ -124,6 +129,7 @@ export interface AppContainerOverrides {
 	aiUsageRepository?: IAiUsageRepository;
 	agentFlowService?: AgentFlowService;
 	subscriptionRepository?: ISubscriptionRepository;
+	chatEventRepository?: IChatEventRepository;
 	webChatAdapter?: WebChatAdapter;
 	zernioWhatsAppAdapter?: ZernioWhatsAppAdapter;
 	chatService?: ChatService;
@@ -294,6 +300,10 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 	const aiUsageRepository = lazy<IAiUsageRepository>(
 		'aiUsageRepository',
 		() => overrides.aiUsageRepository ?? new DrizzleAiUsageRepository(() => db())
+	);
+	const chatEventRepository = lazy<IChatEventRepository>(
+		'chatEventRepository',
+		() => overrides.chatEventRepository ?? new DrizzleChatEventRepository(db())
 	);
 
 	let itemService!: Lazy<ItemService>;
@@ -494,7 +504,11 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		svc.configureDependencies({
 			eventBus: eventBus(),
 			getBotProcessor: () => ecommerceBotService(),
-			jobQueue: jobQueue()
+			jobQueue: jobQueue(),
+			chatEventRepository: chatEventRepository(),
+			getDraftService: () => draftService(),
+			getOrderService: () => orderService(),
+			getCustomerService: () => customerService()
 		});
 		svc.registerChannelAdapter(webChatAdapter());
 		svc.registerChannelAdapter(zernioWhatsAppAdapter());
@@ -582,6 +596,9 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 		},
 		get chatService() {
 			return chatService();
+		},
+		get chatEventRepository() {
+			return chatEventRepository();
 		},
 		get betterAuth() {
 			return betterAuth();

@@ -3,16 +3,18 @@
 	import { Badge } from '#lib/components/ui/badge';
 	import OrderDraftEditorPanel from '#lib/features/drafts/ui/order-draft-editor-panel.svelte';
 	import { extractDraftLineDisplay } from '#lib/features/drafts/domain/draft-display';
-	import type { ChatOrderDraftSummary } from '#lib/features/messaging/domain/chat.entity';
+	import type {
+		ChatMessage,
+		ChatOrderDraftSummary
+	} from '#lib/features/messaging/domain/chat.entity';
+	import type { ChatEvent } from '#lib/features/messaging/domain/chat-event.entity';
 	import { formatSmartDateTime, formatFullDateTime } from '#lib/utils/format-date';
-	import Calendar from '@lucide/svelte/icons/calendar';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CircleX from '@lucide/svelte/icons/circle-x';
-	import FilePenLine from '@lucide/svelte/icons/file-pen-line';
 	import ReceiptText from '@lucide/svelte/icons/receipt-text';
-	import ShoppingBag from '@lucide/svelte/icons/shopping-bag';
 	import X from '@lucide/svelte/icons/x';
+	import ChatEventsTimeline from './chat-events-timeline.svelte';
 
 	interface Props {
 		open: boolean;
@@ -23,11 +25,14 @@
 		activeUnconfirmedOrder: any | null;
 		activeDraft: ChatOrderDraftSummary | null;
 		activeChatOrders: any[];
+		activeChatEvents: ChatEvent[];
+		activeMessages: ChatMessage[];
 		formatPhoneNumber: (phone: string) => string;
 		getOrderStatusMeta: (status: string) => { label: string; badgeClass: string };
 		onClose: () => void;
 		onOpenRejectOrderModal: (order: any) => void;
 		onOpenConfirmOrderModal: (order: any) => void;
+		onJumpToMessage: (messageId: string) => void;
 		onDraftUpdated: (updated: ChatOrderDraftSummary) => void;
 		onDraftConverted: (order: any) => void;
 		onDraftDiscarded: () => void;
@@ -42,18 +47,20 @@
 		activeUnconfirmedOrder,
 		activeDraft,
 		activeChatOrders,
+		activeChatEvents,
+		activeMessages,
 		formatPhoneNumber,
-		getOrderStatusMeta,
 		onClose,
 		onOpenRejectOrderModal,
 		onOpenConfirmOrderModal,
+		onJumpToMessage,
 		onDraftUpdated,
 		onDraftConverted,
 		onDraftDiscarded
 	}: Props = $props();
 
-	type SideTab = 'pending' | 'draft' | 'history';
-	let selectedTab = $state<SideTab>('pending');
+	type SideTab = 'pending' | 'draft' | 'events';
+	let selectedTab = $state<SideTab>('events');
 	let lastPhone = $state('');
 
 	const availableTabs = $derived.by<Array<{ id: SideTab; label: string }>>(() => {
@@ -64,9 +71,10 @@
 		if (activeDraft) {
 			tabs.push({ id: 'draft', label: `Borrador (${activeDraft.items.length})` });
 		}
-		if (activeChatOrders.length > 0) {
-			tabs.push({ id: 'history', label: `Pedidos (${activeChatOrders.length})` });
-		}
+		tabs.push({
+			id: 'events',
+			label: activeChatEvents.length > 0 ? `Eventos (${activeChatEvents.length})` : 'Eventos'
+		});
 		return tabs;
 	});
 
@@ -282,104 +290,17 @@
 						onDiscarded={onDraftDiscarded}
 					/>
 				</div>
-			{:else if activeChatOrders.length > 0}
-				<div class="w-full flex flex-col flex-1 min-h-0 overflow-hidden">
-					<div class="p-3 sm:px-4 border-b border-border flex items-center justify-between bg-muted/20 shrink-0">
-						<div class="flex items-center gap-2">
-							<div class="flex size-7 items-center justify-center rounded-lg bg-primary/15 text-primary">
-								<ShoppingBag class="size-4" />
-							</div>
-							<div>
-								<h3 class="text-xs font-bold text-foreground">
-									Pedidos de este chat
-								</h3>
-								<span class="text-[10px] text-muted-foreground font-medium">
-									{activeChatOrders.length} {activeChatOrders.length === 1 ? 'pedido registrado' : 'pedidos registrados'}
-								</span>
-							</div>
-						</div>
-						{#if availableTabs.length === 1}
-							<button
-								type="button"
-								class="p-1.5 text-muted-foreground hover:text-foreground rounded-md hover:bg-muted cursor-pointer"
-								onclick={onClose}
-								title="Ocultar panel lateral"
-							>
-								<X class="size-4" />
-							</button>
-						{/if}
-					</div>
-
-					<div class="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3 text-xs">
-						{#each activeChatOrders as ord (ord.id)}
-							{@const meta = getOrderStatusMeta(ord.status)}
-							{@const balance = Math.max(0, (ord.totalAmount || 0) - (ord.paidAmount || 0))}
-							<div class="rounded-xl border border-border bg-background p-3 space-y-2 shadow-2xs">
-								<div class="flex items-center justify-between gap-2">
-									<span class="font-mono font-bold text-foreground">#{ord.orderNumber}</span>
-									<Badge variant="outline" class="text-[10px] font-semibold {meta.badgeClass}">
-										{meta.label}
-									</Badge>
-								</div>
-
-								{#if ord.deliveryDate}
-									<div
-										class="flex items-center gap-1.5 text-[11px] text-muted-foreground"
-										title={formatFullDateTime(ord.deliveryDate)}
-									>
-										<Calendar class="size-3 shrink-0" />
-										<span>{formatSmartDateTime(ord.deliveryDate)}</span>
-									</div>
-								{/if}
-
-								{#if ord.items?.length}
-									<div class="text-[11px] text-foreground/90 space-y-1.5 pt-1 border-t border-border/40">
-										{#each ord.items as item}
-											{@const lineDisplay = extractDraftLineDisplay(item)}
-											<div class="flex items-start justify-between gap-2">
-												<div class="min-w-0 flex-1 space-y-0.5">
-													<span class="block leading-snug">{item.quantity}× {item.productName}</span>
-													{#if lineDisplay.optionsSummary}
-														<p class="text-[10px] text-primary/90 leading-snug">{lineDisplay.optionsSummary}</p>
-													{/if}
-													{#if lineDisplay.notes}
-														<p class="text-[10px] text-muted-foreground italic leading-snug">Nota: {lineDisplay.notes}</p>
-													{/if}
-												</div>
-												<span class="font-mono text-muted-foreground shrink-0">
-													${(item.quantity * item.unitPrice).toLocaleString('es-AR')}
-												</span>
-											</div>
-										{/each}
-									</div>
-								{/if}
-
-								<div class="flex items-center justify-between pt-1.5 border-t border-border/40">
-									<div>
-										<span class="font-mono font-bold text-foreground">
-											${(ord.totalAmount || 0).toLocaleString('es-AR')}
-										</span>
-										{#if ord.status !== 'cancelled'}
-											<span class="ml-1.5 text-[10px] {balance <= 0 ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-amber-700 dark:text-amber-400'}">
-												{balance <= 0 ? 'Pagado' : `Debe $${balance.toLocaleString('es-AR')}`}
-											</span>
-										{/if}
-									</div>
-									{#if ord.status === 'unconfirmed'}
-										<Button
-											type="button"
-											size="sm"
-											class="h-8 sm:h-6.5 text-[11px] sm:text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
-											onclick={() => onOpenConfirmOrderModal(ord)}
-										>
-											Confirmar
-										</Button>
-									{/if}
-								</div>
-							</div>
-						{/each}
-					</div>
-				</div>
+			{:else}
+				<ChatEventsTimeline
+					events={activeChatEvents}
+					messages={activeMessages}
+					orders={activeChatOrders}
+					{currencySymbol}
+					{onJumpToMessage}
+					{onOpenConfirmOrderModal}
+					{onClose}
+					showCloseButton={availableTabs.length === 1}
+				/>
 			{/if}
 		</div>
 	</div>

@@ -105,7 +105,7 @@
 					productName: prod.name,
 					unitPrice: prod.salePrice,
 					quantity: 1,
-					fulfillmentType: deliveryDate ? 'preorder' : 'immediate'
+					fulfillmentType: 'preorder'
 				}
 			];
 			isDirty = true;

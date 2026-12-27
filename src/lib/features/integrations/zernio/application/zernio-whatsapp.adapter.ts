@@ -18,6 +18,7 @@ import {
 	type ChatMessageAttachmentType,
 	type ChatMessageKey
 } from '#lib/features/messaging/domain/chat.entity';
+import type { ChatActorInfo } from '#lib/features/messaging/domain/chat-event.entity';
 import type { MessagingChannelPort } from '#lib/features/messaging/domain/messaging-channel.port';
 import { DrizzleChatRepository } from '#lib/features/messaging/infrastructure/drizzle-chat.repository';
 import { formatMarkdownForWhatsApp } from '#lib/features/ai/domain/bot-message-formatter';
@@ -490,7 +491,8 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 		businessId: string,
 		toContact: string,
 		text: string,
-		isBot = false
+		isBot = false,
+		actor?: ChatActorInfo
 	): Promise<ChatMessage> {
 		if (!isZernioConfigured()) {
 			throw new Error('ZERNIO_API_KEY no está configurada en el servidor.');
@@ -519,6 +521,8 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 				toPhone: cleanPhone || toContact,
 				text,
 				isBot,
+				actorUserId: actor?.userId ?? null,
+				actorName: actor?.name ?? null,
 				rawKey: {
 					zernioAccountId: wa.zernioAccountId,
 					idempotencyKey,
@@ -572,6 +576,8 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 			toPhone: cleanPhone || toContact,
 			text,
 			isBot,
+			actorUserId: actor?.userId ?? null,
+			actorName: actor?.name ?? null,
 			messageId: delivered.messageId,
 			rawKey: {
 				zernioConversationId: delivered.conversationId,

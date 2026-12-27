@@ -11,11 +11,17 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { ChatAgentFlowState } from '#lib/features/ai/domain/agent-flow.entity';
 import type { DraftPayload, DraftStatus } from '#lib/features/drafts/domain/draft.entity';
+import type {
+	ChatEventActorType,
+	ChatEventMode,
+	ChatEventPayload,
+	ChatEventType
+} from '#lib/features/messaging/domain/chat-event.entity';
 import { user } from './auth';
 import { businesses } from './businesses';
 
 // ==========================================
-// Domain Schema: Chat Sessions, Messages, Drafts & Web Push
+// Domain Schema: Chat Sessions, Messages, Events, Drafts & Web Push
 // ==========================================
 
 export const chatSessions = pgTable(
@@ -71,6 +77,7 @@ export const chatMessages = pgTable(
 			.references(() => businesses.id, { onDelete: 'cascade' }),
 		fromMe: boolean('from_me').notNull().default(false),
 		isBot: boolean('is_bot').notNull().default(false),
+		actorUserId: text('actor_user_id').references(() => user.id, { onDelete: 'set null' }),
 		senderName: text('sender_name').notNull().default(''),
 		text: text('text').notNull(),
 		isRead: boolean('is_read').notNull().default(false),
@@ -86,6 +93,54 @@ export const chatMessages = pgTable(
 		index('chat_messages_session_idx').on(table.sessionId),
 		index('chat_messages_business_idx').on(table.businessId),
 		index('chat_messages_timestamp_idx').on(table.timestamp)
+	]
+);
+
+export const chatEvents = pgTable(
+	'chat_events',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => uuidv7()),
+		businessId: text('business_id')
+			.notNull()
+			.references(() => businesses.id, { onDelete: 'cascade' }),
+		sessionId: text('session_id')
+			.notNull()
+			.references(() => chatSessions.id, { onDelete: 'cascade' }),
+		channel: text('channel').notNull().default('whatsapp'),
+		customerPhone: text('customer_phone').notNull(),
+		type: text('type').$type<ChatEventType>().notNull(),
+		mode: text('mode').$type<ChatEventMode>(),
+		actorType: text('actor_type').$type<ChatEventActorType>().notNull().default('system'),
+		actorUserId: text('actor_user_id').references(() => user.id, { onDelete: 'set null' }),
+		actorName: text('actor_name'),
+		messageId: text('message_id').references(() => chatMessages.id, { onDelete: 'set null' }),
+		flowId: text('flow_id'),
+		flowName: text('flow_name'),
+		fromStateId: text('from_state_id'),
+		fromStateName: text('from_state_name'),
+		toStateId: text('to_state_id'),
+		toStateName: text('to_state_name'),
+		title: text('title').notNull(),
+		summary: text('summary'),
+		payload: jsonb('payload')
+			.$type<ChatEventPayload>()
+			.notNull()
+			.$defaultFn(() => ({})),
+		createdAt: timestamp('created_at', { mode: 'date' })
+			.notNull()
+			.$defaultFn(() => new Date())
+	},
+	(table) => [
+		index('chat_events_business_created_idx').on(table.businessId, table.createdAt),
+		index('chat_events_session_created_idx').on(table.sessionId, table.createdAt),
+		index('chat_events_business_phone_idx').on(
+			table.businessId,
+			table.customerPhone,
+			table.createdAt
+		),
+		index('chat_events_message_idx').on(table.messageId)
 	]
 );
 

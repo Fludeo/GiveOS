@@ -509,37 +509,6 @@
 					{/if}
 					</div>
 				</details>
-
-				<!-- Acciones programáticas al presionar el botón -->
-				<details class="group border-t border-sky-500/20 pt-2">
-					<summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
-						<span class="text-[11px] font-semibold">
-							Acciones al presionar ({(block.actions ?? []).length})
-						</span>
-						<ChevronDown class="size-3.5 text-muted-foreground transition-transform group-open:rotate-180" />
-					</summary>
-					<div class="pt-2">
-						<FlowActionListEditor
-							actions={block.actions ?? []}
-							allowedTypes={[
-								'commit_draft',
-								'discard_draft',
-								'resume_bot',
-								'pause_bot',
-								'notify',
-								'set_variables',
-								'reset_flow'
-							]}
-							onChange={(next) => onUpdateBlock(block.id, (b) => ({ ...b, actions: next }))}
-							emptyText="Sin acciones al presionar este botón."
-							helperText="Se ejecutan antes de pasar al siguiente estado. Si confirmar borrador falla, el estado no avanza."
-							{businessId}
-							{notificationTopics}
-							{onTopicCreated}
-							{definedVariableKeys}
-						/>
-					</div>
-				</details>
 			</div>
 		{:else if block.mode === 'deterministic'}
 			{@const isMediaMatch =
@@ -595,6 +564,44 @@
 				{/if}
 			</div>
 		{/if}
+
+		<!-- Acciones programáticas al disparar la transición (disponibles en IA, Determinista y Manual) -->
+		<details class="group rounded-xl border border-sky-500/30 bg-sky-500/5 p-3">
+			<summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
+				<span class="text-[11px] font-semibold text-foreground">
+					Acciones al disparar ({(block.actions ?? []).length})
+				</span>
+				<ChevronDown class="size-3.5 text-muted-foreground transition-transform group-open:rotate-180" />
+			</summary>
+			<div class="pt-2">
+				<FlowActionListEditor
+					actions={block.actions ?? []}
+					allowedTypes={[
+						'commit_draft',
+						'discard_draft',
+						'log_event',
+						'notify',
+						'pause_bot',
+						'resume_bot',
+						'set_variables',
+						'reset_flow'
+					]}
+					onChange={(next) => onUpdateBlock(block.id, (b) => ({ ...b, actions: next }))}
+					emptyText="Sin acciones al disparar esta transición."
+					helperText="Se ejecutan antes de pasar al siguiente estado. Si crear pedido falla, la transición no avanza."
+					{businessId}
+					{notificationTopics}
+					{onTopicCreated}
+					definedVariableKeys={Array.from(
+						new Set([
+							...definedVariableKeys,
+							...(block.inputFields ?? []).map((f) => f.key.trim()).filter(Boolean)
+						])
+					)}
+					includeMessageVariable={block.mode !== 'manual'}
+				/>
+			</div>
+		</details>
 
 		<div class="space-y-1.5">
 			<Label for="inspector-block-when" class="text-xs font-semibold">

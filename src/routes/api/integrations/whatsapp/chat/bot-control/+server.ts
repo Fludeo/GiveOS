@@ -26,9 +26,15 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		typeof durationMinutes === 'number' && Number.isFinite(durationMinutes)
 			? durationMinutes
 			: undefined;
+	const actor = {
+		type: 'user' as const,
+		userId: locals.user?.id ?? null,
+		name: locals.user?.name || locals.user?.email || 'Equipo'
+	};
 	const result = await chatService.setSessionBotPaused(businessId, contactId, paused, channel, {
 		mode: pauseMode,
-		durationMinutes: parsedDuration
+		durationMinutes: parsedDuration,
+		actor
 	});
 
 	return json({

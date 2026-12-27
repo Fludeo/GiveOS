@@ -19,11 +19,17 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			: String(contactId).trim();
 
 	const { chatService } = getServices();
+	const actor = {
+		type: 'user' as const,
+		userId: locals.user?.id ?? null,
+		name: locals.user?.name || locals.user?.email || 'Equipo'
+	};
 	const result = await chatService.acknowledgeSessionAlert(
 		businessId,
 		cleanContact,
 		channel,
-		acknowledged !== false
+		acknowledged !== false,
+		actor
 	);
 
 	return json({ success: true, ...result });
