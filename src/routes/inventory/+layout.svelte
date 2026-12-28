@@ -10,7 +10,7 @@
 	let { data, children }: LayoutProps = $props();
 
 	const pathname = $derived(page.url.pathname);
-	const isStock = $derived(pathname === '/inventory/stock' || pathname === '/inventory');
+	const isStock = $derived(pathname.startsWith('/inventory/stock') || pathname === '/inventory');
 	const isRecipes = $derived(pathname.startsWith('/inventory/recipes'));
 	const isCosts = $derived(pathname.startsWith('/inventory/costs'));
 	const isLosses = $derived(pathname.startsWith('/inventory/losses'));

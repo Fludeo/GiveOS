@@ -1,26 +1,25 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import type { PageData } from './$types';
 	import type { Item } from '#lib/features/items/domain/item.entity';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import MrpPlannerWorkspace from './_components/mrp-planner-workspace.svelte';
-	import AddStockModal from '../inventory/_components/modals/add-stock-modal.svelte';
+	import { buildAddStockUrl } from '../inventory/_components/stock-add-url';
 	import Boxes from '@lucide/svelte/icons/boxes';
 	import Factory from '@lucide/svelte/icons/factory';
 
 	let { data }: { data: PageData } = $props();
 
-	let showAddStockModal = $state(false);
-	let selectedStockItemId = $state<string | null>(null);
-	let selectedStockSuggestedQty = $state<number | ''>('');
-
-	const selectedStockItem = $derived(
-		selectedStockItemId ? (data.items.find((i) => i.id === selectedStockItemId) ?? null) : null
-	);
-
 	function openAddStockForItem(item: Item, suggestedQty: number) {
-		selectedStockItemId = item.id;
-		selectedStockSuggestedQty = suggestedQty > 0 ? suggestedQty : '';
-		showAddStockModal = true;
+		void goto(
+			buildAddStockUrl({
+				itemId: item.id,
+				qty: suggestedQty,
+				returnTo: '/planning',
+				businessId: page.url.searchParams.get('business')
+			})
+		);
 	}
 </script>
 
@@ -65,25 +64,4 @@
 		capabilities={data.capabilities}
 		onOpenAddStock={data.capabilities.canManageStock ? openAddStockForItem : undefined}
 	/>
-
-	{#if data.capabilities.canManageStock}
-		<AddStockModal
-			bind:open={showAddStockModal}
-			formData={data.addStockBatchForm}
-			item={selectedStockItem}
-			businessId={data.activeBusiness.id}
-			allItems={data.items}
-			recipeSummary={selectedStockItem ? data.recipeSummaries[selectedStockItem.id] : undefined}
-			recipeSummaries={data.recipeSummaries}
-			estimatedUnitCost={selectedStockItem
-				? (data.recipeSummaries[selectedStockItem.id]?.estimatedUnitCost ?? 0)
-				: 0}
-			initialQty={selectedStockSuggestedQty}
-			onClose={() => {
-				showAddStockModal = false;
-				selectedStockItemId = null;
-				selectedStockSuggestedQty = '';
-			}}
-		/>
-	{/if}
 </AppShell>

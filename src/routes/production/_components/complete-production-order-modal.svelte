@@ -17,6 +17,7 @@
 	import { flattenDirectConsumption } from '#lib/features/production/domain/mrp-engine';
 	import type { ProductionOrderWithDetails } from '#lib/features/production/domain/production-order.entity';
 	import { Button } from '#lib/components/ui/button';
+	import { ModalShell } from '#lib/components/ui/modal-shell';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
 	import { Badge } from '#lib/components/ui/badge';
@@ -141,19 +142,13 @@
 	}
 </script>
 
-{#if order}
-	<div
-		class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
-		role="dialog"
-		aria-modal="true"
-	>
-		<button
-			type="button"
-			class="fixed inset-0 cursor-default"
-			aria-label="Cerrar cierre de producción"
-			onclick={close}
-		></button>
-		<div class="relative z-10 flex max-h-[92dvh] sm:max-h-[90vh] w-full max-w-full sm:max-w-2xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl">
+<ModalShell
+	open={Boolean(order)}
+	onClose={close}
+	size="2xl"
+	closeLabel="Cerrar cierre de producción"
+>
+	{#if order}
 			<div class="flex items-start justify-between gap-3 border-b border-border p-4 sm:p-5">
 				<div class="flex items-start gap-3 min-w-0">
 					<div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
@@ -452,6 +447,5 @@
 					</Button>
 				</div>
 			</form>
-		</div>
-	</div>
-{/if}
+	{/if}
+</ModalShell>

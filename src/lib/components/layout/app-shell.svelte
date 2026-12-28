@@ -399,7 +399,7 @@
 						href: '/inventory/stock',
 						icon: Package,
 						active:
-							page.url.pathname === '/inventory/stock' ||
+							page.url.pathname.startsWith('/inventory/stock') ||
 							page.url.pathname === '/inventory'
 					},
 					{

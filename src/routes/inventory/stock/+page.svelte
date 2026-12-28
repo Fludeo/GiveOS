@@ -1,14 +1,15 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import type { PageData } from './$types';
 	import type { Item, ReplenishmentMode } from '#lib/features/items/domain/item.entity';
 
 	import StockSection from '../_components/sections/stock-section.svelte';
-	import AddStockModal from '../_components/modals/add-stock-modal.svelte';
 	import DiscardStockModal from '../_components/modals/discard-stock-modal.svelte';
 	import AdjustItemModal from '../_components/modals/adjust-item-modal.svelte';
 	import NewItemModal from '../_components/modals/new-item-modal.svelte';
 	import ViewRecipeModal from '../_components/modals/view-recipe-modal.svelte';
+	import { buildAddStockUrl } from '../_components/stock-add-url';
 
 	let { data }: { data: PageData } = $props();
 
@@ -20,15 +21,14 @@
 		showNewItemModal = true;
 	}
 
-	let showAddStockModal = $state(false);
-	let selectedStockItemId = $state<string | null>(null);
-	const selectedStockItem = $derived(
-		selectedStockItemId ? (data.items.find((i) => i.id === selectedStockItemId) ?? null) : null
-	);
-
-	function openAddStockModal(item: Item) {
-		selectedStockItemId = item.id;
-		showAddStockModal = true;
+	function openAddStockPage(item: Item) {
+		void goto(
+			buildAddStockUrl({
+				itemId: item.id,
+				returnTo: '/inventory/stock',
+				businessId: page.url.searchParams.get('business')
+			})
+		);
 	}
 
 	let showDiscardStockModal = $state(false);
@@ -83,7 +83,7 @@
 	rawMaterialAtpMap={data.rawMaterialAtpMap}
 	canCreateProductionOrder={data.canAccessProduction}
 	onOpenNewItem={() => openNewItemModal('buy')}
-	onOpenAddStock={openAddStockModal}
+	onOpenAddStock={openAddStockPage}
 	onOpenDiscard={openDiscardStockModal}
 	onOpenAdjust={openAdjustModal}
 	onSelectCatalogItem={openRecipeStructure}
@@ -98,23 +98,6 @@
 	existingCodes={existingItemCodes}
 	initialMode={newItemInitialMode}
 	onClose={() => {}}
-/>
-
-<AddStockModal
-	bind:open={showAddStockModal}
-	formData={data.addStockBatchForm}
-	item={selectedStockItem}
-	businessId={data.activeBusiness.id}
-	allItems={data.items}
-	recipeSummary={selectedStockItem ? data.recipeSummaries[selectedStockItem.id] : undefined}
-	recipeSummaries={data.recipeSummaries}
-	estimatedUnitCost={selectedStockItem
-		? (data.recipeSummaries[selectedStockItem.id]?.estimatedUnitCost ?? 0)
-		: 0}
-	onClose={() => {
-		selectedStockItemId = null;
-	}}
-	onOpenRecipeStructure={openRecipeStructure}
 />
 
 <DiscardStockModal

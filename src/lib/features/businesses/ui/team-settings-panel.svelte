@@ -7,6 +7,7 @@
 	} from '#lib/features/businesses/domain/permissions';
 	import { ActionMenu } from '#lib/components/ui/action-menu';
 	import { Button } from '#lib/components/ui/button';
+	import { ModalShell } from '#lib/components/ui/modal-shell';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
 	import { Badge } from '#lib/components/ui/badge';
@@ -447,13 +448,14 @@
 </div>
 
 <!-- Modal Crear Miembro -->
-{#if showCreateModal}
-	<div
-		class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
-		role="dialog"
-		aria-modal="true"
-	>
-		<div class="w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-border bg-card shadow-xl">
+<ModalShell
+	open={showCreateModal}
+	onClose={() => (showCreateModal = false)}
+	closeDisabled={creating}
+	size="lg"
+	closeLabel="Cerrar creación de miembro"
+	panelClass="shadow-xl"
+>
 			<div class="flex items-center justify-between border-b border-border px-5 py-4">
 				<h3 class="text-base font-bold text-foreground">Crear cuenta de equipo</h3>
 				<Button
@@ -608,18 +610,18 @@
 					</Button>
 				</div>
 			</form>
-		</div>
-	</div>
-{/if}
+</ModalShell>
 
 <!-- Modal Editar Permisos -->
-{#if editingMember}
-	<div
-		class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
-		role="dialog"
-		aria-modal="true"
-	>
-		<div class="w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-border bg-card shadow-xl">
+<ModalShell
+	open={Boolean(editingMember)}
+	onClose={() => (editingMember = null)}
+	closeDisabled={savingEdit}
+	size="lg"
+	closeLabel="Cerrar edición de permisos"
+	panelClass="shadow-xl"
+>
+	{#if editingMember}
 			<div class="flex items-center justify-between border-b border-border px-5 py-4">
 				<h3 class="text-base font-bold text-foreground">Editar permisos · {editingMember.name}</h3>
 				<Button
@@ -716,18 +718,19 @@
 					</Button>
 				</div>
 			</form>
-		</div>
-	</div>
-{/if}
+	{/if}
+</ModalShell>
 
 <!-- Modal Resetear Contraseña -->
-{#if resettingMember}
-	<div
-		class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
-		role="dialog"
-		aria-modal="true"
-	>
-		<div class="w-full max-w-sm overflow-hidden rounded-t-2xl sm:rounded-2xl border border-border bg-card shadow-xl">
+<ModalShell
+	open={Boolean(resettingMember)}
+	onClose={() => (resettingMember = null)}
+	closeDisabled={savingReset}
+	size="sm"
+	closeLabel="Cerrar cambio de clave"
+	panelClass="shadow-xl"
+>
+	{#if resettingMember}
 			<div class="flex items-center justify-between border-b border-border px-5 py-4">
 				<h3 class="text-base font-bold text-foreground">
 					Cambiar clave · @{resettingMember.staffUsername}
@@ -789,6 +792,5 @@
 					</Button>
 				</div>
 			</form>
-		</div>
-	</div>
-{/if}
+	{/if}
+</ModalShell>

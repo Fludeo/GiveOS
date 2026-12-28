@@ -13,6 +13,7 @@
 	import AgentTestDrawer from '../_components/agent-test-drawer.svelte';
 	import { Card, CardContent } from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
+	import { ModalShell } from '#lib/components/ui/modal-shell';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
 	import { Badge } from '#lib/components/ui/badge';
@@ -256,20 +257,14 @@
 		onClose={() => (showTestDrawer = false)}
 	/>
 
-	{#if showNewFlowModal}
-		<!-- svelte-ignore a11y_click_events_have_key_events -->
-		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div
-			class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 backdrop-blur-[1px]"
-			role="dialog"
-			aria-modal="true"
-			tabindex="-1"
-			aria-label="Nuevo flujo"
-			onclick={(e) => {
-				if (e.target === e.currentTarget && !isCreatingFlow) showNewFlowModal = false;
-			}}
-		>
-			<div class="w-full max-w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 shadow-2xl space-y-4">
+	<ModalShell
+		open={showNewFlowModal}
+		onClose={() => (showNewFlowModal = false)}
+		closeDisabled={isCreatingFlow}
+		size="lg"
+		ariaLabel="Nuevo flujo"
+	>
+		<div class="overflow-y-auto p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-4">
 				<div class="flex items-center justify-between gap-2">
 					<div>
 						<h2 class="text-base font-bold text-foreground">Nuevo flujo</h2>
@@ -380,7 +375,6 @@
 						</div>
 					</div>
 				</form>
-			</div>
 		</div>
-	{/if}
+	</ModalShell>
 </AppShell>

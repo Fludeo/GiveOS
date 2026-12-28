@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
+	import { ModalShell } from '#lib/components/ui/modal-shell';
 	import Loader2 from '@lucide/svelte/icons/loader-2';
 	import X from '@lucide/svelte/icons/x';
 	import type { ChatFlowManualTransition } from '#lib/features/messaging/domain/chat.entity';
@@ -18,20 +19,14 @@
 	} = $props();
 </script>
 
-{#if pendingManualTransition}
-	<!-- svelte-ignore a11y_click_events_have_key_events -->
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<div
-		class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
-		role="dialog"
-		aria-modal="true"
-		tabindex="-1"
-		onclick={(e) => {
-			if (e.target === e.currentTarget && isAdvancingFlow === null) {
-				pendingManualTransition = null;
-			}
-		}}
-	>
+<ModalShell
+	open={Boolean(pendingManualTransition)}
+	onClose={() => (pendingManualTransition = null)}
+	closeDisabled={isAdvancingFlow !== null}
+	size="md"
+	panelClass="shadow-xl"
+>
+	{#if pendingManualTransition}
 		<form
 			onsubmit={async (e) => {
 				e.preventDefault();
@@ -42,7 +37,7 @@
 					manualTransitionValues = {};
 				}
 			}}
-			class="w-full max-w-full sm:max-w-md max-h-[92dvh] flex flex-col rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl overflow-hidden"
+			class="flex min-h-0 flex-1 flex-col"
 		>
 			<div class="flex items-center justify-between gap-2 border-b border-border px-5 py-4">
 				<div>
@@ -56,6 +51,7 @@
 					variant="ghost"
 					size="icon"
 					class="size-9 sm:size-8"
+					disabled={isAdvancingFlow !== null}
 					onclick={() => (pendingManualTransition = null)}
 					aria-label="Cerrar"
 				>
@@ -120,5 +116,5 @@
 				</Button>
 			</div>
 		</form>
-	</div>
-{/if}
+	{/if}
+</ModalShell>

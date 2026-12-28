@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 	import type { Item } from '#lib/features/items/domain/item.entity';
 	import type { OrderWithItems } from '#lib/features/orders/domain/order.entity';
@@ -13,7 +14,7 @@
 	import ConfirmOrderModal from '../_components/modals/confirm-order-modal.svelte';
 	import ProduceOrdersModal from '../_components/modals/produce-orders-modal.svelte';
 	import ViewRecipeModal from '../../inventory/_components/modals/view-recipe-modal.svelte';
-	import AddStockModal from '../../inventory/_components/modals/add-stock-modal.svelte';
+	import { buildAddStockUrl } from '../../inventory/_components/stock-add-url';
 
 	let { data }: PageProps = $props();
 
@@ -24,17 +25,11 @@
 	let confirmingOrderId = $state<string | null>(null);
 	let producingOrders = $state<OrderWithItems[]>([]);
 	let producingPeriodLabel = $state<string>('Seleccionados');
-	let showAddStockModal = $state(false);
-	let selectedStockItemId = $state<string | null>(null);
-	let selectedStockSuggestedQty = $state<number | ''>('');
 	let showViewRecipeModal = $state(false);
 	let viewingRecipeItemId = $state<string | null>(null);
 
 	const viewingRecipeItem = $derived(
 		viewingRecipeItemId ? (data.items.find((i) => i.id === viewingRecipeItemId) ?? null) : null
-	);
-	const selectedStockItem = $derived(
-		selectedStockItemId ? (data.items.find((i) => i.id === selectedStockItemId) ?? null) : null
 	);
 	const viewingOrder = $derived(
 		viewingOrderId ? (data.orders.find((o) => o.id === viewingOrderId) ?? null) : null
@@ -58,9 +53,14 @@
 	}
 
 	function openAddStockForItem(item: Item, suggestedQty?: number) {
-		selectedStockItemId = item.id;
-		selectedStockSuggestedQty = suggestedQty !== undefined && suggestedQty > 0 ? suggestedQty : '';
-		showAddStockModal = true;
+		void goto(
+			buildAddStockUrl({
+				itemId: item.id,
+				qty: suggestedQty && suggestedQty > 0 ? suggestedQty : null,
+				returnTo: '/orders/loop',
+				businessId: page.url.searchParams.get('business')
+			})
+		);
 	}
 </script>
 
@@ -148,25 +148,6 @@
 		periodLabel={producingPeriodLabel}
 		defaultUseDisplayStock={!data.preserveDisplayStock}
 		onClose={() => (producingOrders = [])}
-	/>
-
-	<AddStockModal
-		bind:open={showAddStockModal}
-		formData={data.addStockBatchForm}
-		item={selectedStockItem}
-		businessId={data.activeBusiness.id}
-		allItems={data.items}
-		recipeSummary={selectedStockItem ? data.recipeSummaries?.[selectedStockItem.id] : undefined}
-		recipeSummaries={data.recipeSummaries}
-		estimatedUnitCost={selectedStockItem
-			? (data.recipeSummaries?.[selectedStockItem.id]?.estimatedUnitCost ?? 0)
-			: 0}
-		initialQty={selectedStockSuggestedQty}
-		onClose={() => {
-			showAddStockModal = false;
-			selectedStockItemId = null;
-			selectedStockSuggestedQty = '';
-		}}
 	/>
 
 	<ViewRecipeModal

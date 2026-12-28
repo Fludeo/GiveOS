@@ -12,6 +12,7 @@
 	} from '#lib/features/items/domain/item.entity';
 	import type { StockLossReason } from '#lib/features/items/domain/stock-loss.entity';
 	import { Button } from '#lib/components/ui/button';
+	import { ModalShell } from '#lib/components/ui/modal-shell';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
 	import { toast } from '#lib/components/ui/toast';
@@ -246,16 +247,16 @@
 	}
 </script>
 
-{#if open && item}
-	<div
-		class="fixed inset-0 {zIndexClass} flex items-end sm:items-center justify-center bg-foreground/50 p-0 sm:p-4 backdrop-blur-[1px]"
-		role="dialog"
-		aria-modal="true"
-		aria-labelledby="discard-stock-modal-title"
-	>
-		<div
-			class="flex max-h-[94vh] sm:max-h-[90vh] w-full max-w-full sm:max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl"
-		>
+<ModalShell
+	open={open && Boolean(item)}
+	onClose={handleClose}
+	closeDisabled={isSubmitting}
+	size="lg"
+	{zIndexClass}
+	labelledBy="discard-stock-modal-title"
+	closeLabel="Cerrar registro de merma"
+>
+	{#if item}
 			<!-- Encabezado -->
 			<div class="flex items-start justify-between gap-3 border-b border-border px-5 py-4 sm:px-6">
 				<div class="flex items-start gap-3 min-w-0">
@@ -604,6 +605,5 @@
 					<span>{isSubmitting ? 'Registrando...' : skipCostImpact ? 'Confirmar Ajuste' : 'Confirmar Descarte'}</span>
 				</Button>
 			</div>
-		</div>
-	</div>
-{/if}
+	{/if}
+</ModalShell>

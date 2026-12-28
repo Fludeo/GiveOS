@@ -12,6 +12,7 @@
 	} from '#lib/features/items/domain/item.entity';
 	import ReplenishmentModeBadge from '#lib/features/items/ui/replenishment-mode-badge.svelte';
 	import { Button } from '#lib/components/ui/button';
+	import { ModalShell } from '#lib/components/ui/modal-shell';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
 	import X from '@lucide/svelte/icons/x';
@@ -114,20 +115,16 @@
 	}
 </script>
 
-{#if open && parentItem}
-	<div
-		class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
-		role="dialog"
-		aria-modal="true"
-		aria-labelledby="add-recipe-modal-title"
-	>
-		<button
-			type="button"
-			class="fixed inset-0 cursor-default"
-			aria-label="Cerrar añadir ingrediente"
-			onclick={handleClose}
-		></button>
-		<div class="relative z-10 w-full max-w-full sm:max-w-md max-h-[92dvh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl">
+<ModalShell
+	open={open && Boolean(parentItem)}
+	onClose={handleClose}
+	closeDisabled={$delayed}
+	size="md"
+	labelledBy="add-recipe-modal-title"
+	closeLabel="Cerrar añadir ingrediente"
+	panelClass="shadow-xl"
+>
+	{#if parentItem}
 			<div class="shrink-0 flex items-start justify-between gap-4 border-b border-border p-5">
 				<div class="space-y-1">
 					<div class="flex items-center gap-2">
@@ -287,6 +284,5 @@
 					</Button>
 				</div>
 			</form>
-		</div>
-	</div>
-{/if}
+	{/if}
+</ModalShell>

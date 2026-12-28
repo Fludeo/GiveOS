@@ -7,6 +7,7 @@
 		PAYMENT_STATUS_LABELS
 	} from '#lib/features/orders/domain/order.entity';
 	import { Button } from '#lib/components/ui/button';
+	import { ModalShell } from '#lib/components/ui/modal-shell';
 	import { Badge } from '#lib/components/ui/badge';
 	import { toast } from '#lib/components/ui/toast';
 	import Calendar from '@lucide/svelte/icons/calendar';
@@ -76,21 +77,13 @@
 	);
 </script>
 
-{#if order}
-	<div
-		class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
-		role="dialog"
-		aria-modal="true"
-	>
-		<button
-			type="button"
-			class="fixed inset-0 cursor-default"
-			aria-label="Cerrar detalle de orden"
-			onclick={onClose}
-		></button>
-		<div
-			class="relative z-10 w-full max-w-full sm:max-w-3xl max-h-[92dvh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl"
-		>
+<ModalShell
+	open={Boolean(order)}
+	{onClose}
+	size="3xl"
+	closeLabel="Cerrar detalle de orden"
+>
+	{#if order}
 			<!-- Header -->
 			<div
 				class="flex items-start justify-between gap-4 border-b border-border bg-muted/20 p-4 sm:p-6"
@@ -707,6 +700,5 @@
 					</Button>
 				</div>
 			</div>
-		</div>
-	</div>
-{/if}
+	{/if}
+</ModalShell>

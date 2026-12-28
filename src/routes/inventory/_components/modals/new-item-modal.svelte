@@ -13,6 +13,7 @@
 		type UnitOfMeasure
 	} from '#lib/features/items/domain/item.entity';
 	import { Button } from '#lib/components/ui/button';
+	import { ModalShell } from '#lib/components/ui/modal-shell';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
 	import ShelfLifeSelector from '../shelf-life-selector.svelte';
@@ -95,14 +96,15 @@
 	const nextAutoCode = $derived(generateNextItemCode(existingCodes));
 </script>
 
-{#if open}
-	<div
-		class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
-		role="dialog"
-		aria-modal="true"
-		aria-labelledby="new-item-modal-title"
-	>
-		<div class="flex max-h-[92vh] sm:max-h-[90vh] w-full max-w-full sm:max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl">
+<ModalShell
+	{open}
+	onClose={handleClose}
+	closeDisabled={$delayed}
+	size="lg"
+	labelledBy="new-item-modal-title"
+	closeLabel="Cerrar nuevo artículo"
+	panelClass="shadow-xl"
+>
 			<div class="flex items-start justify-between gap-4 border-b border-border p-5 pb-4">
 				<div class="space-y-1">
 					<div class="flex items-center gap-2">
@@ -490,6 +492,4 @@
 					{/if}
 				</div>
 			</form>
-		</div>
-	</div>
-{/if}
+</ModalShell>

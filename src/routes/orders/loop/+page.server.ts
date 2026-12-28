@@ -7,7 +7,6 @@ import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import { getOperationalCapabilities } from '#lib/features/businesses/domain/permissions';
 import { updatePaymentSchema } from '#lib/schemas/order.schema';
-import { addStockBatchSchema } from '#lib/schemas/stock-batch.schema';
 import * as orderActions from '../_actions';
 
 const VALID_HORIZONS: ForecastHorizon[] = [
@@ -60,10 +59,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			productionOrderService.listProductionOrdersWithReadiness(activeBusiness.id, now)
 		]);
 
-	const [updatePaymentForm, addStockBatchForm] = await Promise.all([
-		superValidate(zod4(updatePaymentSchema)),
-		superValidate(zod4(addStockBatchSchema))
-	]);
+	const updatePaymentForm = await superValidate(zod4(updatePaymentSchema));
 
 	return {
 		user: locals.user,
@@ -79,8 +75,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		productionOrders,
 		preserveDisplayStock,
 		forecastHorizon,
-		updatePaymentForm,
-		addStockBatchForm
+		updatePaymentForm
 	};
 };
 

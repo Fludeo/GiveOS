@@ -4,6 +4,7 @@
 	import ReplenishmentModeBadge from '#lib/features/items/ui/replenishment-mode-badge.svelte';
 	import TablePagination from '#lib/components/ui/pagination/table-pagination.svelte';
 	import { Button } from '#lib/components/ui/button';
+	import { ModalShell } from '#lib/components/ui/modal-shell';
 	import X from '@lucide/svelte/icons/x';
 	import Layers from '@lucide/svelte/icons/layers';
 	import CirclePile from '@lucide/svelte/icons/circle-pile';
@@ -43,13 +44,14 @@
 	}
 </script>
 
-{#if open && item}
-	<div
-		class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
-		role="dialog"
-		aria-modal="true"
-	>
-		<div class="w-full max-w-full sm:max-w-2xl max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-xl">
+<ModalShell
+	open={open && Boolean(item)}
+	onClose={handleClose}
+	size="2xl"
+	closeLabel="Cerrar receta"
+	panelClass="shadow-xl"
+>
+	{#if item}
 			<div class="flex items-start justify-between gap-4 border-b border-border p-6">
 				<div class="space-y-1">
 					<div class="flex items-center gap-2">
@@ -175,6 +177,5 @@
 					Cerrar
 				</Button>
 			</div>
-		</div>
-	</div>
-{/if}
+	{/if}
+</ModalShell>

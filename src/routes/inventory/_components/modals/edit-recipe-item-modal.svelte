@@ -15,6 +15,7 @@
 	import ReplenishmentModeBadge from '#lib/features/items/ui/replenishment-mode-badge.svelte';
 	import ShelfLifeSelector from '../shelf-life-selector.svelte';
 	import { Button } from '#lib/components/ui/button';
+	import { ModalShell } from '#lib/components/ui/modal-shell';
 	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
@@ -78,20 +79,15 @@
 	}
 </script>
 
-{#if open && item}
-	<div
-		class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
-		role="dialog"
-		aria-modal="true"
-		aria-labelledby="edit-item-modal-title"
-	>
-		<button
-			type="button"
-			class="fixed inset-0 cursor-default"
-			aria-label="Cerrar edición de receta"
-			onclick={handleClose}
-		></button>
-		<div class="relative z-10 flex max-h-[92dvh] sm:max-h-[90vh] w-full max-w-full sm:max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl">
+<ModalShell
+	open={open && Boolean(item)}
+	onClose={handleClose}
+	closeDisabled={$submitting || isDeleting}
+	size="lg"
+	labelledBy="edit-item-modal-title"
+	closeLabel="Cerrar edición de receta"
+>
+	{#if item}
 			<!-- Header -->
 			<div class="flex items-start justify-between gap-4 border-b border-border p-5 sm:p-6 pb-4">
 				<div class="space-y-1">
@@ -366,6 +362,5 @@
 					</Button>
 				</div>
 			</div>
-		</div>
-	</div>
-{/if}
+	{/if}
+</ModalShell>

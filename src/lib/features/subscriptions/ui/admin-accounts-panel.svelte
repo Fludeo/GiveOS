@@ -3,6 +3,7 @@
 	import type { CatalogProductWithPrices } from '../application/subscription-catalog.service';
 	import { ActionMenu } from '#lib/components/ui/action-menu';
 	import { Button } from '#lib/components/ui/button';
+	import { ModalShell } from '#lib/components/ui/modal-shell';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
 	import { Badge } from '#lib/components/ui/badge';
@@ -153,9 +154,16 @@
 	</CardContent>
 </Card>
 
-{#if grantTarget}
-	<div class="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4 backdrop-blur-[1px]" role="dialog" aria-modal="true">
-		<div class="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-xl space-y-4">
+<ModalShell
+	open={Boolean(grantTarget)}
+	onClose={() => (grantTarget = null)}
+	closeDisabled={submitting}
+	size="md"
+	closeLabel="Cerrar asignación de plan"
+	panelClass="shadow-xl"
+>
+	{#if grantTarget}
+		<div class="overflow-y-auto p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-4">
 			<div class="flex items-center justify-between">
 				<h3 class="text-base font-bold">Asignar plan · {grantTarget.account.name}</h3>
 				<Button type="button" variant="ghost" size="icon" class="size-8" onclick={() => (grantTarget = null)}>
@@ -185,12 +193,19 @@
 				</div>
 			</form>
 		</div>
-	</div>
-{/if}
+	{/if}
+</ModalShell>
 
-{#if creditsTarget}
-	<div class="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4 backdrop-blur-[1px]" role="dialog" aria-modal="true">
-		<div class="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-xl space-y-4">
+<ModalShell
+	open={Boolean(creditsTarget)}
+	onClose={() => (creditsTarget = null)}
+	closeDisabled={submitting}
+	size="md"
+	closeLabel="Cerrar acreditación"
+	panelClass="shadow-xl"
+>
+	{#if creditsTarget}
+		<div class="overflow-y-auto p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-4">
 			<div class="flex items-center justify-between">
 				<h3 class="text-base font-bold">Sumar créditos · {creditsTarget.account.name}</h3>
 				<Button type="button" variant="ghost" size="icon" class="size-8" onclick={() => (creditsTarget = null)}>
@@ -212,5 +227,5 @@
 				</div>
 			</form>
 		</div>
-	</div>
-{/if}
+	{/if}
+</ModalShell>
