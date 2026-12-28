@@ -1,36 +1,21 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import type { PageProps } from './$types';
-	import {
-		generateNextSalesProductCode,
-		type SalesProductWithItems
-	} from '#lib/features/orders/domain/order.entity';
+	import type { SalesProductWithItems } from '#lib/features/orders/domain/order.entity';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import Plus from '@lucide/svelte/icons/plus';
-
 	import ProductsSection from '../inventory/_components/sections/products-section.svelte';
-	import NewSalesProductModal from '../inventory/_components/modals/new-sales-product-modal.svelte';
-	import EditSalesProductModal from '../inventory/_components/modals/edit-sales-product-modal.svelte';
 
 	let { data }: PageProps = $props();
 
-	let showNewSalesProductModal = $state(false);
-	let showEditSalesProductModal = $state(false);
-	let editingSalesProduct = $state<SalesProductWithItems | null>(null);
-
 	function openEditSalesProduct(product: SalesProductWithItems) {
-		editingSalesProduct = product;
-		showEditSalesProductModal = true;
+		void goto(`/products/${encodeURIComponent(product.id)}/edit`);
 	}
 
 	function selectCatalogItem(itemId: string) {
-		goto(`/inventory/recipes?item=${encodeURIComponent(itemId)}`);
+		void goto(`/inventory/recipes?item=${encodeURIComponent(itemId)}`);
 	}
-
-	const nextSalesProductCode = $derived(
-		generateNextSalesProductCode(data.salesProducts.map((p) => p.code))
-	);
 </script>
 
 <svelte:head>
@@ -47,9 +32,9 @@
 >
 	{#snippet headerActions()}
 		<Button
+			href="/products/new"
 			size="sm"
 			class="h-9 sm:h-8 gap-1.5 text-xs font-semibold cursor-pointer"
-			onclick={() => (showNewSalesProductModal = true)}
 		>
 			<Plus class="size-3.5" />
 			<span>Nuevo Producto</span>
@@ -61,31 +46,8 @@
 		items={data.items}
 		businessId={data.activeBusiness.id}
 		hideNewButton={true}
-		onOpenNewProduct={() => (showNewSalesProductModal = true)}
+		onOpenNewProduct={() => void goto('/products/new')}
 		onOpenEditProduct={openEditSalesProduct}
 		onSelectCatalogItem={selectCatalogItem}
-	/>
-
-	<NewSalesProductModal
-		bind:open={showNewSalesProductModal}
-		formData={data.newSalesProductForm}
-		businessId={data.activeBusiness.id}
-		linkableItems={data.items}
-		recipeSummaries={data.recipeSummaries}
-		nextCode={nextSalesProductCode}
-		onClose={() => {}}
-		onOpenNewItem={() => goto('/inventory/stock')}
-	/>
-
-	<EditSalesProductModal
-		bind:open={showEditSalesProductModal}
-		formData={data.editSalesProductForm}
-		product={editingSalesProduct}
-		businessId={data.activeBusiness.id}
-		linkableItems={data.items}
-		recipeSummaries={data.recipeSummaries}
-		onClose={() => {
-			editingSalesProduct = null;
-		}}
 	/>
 </AppShell>
