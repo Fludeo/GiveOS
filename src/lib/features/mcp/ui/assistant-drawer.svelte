@@ -8,37 +8,24 @@
 	import { Badge } from '#lib/components/ui/badge';
 	import { toast } from '#lib/components/ui/toast';
 	import VoiceHoldButton from '#lib/components/ui/voice-hold-button.svelte';
-	import { renderSimpleMarkdown } from '#lib/utils/simple-markdown';
 	import type { DraftSummaryStatus } from '#lib/features/drafts/domain/draft.entity';
 	import AssistantDraftPanel from './assistant-draft-panel.svelte';
+	import AssistantChatMessages, {
+		type AssistantChatMessage
+	} from './assistant-chat-messages.svelte';
+	import AssistantSessionHistory, {
+		type AssistantSessionSummary
+	} from './assistant-session-history.svelte';
 	import { resolveAssistantSection } from '#lib/features/mcp/domain/assistant-sections';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import X from '@lucide/svelte/icons/x';
 	import Send from '@lucide/svelte/icons/send';
 	import Maximize2 from '@lucide/svelte/icons/maximize-2';
 	import Minimize2 from '@lucide/svelte/icons/minimize-2';
-	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import History from '@lucide/svelte/icons/history';
 	import Settings2 from '@lucide/svelte/icons/settings-2';
 	import Layers from '@lucide/svelte/icons/layers';
 	import SquarePen from '@lucide/svelte/icons/square-pen';
-	import Copy from '@lucide/svelte/icons/copy';
-	import Check from '@lucide/svelte/icons/check';
-
-	interface ChatMsg {
-		id: string;
-		role: 'user' | 'assistant';
-		text: string;
-		createdAt?: string;
-		durationMs?: number;
-	}
-
-	interface SessionSummary {
-		id: string;
-		title: string;
-		messagesCount: number;
-		updatedAt: string;
-	}
 
 	let {
 		businessId,
@@ -58,15 +45,14 @@
 	let showVoiceSettings = $state(false);
 	let isFullscreen = $state(true);
 	let showDraftPanel = $state(true);
-	let copiedMsgId = $state<string | null>(null);
 
-	let messages = $state<ChatMsg[]>([]);
+	let messages = $state<AssistantChatMessage[]>([]);
 	let inputText = $state('');
 	let isSending = $state(false);
 	let chatContainer = $state<HTMLDivElement | null>(null);
 	let drawerInputEl = $state<HTMLInputElement | null>(null);
 
-	let sessions = $state<SessionSummary[]>([]);
+	let sessions = $state<AssistantSessionSummary[]>([]);
 	let activeSessionId = $state<string | null>(null);
 
 	const LAYOUT_STORAGE_KEY = 'giveos_assistant_layout_v1';
@@ -397,31 +383,6 @@
 			committingDraft = false;
 		}
 	}
-
-	async function copyMessage(msg: ChatMsg) {
-		if (typeof navigator === 'undefined' || !navigator.clipboard) return;
-		try {
-			await navigator.clipboard.writeText(msg.text);
-			copiedMsgId = msg.id;
-			setTimeout(() => {
-				if (copiedMsgId === msg.id) copiedMsgId = null;
-			}, 1600);
-		} catch {
-			toast.error('No se pudo copiar');
-		}
-	}
-
-	function formatTime(iso?: string): string {
-		if (!iso) return '';
-		try {
-			return new Date(iso).toLocaleTimeString('es-AR', {
-				hour: '2-digit',
-				minute: '2-digit'
-			});
-		} catch {
-			return '';
-		}
-	}
 </script>
 
 <svelte:window onkeydown={handleWindowKeydown} />
@@ -605,129 +566,27 @@
 					</button>
 				</div>
 
-				<!-- Popover flotante de Historial -->
-				{#if showHistory}
-					<div class="absolute top-13 right-4 sm:right-6 z-20 w-72 max-h-80 overflow-y-auto rounded-2xl border border-border bg-popover p-2 shadow-xl space-y-1">
-						<p class="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-							Conversaciones recientes
-						</p>
-						{#if loadingSessions}
-							<p class="px-2.5 py-3 text-xs text-muted-foreground">Cargando...</p>
-						{:else if sessions.length === 0}
-							<p class="px-2.5 py-3 text-xs text-muted-foreground">Sin conversaciones guardadas.</p>
-						{:else}
-							{#each sessions as sess (sess.id)}
-								<div
-									class="group flex items-center justify-between gap-1 rounded-xl px-2.5 py-2 text-xs transition {activeSessionId ===
-									sess.id
-										? 'bg-primary/12 text-primary font-semibold'
-										: 'hover:bg-muted/70'}"
-								>
-									<button
-										type="button"
-										onclick={() => openSession(sess.id)}
-										class="flex-1 truncate text-left cursor-pointer"
-										title={sess.title}
-									>
-										{sess.title}
-									</button>
-									<HoldConfirmButton
-										size="icon"
-										variant="subtle"
-										durationMs={1000}
-										stopPropagation
-										class="size-7 shrink-0 sm:opacity-0 sm:group-hover:opacity-100 data-[holding=true]:opacity-100"
-										title="Mantené presionado para eliminar conversación"
-										aria-label="Eliminar conversación"
-										onConfirm={() => deleteSession(sess.id)}
-									>
-										<Trash2 class="size-3.5" />
-									</HoldConfirmButton>
-								</div>
-							{/each}
-						{/if}
-					</div>
-				{/if}
+				<AssistantSessionHistory
+					open={showHistory}
+					loading={loadingSessions}
+					{sessions}
+					{activeSessionId}
+					onOpenSession={openSession}
+					onDeleteSession={deleteSession}
+				/>
 
-				<!-- Hilo de mensajes -->
-				<div
-					bind:this={chatContainer}
-					class="flex-1 overflow-y-auto {messages.length > 0 ? 'assistant-fade-top' : ''}"
-				>
-					<div class="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 sm:px-6 pt-14 pb-6">
-						{#if messages.length === 0 && !isSending}
-							<div class="flex flex-col items-center justify-center py-12 sm:py-20 text-center space-y-5">
-								<div class="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-									<Sparkles class="size-6" />
-								</div>
-								<div class="space-y-1">
-									<h2 class="text-lg font-semibold tracking-tight text-foreground">
-										¿En qué te ayudo hoy?
-									</h2>
-									<p class="text-xs text-muted-foreground">
-										{currentSection.label} · Preguntá, creá pedidos, recetas o insumos
-									</p>
-								</div>
-
-								{#if currentSection.suggestions.length > 0}
-									<div class="flex flex-wrap justify-center gap-2 pt-2">
-										{#each currentSection.suggestions.slice(0, 4) as sug (sug)}
-											<button
-												type="button"
-												onclick={() => handleSend(sug)}
-												class="rounded-full border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground shadow-2xs transition hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
-											>
-												{sug}
-											</button>
-										{/each}
-									</div>
-								{/if}
-							</div>
-						{:else}
-							{#each messages as msg (msg.id)}
-								{#if msg.role === 'user'}
-									<div class="flex flex-col items-end">
-										<div class="max-w-[85%] rounded-2xl bg-muted/70 px-4 py-2.5 text-sm leading-relaxed text-foreground">
-											<p class="whitespace-pre-wrap">{msg.text}</p>
-										</div>
-										{#if msg.createdAt}
-											<span class="mt-1 px-1 text-[11px] text-muted-foreground tabular-nums">
-												{formatTime(msg.createdAt)}
-											</span>
-										{/if}
-									</div>
-								{:else}
-									<div class="flex flex-col items-start gap-2">
-										<div class="prose prose-sm dark:prose-invert max-w-none leading-relaxed text-foreground">
-											{@html renderSimpleMarkdown(msg.text)}
-										</div>
-										<button
-											type="button"
-											onclick={() => copyMessage(msg)}
-											class="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
-											title="Copiar respuesta"
-											aria-label="Copiar respuesta"
-										>
-											{#if copiedMsgId === msg.id}
-												<Check class="size-3.5 text-emerald-500" />
-												<span class="text-emerald-600 dark:text-emerald-400">Copiado</span>
-											{:else}
-												<Copy class="size-3.5" />
-											{/if}
-										</button>
-									</div>
-								{/if}
-							{/each}
-
-							{#if isSending}
-								<div class="flex items-center gap-2 text-sm text-muted-foreground">
-									<Sparkles class="size-4 animate-pulse text-primary" />
-									<span>Pensando...</span>
-								</div>
-							{/if}
-						{/if}
-					</div>
-				</div>
+				<AssistantChatMessages
+					variant="drawer"
+					{messages}
+					isThinking={isSending}
+					thinkingLabel="Pensando..."
+					emptyTitle="¿En qué te ayudo hoy?"
+					emptySubtitle={`${currentSection.label} · Preguntá, creá pedidos, recetas o insumos`}
+					suggestions={currentSection.suggestions.slice(0, 4).map((s) => ({ label: s, prompt: s }))}
+					showCopyButton={true}
+					bind:scrollContainer={chatContainer}
+					onSelectSuggestion={handleSend}
+				/>
 
 				<!-- Píldora inferior flotante (estilo Preguntame) -->
 				<div class="shrink-0 px-4 sm:px-6 pt-2 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
@@ -812,22 +671,3 @@
 		</div>
 	</div>
 {/if}
-
-<style>
-	.assistant-fade-top {
-		-webkit-mask-image: linear-gradient(
-			to bottom,
-			transparent 0%,
-			rgba(0, 0, 0, 0.35) 3%,
-			black 8%,
-			black 100%
-		);
-		mask-image: linear-gradient(
-			to bottom,
-			transparent 0%,
-			rgba(0, 0, 0, 0.35) 3%,
-			black 8%,
-			black 100%
-		);
-	}
-</style>

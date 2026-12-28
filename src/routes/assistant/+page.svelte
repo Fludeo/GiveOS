@@ -9,22 +9,21 @@
 	import { toast } from '#lib/components/ui/toast';
 	import type { DraftSummaryStatus } from '#lib/features/drafts/domain/draft.entity';
 	import DraftEntryCard from '#lib/features/drafts/ui/draft-entry-card.svelte';
-	import { renderSimpleMarkdown } from '#lib/utils/simple-markdown';
 	import type { McpKeyStatus } from '#lib/features/mcp/application/mcp-tenant-auth';
+	import AssistantChatMessages, {
+		type AssistantChatMessage
+	} from '#lib/features/mcp/ui/assistant-chat-messages.svelte';
+	import AssistantMcpModal from '#lib/features/mcp/ui/assistant-mcp-modal.svelte';
 	import Bot from '@lucide/svelte/icons/bot';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Send from '@lucide/svelte/icons/send';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
-	import Wrench from '@lucide/svelte/icons/wrench';
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
 	import AlertCircle from '@lucide/svelte/icons/alert-circle';
 	import FileJson from '@lucide/svelte/icons/file-json';
 	import Layers from '@lucide/svelte/icons/layers';
 	import Terminal from '@lucide/svelte/icons/terminal';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import ChevronUp from '@lucide/svelte/icons/chevron-up';
-	import X from '@lucide/svelte/icons/x';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import MessageSquare from '@lucide/svelte/icons/message-square';
 
@@ -49,22 +48,13 @@
 
 	let { data }: PageProps = $props();
 
-	interface ChatMessage {
-		id: string;
-		role: 'user' | 'assistant';
-		content: string;
-		durationMs?: number;
-		toolsExecuted?: Array<{ name: string; args: Record<string, any>; result: any }>;
-		showTools?: boolean;
-	}
-
 	let localDraftOverride = $state<DraftSummaryStatus | null>(null);
 	let localMcpStatusOverride = $state<McpKeyStatus | null>(null);
 	let newlyGeneratedRawKey = $state<string | null>(null);
 	let selectedDurationDays = $state<number>(7);
 	const draftSummary = $derived<DraftSummaryStatus>(localDraftOverride ?? data.initialDraftSummary);
 	const mcpKeyStatus = $derived<McpKeyStatus>(localMcpStatusOverride ?? data.mcpKeyStatus);
-	let messages = $state<ChatMessage[]>([]);
+	let messages = $state<AssistantChatMessage[]>([]);
 
 	let inputText = $state('');
 	let isThinking = $state(false);
@@ -205,17 +195,17 @@
 
 		inputText = '';
 
-		const userMsg: ChatMessage = {
+		const userMsg: AssistantChatMessage = {
 			id: `user-${Date.now()}`,
 			role: 'user',
-			content: text
+			text
 		};
 
 		const historyForApi = messages
 			.filter((m) => m.id !== 'welcome')
 			.map((m) => ({
 				role: m.role,
-				text: m.content
+				text: m.text
 			}));
 
 		messages = [...messages, userMsg];
@@ -252,10 +242,10 @@
 				};
 			}
 
-			const botMsg: ChatMessage = {
+			const botMsg: AssistantChatMessage = {
 				id: `bot-${Date.now()}`,
 				role: 'assistant',
-				content: result.output.replyText,
+				text: result.output.replyText,
 				durationMs: result.durationMs,
 				toolsExecuted: result.output.toolsExecuted || [],
 				showTools: false
@@ -270,7 +260,7 @@
 				{
 					id: `err-${Date.now()}`,
 					role: 'assistant',
-					content:
+					text:
 						'No pude procesar tu mensaje en este momento. Intenta de nuevo en unos segundos.'
 				}
 			];
@@ -583,99 +573,18 @@
 					</button>
 				{/if}
 
-				<!-- Mensajes o Estado Vacío con Sugerencias -->
-				<div
-					bind:this={chatContainer}
-					class="flex-1 min-h-0 space-y-3.5 overflow-y-auto p-3.5 sm:p-4"
-				>
-					{#if messages.length === 0 && !isThinking}
-						<div class="flex h-full flex-col items-center justify-center py-6 text-center space-y-5">
-							<div class="space-y-2 max-w-sm">
-								<div class="mx-auto flex size-12 items-center justify-center rounded-2xl bg-secondary/15 text-secondary">
-									<Sparkles class="size-6" />
-								</div>
-								<h3 class="text-base font-bold text-foreground">
-									¿Qué cargamos hoy en {data.activeBusiness.name}?
-								</h3>
-								<p class="text-xs text-muted-foreground leading-relaxed">
-									Escribe o dicta con el micrófono para crear insumos, recetas, productos o pedidos en tu borrador.
-								</p>
-							</div>
-
-							<div class="grid w-full max-w-md grid-cols-1 gap-2 sm:grid-cols-2">
-								{#each QUICK_PROMPTS as item (item.label)}
-									<button
-										type="button"
-										onclick={() => handleSendMessage(item.prompt)}
-										class="rounded-xl border border-border bg-muted/30 px-3.5 py-3 text-left text-xs font-medium text-foreground transition hover:border-primary/40 hover:bg-primary/5 active:scale-[0.99] cursor-pointer"
-									>
-										{item.label}
-									</button>
-								{/each}
-							</div>
-						</div>
-					{:else}
-						{#each messages as msg (msg.id)}
-							<div class="flex flex-col {msg.role === 'user' ? 'items-end' : 'items-start'}">
-								<div
-									class="max-w-[88%] rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 text-sm shadow-2xs {msg.role === 'user'
-										? 'bg-primary text-primary-foreground'
-										: 'border border-border bg-card text-card-foreground'}"
-								>
-									{#if msg.role === 'assistant'}
-										<div class="leading-relaxed break-words">
-											{@html renderSimpleMarkdown(msg.content)}
-										</div>
-									{:else}
-										<div class="whitespace-pre-wrap leading-relaxed break-words">{msg.content}</div>
-									{/if}
-
-									{#if data.isDev && msg.toolsExecuted && msg.toolsExecuted.length > 0}
-										<div class="mt-2.5 border-t border-border/60 pt-2">
-											<button
-												type="button"
-												onclick={() => (msg.showTools = !msg.showTools)}
-												class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
-											>
-												<Wrench class="size-3.5" />
-												<span>
-													{msg.toolsExecuted.length} acción(es) internas ({msg.toolsExecuted
-														.map((t) => t.name)
-														.join(', ')})
-												</span>
-												{#if msg.showTools}
-													<ChevronUp class="size-3.5" />
-												{:else}
-													<ChevronDown class="size-3.5" />
-												{/if}
-											</button>
-
-											{#if msg.showTools}
-												<div class="mt-2 space-y-2">
-													{#each msg.toolsExecuted as t, idx (idx)}
-														<pre
-															class="max-h-40 overflow-auto rounded-lg bg-muted p-2 font-mono text-[11px] text-foreground">{JSON.stringify(
-																{ tool: t.name, args: t.args },
-																null,
-																2
-															)}</pre>
-													{/each}
-												</div>
-											{/if}
-										</div>
-									{/if}
-								</div>
-							</div>
-						{/each}
-					{/if}
-
-					{#if isThinking}
-						<div class="flex items-center gap-2 text-xs text-muted-foreground">
-							<RefreshCw class="size-3.5 animate-spin" />
-							<span>Pensando y actualizando el borrador...</span>
-						</div>
-					{/if}
-				</div>
+				<AssistantChatMessages
+					variant="page"
+					{messages}
+					{isThinking}
+					thinkingLabel="Pensando y actualizando el borrador..."
+					emptyTitle={`¿Qué cargamos hoy en ${data.activeBusiness.name}?`}
+					emptySubtitle="Escribe o dicta con el micrófono para crear insumos, recetas, productos o pedidos en tu borrador."
+					suggestions={QUICK_PROMPTS}
+					showDevTools={data.isDev}
+					bind:scrollContainer={chatContainer}
+					onSelectSuggestion={handleSendMessage}
+				/>
 
 				<!-- Sugerencias rápidas (1 fila compacta en conversación activa) y barra de envío -->
 				<div class="shrink-0 border-t border-border bg-background p-3 space-y-2">
@@ -831,149 +740,16 @@
 		</div>
 	</div>
 
-	<!-- Modal / Bottom-Sheet de Conexión MCP -->
-	{#if showMcpInfo}
-		<div
-			class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/40 p-0 sm:p-4 backdrop-blur-[1px]"
-			role="dialog"
-			aria-modal="true"
-			aria-labelledby="mcp-modal-title"
-		>
-			<button
-				type="button"
-				class="fixed inset-0 cursor-default"
-				aria-label="Cerrar panel MCP"
-				onclick={() => (showMcpInfo = false)}
-			></button>
-
-			<div
-				class="relative z-10 flex max-h-[88dvh] w-full max-w-full sm:max-w-2xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border-t sm:border border-border bg-card shadow-2xl"
-			>
-				<div class="flex items-start justify-between gap-3 border-b border-border bg-muted/20 px-5 py-4">
-					<div class="space-y-1 min-w-0">
-						<div class="flex flex-wrap items-center gap-2">
-							<Terminal class="size-4 text-secondary shrink-0" />
-							<h2 id="mcp-modal-title" class="text-sm sm:text-base font-bold text-foreground">
-								Servidor MCP · {data.activeBusiness.name}
-							</h2>
-							{#if mcpKeyStatus.enabled}
-								<Badge variant="outline" class="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px]">
-									Activa ({mcpKeyStatus.keyHint})
-								</Badge>
-							{:else if mcpKeyStatus.isExpired}
-								<Badge variant="outline" class="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[11px]">
-									Expirada
-								</Badge>
-							{:else}
-								<Badge variant="outline" class="text-[11px]">
-									Sin llave
-								</Badge>
-							{/if}
-						</div>
-						<p class="text-xs text-muted-foreground">
-							Conecta clientes MCP externos con acceso seguro a este negocio.
-						</p>
-					</div>
-
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						class="size-8 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
-						onclick={() => (showMcpInfo = false)}
-						aria-label="Cerrar"
-					>
-						<X class="size-4" />
-					</Button>
-				</div>
-
-				<div class="flex-1 min-h-0 overflow-y-auto p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-4 text-xs text-muted-foreground">
-					<div class="flex flex-wrap items-center gap-2">
-						<select
-							bind:value={selectedDurationDays}
-							class="h-10 sm:h-9 rounded-lg border border-border bg-background px-2.5 text-base sm:text-xs text-foreground flex-1 sm:flex-none"
-						>
-							<option value={1}>Duración: 24 horas</option>
-							<option value={7}>Duración: 7 días</option>
-							<option value={30}>Duración: 30 días</option>
-							<option value={90}>Duración: 90 días</option>
-							<option value={0}>Sin vencimiento</option>
-						</select>
-
-						<Button
-							variant="default"
-							size="sm"
-							onclick={handleGenerateMcpKey}
-							disabled={isMutatingDraft}
-							class="h-10 sm:h-9 text-xs font-semibold cursor-pointer"
-						>
-							{mcpKeyStatus.hasKey ? 'Regenerar llave' : 'Generar llave MCP'}
-						</Button>
-
-						{#if mcpKeyStatus.hasKey}
-							<Button
-								variant="outline"
-								size="sm"
-								onclick={handleRevokeMcpKey}
-								disabled={isMutatingDraft}
-								class="h-10 sm:h-9 text-xs text-destructive hover:text-destructive cursor-pointer"
-							>
-								Revocar
-							</Button>
-						{/if}
-					</div>
-
-					<p class="leading-relaxed">
-						Por seguridad, GiveOS almacena únicamente el <strong>hash SHA-256</strong> de la llave. La
-						llave completa se muestra <strong>una sola vez</strong> al momento de generarla.
-						{#if mcpKeyStatus.expiresAt}
-							<span>
-								· Vence: <strong>{new Date(mcpKeyStatus.expiresAt).toLocaleString()}</strong>
-							</span>
-						{/if}
-					</p>
-
-					{#if newlyGeneratedRawKey}
-						<div class="space-y-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
-							<div class="flex flex-wrap items-center justify-between gap-2">
-								<p class="font-semibold text-emerald-900 dark:text-emerald-200">
-									🔑 Copia esta configuración ahora (no volverá a mostrarse al salir):
-								</p>
-								<Button variant="outline" size="sm" onclick={copyMcpConfig} class="h-8 text-xs cursor-pointer">
-									Copiar JSON
-								</Button>
-							</div>
-							<pre
-								class="overflow-x-auto rounded-lg border border-border bg-background p-3 font-mono text-xs text-foreground">{JSON.stringify(
-									{
-										mcpServers: {
-											[`giveos-${data.activeBusiness.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`]:
-												{
-													url: `${typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173'}/api/mcp`,
-													headers: {
-														Authorization: `Bearer ${newlyGeneratedRawKey}`
-													}
-												}
-										}
-									},
-									null,
-									2
-								)}</pre>
-						</div>
-					{/if}
-
-					<div class="space-y-1.5">
-						<p class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-							Herramientas disponibles ({data.mcpTools.length})
-						</p>
-						<div class="flex flex-wrap gap-1.5">
-							{#each data.mcpTools as tool (tool.name)}
-								<Badge variant="outline" class="font-mono text-[11px]">{tool.name}</Badge>
-							{/each}
-						</div>
-					</div>
-				</div>
-			</div>
-		</div>
-	{/if}
+	<AssistantMcpModal
+		bind:open={showMcpInfo}
+		businessName={data.activeBusiness.name}
+		{mcpKeyStatus}
+		mcpTools={data.mcpTools}
+		bind:selectedDurationDays
+		{newlyGeneratedRawKey}
+		{isMutatingDraft}
+		onGenerateKey={handleGenerateMcpKey}
+		onRevokeKey={handleRevokeMcpKey}
+		onCopyConfig={copyMcpConfig}
+	/>
 </AppShell>
