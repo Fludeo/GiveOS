@@ -52,6 +52,10 @@
 				)
 			: 0
 	);
+	const usingExtraPacks = $derived(
+		entitlements.wallet.planCycleRemaining === 0 && entitlements.wallet.packRemaining > 0
+	);
+	const outOfCredits = $derived(entitlements.wallet.totalRemaining === 0);
 </script>
 
 <!-- Resumen de suscripción y billetera -->
@@ -188,9 +192,21 @@
 			</CardDescription>
 		</CardHeader>
 		<CardContent class="space-y-3 text-xs">
-			<div class="space-y-1.5 rounded-xl border border-border bg-muted/30 p-3">
-				<div class="flex items-center justify-between">
-					<span class="text-muted-foreground">Cuota del ciclo</span>
+			<div
+				class="space-y-1.5 rounded-xl border p-3 transition-colors {!usingExtraPacks && !outOfCredits
+					? 'border-primary/40 bg-primary/5'
+					: 'border-border bg-muted/30'}"
+			>
+				<div class="flex items-center justify-between gap-2">
+					<span class="flex items-center gap-1.5 font-medium text-foreground">
+						<span class="size-2 rounded-full {!usingExtraPacks && !outOfCredits ? 'bg-primary' : 'bg-muted-foreground/40'}"></span>
+						<span>Cuota mensual</span>
+						{#if !usingExtraPacks && !outOfCredits}
+							<Badge variant="secondary" class="text-[10px] px-1.5 py-0">En uso</Badge>
+						{:else if entitlements.wallet.planCycleRemaining === 0}
+							<Badge variant="outline" class="text-[10px] px-1.5 py-0 text-muted-foreground">Agotada</Badge>
+						{/if}
+					</span>
 					<span class="font-semibold text-foreground tabular-nums">
 						{entitlements.wallet.planCycleRemaining.toLocaleString('es-AR')} / {entitlements.wallet.planCycleTotal.toLocaleString('es-AR')}
 					</span>
@@ -203,8 +219,26 @@
 				</div>
 			</div>
 
-			<div class="flex items-center justify-between rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
-				<span class="text-muted-foreground">Packs extra (sin vencimiento)</span>
+			<div
+				class="flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 transition-colors {usingExtraPacks
+					? 'border-violet-500/40 bg-violet-500/10'
+					: 'border-border bg-muted/30'}"
+			>
+				<div class="flex items-center gap-1.5">
+					<span class="size-2 rounded-full {usingExtraPacks ? 'bg-violet-500' : 'bg-violet-500/40'}"></span>
+					<span class="{usingExtraPacks ? 'font-medium text-violet-700 dark:text-violet-300' : 'text-muted-foreground'}">
+						Packs extra
+					</span>
+					{#if usingExtraPacks}
+						<Badge class="bg-violet-600 text-white text-[10px] px-1.5 py-0 hover:bg-violet-600">
+							Consumiendo ahora
+						</Badge>
+					{:else if entitlements.wallet.packRemaining > 0}
+						<Badge variant="outline" class="text-[10px] px-1.5 py-0 text-muted-foreground">
+							En reserva
+						</Badge>
+					{/if}
+				</div>
 				<span class="font-semibold text-foreground tabular-nums">
 					{entitlements.wallet.packRemaining.toLocaleString('es-AR')} créditos
 				</span>

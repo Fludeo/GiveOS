@@ -27,12 +27,33 @@
 
 	const percent = $derived(summary?.percentUsed ?? 0);
 	const wallet = $derived(summary?.wallet ?? null);
+	const usingExtraPacks = $derived(
+		Boolean(wallet && wallet.planCycleRemaining === 0 && wallet.packRemaining > 0)
+	);
+	const outOfCredits = $derived(Boolean(wallet && wallet.totalRemaining === 0));
 	const totalAvailable = $derived(
 		wallet ? wallet.totalRemaining : Math.max(0, (summary?.monthlyLimit ?? 0) - (summary?.creditsUsed ?? 0))
 	);
 	const dashOffset = $derived(circumference - (Math.min(100, percent) / 100) * circumference);
+	const totalPool = $derived(
+		wallet ? Math.max(1, wallet.planCycleTotal + wallet.packRemaining) : 1
+	);
+	const cycleArcLength = $derived(
+		wallet ? (Math.max(0, wallet.planCycleRemaining) / totalPool) * circumference : 0
+	);
+	const packArcLength = $derived(
+		wallet ? (Math.max(0, wallet.packRemaining) / totalPool) * circumference : 0
+	);
 	const strokeClass = $derived(
-		percent >= 90 ? 'text-rose-500' : percent >= 75 ? 'text-amber-500' : 'text-primary'
+		outOfCredits
+			? 'text-rose-500'
+			: usingExtraPacks
+				? 'text-violet-500'
+				: percent >= 90
+					? 'text-rose-500'
+					: percent >= 75
+						? 'text-amber-500'
+						: 'text-primary'
 	);
 
 	async function loadCredits() {
@@ -113,18 +134,49 @@
 					stroke-width="3"
 					class="text-muted-foreground/20"
 				/>
-				<circle
-					cx="18"
-					cy="18"
-					r={radius}
-					fill="none"
-					stroke="currentColor"
-					stroke-width="3"
-					stroke-linecap="round"
-					stroke-dasharray={circumference}
-					stroke-dashoffset={dashOffset}
-					class="transition-all duration-300 {strokeClass}"
-				/>
+				{#if wallet}
+					{#if cycleArcLength > 0}
+						<circle
+							cx="18"
+							cy="18"
+							r={radius}
+							fill="none"
+							stroke="currentColor"
+							stroke-width="3"
+							stroke-linecap="round"
+							stroke-dasharray="{cycleArcLength} {circumference}"
+							stroke-dashoffset="0"
+							class="transition-all duration-300 {strokeClass}"
+						/>
+					{/if}
+					{#if packArcLength > 0}
+						<circle
+							cx="18"
+							cy="18"
+							r={radius}
+							fill="none"
+							stroke="currentColor"
+							stroke-width="3"
+							stroke-linecap="round"
+							stroke-dasharray="{packArcLength} {circumference}"
+							stroke-dashoffset={-cycleArcLength}
+							class="transition-all duration-300 text-violet-500"
+						/>
+					{/if}
+				{:else}
+					<circle
+						cx="18"
+						cy="18"
+						r={radius}
+						fill="none"
+						stroke="currentColor"
+						stroke-width="3"
+						stroke-linecap="round"
+						stroke-dasharray={circumference}
+						stroke-dashoffset={dashOffset}
+						class="transition-all duration-300 {strokeClass}"
+					/>
+				{/if}
 			</svg>
 			<span class="absolute text-[10px] font-bold text-foreground tabular-nums">
 				{wallet ? wallet.totalRemaining : (summary?.creditsUsed ?? 0)}
@@ -141,9 +193,11 @@
 						{totalAvailable.toLocaleString('es-AR')} disp.
 					</span>
 				</div>
-				<p class="truncate text-[11px] text-muted-foreground tabular-nums">
-					{#if wallet && wallet.packRemaining > 0}
-						{wallet.planCycleRemaining.toLocaleString('es-AR')} ciclo + {wallet.packRemaining.toLocaleString('es-AR')} pack
+				<p class="truncate text-[11px] tabular-nums {usingExtraPacks ? 'text-violet-600 dark:text-violet-400 font-medium' : 'text-muted-foreground'}">
+					{#if usingExtraPacks}
+						Usando packs extra · {wallet?.packRemaining.toLocaleString('es-AR')} disp.
+					{:else if wallet && wallet.packRemaining > 0}
+						{wallet.planCycleRemaining.toLocaleString('es-AR')} mes + {wallet.packRemaining.toLocaleString('es-AR')} extra
 					{:else}
 						{summary?.percentUsed ?? 0}% del ciclo usado
 					{/if}
@@ -156,21 +210,37 @@
 		<div
 			class="absolute bottom-full left-2 right-2 z-50 mb-2 min-w-56 rounded-xl border border-border bg-card p-3 text-xs shadow-xl space-y-1.5"
 		>
-			<div class="flex items-center justify-between font-semibold text-foreground">
+			<div class="flex items-center justify-between gap-2 font-semibold text-foreground">
 				<span>{wallet ? `Plan ${wallet.planName}` : 'Consumo mensual IA'}</span>
-				<span class="tabular-nums">{summary.percentUsed}%</span>
+				{#if usingExtraPacks}
+					<span class="rounded-full bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-violet-600 dark:text-violet-400">
+						Usando extra
+					</span>
+				{:else if outOfCredits}
+					<span class="rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
+						Sin créditos
+					</span>
+				{:else}
+					<span class="tabular-nums">{summary.percentUsed}%</span>
+				{/if}
 			</div>
 			{#if wallet}
-				<div class="space-y-0.5 text-[11px] text-muted-foreground tabular-nums">
-					<div class="flex justify-between">
-						<span>Cuota del ciclo</span>
-						<span class="font-medium text-foreground">
-							{wallet.planCycleRemaining} / {wallet.planCycleTotal}
+				<div class="space-y-1 text-[11px] tabular-nums">
+					<div class="flex items-center justify-between rounded-lg px-2 py-1 {!usingExtraPacks && !outOfCredits ? 'bg-primary/10 text-foreground' : 'text-muted-foreground'}">
+						<span class="flex items-center gap-1.5">
+							<span class="size-1.5 rounded-full {!usingExtraPacks && !outOfCredits ? 'bg-primary' : 'bg-muted-foreground/40'}"></span>
+							<span>Mensuales</span>
+						</span>
+						<span class="font-medium">
+							{wallet.planCycleRemaining.toLocaleString('es-AR')} / {wallet.planCycleTotal.toLocaleString('es-AR')}
 						</span>
 					</div>
-					<div class="flex justify-between">
-						<span>Packs extra</span>
-						<span class="font-medium text-foreground">{wallet.packRemaining} créditos</span>
+					<div class="flex items-center justify-between rounded-lg px-2 py-1 {usingExtraPacks ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300' : 'text-muted-foreground'}">
+						<span class="flex items-center gap-1.5">
+							<span class="size-1.5 rounded-full {usingExtraPacks ? 'bg-violet-500' : 'bg-violet-500/40'}"></span>
+							<span>Packs extra {usingExtraPacks ? '(en uso)' : ''}</span>
+						</span>
+						<span class="font-medium">{wallet.packRemaining.toLocaleString('es-AR')}</span>
 					</div>
 				</div>
 			{/if}
