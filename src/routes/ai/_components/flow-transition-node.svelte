@@ -8,6 +8,7 @@
 	import AlertCircle from '@lucide/svelte/icons/alert-circle';
 	import Bot from '@lucide/svelte/icons/bot';
 	import MessageSquareText from '@lucide/svelte/icons/message-square-text';
+	import Plus from '@lucide/svelte/icons/plus';
 	import type {
 		AgentFlowStateMode,
 		AgentFlowTransitionMode
@@ -62,9 +63,42 @@
 			? data.buttonLabel?.trim() || data.when?.trim() || 'Etiqueta del botón manual...'
 			: data.when?.trim() || 'Define la condición de esta transición...'
 	);
+
+	let menuOpen = $state(false);
+	let containerEl = $state<HTMLDivElement | null>(null);
+
+	$effect(() => {
+		if (data.hasTarget && menuOpen) {
+			menuOpen = false;
+		}
+	});
+
+	$effect(() => {
+		if (!menuOpen) return;
+
+		function handlePointerDown(event: PointerEvent) {
+			if (containerEl && event.target instanceof Node && !containerEl.contains(event.target)) {
+				menuOpen = false;
+			}
+		}
+
+		function handleKeyDown(event: KeyboardEvent) {
+			if (event.key === 'Escape') {
+				menuOpen = false;
+			}
+		}
+
+		window.addEventListener('pointerdown', handlePointerDown, true);
+		window.addEventListener('keydown', handleKeyDown);
+		return () => {
+			window.removeEventListener('pointerdown', handlePointerDown, true);
+			window.removeEventListener('keydown', handleKeyDown);
+		};
+	});
 </script>
 
 <div
+	bind:this={containerEl}
 	class="group relative w-[235px] rounded-xl border bg-card text-card-foreground shadow-sm transition-all {isDisabled
 		? selected
 			? 'border-dashed border-muted-foreground ring-2 ring-muted-foreground/30 opacity-70'
@@ -123,7 +157,7 @@
 					<span>Salto a flujo</span>
 				{:else if isDeterministic}
 					<Zap class="size-2.5 shrink-0" />
-					<span>Determinista</span>
+					<span>Regla</span>
 				{:else if isManual}
 					<Hand class="size-2.5 shrink-0" />
 					<span>Manual</span>
@@ -210,45 +244,75 @@
 		class="!size-3 !border-2 !border-background {isDisabled ? '!bg-muted-foreground' : data.isExternal ? '!bg-amber-500' : '!bg-primary'}"
 	/>
 
-	{#if !data.isExternal && data.onCreateTargetState}
+	{#if !data.isExternal && !data.hasTarget && data.onCreateTargetState}
 		{@const menuPosClass =
 			data.direction === 'LR'
-				? 'top-1/2 -translate-y-1/2 left-full pl-3'
+				? 'top-1/2 -translate-y-1/2 left-full pl-3.5'
 				: data.direction === 'RL'
-					? 'top-1/2 -translate-y-1/2 right-full pr-3'
+					? 'top-1/2 -translate-y-1/2 right-full pr-3.5'
 					: data.direction === 'BT'
-						? 'left-1/2 -translate-x-1/2 bottom-full pb-3'
-						: 'left-1/2 -translate-x-1/2 top-full pt-3'}
+						? 'left-1/2 -translate-x-1/2 bottom-full pb-3.5'
+						: 'left-1/2 -translate-x-1/2 top-full pt-3.5'}
+		{@const popoverPosClass =
+			data.direction === 'LR'
+				? 'top-1/2 -translate-y-1/2 left-full ml-2'
+				: data.direction === 'RL'
+					? 'top-1/2 -translate-y-1/2 right-full mr-2'
+					: data.direction === 'BT'
+						? 'left-1/2 -translate-x-1/2 bottom-full mb-2'
+						: 'left-1/2 -translate-x-1/2 top-full mt-2'}
 		<div
-			class="nodrag nopan absolute z-30 transition-opacity {menuPosClass} {selected
+			class="nodrag nopan absolute z-30 transition-opacity {menuPosClass} {menuOpen || selected
 				? 'opacity-100 pointer-events-auto'
 				: 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'}"
 		>
-			<div class="flex items-center gap-1 rounded-xl border border-border bg-card/95 backdrop-blur-md px-1.5 py-1 shadow-lg whitespace-nowrap">
+			<div class="relative">
 				<button
 					type="button"
-					title="Crear estado IA conectado"
+					title="Agregar estado destino"
+					aria-label="Agregar estado destino"
+					aria-expanded={menuOpen}
 					onclick={(e) => {
 						e.stopPropagation();
-						data.onCreateTargetState?.('ai');
+						menuOpen = !menuOpen;
 					}}
-					class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+					class="inline-flex size-6 items-center justify-center rounded-full border border-primary/40 bg-card text-primary shadow-sm transition-colors hover:bg-primary hover:text-primary-foreground cursor-pointer {menuOpen
+						? 'bg-primary text-primary-foreground'
+						: ''}"
 				>
-					<Bot class="size-3" />
-					<span>+ Estado IA</span>
+					<Plus class="size-3.5" />
 				</button>
-				<button
-					type="button"
-					title="Crear estado de mensaje fijo conectado"
-					onclick={(e) => {
-						e.stopPropagation();
-						data.onCreateTargetState?.('static');
-					}}
-					class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 transition-colors cursor-pointer"
-				>
-					<MessageSquareText class="size-3" />
-					<span>+ Mensaje fijo</span>
-				</button>
+
+				{#if menuOpen}
+					<div
+						class="absolute z-40 flex min-w-[145px] flex-col gap-0.5 rounded-xl border border-border bg-card/95 backdrop-blur-md p-1 shadow-lg whitespace-nowrap {popoverPosClass}"
+					>
+						<button
+							type="button"
+							onclick={(e) => {
+								e.stopPropagation();
+								menuOpen = false;
+								data.onCreateTargetState?.('ai');
+							}}
+							class="inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+						>
+							<Bot class="size-3.5 shrink-0" />
+							<span>Estado IA</span>
+						</button>
+						<button
+							type="button"
+							onclick={(e) => {
+								e.stopPropagation();
+								menuOpen = false;
+								data.onCreateTargetState?.('static');
+							}}
+							class="inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 transition-colors cursor-pointer"
+						>
+							<MessageSquareText class="size-3.5 shrink-0" />
+							<span>Mensaje fijo</span>
+						</button>
+					</div>
+				{/if}
 			</div>
 		</div>
 	{/if}

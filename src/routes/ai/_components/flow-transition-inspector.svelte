@@ -179,7 +179,7 @@
 						? 'bg-emerald-600 text-white'
 						: 'text-muted-foreground hover:text-foreground'}"
 				>
-					Determinista
+					Regla
 				</button>
 				<button
 					type="button"

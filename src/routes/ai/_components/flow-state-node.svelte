@@ -113,9 +113,36 @@
 	const imagesAllowed = $derived(data.allowImages !== false);
 	const audioAllowed = $derived(data.allowAudio !== false);
 	const videoAllowed = $derived(data.allowVideo !== false);
+
+	let menuOpen = $state(false);
+	let containerEl = $state<HTMLDivElement | null>(null);
+
+	$effect(() => {
+		if (!menuOpen) return;
+
+		function handlePointerDown(event: PointerEvent) {
+			if (containerEl && event.target instanceof Node && !containerEl.contains(event.target)) {
+				menuOpen = false;
+			}
+		}
+
+		function handleKeyDown(event: KeyboardEvent) {
+			if (event.key === 'Escape') {
+				menuOpen = false;
+			}
+		}
+
+		window.addEventListener('pointerdown', handlePointerDown, true);
+		window.addEventListener('keydown', handleKeyDown);
+		return () => {
+			window.removeEventListener('pointerdown', handlePointerDown, true);
+			window.removeEventListener('keydown', handleKeyDown);
+		};
+	});
 </script>
 
 <div
+	bind:this={containerEl}
 	class="group relative w-[235px] rounded-xl border bg-card text-card-foreground shadow-sm transition-all {isDisabled
 		? selected
 			? 'border-dashed border-muted-foreground ring-2 ring-muted-foreground/25 opacity-75'
@@ -261,21 +288,6 @@
 		</div>
 
 		<div class="flex items-center gap-1.5">
-			{#if data.onQuickAdd}
-				<button
-					type="button"
-					onclick={(e) => {
-						e.stopPropagation();
-						data.onQuickAdd?.();
-					}}
-					title="Agregar siguiente paso conectado"
-					aria-label="Agregar siguiente paso conectado"
-					class="nodrag nopan inline-flex size-5 items-center justify-center rounded-md border border-primary/35 bg-primary/10 text-primary hover:bg-primary/20 transition-colors cursor-pointer"
-				>
-					<Plus class="size-3" />
-				</button>
-			{/if}
-
 			{#if data.onToggleEnabled && !data.isInitial}
 				<button
 					type="button"
@@ -329,72 +341,86 @@
 		/>
 	{/if}
 
-	{#if data.onCreateTransition || data.onQuickAdd}
+	{#if data.onCreateTransition}
 		{@const menuPosClass =
 			data.direction === 'LR'
-				? 'top-1/2 -translate-y-1/2 left-full pl-3'
+				? 'top-1/2 -translate-y-1/2 left-full pl-3.5'
 				: data.direction === 'RL'
-					? 'top-1/2 -translate-y-1/2 right-full pr-3'
+					? 'top-1/2 -translate-y-1/2 right-full pr-3.5'
 					: data.direction === 'BT'
-						? 'left-1/2 -translate-x-1/2 bottom-full pb-3'
-						: 'left-1/2 -translate-x-1/2 top-full pt-3'}
+						? 'left-1/2 -translate-x-1/2 bottom-full pb-3.5'
+						: 'left-1/2 -translate-x-1/2 top-full pt-3.5'}
+		{@const popoverPosClass =
+			data.direction === 'LR'
+				? 'top-1/2 -translate-y-1/2 left-full ml-2'
+				: data.direction === 'RL'
+					? 'top-1/2 -translate-y-1/2 right-full mr-2'
+					: data.direction === 'BT'
+						? 'left-1/2 -translate-x-1/2 bottom-full mb-2'
+						: 'left-1/2 -translate-x-1/2 top-full mt-2'}
 		<div
-			class="nodrag nopan absolute z-30 transition-opacity {menuPosClass} {selected
+			class="nodrag nopan absolute z-30 transition-opacity {menuPosClass} {menuOpen || selected
 				? 'opacity-100 pointer-events-auto'
 				: 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'}"
 		>
-			<div class="flex items-center gap-1 rounded-xl border border-border bg-card/95 backdrop-blur-md px-1.5 py-1 shadow-lg whitespace-nowrap">
-				{#if data.onCreateTransition}
-					<button
-						type="button"
-						title="Crear transición IA"
-						onclick={(e) => {
-							e.stopPropagation();
-							data.onCreateTransition?.('ai');
-						}}
-						class="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-semibold text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+			<div class="relative">
+				<button
+					type="button"
+					title="Agregar transición"
+					aria-label="Agregar transición"
+					aria-expanded={menuOpen}
+					onclick={(e) => {
+						e.stopPropagation();
+						menuOpen = !menuOpen;
+					}}
+					class="inline-flex size-6 items-center justify-center rounded-full border border-primary/40 bg-card text-primary shadow-sm transition-colors hover:bg-primary hover:text-primary-foreground cursor-pointer {menuOpen
+						? 'bg-primary text-primary-foreground'
+						: ''}"
+				>
+					<Plus class="size-3.5" />
+				</button>
+
+				{#if menuOpen}
+					<div
+						class="absolute z-40 flex min-w-[165px] flex-col gap-0.5 rounded-xl border border-border bg-card/95 backdrop-blur-md p-1 shadow-lg whitespace-nowrap {popoverPosClass}"
 					>
-						<GitBranch class="size-3" />
-						<span>+ IA</span>
-					</button>
-					<button
-						type="button"
-						title="Crear transición determinista"
-						onclick={(e) => {
-							e.stopPropagation();
-							data.onCreateTransition?.('deterministic');
-						}}
-						class="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 transition-colors cursor-pointer"
-					>
-						<Zap class="size-3" />
-						<span>+ Regla</span>
-					</button>
-					<button
-						type="button"
-						title="Crear botón manual"
-						onclick={(e) => {
-							e.stopPropagation();
-							data.onCreateTransition?.('manual');
-						}}
-						class="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-semibold text-violet-600 dark:text-violet-400 hover:bg-violet-500/10 transition-colors cursor-pointer"
-					>
-						<Hand class="size-3" />
-						<span>+ Manual</span>
-					</button>
-				{/if}
-				{#if data.onQuickAdd}
-					<button
-						type="button"
-						title="Más opciones y recetas"
-						onclick={(e) => {
-							e.stopPropagation();
-							data.onQuickAdd?.();
-						}}
-						class="inline-flex items-center gap-0.5 rounded-lg border border-border/80 px-1.5 py-1 text-[10px] font-semibold text-foreground hover:bg-muted transition-colors cursor-pointer"
-					>
-						<Plus class="size-3" />
-						<span>Más</span>
-					</button>
+						<button
+							type="button"
+							onclick={(e) => {
+								e.stopPropagation();
+								menuOpen = false;
+								data.onCreateTransition?.('ai');
+							}}
+							class="inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+						>
+							<GitBranch class="size-3.5 shrink-0" />
+							<span>Transición IA</span>
+						</button>
+						<button
+							type="button"
+							onclick={(e) => {
+								e.stopPropagation();
+								menuOpen = false;
+								data.onCreateTransition?.('deterministic');
+							}}
+							class="inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 transition-colors cursor-pointer"
+						>
+							<Zap class="size-3.5 shrink-0" />
+							<span>Regla</span>
+						</button>
+						<button
+							type="button"
+							onclick={(e) => {
+								e.stopPropagation();
+								menuOpen = false;
+								data.onCreateTransition?.('manual');
+							}}
+							class="inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-violet-600 dark:text-violet-400 hover:bg-violet-500/10 transition-colors cursor-pointer"
+						>
+							<Hand class="size-3.5 shrink-0" />
+							<span>Botón manual</span>
+						</button>
+					</div>
 				{/if}
 			</div>
 		</div>
