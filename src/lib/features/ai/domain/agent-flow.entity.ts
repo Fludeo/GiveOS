@@ -97,6 +97,11 @@ export interface AgentFlowState {
 	catalogMode: AgentFlowCatalogMode;
 	allowedProductIds: string[];
 	allowedTools: AgentFlowToolId[];
+	/**
+	 * Opcional: limita qué IDs de alertas personalizadas con IA (`allowAiTrigger`) puede disparar
+	 * `send_custom_notification` en este estado. Omitido o vacío = todas las alertas IA activas.
+	 */
+	allowedNotificationTopicIds?: string[];
 	/** Permite recibir imágenes en este estado (solo metadato semántico, sin visión IA). Default: true. */
 	allowImages?: boolean;
 	/** Permite recibir y transcribir audios en este estado. Default: true. */
@@ -137,6 +142,14 @@ export function extractFlowNotificationTopicIds(
 		collect(s.onEnter);
 		collect(s.onExit);
 		collect(s.onMessage);
+		if (
+			s.allowedTools?.includes('send_custom_notification') &&
+			Array.isArray(s.allowedNotificationTopicIds)
+		) {
+			for (const tid of s.allowedNotificationTopicIds) {
+				if (tid?.trim()) ids.add(tid.trim());
+			}
+		}
 		for (const tr of s.transitions ?? []) {
 			collect(tr.actions);
 		}

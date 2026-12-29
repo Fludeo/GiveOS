@@ -6,7 +6,10 @@
 		type AgentFlowToolId,
 		type StateLifecycleAction
 	} from '#lib/features/ai/domain/agent-flow.entity';
-	import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
+	import {
+		NOTIFICATION_TOPIC_COLOR_STYLES,
+		type NotificationTopic
+	} from '#lib/features/notifications/domain/notification-topic.entity';
 	import { Label } from '#lib/components/ui/label';
 	import Bell from '@lucide/svelte/icons/bell';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -84,6 +87,23 @@
 	);
 
 	const definedFlowVariableKeys = $derived(extractDefinedVariableKeys(states));
+	const aiNotificationTopics = $derived(
+		notificationTopics.filter((t) => t.enabled !== false && t.allowAiTrigger === true)
+	);
+
+	function toggleAllowedNotificationTopic(topicId: string) {
+		const current = flowState.allowedNotificationTopicIds ?? [];
+		if (current.length === 0) {
+			flowState.allowedNotificationTopicIds = [topicId];
+			return;
+		}
+		if (current.includes(topicId)) {
+			const next = current.filter((id) => id !== topicId);
+			flowState.allowedNotificationTopicIds = next.length > 0 ? next : undefined;
+			return;
+		}
+		flowState.allowedNotificationTopicIds = [...current, topicId];
+	}
 
 	function setHookActions(next: StateLifecycleAction[]) {
 		if (lifecycleTab === 'onEnter') {
@@ -220,6 +240,47 @@
 					</button>
 				{/each}
 			</div>
+
+			{#if flowState.allowedTools.includes('send_custom_notification')}
+				<div class="mt-2.5 space-y-2 rounded-lg border border-border/80 bg-background/60 p-2.5">
+					<p class="text-[11px] font-semibold text-foreground">
+						Notificaciones permitidas para la IA
+					</p>
+					{#if aiNotificationTopics.length === 0}
+						<p class="text-[11px] text-amber-700 dark:text-amber-300 leading-snug">
+							No hay notificaciones con IA habilitada. Activalas con el check ✨ IA en Config del Bot.
+						</p>
+					{:else}
+						{@const isAllAllowed = !flowState.allowedNotificationTopicIds?.length}
+						<div class="flex flex-wrap gap-1.5">
+							<button
+								type="button"
+								onclick={() => (flowState.allowedNotificationTopicIds = undefined)}
+								class="rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer {isAllAllowed
+									? 'border-primary bg-primary/15 text-primary font-semibold'
+									: 'border-border bg-card text-muted-foreground hover:text-foreground'}"
+							>
+								Todas
+							</button>
+							{#each aiNotificationTopics as topic (topic.id)}
+								{@const selected =
+									!isAllAllowed && (flowState.allowedNotificationTopicIds ?? []).includes(topic.id)}
+								{@const dotClass = NOTIFICATION_TOPIC_COLOR_STYLES[topic.color].dot}
+								<button
+									type="button"
+									onclick={() => toggleAllowedNotificationTopic(topic.id)}
+									class="inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer {selected
+										? 'border-primary bg-primary/15 text-primary font-semibold'
+										: 'border-border bg-card text-muted-foreground hover:text-foreground'}"
+								>
+									<span class="size-1.5 rounded-full shrink-0 {dotClass}"></span>
+									<span>{topic.name}</span>
+								</button>
+							{/each}
+						</div>
+					{/if}
+				</div>
+			{/if}
 		</details>
 	{/if}
 

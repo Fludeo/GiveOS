@@ -48,12 +48,12 @@
 			});
 			const result = await res.json();
 			if (!res.ok || !result.success) {
-				throw new Error(result.error || 'No se pudieron guardar las categorías.');
+				throw new Error(result.error || 'No se pudieron guardar las notificaciones.');
 			}
 			topics = result.topics;
-			toast.success('Categorías actualizadas', successMessage);
+			toast.success('Notificaciones actualizadas', successMessage);
 		} catch (err: any) {
-			toast.error('Error', err?.message || 'No se pudieron guardar las categorías.');
+			toast.error('Error', err?.message || 'No se pudieron guardar las notificaciones.');
 		} finally {
 			isSaving = false;
 		}
@@ -83,12 +83,12 @@
 		newDescription = '';
 		newAllowAiTrigger = false;
 		newPriority = 'normal';
-		void persistTopics(next, `Se agregó la categoría "${created.name}".`);
+		void persistTopics(next, `Se agregó la notificación "${created.name}".`);
 	}
 
 	function handleRemoveTopic(topicId: string) {
 		const next = topics.filter((t) => t.id !== topicId);
-		void persistTopics(next, 'Categoría eliminada.');
+		void persistTopics(next, 'Notificación eliminada.');
 	}
 
 	function updateTopicField(topicId: string, patch: Partial<NotificationTopic>) {
@@ -104,7 +104,7 @@
 	function handleLoadDefaultExamples() {
 		if (missingDefaults.length === 0) return;
 		const next = [...topics, ...missingDefaults.map((t) => ({ ...t }))];
-		void persistTopics(next, 'Se agregaron las categorías de ejemplo por defecto.');
+		void persistTopics(next, 'Se agregaron las notificaciones de ejemplo por defecto.');
 	}
 </script>
 
@@ -115,9 +115,9 @@
 				<BellRing class="size-5" />
 			</div>
 			<div class="space-y-0.5">
-				<h4 class="text-sm font-bold text-foreground">Categorías de notificación</h4>
+				<h4 class="text-sm font-bold text-foreground">Notificaciones</h4>
 				<p class="text-xs text-muted-foreground">
-					Define alertas personalizadas para usar en los estados del flujo o desde el bot con IA.
+					Define notificaciones personalizadas para usar en los estados del flujo o desde el bot con IA.
 				</p>
 			</div>
 		</div>
@@ -185,7 +185,7 @@
 							value={topic.name}
 							oninput={(e) => updateTopicField(topic.id, { name: e.currentTarget.value })}
 							class="h-8 text-xs font-semibold max-w-[220px]"
-							placeholder="Nombre de categoría"
+							placeholder="Nombre de la notificación"
 						/>
 						<select
 							value={topic.priority}
@@ -237,8 +237,8 @@
 								variant="subtle"
 								durationMs={1000}
 								class="size-7"
-								title="Mantené presionado para eliminar categoría"
-								aria-label="Eliminar categoría"
+								title="Mantené presionado para eliminar notificación"
+								aria-label="Eliminar notificación"
 								onConfirm={() => handleRemoveTopic(topic.id)}
 							>
 								<Trash2 class="size-3.5" />
@@ -276,7 +276,7 @@
 	</div>
 
 	<div class="rounded-xl border border-dashed border-border bg-muted/20 p-3 space-y-2.5">
-		<div class="text-xs font-semibold text-foreground">Nueva categoría</div>
+		<div class="text-xs font-semibold text-foreground">Nueva notificación</div>
 		<div class="flex flex-wrap items-center gap-2">
 			<Input
 				bind:value={newName}

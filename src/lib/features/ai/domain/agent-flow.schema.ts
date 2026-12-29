@@ -251,6 +251,12 @@ export const agentFlowStateInputSchema = z.object({
 		.array(z.enum(AGENT_FLOW_TOOLS as unknown as [AgentFlowToolId, ...AgentFlowToolId[]]))
 		.default([])
 		.describe('Herramientas que el bot puede usar en este estado.'),
+	allowedNotificationTopicIds: z
+		.array(z.string())
+		.optional()
+		.describe(
+			'Opcional: limita qué IDs de alertas personalizadas con IA puede disparar send_custom_notification en este estado. Vacío u omitido = todas las alertas IA activas.'
+		),
 	allowImages: z
 		.boolean()
 		.optional()

@@ -77,7 +77,7 @@ export const PUT: RequestHandler = async ({ request, locals }) => {
 			const topicName = existingTopics.find((t) => t.id === usedTopicId)?.name ?? usedTopicId;
 			return json(
 				{
-					error: `No se puede eliminar la alerta "${topicName}" porque está en uso en: ${flowNames.join(', ')}.`
+					error: `No se puede eliminar la notificación "${topicName}" porque está en uso en: ${flowNames.join(', ')}.`
 				},
 				{ status: 409 }
 			);
@@ -140,7 +140,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	});
 
 	if (!created) {
-		return json({ error: 'Datos de categoría inválidos' }, { status: 400 });
+		return json({ error: 'Datos de notificación inválidos' }, { status: 400 });
 	}
 
 	const nextTopics = [...currentTopics, created];

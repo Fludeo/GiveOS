@@ -1193,10 +1193,20 @@ export async function executeBotToolCall(
 			const args = toolCall.arguments || {};
 			const topicId = String(args.topic_id || '').trim();
 			const summary = String(args.summary || '').trim();
+			const stateAllowedTopics = resolvedFlow?.state.allowedNotificationTopicIds;
 			const topics = getEffectiveNotificationTopics(ctx.business?.settings);
 			const topic = topics.find((t) => t.id === topicId && t.enabled && t.allowAiTrigger);
 
-			if (!topic) {
+			if (
+				Array.isArray(stateAllowedTopics) &&
+				stateAllowedTopics.length > 0 &&
+				!stateAllowedTopics.includes(topicId)
+			) {
+				toolResultContent = JSON.stringify({
+					exito: false,
+					error: `La categoría "${topicId}" no está permitida en el estado actual del flujo.`
+				});
+			} else if (!topic) {
 				toolResultContent = JSON.stringify({
 					exito: false,
 					error: `La categoría "${topicId}" no existe o no está habilitada para disparo por IA.`

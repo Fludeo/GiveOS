@@ -194,6 +194,18 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 					: Array.isArray(s.allowedTools)
 						? (s.allowedTools.filter((t: any) => validToolSet.has(String(t))) as AgentFlowToolId[])
 						: [];
+			const allowedNotificationTopicIds: string[] =
+				mode !== 'static' &&
+				allowedTools.includes('send_custom_notification') &&
+				Array.isArray(s.allowedNotificationTopicIds)
+					? Array.from(
+							new Set<string>(
+								s.allowedNotificationTopicIds
+									.map((id: any) => String(id).trim())
+									.filter(Boolean)
+							)
+						)
+					: [];
 			const allowImages = s.allowImages === false ? false : true;
 			const allowAudio = s.allowAudio === false ? false : true;
 			const allowVideo = s.allowVideo === false ? false : true;
@@ -317,6 +329,7 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 				catalogMode,
 				allowedProductIds,
 				allowedTools,
+				...(allowedNotificationTopicIds.length > 0 ? { allowedNotificationTopicIds } : {}),
 				...(allowImages ? {} : { allowImages: false }),
 				...(allowAudio ? {} : { allowAudio: false }),
 				...(allowVideo ? {} : { allowVideo: false }),
@@ -639,7 +652,7 @@ export function validateFlowGraph(
 						pushIssue({
 							severity: 'warning',
 							code: 'invalid_lifecycle_topic',
-							message: `${label} (${hookName}): referencia una categoría de notificación inexistente o deshabilitada ("${act.topicId}").`,
+							message: `${label} (${hookName}): referencia una notificación inexistente o deshabilitada ("${act.topicId}").`,
 							stateId: s.id
 						});
 					}
@@ -649,6 +662,24 @@ export function validateFlowGraph(
 		validateHookList(s.onEnter, 'Al entrar');
 		validateHookList(s.onExit, 'Al salir');
 		validateHookList(s.onMessage, 'Al recibir mensaje');
+
+		if (
+			ctx.notificationTopics &&
+			s.allowedTools.includes('send_custom_notification') &&
+			s.allowedNotificationTopicIds?.length
+		) {
+			for (const topicId of s.allowedNotificationTopicIds) {
+				const topic = ctx.notificationTopics.find((t) => t.id === topicId);
+				if (!topic || !topic.enabled || !topic.allowAiTrigger) {
+					pushIssue({
+						severity: 'warning',
+						code: 'invalid_lifecycle_topic',
+						message: `${label}: la notificación permitida para IA "${topicId}" no existe, está deshabilitada o no tiene activado el disparo por IA.`,
+						stateId: s.id
+					});
+				}
+			}
+		}
 
 		const activeTransitions = s.transitions.filter((t) => isTransitionEnabled(t));
 
@@ -746,7 +777,7 @@ export function validateFlowGraph(
 							pushIssue({
 								severity: 'warning',
 								code: 'invalid_lifecycle_topic',
-								message: `${label}: la transición "${trLabel}" referencia una categoría de notificación inexistente o deshabilitada ("${act.topicId}").`,
+								message: `${label}: la transición "${trLabel}" referencia una notificación inexistente o deshabilitada ("${act.topicId}").`,
 								stateId: s.id,
 								transitionId: t.id,
 								groupId: t.groupId

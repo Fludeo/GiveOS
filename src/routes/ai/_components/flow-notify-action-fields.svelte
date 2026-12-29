@@ -56,15 +56,15 @@
 			});
 			const result = await res.json();
 			if (!res.ok || !result.success || !result.topic) {
-				throw new Error(result.error || 'No se pudo crear la categoría.');
+				throw new Error(result.error || 'No se pudo crear la notificación.');
 			}
 			onTopicCreated?.(result.topic);
 			onUpdate({ topicId: result.topic.id });
 			quickTopicName = '';
 			showQuickTopic = false;
-			toast.success('Categoría creada', `"${result.topic.name}" quedó lista para usar.`);
+			toast.success('Notificación creada', `"${result.topic.name}" quedó lista para usar.`);
 		} catch (err: any) {
-			toast.error('Error', err?.message || 'No se pudo crear la categoría.');
+			toast.error('Error', err?.message || 'No se pudo crear la notificación.');
 		} finally {
 			isCreatingTopic = false;
 		}
@@ -92,7 +92,7 @@
 				size="sm"
 				variant="outline"
 				class="h-7 w-7 p-0 shrink-0 cursor-pointer"
-				title="Crear categoría nueva"
+				title="Crear notificación nueva"
 				onclick={() => (showQuickTopic = !showQuickTopic)}
 			>
 				<Plus class="size-3.5" />
@@ -105,7 +105,7 @@
 			<div class="flex items-center gap-1.5">
 				<Input
 					bind:value={quickTopicName}
-					placeholder="Nueva categoría..."
+					placeholder="Nueva notificación..."
 					class="h-7 text-[11px] flex-1"
 				/>
 				<Button
