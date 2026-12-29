@@ -176,7 +176,7 @@
 						{#if isCurrent}
 							<Badge variant="default" class="text-[10px]">Plan actual</Badge>
 						{:else if isRecommended}
-							<Badge variant="secondary" class="gap-1 text-[10px] text-primary">
+							<Badge variant="outline" class="gap-1 text-[10px] border-primary/30 bg-primary/10 text-primary font-semibold">
 								<Sparkles class="size-2.5" />
 								<span>Recomendado</span>
 							</Badge>
