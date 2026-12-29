@@ -455,6 +455,7 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 					planCycleRemaining: entitlements.wallet.planCycleRemaining,
 					planCycleTotal: entitlements.wallet.planCycleTotal,
 					packRemaining: entitlements.wallet.packRemaining,
+					packTotal: entitlements.wallet.packTotal,
 					totalRemaining: entitlements.wallet.totalRemaining,
 					nextExpirationAt: entitlements.wallet.nextExpirationAt
 				};

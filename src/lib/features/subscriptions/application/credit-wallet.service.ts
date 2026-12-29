@@ -24,6 +24,7 @@ export class CreditWalletService {
 		let planCycleRemaining = 0;
 		let planCycleTotal = 0;
 		let packRemaining = 0;
+		let packTotal = 0;
 		let nextExpirationMs: number | null = null;
 
 		for (const grant of grants) {
@@ -35,6 +36,9 @@ export class CreditWalletService {
 				planCycleTotal += grant.totalCredits;
 			} else {
 				packRemaining += grant.remainingCredits;
+				if (grant.remainingCredits > 0) {
+					packTotal += grant.totalCredits;
+				}
 			}
 
 			if (grant.remainingCredits > 0 && grant.expiresAt) {
@@ -49,6 +53,7 @@ export class CreditWalletService {
 			planCycleRemaining,
 			planCycleTotal,
 			packRemaining,
+			packTotal,
 			totalRemaining: planCycleRemaining + packRemaining,
 			nextExpirationAt: nextExpirationMs ? new Date(nextExpirationMs).toISOString() : null
 		};

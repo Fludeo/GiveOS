@@ -22,8 +22,10 @@
 	let showDetails = $state(false);
 	let resetting = $state(false);
 
-	const radius = 14;
+	const radius = 15;
 	const circumference = 2 * Math.PI * radius;
+	const innerRadius = 11;
+	const innerCircumference = 2 * Math.PI * innerRadius;
 
 	const percent = $derived(summary?.percentUsed ?? 0);
 	const wallet = $derived(summary?.wallet ?? null);
@@ -35,15 +37,25 @@
 		wallet ? wallet.totalRemaining : Math.max(0, (summary?.monthlyLimit ?? 0) - (summary?.creditsUsed ?? 0))
 	);
 	const dashOffset = $derived(circumference - (Math.min(100, percent) / 100) * circumference);
-	const totalPool = $derived(
-		wallet ? Math.max(1, wallet.planCycleTotal + wallet.packRemaining) : 1
+	const cycleRemainingRatio = $derived(
+		wallet && wallet.planCycleTotal > 0
+			? Math.min(1, Math.max(0, wallet.planCycleRemaining / wallet.planCycleTotal))
+			: 0
 	);
-	const cycleArcLength = $derived(
-		wallet ? (Math.max(0, wallet.planCycleRemaining) / totalPool) * circumference : 0
+	const cycleDashOffset = $derived(circumference * (1 - cycleRemainingRatio));
+	const hasExtraPacks = $derived(Boolean(wallet && wallet.packRemaining > 0));
+	const packRemainingRatio = $derived(
+		wallet && wallet.packRemaining > 0
+			? Math.min(
+					1,
+					Math.max(
+						0,
+						wallet.packRemaining / Math.max(wallet.packTotal || wallet.packRemaining, 1)
+					)
+				)
+			: 0
 	);
-	const packArcLength = $derived(
-		wallet ? (Math.max(0, wallet.packRemaining) / totalPool) * circumference : 0
-	);
+	const packDashOffset = $derived(innerCircumference * (1 - packRemainingRatio));
 	const strokeClass = $derived(
 		outOfCredits
 			? 'text-rose-500'
@@ -122,44 +134,53 @@
 			? 'flex-col justify-center gap-0.5 py-2 px-1'
 			: 'gap-3 px-3 py-2'}"
 	>
-		<!-- Círculo de progreso -->
-		<div class="relative flex size-9 shrink-0 items-center justify-center">
-			<svg class="size-9 -rotate-90" viewBox="0 0 36 36" aria-hidden="true">
+		<!-- Círculos concéntricos de progreso (exterior: cuota mensual, interior: packs extra) -->
+		<div class="relative flex size-10 shrink-0 items-center justify-center">
+			<svg class="size-10 -rotate-90" viewBox="0 0 36 36" aria-hidden="true">
+				<!-- Anillo exterior: Cuota mensual -->
 				<circle
 					cx="18"
 					cy="18"
 					r={radius}
 					fill="none"
 					stroke="currentColor"
-					stroke-width="3"
+					stroke-width="2.5"
 					class="text-muted-foreground/20"
 				/>
 				{#if wallet}
-					{#if cycleArcLength > 0}
+					<circle
+						cx="18"
+						cy="18"
+						r={radius}
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2.5"
+						stroke-linecap="round"
+						stroke-dasharray={circumference}
+						stroke-dashoffset={cycleDashOffset}
+						class="transition-all duration-300 {cycleRemainingRatio > 0 ? 'text-primary' : 'text-muted-foreground/20'}"
+					/>
+					<!-- Anillo interior: Packs extra (una vuelta completa = 100% de packs activos) -->
+					{#if hasExtraPacks}
 						<circle
 							cx="18"
 							cy="18"
-							r={radius}
+							r={innerRadius}
 							fill="none"
 							stroke="currentColor"
-							stroke-width="3"
-							stroke-linecap="round"
-							stroke-dasharray="{cycleArcLength} {circumference}"
-							stroke-dashoffset="0"
-							class="transition-all duration-300 {strokeClass}"
+							stroke-width="2.5"
+							class="text-violet-500/20"
 						/>
-					{/if}
-					{#if packArcLength > 0}
 						<circle
 							cx="18"
 							cy="18"
-							r={radius}
+							r={innerRadius}
 							fill="none"
 							stroke="currentColor"
-							stroke-width="3"
+							stroke-width="2.5"
 							stroke-linecap="round"
-							stroke-dasharray="{packArcLength} {circumference}"
-							stroke-dashoffset={-cycleArcLength}
+							stroke-dasharray={innerCircumference}
+							stroke-dashoffset={packDashOffset}
 							class="transition-all duration-300 text-violet-500"
 						/>
 					{/if}
@@ -170,7 +191,7 @@
 						r={radius}
 						fill="none"
 						stroke="currentColor"
-						stroke-width="3"
+						stroke-width="2.5"
 						stroke-linecap="round"
 						stroke-dasharray={circumference}
 						stroke-dashoffset={dashOffset}
@@ -178,7 +199,7 @@
 					/>
 				{/if}
 			</svg>
-			<span class="absolute text-[10px] font-bold text-foreground tabular-nums">
+			<span class="absolute text-[9px] font-bold text-foreground tabular-nums">
 				{wallet ? wallet.totalRemaining : (summary?.creditsUsed ?? 0)}
 			</span>
 		</div>

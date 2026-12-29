@@ -52,6 +52,7 @@ export interface MonthlyAiCreditsWalletInfo {
 	planCycleRemaining: number;
 	planCycleTotal: number;
 	packRemaining: number;
+	packTotal: number;
 	totalRemaining: number;
 	nextExpirationAt: string | null;
 }
