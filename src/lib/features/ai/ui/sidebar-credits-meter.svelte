@@ -21,6 +21,13 @@
 	let summary = $state<MonthlyAiCreditsSummary | null>(creditsSummaryCache.get(businessId) ?? null);
 	let showDetails = $state(false);
 	let resetting = $state(false);
+	let containerEl: HTMLDivElement | null = null;
+
+	function formatCompactCredits(val: number): string {
+		if (val >= 10_000) return `${Math.round(val / 1000)}k`;
+		if (val >= 1_000) return `${(val / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+		return String(val);
+	}
 
 	const radius = 15;
 	const circumference = 2 * Math.PI * radius;
@@ -121,9 +128,26 @@
 		window.addEventListener('giveos:ai-credits-updated', handler);
 		return () => window.removeEventListener('giveos:ai-credits-updated', handler);
 	});
+	$effect(() => {
+		if (!showDetails) return;
+		const onPointerDown = (e: PointerEvent) => {
+			if (containerEl && !containerEl.contains(e.target as Node)) {
+				showDetails = false;
+			}
+		};
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === 'Escape') showDetails = false;
+		};
+		document.addEventListener('pointerdown', onPointerDown, true);
+		document.addEventListener('keydown', onKeyDown);
+		return () => {
+			document.removeEventListener('pointerdown', onPointerDown, true);
+			document.removeEventListener('keydown', onKeyDown);
+		};
+	});
 </script>
 
-<div class="relative {collapsed ? 'px-2 pb-2' : 'px-4 pb-2'}">
+<div bind:this={containerEl} class="relative {collapsed ? 'px-2 pb-2' : 'px-4 pb-2'}">
 	<button
 		type="button"
 		onclick={() => (showDetails = !showDetails)}
@@ -199,8 +223,8 @@
 					/>
 				{/if}
 			</svg>
-			<span class="absolute text-[9px] font-bold text-foreground tabular-nums">
-				{wallet ? wallet.totalRemaining : (summary?.creditsUsed ?? 0)}
+			<span class="absolute text-[8.5px] font-bold text-foreground tabular-nums tracking-tighter">
+				{formatCompactCredits(wallet ? wallet.totalRemaining : (summary?.creditsUsed ?? 0))}
 			</span>
 		</div>
 
@@ -229,7 +253,7 @@
 
 	{#if showDetails && summary}
 		<div
-			class="absolute bottom-full left-2 right-2 z-50 mb-2 min-w-56 rounded-xl border border-border bg-card p-3 text-xs shadow-xl space-y-1.5"
+			class="absolute bottom-full left-2 right-2 z-50 mb-2 min-w-64 rounded-xl border border-border bg-card p-3.5 text-xs shadow-xl space-y-2"
 		>
 			<div class="flex items-center justify-between gap-2 font-semibold text-foreground">
 				<span>{wallet ? `Plan ${wallet.planName}` : 'Consumo mensual IA'}</span>
@@ -247,21 +271,21 @@
 			</div>
 			{#if wallet}
 				<div class="space-y-1 text-[11px] tabular-nums">
-					<div class="flex items-center justify-between rounded-lg px-2 py-1 {!usingExtraPacks && !outOfCredits ? 'bg-primary/10 text-foreground' : 'text-muted-foreground'}">
-						<span class="flex items-center gap-1.5">
-							<span class="size-1.5 rounded-full {!usingExtraPacks && !outOfCredits ? 'bg-primary' : 'bg-muted-foreground/40'}"></span>
-							<span>Mensuales</span>
+					<div class="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 {!usingExtraPacks && !outOfCredits ? 'bg-primary/10 text-foreground' : 'text-muted-foreground'}">
+						<span class="flex items-center gap-1.5 shrink-0">
+							<span class="size-2 rounded-full {!usingExtraPacks && !outOfCredits ? 'bg-primary' : 'bg-muted-foreground/40'}"></span>
+							<span>Plan base (mensuales)</span>
 						</span>
-						<span class="font-medium">
+						<span class="font-semibold">
 							{wallet.planCycleRemaining.toLocaleString('es-AR')} / {wallet.planCycleTotal.toLocaleString('es-AR')}
 						</span>
 					</div>
-					<div class="flex items-center justify-between rounded-lg px-2 py-1 {usingExtraPacks ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300' : 'text-muted-foreground'}">
-						<span class="flex items-center gap-1.5">
-							<span class="size-1.5 rounded-full {usingExtraPacks ? 'bg-violet-500' : 'bg-violet-500/40'}"></span>
-							<span>Packs extra {usingExtraPacks ? '(en uso)' : ''}</span>
+					<div class="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 {usingExtraPacks ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300' : 'text-muted-foreground'}">
+						<span class="flex items-center gap-1.5 shrink-0">
+							<span class="size-2 rounded-full {usingExtraPacks ? 'bg-violet-500' : 'bg-violet-500/40'}"></span>
+							<span>Packs extra {usingExtraPacks ? '(en uso)' : '(sin vencer)'}</span>
 						</span>
-						<span class="font-medium">{wallet.packRemaining.toLocaleString('es-AR')}</span>
+						<span class="font-semibold">{wallet.packRemaining.toLocaleString('es-AR')}</span>
 					</div>
 				</div>
 			{/if}
