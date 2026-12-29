@@ -3,12 +3,20 @@ import type { Actions, PageServerLoad } from './$types';
 import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import {
-	FLOW_TEMPLATES,
 	buildFlowFromTemplate,
+	describeSalesTemplateConfig,
 	isFlowTemplateId,
-	resolveSalesTemplateFlags
+	normalizeSalesTemplateConfig,
+	resolveSalesTemplateConfig,
+	type SalesCashConfirmationMode,
+	type SalesDeliveryMode
 } from '#lib/features/ai/domain/agent-flow-templates';
 import { getEffectiveNotificationTopics } from '#lib/features/notifications/domain/notification-topic.entity';
+
+function parseBoolField(formData: FormData, key: string): boolean {
+	const val = String(formData.get(key) ?? '').trim().toLowerCase();
+	return val === 'true' || val === '1' || val === 'on';
+}
 
 export const load: PageServerLoad = async ({ parent }) => {
 	const { activeBusiness } = await parent();
@@ -17,7 +25,7 @@ export const load: PageServerLoad = async ({ parent }) => {
 
 	return {
 		salesProducts,
-		salesTemplateFlags: resolveSalesTemplateFlags(activeBusiness.settings)
+		defaultSalesConfig: resolveSalesTemplateConfig(activeBusiness.settings)
 	};
 };
 
@@ -35,16 +43,40 @@ export const actions: Actions = {
 
 		const rawTemplateId = String(formData.get('templateId') ?? 'sales_orders').trim();
 		const templateId = isFlowTemplateId(rawTemplateId) ? rawTemplateId : 'sales_orders';
-		const templateMeta = FLOW_TEMPLATES.find((t) => t.id === templateId) ?? FLOW_TEMPLATES[0];
+
+		const enableTransferProof = parseBoolField(formData, 'enableTransferProof');
+		const enableCash = parseBoolField(formData, 'enableCash');
+		const enablePaymentLink = parseBoolField(formData, 'enablePaymentLink');
+
+		if (!enableTransferProof && !enableCash && !enablePaymentLink) {
+			return fail(400, { error: 'Elegí al menos una forma de pago para el flujo.' });
+		}
+
+		const deliveryMode = String(formData.get('deliveryMode') ?? 'pickup_only') as SalesDeliveryMode;
+		const cashConfirmationMode = String(
+			formData.get('cashConfirmationMode') ?? 'automatic'
+		) as SalesCashConfirmationMode;
+		const enableHumanHandoff = formData.has('enableHumanHandoff')
+			? parseBoolField(formData, 'enableHumanHandoff')
+			: true;
+
+		const config = normalizeSalesTemplateConfig({
+			deliveryMode,
+			enableTransferProof,
+			enableCash,
+			cashConfirmationMode,
+			enablePaymentLink,
+			enableHumanHandoff
+		});
 
 		const topics = getEffectiveNotificationTopics(activeBusiness.settings);
 		const firstTopicId = topics.find((t) => t.enabled)?.id ?? topics[0]?.id ?? 'human_attention';
-		const flags = resolveSalesTemplateFlags(activeBusiness.settings);
-		const built = buildFlowFromTemplate(templateId, { topicId: firstTopicId, ...flags });
+		const built = buildFlowFromTemplate(templateId, { topicId: firstTopicId, ...config });
+		const preview = describeSalesTemplateConfig(config);
 
-		const name = String(formData.get('name') ?? '').trim() || templateMeta.defaultName;
+		const name = String(formData.get('name') ?? '').trim() || preview.defaultName;
 		const description =
-			String(formData.get('description') ?? '').trim() || templateMeta.defaultDescription;
+			String(formData.get('description') ?? '').trim() || preview.defaultDescription;
 
 		const created = await agentFlowService.createFlow({
 			businessId: activeBusiness.id,

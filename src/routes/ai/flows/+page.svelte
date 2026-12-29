@@ -5,8 +5,10 @@
 	import type { PageProps } from './$types';
 	import { resolveDefaultFlow } from '#lib/features/ai/domain/agent-flow.entity';
 	import {
-		FLOW_TEMPLATES,
-		type FlowTemplateId
+		describeSalesTemplateConfig,
+		type FlowTemplateId,
+		type SalesCashConfirmationMode,
+		type SalesDeliveryMode
 	} from '#lib/features/ai/domain/agent-flow-templates';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import FlowCardsGrid from '../_components/flow-cards-grid.svelte';
@@ -37,8 +39,24 @@
 	let newFlowDescription = $state('');
 	let isCreatingFlow = $state(false);
 
-	const selectedTemplateMeta = $derived(
-		FLOW_TEMPLATES.find((t) => t.id === newFlowTemplateId) ?? FLOW_TEMPLATES[0]
+	let deliveryMode = $state<SalesDeliveryMode>('pickup_only');
+	let enableTransferProof = $state(true);
+	let enableCash = $state(false);
+	let cashConfirmationMode = $state<SalesCashConfirmationMode>('automatic');
+	let enablePaymentLink = $state(false);
+	let enableHumanHandoff = $state(true);
+
+	const hasAnyPayment = $derived(enableTransferProof || enableCash || enablePaymentLink);
+
+	const templatePreview = $derived(
+		describeSalesTemplateConfig({
+			deliveryMode,
+			enableTransferProof,
+			enableCash,
+			cashConfirmationMode,
+			enablePaymentLink,
+			enableHumanHandoff
+		})
 	);
 
 	const businessSuffix = $derived.by(() => {
@@ -62,6 +80,13 @@
 		newFlowTemplateId = 'sales_orders';
 		newFlowName = '';
 		newFlowDescription = '';
+		const defaults = data.defaultSalesConfig;
+		deliveryMode = defaults.deliveryMode;
+		enableTransferProof = defaults.enableTransferProof;
+		enableCash = defaults.enableCash;
+		cashConfirmationMode = defaults.cashConfirmationMode;
+		enablePaymentLink = defaults.enablePaymentLink;
+		enableHumanHandoff = defaults.enableHumanHandoff;
 		showNewFlowModal = true;
 	}
 
@@ -202,13 +227,13 @@
 					<div class="max-w-md space-y-1.5">
 						<h2 class="text-lg font-bold text-foreground">Crea tu primer flujo de agente</h2>
 						<p class="text-xs text-muted-foreground leading-relaxed">
-							Elegí una plantilla lista para usar, arrancá desde cero o describile al Asistente IA cómo atendés a tus clientes.
+							Elegí cómo trabajás, personalizá entregas y pagos, o describile al Asistente IA cómo atendés a tus clientes.
 						</p>
 					</div>
 					<div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
 						<Button type="button" class="gap-1.5 cursor-pointer" onclick={openNewFlowModal}>
 							<Plus class="size-4" />
-							<span>Elegir plantilla</span>
+							<span>Configurar flujo</span>
 						</Button>
 						<Button type="button" variant="outline" class="gap-1.5 cursor-pointer" onclick={openAiFlowBuilder}>
 							<Sparkles class="size-4 text-primary" />
@@ -266,134 +291,261 @@
 		ariaLabel="Nuevo flujo"
 	>
 		<div class="overflow-y-auto p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-4">
-				<div class="flex items-center justify-between gap-2">
-					<div>
-						<h2 class="text-base font-bold text-foreground">Nuevo flujo</h2>
-						<p class="text-[11px] text-muted-foreground">
-							Elegí una plantilla para empezar en segundos (duplicar solo está en las tarjetas).
-						</p>
-					</div>
-					<button
-						type="button"
-						onclick={() => (showNewFlowModal = false)}
-						class="flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-						aria-label="Cerrar"
-					>
-						<X class="size-4" />
-					</button>
+			<div class="flex items-center justify-between gap-2">
+				<div>
+					<h2 class="text-base font-bold text-foreground">Nuevo flujo de ventas</h2>
+					<p class="text-[11px] text-muted-foreground">
+						Elegí cómo trabajás y generamos solo los estados necesarios (sin ramas desactivadas).
+					</p>
 				</div>
-
-				<form
-					method="POST"
-					action="?/createFlow"
-					use:enhance={() => {
-						isCreatingFlow = true;
-						return async ({ update }) => {
-							await update();
-							isCreatingFlow = false;
-							showNewFlowModal = false;
-						};
-					}}
-					class="space-y-3.5 text-xs"
+				<button
+					type="button"
+					onclick={() => (showNewFlowModal = false)}
+					class="flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+					aria-label="Cerrar"
 				>
-					<input type="hidden" name="businessId" value={data.activeBusiness.id} />
-					<input type="hidden" name="templateId" value={newFlowTemplateId} />
+					<X class="size-4" />
+				</button>
+			</div>
 
-					<div class="space-y-2">
-						{#each FLOW_TEMPLATES as tpl (tpl.id)}
-							<div class="flex flex-col items-start gap-2 rounded-xl border border-primary bg-primary/10 ring-1 ring-primary/30 p-3.5 text-left">
-								<div class="flex w-full items-center justify-between gap-1.5">
-									<span class="text-xs font-bold text-foreground">{tpl.label}</span>
-									<Badge variant="outline" class="shrink-0 text-[9px] px-1.5 py-0">
-										{tpl.stateCount} pasos
-									</Badge>
-								</div>
-								<p class="text-[11px] leading-snug text-muted-foreground">
-									{tpl.description}
-								</p>
-								<div class="flex flex-wrap items-center gap-1.5 pt-0.5">
-									<Badge variant="default" class="text-[10px] px-2 py-0.5">
-										Comprobante manual: Activo
-									</Badge>
-									<Badge
-										variant={data.salesTemplateFlags.enableShippingData ? 'default' : 'outline'}
-										class="text-[10px] px-2 py-0.5 {data.salesTemplateFlags.enableShippingData
-											? ''
-											: 'text-muted-foreground'}"
-									>
-										Datos de envío: {data.salesTemplateFlags.enableShippingData
-											? 'Activo'
-											: 'Desactivado (visible)'}
-									</Badge>
-									<Badge
-										variant={data.salesTemplateFlags.enablePaymentLink ? 'default' : 'outline'}
-										class="text-[10px] px-2 py-0.5 {data.salesTemplateFlags.enablePaymentLink
-											? ''
-											: 'text-muted-foreground'}"
-									>
-										Link de pago: {data.salesTemplateFlags.enablePaymentLink
-											? 'Activo'
-											: 'Desactivado (visible)'}
-									</Badge>
-								</div>
-							</div>
-						{/each}
-					</div>
+			<form
+				method="POST"
+				action="?/createFlow"
+				use:enhance={() => {
+					isCreatingFlow = true;
+					return async ({ update }) => {
+						await update();
+						isCreatingFlow = false;
+						showNewFlowModal = false;
+					};
+				}}
+				class="space-y-4 text-xs"
+			>
+				<input type="hidden" name="businessId" value={data.activeBusiness.id} />
+				<input type="hidden" name="templateId" value={newFlowTemplateId} />
+				<input type="hidden" name="deliveryMode" value={deliveryMode} />
+				<input type="hidden" name="enableTransferProof" value={String(enableTransferProof)} />
+				<input type="hidden" name="enableCash" value={String(enableCash)} />
+				<input type="hidden" name="cashConfirmationMode" value={cashConfirmationMode} />
+				<input type="hidden" name="enablePaymentLink" value={String(enablePaymentLink)} />
+				<input type="hidden" name="enableHumanHandoff" value={String(enableHumanHandoff)} />
 
-					<div class="space-y-1">
-						<Label for="new-flow-name" class="text-xs font-semibold">Nombre del flujo</Label>
-						<Input
-							id="new-flow-name"
-							name="name"
-							bind:value={newFlowName}
-							placeholder={selectedTemplateMeta.defaultName}
-							required
-							class="h-10 sm:h-9 text-base sm:text-xs"
-						/>
-					</div>
-
-					<div class="space-y-1">
-						<Label for="new-flow-desc" class="text-xs font-semibold">Descripción (opcional)</Label>
-						<Input
-							id="new-flow-desc"
-							name="description"
-							bind:value={newFlowDescription}
-							placeholder={selectedTemplateMeta.defaultDescription || 'Ej. Atención para pedidos por encargo y consultas'}
-							class="h-10 sm:h-9 text-base sm:text-xs"
-						/>
-					</div>
-
-					<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
+				<!-- Modalidad de entrega -->
+				<div class="space-y-1.5">
+					<Label class="text-xs font-semibold">Modalidad de entrega</Label>
+					<div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
 						<button
 							type="button"
-							onclick={openAiFlowBuilder}
-							class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+							onclick={() => (deliveryMode = 'pickup_only')}
+							class="flex flex-col items-start gap-0.5 rounded-xl border p-2.5 text-left transition-colors cursor-pointer {deliveryMode === 'pickup_only'
+								? 'border-primary bg-primary/10 ring-1 ring-primary/30'
+								: 'border-border bg-card hover:bg-muted/40'}"
 						>
-							<Sparkles class="size-3.5" />
-							<span>¿Preferís describirlo? Generar con IA</span>
+							<span class="text-xs font-bold text-foreground">Solo retiro</span>
+							<span class="text-[10px] leading-snug text-muted-foreground">
+								Takeaway, sin pedir dirección
+							</span>
 						</button>
-
-						<div class="flex items-center gap-2">
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								class="h-10 sm:h-8 text-xs cursor-pointer"
-								onclick={() => (showNewFlowModal = false)}
-							>
-								Cancelar
-							</Button>
-							<Button
-								type="submit"
-								size="sm"
-								disabled={isCreatingFlow}
-								class="h-10 sm:h-8 text-xs font-semibold cursor-pointer"
-							>
-								{isCreatingFlow ? 'Creando...' : 'Crear flujo'}
-							</Button>
-						</div>
+						<button
+							type="button"
+							onclick={() => (deliveryMode = 'delivery_only')}
+							class="flex flex-col items-start gap-0.5 rounded-xl border p-2.5 text-left transition-colors cursor-pointer {deliveryMode === 'delivery_only'
+								? 'border-primary bg-primary/10 ring-1 ring-primary/30'
+								: 'border-border bg-card hover:bg-muted/40'}"
+						>
+							<span class="text-xs font-bold text-foreground">Solo envío</span>
+							<span class="text-[10px] leading-snug text-muted-foreground">
+								Delivery, pide dirección siempre
+							</span>
+						</button>
+						<button
+							type="button"
+							onclick={() => (deliveryMode = 'both')}
+							class="flex flex-col items-start gap-0.5 rounded-xl border p-2.5 text-left transition-colors cursor-pointer {deliveryMode === 'both'
+								? 'border-primary bg-primary/10 ring-1 ring-primary/30'
+								: 'border-border bg-card hover:bg-muted/40'}"
+						>
+							<span class="text-xs font-bold text-foreground">Retiro y envío</span>
+							<span class="text-[10px] leading-snug text-muted-foreground">
+								Ofrece ambas opciones
+							</span>
+						</button>
 					</div>
-				</form>
+				</div>
+
+				<!-- Formas de pago -->
+				<div class="space-y-1.5">
+					<div class="flex items-center justify-between gap-2">
+						<Label class="text-xs font-semibold">Formas de pago</Label>
+						{#if !hasAnyPayment}
+							<span class="text-[10px] font-semibold text-destructive">
+								Elegí al menos una forma de pago
+							</span>
+						{/if}
+					</div>
+					<div class="space-y-2">
+						<label
+							class="flex items-start gap-2.5 rounded-xl border p-2.5 cursor-pointer transition-colors {enableTransferProof
+								? 'border-primary bg-primary/10 ring-1 ring-primary/30'
+								: 'border-border bg-card hover:bg-muted/40'}"
+						>
+							<input
+								type="checkbox"
+								bind:checked={enableTransferProof}
+								class="mt-0.5 size-3.5 rounded border-input accent-primary cursor-pointer"
+							/>
+							<div class="min-w-0">
+								<div class="text-xs font-bold text-foreground">Transferencia / Comprobante</div>
+								<div class="text-[10px] leading-snug text-muted-foreground">
+									Detecta imagen de comprobante y pausa el bot para que verifiques el pago.
+								</div>
+							</div>
+						</label>
+
+						<div
+							class="rounded-xl border p-2.5 transition-colors {enableCash
+								? 'border-primary bg-primary/10 ring-1 ring-primary/30'
+								: 'border-border bg-card hover:bg-muted/40'}"
+						>
+							<label class="flex items-start gap-2.5 cursor-pointer">
+								<input
+									type="checkbox"
+									bind:checked={enableCash}
+									class="mt-0.5 size-3.5 rounded border-input accent-primary cursor-pointer"
+								/>
+								<div class="min-w-0">
+									<div class="text-xs font-bold text-foreground">Efectivo</div>
+									<div class="text-[10px] leading-snug text-muted-foreground">
+										Permite confirmar pedidos que se abonan al retirar o recibir.
+									</div>
+								</div>
+							</label>
+							{#if enableCash}
+								<div class="mt-2 ml-6 flex flex-wrap items-center gap-1.5">
+									<button
+										type="button"
+										onclick={() => (cashConfirmationMode = 'automatic')}
+										class="rounded-full border px-2.5 py-1 text-[10px] font-semibold transition-colors cursor-pointer {cashConfirmationMode === 'automatic'
+											? 'border-primary bg-primary text-primary-foreground'
+											: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+									>
+										Confirmación directa
+									</button>
+									<button
+										type="button"
+										onclick={() => (cashConfirmationMode = 'manual')}
+										class="rounded-full border px-2.5 py-1 text-[10px] font-semibold transition-colors cursor-pointer {cashConfirmationMode === 'manual'
+											? 'border-primary bg-primary text-primary-foreground'
+											: 'border-border bg-background text-muted-foreground hover:text-foreground'}"
+									>
+										Aprobar manualmente
+									</button>
+								</div>
+							{/if}
+						</div>
+
+						<label
+							class="flex items-start gap-2.5 rounded-xl border p-2.5 cursor-pointer transition-colors {enablePaymentLink
+								? 'border-primary bg-primary/10 ring-1 ring-primary/30'
+								: 'border-border bg-card hover:bg-muted/40'}"
+						>
+							<input
+								type="checkbox"
+								bind:checked={enablePaymentLink}
+								class="mt-0.5 size-3.5 rounded border-input accent-primary cursor-pointer"
+							/>
+							<div class="min-w-0">
+								<div class="text-xs font-bold text-foreground">Link de pago / Mercado Pago</div>
+								<div class="text-[10px] leading-snug text-muted-foreground">
+									Envía al pago online y espera acreditación para confirmar el pedido.
+								</div>
+							</div>
+						</label>
+					</div>
+				</div>
+
+				<!-- Opciones extra -->
+				<label class="flex items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 cursor-pointer">
+					<input
+						type="checkbox"
+						bind:checked={enableHumanHandoff}
+						class="size-3.5 rounded border-input accent-primary cursor-pointer"
+					/>
+					<span class="text-xs font-medium text-foreground">
+						Incluir derivación a atención humana
+					</span>
+				</label>
+
+				<!-- Resumen en vivo -->
+				<div class="rounded-xl border border-border bg-muted/30 p-3 space-y-1.5">
+					<div class="flex items-center justify-between gap-2">
+						<span class="text-[11px] font-semibold text-foreground">Se generarán estos estados</span>
+						<Badge variant="outline" class="text-[9px] px-1.5 py-0">
+							{templatePreview.stateCount} pasos
+						</Badge>
+					</div>
+					<div class="flex flex-wrap gap-1.5">
+						{#each templatePreview.stepNames as stepName (stepName)}
+							<Badge variant="secondary" class="text-[10px] font-medium px-2 py-0.5">
+								{stepName}
+							</Badge>
+						{/each}
+					</div>
+				</div>
+
+				<div class="space-y-1">
+					<Label for="new-flow-name" class="text-xs font-semibold">Nombre del flujo</Label>
+					<Input
+						id="new-flow-name"
+						name="name"
+						bind:value={newFlowName}
+						placeholder={templatePreview.defaultName}
+						class="h-10 sm:h-9 text-base sm:text-xs"
+					/>
+				</div>
+
+				<div class="space-y-1">
+					<Label for="new-flow-desc" class="text-xs font-semibold">Descripción (opcional)</Label>
+					<Input
+						id="new-flow-desc"
+						name="description"
+						bind:value={newFlowDescription}
+						placeholder={templatePreview.defaultDescription}
+						class="h-10 sm:h-9 text-base sm:text-xs"
+					/>
+				</div>
+
+				<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
+					<button
+						type="button"
+						onclick={openAiFlowBuilder}
+						class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+					>
+						<Sparkles class="size-3.5" />
+						<span>¿Preferís describirlo? Generar con IA</span>
+					</button>
+
+					<div class="flex items-center gap-2">
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							class="h-10 sm:h-8 text-xs cursor-pointer"
+							onclick={() => (showNewFlowModal = false)}
+						>
+							Cancelar
+						</Button>
+						<Button
+							type="submit"
+							size="sm"
+							disabled={isCreatingFlow || !hasAnyPayment}
+							class="h-10 sm:h-8 text-xs font-semibold cursor-pointer"
+						>
+							{isCreatingFlow ? 'Creando...' : 'Crear flujo'}
+						</Button>
+					</div>
+				</div>
+			</form>
 		</div>
 	</ModalShell>
 </AppShell>

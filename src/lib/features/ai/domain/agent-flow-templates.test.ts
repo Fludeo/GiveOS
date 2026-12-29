@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
 	FLOW_TEMPLATES,
 	buildFlowFromTemplate,
+	describeSalesTemplateConfig,
 	isFlowTemplateId,
-	resolveSalesTemplateFlags
+	normalizeSalesTemplateConfig,
+	resolveSalesTemplateConfig,
+	type SalesCashConfirmationMode,
+	type SalesDeliveryMode
 } from './agent-flow-templates';
 import { validateFlowGraph } from './agent-flow-validation';
 
@@ -17,14 +21,37 @@ describe('agent-flow-templates', () => {
 		expect(isFlowTemplateId('unknown_template')).toBe(false);
 	});
 
-	it('resolves optional branch flags from business commerce settings', () => {
-		expect(resolveSalesTemplateFlags(undefined)).toEqual({
-			enableShippingData: false,
-			enablePaymentLink: false
+	it('normalizes missing payment methods by falling back to enableTransferProof', () => {
+		expect(
+			normalizeSalesTemplateConfig({
+				deliveryMode: 'pickup_only',
+				enableTransferProof: false,
+				enableCash: false,
+				enablePaymentLink: false,
+				enableHumanHandoff: false
+			})
+		).toEqual({
+			deliveryMode: 'pickup_only',
+			enableTransferProof: true,
+			enableCash: false,
+			cashConfirmationMode: 'automatic',
+			enablePaymentLink: false,
+			enableHumanHandoff: false
+		});
+	});
+
+	it('resolves default sales config from business commerce settings', () => {
+		expect(resolveSalesTemplateConfig(undefined)).toEqual({
+			deliveryMode: 'pickup_only',
+			enableTransferProof: true,
+			enableCash: false,
+			cashConfirmationMode: 'automatic',
+			enablePaymentLink: false,
+			enableHumanHandoff: true
 		});
 
 		expect(
-			resolveSalesTemplateFlags({
+			resolveSalesTemplateConfig({
 				deliveryMethods: [
 					{
 						id: 'pickup',
@@ -37,21 +64,25 @@ describe('agent-flow-templates', () => {
 				],
 				paymentMethods: [
 					{
-						id: 'bank_transfer',
-						type: 'bank_transfer',
-						name: 'Transferencia',
+						id: 'cash',
+						type: 'cash',
+						name: 'Efectivo',
 						enabled: true,
 						confirmationMode: 'manual'
 					}
 				]
 			})
 		).toEqual({
-			enableShippingData: false,
-			enablePaymentLink: false
+			deliveryMode: 'pickup_only',
+			enableTransferProof: false,
+			enableCash: true,
+			cashConfirmationMode: 'automatic',
+			enablePaymentLink: false,
+			enableHumanHandoff: true
 		});
 
 		expect(
-			resolveSalesTemplateFlags({
+			resolveSalesTemplateConfig({
 				deliveryMethods: [
 					{
 						id: 'delivery',
@@ -69,16 +100,46 @@ describe('agent-flow-templates', () => {
 						name: 'Checkout Mercado Pago',
 						enabled: true,
 						confirmationMode: 'automatic'
+					},
+					{
+						id: 'bank_transfer',
+						type: 'bank_transfer',
+						name: 'Transferencia',
+						enabled: true,
+						confirmationMode: 'manual'
 					}
 				]
 			})
 		).toEqual({
-			enableShippingData: true,
-			enablePaymentLink: true
+			deliveryMode: 'delivery_only',
+			enableTransferProof: true,
+			enableCash: false,
+			cashConfirmationMode: 'automatic',
+			enablePaymentLink: true,
+			enableHumanHandoff: true
 		});
 
 		expect(
-			resolveSalesTemplateFlags({
+			resolveSalesTemplateConfig({
+				deliveryMethods: [
+					{
+						id: 'pickup',
+						type: 'pickup',
+						name: 'Retiro',
+						enabled: true,
+						costMode: 'free',
+						requiresAddress: false
+					},
+					{
+						id: 'delivery',
+						type: 'delivery',
+						name: 'Envío',
+						enabled: true,
+						costMode: 'fixed',
+						cost: 1500,
+						requiresAddress: true
+					}
+				],
 				paymentMethods: [
 					{
 						id: 'payment_link',
@@ -90,56 +151,83 @@ describe('agent-flow-templates', () => {
 				]
 			})
 		).toEqual({
-			enableShippingData: false,
-			enablePaymentLink: true
+			deliveryMode: 'both',
+			enableTransferProof: false,
+			enableCash: false,
+			cashConfirmationMode: 'automatic',
+			enablePaymentLink: true,
+			enableHumanHandoff: true
 		});
 	});
 
-	const combinations = [
-		{ enableShippingData: false, enablePaymentLink: false },
-		{ enableShippingData: true, enablePaymentLink: false },
-		{ enableShippingData: false, enablePaymentLink: true },
-		{ enableShippingData: true, enablePaymentLink: true }
+	const deliveryModes: SalesDeliveryMode[] = ['pickup_only', 'delivery_only', 'both'];
+	const paymentCombos: Array<{
+		enableTransferProof: boolean;
+		enableCash: boolean;
+		cashConfirmationMode: SalesCashConfirmationMode;
+		enablePaymentLink: boolean;
+	}> = [
+		{ enableTransferProof: true, enableCash: false, cashConfirmationMode: 'automatic', enablePaymentLink: false },
+		{ enableTransferProof: false, enableCash: true, cashConfirmationMode: 'automatic', enablePaymentLink: false },
+		{ enableTransferProof: false, enableCash: true, cashConfirmationMode: 'manual', enablePaymentLink: false },
+		{ enableTransferProof: false, enableCash: false, cashConfirmationMode: 'automatic', enablePaymentLink: true },
+		{ enableTransferProof: true, enableCash: true, cashConfirmationMode: 'automatic', enablePaymentLink: false },
+		{ enableTransferProof: true, enableCash: true, cashConfirmationMode: 'manual', enablePaymentLink: false },
+		{ enableTransferProof: true, enableCash: false, cashConfirmationMode: 'automatic', enablePaymentLink: true },
+		{ enableTransferProof: false, enableCash: true, cashConfirmationMode: 'automatic', enablePaymentLink: true },
+		{ enableTransferProof: false, enableCash: true, cashConfirmationMode: 'manual', enablePaymentLink: true },
+		{ enableTransferProof: true, enableCash: true, cashConfirmationMode: 'manual', enablePaymentLink: true }
 	];
+	const handoffModes = [false, true];
 
-	for (const combo of combinations) {
-		it(`builds full 6-state tree with 0 validation errors for shipping=${combo.enableShippingData}, paymentLink=${combo.enablePaymentLink}`, () => {
-			const built = buildFlowFromTemplate('sales_orders', {
-				topicId: 'human_attention',
-				...combo
-			});
+	for (const deliveryMode of deliveryModes) {
+		for (const pay of paymentCombos) {
+			for (const enableHumanHandoff of handoffModes) {
+				const cfg = { deliveryMode, ...pay, enableHumanHandoff };
+				const label = `delivery=${deliveryMode} transfer=${pay.enableTransferProof} cash=${pay.enableCash}(${pay.cashConfirmationMode}) link=${pay.enablePaymentLink} human=${enableHumanHandoff}`;
 
-			expect(built.states).toHaveLength(6);
-			const byId = new Map(built.states.map((s) => [s.id, s]));
-			expect(byId.get('start')?.enabled).toBe(true);
-			expect(byId.get('verify_payment')?.enabled).toBe(true);
-			expect(byId.get('order_confirmed')?.enabled).toBe(true);
-			expect(byId.get('human_handoff')?.enabled).toBe(true);
-			expect(byId.get('collect_shipping')?.enabled).toBe(combo.enableShippingData);
-			expect(byId.get('payment_link')?.enabled).toBe(combo.enablePaymentLink);
+				it(`generates only required states with 0 errors and 0 warnings (${label})`, () => {
+					const built = buildFlowFromTemplate('sales_orders', {
+						topicId: 'human_attention',
+						...cfg
+					});
+					const described = describeSalesTemplateConfig(cfg);
 
-			const startTr = new Map((byId.get('start')?.transitions ?? []).map((t) => [t.id, t]));
-			expect(startTr.get('tr_shipping_data')?.enabled).toBe(combo.enableShippingData);
-			expect(startTr.get('tr_payment_link')?.enabled).toBe(combo.enablePaymentLink);
-			expect(startTr.get('tr_comprobante')?.enabled).toBe(true);
-			expect(startTr.get('tr_humano')?.enabled).toBe(true);
+					const expectedIds = ['start'];
+					if (deliveryMode !== 'pickup_only') expectedIds.push('collect_shipping');
+					if (pay.enableTransferProof) expectedIds.push('verify_payment');
+					if (pay.enableCash && pay.cashConfirmationMode === 'manual') {
+						expectedIds.push('confirm_cash');
+					}
+					if (pay.enablePaymentLink) expectedIds.push('payment_link');
+					expectedIds.push('order_confirmed');
+					if (enableHumanHandoff) expectedIds.push('human_handoff');
 
-			const shippingTr = new Map(
-				(byId.get('collect_shipping')?.transitions ?? []).map((t) => [t.id, t])
-			);
-			expect(shippingTr.get('tr_shipping_to_comprobante')?.enabled).toBe(combo.enableShippingData);
-			expect(shippingTr.get('tr_shipping_to_payment_link')?.enabled).toBe(
-				combo.enableShippingData && combo.enablePaymentLink
-			);
+					expect(built.states.map((s) => s.id)).toEqual(expectedIds);
+					expect(described.stateCount).toBe(expectedIds.length);
+					expect(described.stepNames).toHaveLength(expectedIds.length);
 
-			const linkTr = new Map((byId.get('payment_link')?.transitions ?? []).map((t) => [t.id, t]));
-			expect(linkTr.get('tr_payment_link_confirmed')?.enabled).toBe(combo.enablePaymentLink);
+					for (const st of built.states) {
+						expect(st.enabled).toBe(true);
+						expect(st.position).toBeDefined();
+						expect(Number.isFinite(st.position?.x)).toBe(true);
+						expect(Number.isFinite(st.position?.y)).toBe(true);
+						for (const tr of st.transitions) {
+							expect(tr.enabled).toBe(true);
+							expect(tr.position).toBeDefined();
+							expect(Number.isFinite(tr.position?.x)).toBe(true);
+							expect(Number.isFinite(tr.position?.y)).toBe(true);
+						}
+					}
 
-			const validation = validateFlowGraph(built.states, built.initialStateId, {
-				activeProductIds: new Set<string>(),
-				otherFlowIds: new Set<string>()
-			});
-			expect(validation.errors).toEqual([]);
-		});
+					const validation = validateFlowGraph(built.states, built.initialStateId, {
+						activeProductIds: new Set<string>(),
+						otherFlowIds: new Set<string>()
+					});
+					expect(validation.errors).toEqual([]);
+					expect(validation.warnings).toEqual([]);
+				});
+			}
+		}
 	}
 });
