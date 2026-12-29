@@ -2,6 +2,8 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import { getMcpRegistry } from '#lib/features/mcp/application/mcp-registry.service';
 import { GIVEOS_MCP_CORE_INSTRUCTIONS } from '#lib/features/mcp/domain/mcp-instructions';
 import { resolveTenantFromMcpRequest } from '#lib/features/mcp/application/mcp-tenant-auth';
+import { getServices } from '#lib/server/container';
+import { FeatureLockedError } from '#lib/features/subscriptions/application/entitlement.service';
 
 /**
  * GET /api/mcp
@@ -38,6 +40,7 @@ export const POST: RequestHandler = async ({ request, url, locals }) => {
 
 	try {
 		const tenantBusiness = await resolveTenantFromMcpRequest(request, url, locals);
+		await getServices().entitlementService.assertFeature(tenantBusiness.id, 'mcpEnabled');
 
 		if (method === 'initialize') {
 			return json({
@@ -124,6 +127,19 @@ export const POST: RequestHandler = async ({ request, url, locals }) => {
 			{ status: 404 }
 		);
 	} catch (err: any) {
+		if (err instanceof FeatureLockedError) {
+			return json(
+				{
+					jsonrpc: '2.0',
+					id,
+					error: {
+						code: -32003,
+						message: err.message
+					}
+				},
+				{ status: 403 }
+			);
+		}
 		return json({
 			jsonrpc: '2.0',
 			id,

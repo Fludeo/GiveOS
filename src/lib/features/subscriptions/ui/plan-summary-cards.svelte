@@ -15,6 +15,7 @@
 	import Clock from '@lucide/svelte/icons/clock';
 	import Building2 from '@lucide/svelte/icons/building-2';
 	import Users from '@lucide/svelte/icons/users';
+	import MessageSquare from '@lucide/svelte/icons/message-square';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import BellRing from '@lucide/svelte/icons/bell-ring';
 
@@ -31,8 +32,19 @@
 	} = $props();
 
 	function formatLimit(val: number | null): string {
-		return val === null ? 'Ilimitado' : String(val);
+		return val === null ? '∞' : String(val);
 	}
+
+	const cyclePct = $derived(
+		entitlements.wallet.planCycleTotal > 0
+			? Math.min(
+					100,
+					Math.round(
+						(entitlements.wallet.planCycleRemaining / entitlements.wallet.planCycleTotal) * 100
+					)
+				)
+			: 0
+	);
 </script>
 
 <!-- Resumen de suscripción y billetera -->
@@ -59,23 +71,32 @@
 			<CardDescription>{entitlements.plan.description}</CardDescription>
 		</CardHeader>
 		<CardContent class="space-y-3 text-xs">
-			<div class="grid grid-cols-2 gap-3">
-				<div class="rounded-xl border border-border bg-muted/30 p-3">
-					<p class="flex items-center gap-1.5 text-muted-foreground">
-						<Building2 class="size-3.5" />
-						<span>Sucursales</span>
+			<div class="grid grid-cols-3 gap-2.5">
+				<div class="rounded-xl border border-border bg-muted/30 p-2.5">
+					<p class="flex items-center gap-1 text-[11px] text-muted-foreground">
+						<MessageSquare class="size-3 shrink-0" />
+						<span class="truncate">Canales</span>
 					</p>
 					<p class="mt-1 text-base font-bold text-foreground tabular-nums">
-						{entitlements.usage.businessCount} / {formatLimit(entitlements.features.maxBusinesses)}
+						{formatLimit(entitlements.features.maxMessagingChannels)}
 					</p>
 				</div>
-				<div class="rounded-xl border border-border bg-muted/30 p-3">
-					<p class="flex items-center gap-1.5 text-muted-foreground">
-						<Users class="size-3.5" />
-						<span>Equipo activo</span>
+				<div class="rounded-xl border border-border bg-muted/30 p-2.5">
+					<p class="flex items-center gap-1 text-[11px] text-muted-foreground">
+						<Building2 class="size-3 shrink-0" />
+						<span class="truncate">Sucursales</span>
 					</p>
 					<p class="mt-1 text-base font-bold text-foreground tabular-nums">
-						{entitlements.usage.teamMemberCount} / {formatLimit(entitlements.features.maxTeamMembers)}
+						{entitlements.usage.businessCount}/{formatLimit(entitlements.features.maxBusinesses)}
+					</p>
+				</div>
+				<div class="rounded-xl border border-border bg-muted/30 p-2.5">
+					<p class="flex items-center gap-1 text-[11px] text-muted-foreground">
+						<Users class="size-3 shrink-0" />
+						<span class="truncate">Equipo</span>
+					</p>
+					<p class="mt-1 text-base font-bold text-foreground tabular-nums">
+						{entitlements.usage.teamMemberCount}/{formatLimit(entitlements.features.maxTeamMembers)}
 					</p>
 				</div>
 			</div>
@@ -89,18 +110,23 @@
 						<Clock class="size-3.5" />
 						<span>
 							{isAutoRenewActive ? 'Próximo débito:' : 'Vence:'}{' '}
-							<strong class="font-semibold text-foreground">{formatSmartDate(entitlements.subscription.currentPeriodEnd)}</strong>
+							<strong class="font-semibold text-foreground"
+								>{formatSmartDate(entitlements.subscription.currentPeriodEnd)}</strong
+							>
 						</span>
 					</p>
 					{#if isAutoRenewActive}
-						<Badge variant="outline" class="gap-1 text-[10px] border-emerald-500/40 text-emerald-700 dark:text-emerald-300">
+						<Badge
+							variant="outline"
+							class="gap-1 text-[10px] border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+						>
 							<RefreshCw class="size-2.5" />
-							<span>Auto-renovación activa</span>
+							<span>Auto-renovación</span>
 						</Badge>
 					{:else if !entitlements.plan.isDefaultFree}
 						<Badge variant="outline" class="gap-1 text-[10px]">
 							<BellRing class="size-2.5" />
-							<span>Con aviso de renovación</span>
+							<span>Prepago</span>
 						</Badge>
 					{/if}
 				</div>
@@ -130,33 +156,48 @@
 			<div class="flex items-center justify-between gap-2">
 				<CardTitle class="flex items-center gap-2 text-base">
 					<Sparkles class="size-4.5 text-primary" />
-					<span>Billetera de Créditos IA</span>
+					<span>Créditos IA</span>
 				</CardTitle>
-				<Badge variant="outline" class="tabular-nums">
+				<Badge variant="outline" class="tabular-nums font-semibold">
 					{entitlements.wallet.totalRemaining.toLocaleString('es-AR')} disponibles
 				</Badge>
 			</div>
 			<CardDescription>
-				Se consume primero la cuota mensual y luego tus packs extra (que no vencen).
+				Se usa primero tu cuota mensual y luego los packs extra (que nunca vencen).
 			</CardDescription>
 		</CardHeader>
-		<CardContent class="space-y-2.5 text-xs">
-			<div class="flex items-center justify-between rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
-				<span class="text-muted-foreground">Cuota del ciclo actual</span>
-				<span class="font-semibold text-foreground tabular-nums">
-					{entitlements.wallet.planCycleRemaining.toLocaleString('es-AR')} / {entitlements.wallet.planCycleTotal.toLocaleString('es-AR')}
-				</span>
+		<CardContent class="space-y-3 text-xs">
+			<div class="space-y-1.5 rounded-xl border border-border bg-muted/30 p-3">
+				<div class="flex items-center justify-between">
+					<span class="text-muted-foreground">Cuota del ciclo</span>
+					<span class="font-semibold text-foreground tabular-nums">
+						{entitlements.wallet.planCycleRemaining.toLocaleString('es-AR')} / {entitlements.wallet.planCycleTotal.toLocaleString('es-AR')}
+					</span>
+				</div>
+				<div class="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+					<div
+						class="h-full rounded-full bg-primary transition-all"
+						style="width: {cyclePct}%"
+					></div>
+				</div>
 			</div>
+
 			<div class="flex items-center justify-between rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
 				<span class="text-muted-foreground">Packs extra (sin vencimiento)</span>
 				<span class="font-semibold text-foreground tabular-nums">
 					{entitlements.wallet.packRemaining.toLocaleString('es-AR')} créditos
 				</span>
 			</div>
+
 			{#if entitlements.wallet.nextExpirationAt}
-				<p class="text-[11px] text-muted-foreground" title={formatFullDate(entitlements.wallet.nextExpirationAt)}>
-					La cuota del ciclo actual renueva/vence:{' '}
-					<strong class="font-medium text-foreground">{formatSmartDate(entitlements.wallet.nextExpirationAt)}</strong>.
+				<p
+					class="text-[11px] text-muted-foreground"
+					title={formatFullDate(entitlements.wallet.nextExpirationAt)}
+				>
+					La cuota del ciclo renueva/vence:{' '}
+					<strong class="font-medium text-foreground"
+						>{formatSmartDate(entitlements.wallet.nextExpirationAt)}</strong
+					>.
 				</p>
 			{/if}
 		</CardContent>

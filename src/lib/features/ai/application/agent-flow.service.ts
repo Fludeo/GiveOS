@@ -32,7 +32,13 @@ export interface UpdateAgentFlowInput {
 }
 
 export class AgentFlowService {
-	constructor(private readonly repo: IAgentFlowRepository = new DrizzleAgentFlowRepository()) {}
+	constructor(
+		private readonly repo: IAgentFlowRepository = new DrizzleAgentFlowRepository(),
+		private readonly assertCanCreateFlow?: (
+			businessId: string,
+			currentCount: number
+		) => Promise<void>
+	) {}
 
 	async listFlows(businessId: string): Promise<AgentFlow[]> {
 		return this.repo.listByBusiness(businessId);
@@ -44,6 +50,9 @@ export class AgentFlowService {
 
 	async createFlow(input: CreateAgentFlowInput): Promise<AgentFlow> {
 		const existing = await this.listFlows(input.businessId);
+		if (this.assertCanCreateFlow) {
+			await this.assertCanCreateFlow(input.businessId, existing.length);
+		}
 		const shouldBeDefault = Boolean(input.isDefault) || existing.length === 0;
 
 		if (shouldBeDefault) {

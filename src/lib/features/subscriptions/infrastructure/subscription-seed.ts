@@ -24,6 +24,7 @@ interface SeedProductSpec {
 		maxBusinesses: number | null;
 		maxTeamMembers: number | null;
 		maxAgentFlows: number | null;
+		maxMessagingChannels: number | null;
 	};
 	prices: Array<{
 		countryCode: string;
@@ -55,7 +56,8 @@ const DEFAULT_CATALOG_SEED: SeedProductSpec[] = [
 			monthlyAiCredits: 500,
 			maxBusinesses: 1,
 			maxTeamMembers: 2,
-			maxAgentFlows: 1
+			maxAgentFlows: 1,
+			maxMessagingChannels: 0
 		},
 		prices: []
 	},
@@ -77,7 +79,8 @@ const DEFAULT_CATALOG_SEED: SeedProductSpec[] = [
 			monthlyAiCredits: 5000,
 			maxBusinesses: 1,
 			maxTeamMembers: 5,
-			maxAgentFlows: 3
+			maxAgentFlows: 3,
+			maxMessagingChannels: 1
 		},
 		prices: [
 			{
@@ -156,7 +159,8 @@ const DEFAULT_CATALOG_SEED: SeedProductSpec[] = [
 			monthlyAiCredits: 15000,
 			maxBusinesses: 3,
 			maxTeamMembers: 15,
-			maxAgentFlows: 15
+			maxAgentFlows: 15,
+			maxMessagingChannels: 3
 		},
 		prices: [
 			{
@@ -235,7 +239,8 @@ const DEFAULT_CATALOG_SEED: SeedProductSpec[] = [
 			monthlyAiCredits: 0,
 			maxBusinesses: null,
 			maxTeamMembers: null,
-			maxAgentFlows: null
+			maxAgentFlows: null,
+			maxMessagingChannels: null
 		},
 		prices: [
 			{
@@ -274,7 +279,8 @@ const DEFAULT_CATALOG_SEED: SeedProductSpec[] = [
 			monthlyAiCredits: 0,
 			maxBusinesses: null,
 			maxTeamMembers: null,
-			maxAgentFlows: null
+			maxAgentFlows: null,
+			maxMessagingChannels: null
 		},
 		prices: [
 			{

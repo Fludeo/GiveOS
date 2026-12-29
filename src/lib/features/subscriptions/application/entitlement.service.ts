@@ -1,5 +1,23 @@
 import type { IBusinessRepository } from '#lib/features/businesses/domain/business.repository';
-import { DEFAULT_PLAN_FEATURES, mergePlanFeatures } from '../domain/plan-features';
+import {
+	DEFAULT_PLAN_FEATURES,
+	PLAN_FEATURE_DEFINITIONS,
+	mergePlanFeatures,
+	type BooleanFeatureKey,
+	type LimitFeatureKey
+} from '../domain/plan-features';
+
+export class FeatureLockedError extends Error {
+	readonly status = 403;
+	constructor(
+		message: string,
+		readonly featureKey: BooleanFeatureKey | LimitFeatureKey,
+		readonly planName: string
+	) {
+		super(message);
+		this.name = 'FeatureLockedError';
+	}
+}
 import {
 	DAY_MS,
 	resolveEffectiveSubscriptionState,
@@ -145,6 +163,43 @@ export class EntitlementService {
 		const account = await this.resolveAccountForBusiness(businessId);
 		if (!account) return null;
 		return this.getEntitlementsForAccount(account, businessId, now);
+	}
+
+	async assertFeature(businessId: string, featureKey: BooleanFeatureKey): Promise<void> {
+		const entitlements = await this.getEntitlementsForBusiness(businessId);
+		if (!entitlements) return;
+		if (entitlements.features[featureKey]) return;
+
+		const def = PLAN_FEATURE_DEFINITIONS.find((d) => d.key === featureKey);
+		const label = def?.label ?? featureKey;
+		throw new FeatureLockedError(
+			`La función "${label}" no está incluida en tu plan ${entitlements.plan.name}. Mejora tu plan en Configuración → Mi Plan para habilitarla.`,
+			featureKey,
+			entitlements.plan.name
+		);
+	}
+
+	async assertLimit(
+		businessId: string,
+		featureKey: LimitFeatureKey,
+		currentCount: number
+	): Promise<void> {
+		const entitlements = await this.getEntitlementsForBusiness(businessId);
+		if (!entitlements) return;
+		const limit = entitlements.features[featureKey];
+		if (limit === null) return;
+
+		if (currentCount >= limit) {
+			const def = PLAN_FEATURE_DEFINITIONS.find((d) => d.key === featureKey);
+			const label = def?.label ?? featureKey;
+			throw new FeatureLockedError(
+				limit === 0
+					? `Tu plan ${entitlements.plan.name} no incluye "${label}". Mejora tu plan en Configuración → Mi Plan para habilitarlo.`
+					: `Tu plan ${entitlements.plan.name} permite hasta ${limit} en "${label}". Mejora tu plan en Configuración → Mi Plan para ampliar el límite.`,
+				featureKey,
+				entitlements.plan.name
+			);
+		}
 	}
 
 	async assertCanAddTeamMember(businessId: string): Promise<void> {

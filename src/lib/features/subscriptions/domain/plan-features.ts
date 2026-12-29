@@ -9,7 +9,22 @@ export interface PlanFeatures {
 	maxBusinesses: number | null;
 	maxTeamMembers: number | null;
 	maxAgentFlows: number | null;
+	maxMessagingChannels: number | null;
 }
+
+export type BooleanFeatureKey =
+	| 'whatsappBot'
+	| 'assistantChat'
+	| 'customAgentFlows'
+	| 'mcpEnabled'
+	| 'audioTranscription'
+	| 'mediaHandling';
+
+export type LimitFeatureKey =
+	| 'maxBusinesses'
+	| 'maxTeamMembers'
+	| 'maxAgentFlows'
+	| 'maxMessagingChannels';
 
 export const DEFAULT_PLAN_FEATURES: PlanFeatures = {
 	whatsappBot: false,
@@ -21,7 +36,8 @@ export const DEFAULT_PLAN_FEATURES: PlanFeatures = {
 	monthlyAiCredits: 500,
 	maxBusinesses: 1,
 	maxTeamMembers: 2,
-	maxAgentFlows: 1
+	maxAgentFlows: 1,
+	maxMessagingChannels: 0
 };
 
 export interface PlanFeatureDefinition {
@@ -91,6 +107,12 @@ export const PLAN_FEATURE_DEFINITIONS: readonly PlanFeatureDefinition[] = [
 		label: 'Máx. flujos de agente',
 		kind: 'limit',
 		description: 'Flujos creados por negocio (vacío = ilimitado)'
+	},
+	{
+		key: 'maxMessagingChannels',
+		label: 'Máx. canales de mensajería',
+		kind: 'limit',
+		description: 'Canales conectados por negocio (WhatsApp, Instagram, etc.; 0 = sin bot, vacío = ilimitado)'
 	}
 ] as const;
 
@@ -114,11 +136,13 @@ export function parsePlanFeatures(raw: unknown): PlanFeatures {
 			? Math.floor(monthlyRaw)
 			: DEFAULT_PLAN_FEATURES.monthlyAiCredits;
 
+	const whatsappBot =
+		typeof obj.whatsappBot === 'boolean'
+			? obj.whatsappBot
+			: DEFAULT_PLAN_FEATURES.whatsappBot;
+
 	return {
-		whatsappBot:
-			typeof obj.whatsappBot === 'boolean'
-				? obj.whatsappBot
-				: DEFAULT_PLAN_FEATURES.whatsappBot,
+		whatsappBot,
 		assistantChat:
 			typeof obj.assistantChat === 'boolean'
 				? obj.assistantChat
@@ -142,7 +166,11 @@ export function parsePlanFeatures(raw: unknown): PlanFeatures {
 		monthlyAiCredits,
 		maxBusinesses: normalizeLimit(obj.maxBusinesses, DEFAULT_PLAN_FEATURES.maxBusinesses),
 		maxTeamMembers: normalizeLimit(obj.maxTeamMembers, DEFAULT_PLAN_FEATURES.maxTeamMembers),
-		maxAgentFlows: normalizeLimit(obj.maxAgentFlows, DEFAULT_PLAN_FEATURES.maxAgentFlows)
+		maxAgentFlows: normalizeLimit(obj.maxAgentFlows, DEFAULT_PLAN_FEATURES.maxAgentFlows),
+		maxMessagingChannels: normalizeLimit(
+			obj.maxMessagingChannels,
+			whatsappBot ? 1 : DEFAULT_PLAN_FEATURES.maxMessagingChannels
+		)
 	};
 }
 

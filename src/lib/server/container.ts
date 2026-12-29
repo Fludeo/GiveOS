@@ -431,7 +431,11 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 
 	const agentFlowService = lazy(
 		'agentFlowService',
-		() => overrides.agentFlowService ?? new AgentFlowService(agentFlowRepository())
+		() =>
+			overrides.agentFlowService ??
+			new AgentFlowService(agentFlowRepository(), (businessId, currentCount) =>
+				entitlementService().assertLimit(businessId, 'maxAgentFlows', currentCount)
+			)
 	);
 
 	const aiCreditsService = lazy<AiCreditsService>('aiCreditsService', () =>

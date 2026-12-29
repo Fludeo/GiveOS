@@ -1,6 +1,7 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { getServices } from '#lib/server/container';
 import { requireBusinessApiAccess } from '#lib/server/business-resolver';
+import { FeatureLockedError } from '#lib/features/subscriptions/application/entitlement.service';
 
 export const POST: RequestHandler = async ({ request, url, locals }) => {
 	const body = await request.json().catch(() => ({}));
@@ -20,7 +21,13 @@ export const POST: RequestHandler = async ({ request, url, locals }) => {
 	const redirectUrl = `${origin}/api/integrations/zernio/callback?businessId=${encodeURIComponent(businessId)}`;
 
 	try {
-		const { zernioWhatsAppAdapter } = getServices();
+		const { zernioWhatsAppAdapter, entitlementService } = getServices();
+		const isAlreadyConnected = Boolean(
+			activeBusiness.settings?.integrations?.whatsapp?.zernioAccountId
+		);
+		if (!isAlreadyConnected) {
+			await entitlementService.assertLimit(businessId, 'maxMessagingChannels', 0);
+		}
 		const result = await zernioWhatsAppAdapter.startHostedConnect({
 			businessId,
 			redirectUrl,
@@ -35,6 +42,12 @@ export const POST: RequestHandler = async ({ request, url, locals }) => {
 			profileId: result.profileId
 		});
 	} catch (err: any) {
+		if (err instanceof FeatureLockedError) {
+			return json(
+				{ error: err.message, code: 'FEATURE_LOCKED', featureKey: err.featureKey },
+				{ status: 403 }
+			);
+		}
 		console.error('[API Zernio Connect] Error:', err);
 		return json(
 			{ error: err?.message || 'No se pudo iniciar la conexión con Zernio' },
