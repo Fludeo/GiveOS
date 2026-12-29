@@ -246,6 +246,11 @@
 							...(block.inputFields ?? []).map((f) => f.key.trim()).filter(Boolean)
 						])
 					)}
+					variableLabels={Object.fromEntries(
+						(block.inputFields ?? [])
+							.filter((f) => f.key.trim() && f.label.trim())
+							.map((f) => [f.key.trim(), f.label.trim()])
+					)}
 					includeMessageVariable={block.mode !== 'manual'}
 				/>
 			</div>

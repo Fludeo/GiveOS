@@ -30,6 +30,7 @@
 		notificationTopics?: NotificationTopic[];
 		onTopicCreated?: (topic: NotificationTopic) => void;
 		definedVariableKeys?: string[];
+		variableLabels?: Record<string, string>;
 		includeMessageVariable?: boolean;
 	}
 
@@ -43,6 +44,7 @@
 		notificationTopics = [],
 		onTopicCreated,
 		definedVariableKeys = [],
+		variableLabels = {},
 		includeMessageVariable = false
 	}: Props = $props();
 
@@ -287,55 +289,59 @@
 							Descarta el borrador de pedido activo sin pausar el bot.
 						</p>
 					{:else if act.type === 'commit_draft'}
-						<div class="space-y-1.5">
+						{@const currentPaidVar = act.paidAmountVar?.trim() ?? ''}
+						<div class="space-y-2">
 							<p class="text-[10px] text-muted-foreground leading-snug">
 								Crea el pedido desde el borrador activo antes de avanzar. Si falla, el estado no cambia.
 							</p>
-							<select
-								value={act.orderStatus ?? 'pending'}
-								onchange={(e) => {
-									const nextStatus =
-										e.currentTarget.value === 'unconfirmed' ? 'unconfirmed' : 'pending';
-									updateAction(act.id, (prev) =>
-										prev.type === 'commit_draft' ? { ...prev, orderStatus: nextStatus } : prev
-									);
-								}}
-								class="h-7 w-full rounded-md border border-input bg-background px-2 text-[11px] text-foreground"
-							>
-								<option value="pending">Confirmado / En producción</option>
-								<option value="unconfirmed">Por confirmar pago en chat</option>
-							</select>
 							<div class="space-y-1">
-								<Input
-									value={act.paidAmountVar ?? ''}
-									oninput={(e) =>
+								<select
+									value={act.orderStatus ?? 'pending'}
+									onchange={(e) => {
+										const nextStatus =
+											e.currentTarget.value === 'unconfirmed' ? 'unconfirmed' : 'pending';
+										updateAction(act.id, (prev) =>
+											prev.type === 'commit_draft' ? { ...prev, orderStatus: nextStatus } : prev
+										);
+									}}
+									class="h-7 w-full rounded-md border border-input bg-background px-2 text-[11px] text-foreground"
+								>
+									<option value="pending">Confirmado / En producción</option>
+									<option value="unconfirmed">Por confirmar pago en chat</option>
+								</select>
+								<p class="text-[10px] text-muted-foreground leading-snug">
+									{(act.orderStatus ?? 'pending') === 'unconfirmed'
+										? 'Crea la orden pendiente de verificación de pago (aún sin confirmar para producción).'
+										: 'Crea la orden ya confirmada y lista para producción y planificación (MRP).'}
+								</p>
+							</div>
+							<div class="space-y-1">
+								<label for="commit-paid-var-{act.id}" class="block text-[10px] font-medium text-muted-foreground">
+									Seña / pago a registrar
+								</label>
+								<select
+									id="commit-paid-var-{act.id}"
+									value={currentPaidVar}
+									onchange={(e) => {
+										const nextVar = e.currentTarget.value.trim();
 										updateAction(act.id, (prev) =>
 											prev.type === 'commit_draft'
-												? { ...prev, paidAmountVar: e.currentTarget.value }
+												? { ...prev, paidAmountVar: nextVar || undefined }
 												: prev
-										)}
-									placeholder="Variable de seña/pago opcional (ej. sena)"
-									class="h-7 text-[11px] font-mono"
-								/>
-								{#if definedVariableKeys.length > 0}
-									<div class="flex flex-wrap items-center gap-1">
-										<span class="text-[10px] text-muted-foreground">Tomar monto del campo:</span>
-										{#each definedVariableKeys as varKey (varKey)}
-											<button
-												type="button"
-												onclick={() =>
-													updateAction(act.id, (prev) =>
-														prev.type === 'commit_draft'
-															? { ...prev, paidAmountVar: varKey }
-															: prev
-													)}
-												class="rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/20 cursor-pointer"
-											>
-												{varKey}
-											</button>
-										{/each}
-									</div>
-								{/if}
+										);
+									}}
+									class="h-7 w-full rounded-md border border-input bg-background px-2 text-[11px] text-foreground"
+								>
+									<option value="">Sin registrar pago ($0)</option>
+									{#each definedVariableKeys as varKey (varKey)}
+										<option value={varKey}>
+											{variableLabels[varKey] ? `${variableLabels[varKey]} (${varKey})` : varKey}
+										</option>
+									{/each}
+									{#if currentPaidVar && !definedVariableKeys.includes(currentPaidVar)}
+										<option value={currentPaidVar}>{currentPaidVar} (variable externa)</option>
+									{/if}
+								</select>
 							</div>
 						</div>
 					{:else if act.type === 'log_event'}
