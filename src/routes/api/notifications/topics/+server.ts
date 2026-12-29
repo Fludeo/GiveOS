@@ -2,7 +2,9 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 import { getDb } from '#lib/server/db/index';
+import { getServices } from '#lib/server/container';
 import { businesses } from '#lib/server/db/schema';
+import { buildTopicUsageMap } from '#lib/features/ai/domain/agent-flow.entity';
 import {
 	getEffectiveNotificationTopics,
 	normalizeNotificationTopic,
@@ -62,6 +64,24 @@ export const PUT: RequestHandler = async ({ request, locals }) => {
 		}
 		seenIds.add(uniqueId);
 		sanitized.push({ ...normalized, id: uniqueId });
+	}
+
+	// Evitar eliminar categorías de notificación que estén referenciadas en algún flujo del negocio
+	const { agentFlowService } = getServices();
+	const flows = await agentFlowService.listFlows(businessId);
+	const usageMap = buildTopicUsageMap(flows);
+	const nextIds = new Set(sanitized.map((t) => t.id));
+	const existingTopics = getEffectiveNotificationTopics(existing.settings);
+	for (const [usedTopicId, flowNames] of Object.entries(usageMap)) {
+		if (!nextIds.has(usedTopicId)) {
+			const topicName = existingTopics.find((t) => t.id === usedTopicId)?.name ?? usedTopicId;
+			return json(
+				{
+					error: `No se puede eliminar la alerta "${topicName}" porque está en uso en: ${flowNames.join(', ')}.`
+				},
+				{ status: 409 }
+			);
+		}
 	}
 
 	const nextSettings = {

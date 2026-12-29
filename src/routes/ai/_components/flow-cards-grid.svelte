@@ -1,9 +1,15 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import {
+		extractFlowNotificationTopicIds,
 		hasUnpublishedFlowChanges,
 		type AgentFlow
 	} from '#lib/features/ai/domain/agent-flow.entity';
+	import {
+		NOTIFICATION_TOPIC_COLOR_STYLES,
+		type NotificationTopic
+	} from '#lib/features/notifications/domain/notification-topic.entity';
+	import BellRing from '@lucide/svelte/icons/bell-ring';
 	import { validateFlowGraph } from '#lib/features/ai/domain/agent-flow-validation';
 	import { Card, CardContent, CardHeader } from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
@@ -26,6 +32,7 @@
 		businessId: string;
 		businessSuffix: string;
 		salesProducts: Array<{ id: string; name: string; isActive?: boolean }>;
+		notificationTopics?: NotificationTopic[];
 		onTestFlow: (flowId: string) => void;
 	}
 
@@ -36,6 +43,7 @@
 		businessId,
 		businessSuffix,
 		salesProducts,
+		notificationTopics = [],
 		onTestFlow
 	}: Props = $props();
 
@@ -48,6 +56,7 @@
 	);
 
 	const flowNameById = $derived(new Map(allFlows.map((f) => [f.id, f.name])));
+	const topicById = $derived(new Map(notificationTopics.map((t) => [t.id, t])));
 
 	const sortedFlows = $derived.by(() => {
 		const copy = [...flows];
@@ -227,6 +236,18 @@
 						>
 							<ArrowRight class="size-3 shrink-0" />
 							<span class="truncate max-w-[130px]">{targetName}</span>
+						</span>
+					{/each}
+					{#each extractFlowNotificationTopicIds(flow) as topicId (topicId)}
+						{@const topic = topicById.get(topicId)}
+						{@const dotClass = topic ? NOTIFICATION_TOPIC_COLOR_STYLES[topic.color].dot : 'bg-muted-foreground/50'}
+						<span
+							class="inline-flex items-center gap-1 rounded-md border border-border bg-muted/30 px-2 py-0.5 font-medium text-foreground max-w-full"
+							title={`Alerta usada: ${topic?.name ?? topicId}`}
+						>
+							<span class="size-1.5 rounded-full shrink-0 {dotClass}"></span>
+							<BellRing class="size-2.5 shrink-0 text-muted-foreground" />
+							<span class="truncate max-w-[130px]">{topic?.name ?? topicId}</span>
 						</span>
 					{/each}
 				</div>

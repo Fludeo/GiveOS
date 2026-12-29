@@ -243,6 +243,7 @@
 				businessId={data.activeBusiness.id}
 				{businessSuffix}
 				salesProducts={data.salesProducts}
+				notificationTopics={data.notificationTopics}
 				onTestFlow={openTestFlow}
 			/>
 		{/if}

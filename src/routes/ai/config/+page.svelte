@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
-	import { resolveDefaultFlow } from '#lib/features/ai/domain/agent-flow.entity';
+	import { buildTopicUsageMap, resolveDefaultFlow } from '#lib/features/ai/domain/agent-flow.entity';
 	import {
 		BOT_RESPONSE_DELAY_MIN_SECONDS,
 		normalizeBotResponseDelaySeconds,
@@ -38,6 +38,7 @@
 	});
 
 	const resolvedMainFlowId = $derived(resolveDefaultFlow(data.flows)?.id ?? null);
+	const usedTopicFlows = $derived(buildTopicUsageMap(data.flows));
 
 	// Estado de Personalidad del Agente
 	// svelte-ignore state_referenced_locally
@@ -378,7 +379,11 @@
 			</CardContent>
 			</Card>
 
-			<NotificationTopicsCard businessId={data.activeBusiness.id} bind:topics={notificationTopics} />
+			<NotificationTopicsCard
+				businessId={data.activeBusiness.id}
+				bind:topics={notificationTopics}
+				{usedTopicFlows}
+			/>
 		</div>
 	</div>
 

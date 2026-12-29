@@ -6,6 +6,7 @@
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import WandSparkles from '@lucide/svelte/icons/wand-sparkles';
+	import Lock from '@lucide/svelte/icons/lock';
 	import { Button } from '#lib/components/ui/button';
 	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Input } from '#lib/components/ui/input';
@@ -22,10 +23,12 @@
 
 	let {
 		businessId,
-		topics = $bindable([])
+		topics = $bindable([]),
+		usedTopicFlows = {}
 	}: {
 		businessId: string;
 		topics: NotificationTopic[];
+		usedTopicFlows?: Record<string, string[]>;
 	} = $props();
 
 	let isSaving = $state(false);
@@ -172,6 +175,8 @@
 		{/if}
 		{#each topics as topic (topic.id)}
 			{@const colorStyle = NOTIFICATION_TOPIC_COLOR_STYLES[topic.color]}
+			{@const usedInFlows = usedTopicFlows[topic.id] ?? []}
+			{@const isLocked = usedInFlows.length > 0}
 			<div class="rounded-xl border border-border bg-background/70 p-3 space-y-2.5">
 				<div class="flex flex-wrap items-center justify-between gap-2">
 					<div class="flex items-center gap-2 min-w-0 flex-1">
@@ -218,17 +223,27 @@
 							<span>Activa</span>
 						</label>
 
-						<HoldConfirmButton
-							size="icon"
-							variant="subtle"
-							durationMs={1000}
-							class="size-7"
-							title="Mantené presionado para eliminar categoría"
-							aria-label="Eliminar categoría"
-							onConfirm={() => handleRemoveTopic(topic.id)}
-						>
-							<Trash2 class="size-3.5" />
-						</HoldConfirmButton>
+						{#if isLocked}
+							<span
+								class="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-muted/40 px-2 text-[10px] font-medium text-muted-foreground"
+								title={`En uso en: ${usedInFlows.join(', ')}. Quitala del flujo antes de eliminarla.`}
+							>
+								<Lock class="size-3 shrink-0" />
+								<span>En uso</span>
+							</span>
+						{:else}
+							<HoldConfirmButton
+								size="icon"
+								variant="subtle"
+								durationMs={1000}
+								class="size-7"
+								title="Mantené presionado para eliminar categoría"
+								aria-label="Eliminar categoría"
+								onConfirm={() => handleRemoveTopic(topic.id)}
+							>
+								<Trash2 class="size-3.5" />
+							</HoldConfirmButton>
+						{/if}
 					</div>
 				</div>
 

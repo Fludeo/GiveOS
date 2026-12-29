@@ -118,6 +118,51 @@ export function isTransitionEnabled(tr: Pick<AgentFlowTransition, 'enabled'>): b
 }
 
 /**
+ * Extrae los IDs únicos de categorías de notificación (`notify`) usadas en un flujo
+ * (revisando `onEnter`, `onExit`, `onMessage` y `transitions[].actions`).
+ */
+export function extractFlowNotificationTopicIds(
+	flow: Pick<AgentFlow, 'states'>
+): string[] {
+	const ids = new Set<string>();
+	const collect = (actions?: StateLifecycleAction[]) => {
+		if (!actions) return;
+		for (const act of actions) {
+			if (act.type === 'notify' && act.topicId?.trim()) {
+				ids.add(act.topicId.trim());
+			}
+		}
+	};
+	for (const s of flow.states ?? []) {
+		collect(s.onEnter);
+		collect(s.onExit);
+		collect(s.onMessage);
+		for (const tr of s.transitions ?? []) {
+			collect(tr.actions);
+		}
+	}
+	return Array.from(ids);
+}
+
+/**
+ * Construye un mapa `{ [topicId]: string[] }` con los nombres de los flujos que referencian cada alerta.
+ */
+export function buildTopicUsageMap(
+	flows: Array<Pick<AgentFlow, 'name' | 'states'>>
+): Record<string, string[]> {
+	const map: Record<string, string[]> = {};
+	for (const flow of flows) {
+		for (const topicId of extractFlowNotificationTopicIds(flow)) {
+			if (!map[topicId]) map[topicId] = [];
+			if (!map[topicId].includes(flow.name)) {
+				map[topicId].push(flow.name);
+			}
+		}
+	}
+	return map;
+}
+
+/**
  * Devuelve únicamente las transiciones efectivamente ejecutables desde un estado:
  * - La transición está habilitada (`enabled !== false`).
  * - Si apunta a un estado del mismo flujo, ese estado existe y está habilitado (`enabled === true`).
