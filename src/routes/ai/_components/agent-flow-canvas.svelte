@@ -725,7 +725,7 @@
 
 	{#if isInspectorOpen}
 		<aside
-			class="absolute top-3 right-3 bottom-3 z-20 w-[360px] max-w-[calc(100%-1.5rem)] flex flex-col overflow-hidden rounded-xl border border-border bg-card/98 backdrop-blur-md shadow-xl"
+			class="absolute top-3 right-3 bottom-20 z-20 w-[360px] max-w-[calc(100%-1.5rem)] flex flex-col overflow-hidden rounded-xl border border-border bg-card/98 backdrop-blur-md shadow-xl"
 		>
 			{#if selectedWire || selectedBlock}
 				{@const wireBlock = selectedWire

@@ -232,23 +232,6 @@
 									/>
 									<span>Requerido</span>
 								</label>
-								<label class="flex items-center gap-1 cursor-pointer">
-									<input
-										type="checkbox"
-										checked={field.applyToDraftUnitPrice === true}
-										onchange={(e) => {
-											const checked = e.currentTarget.checked;
-											onUpdate((b) => ({
-												...b,
-												inputFields: (b.inputFields ?? []).map((f, idx) =>
-													idx === fi ? { ...f, applyToDraftUnitPrice: checked } : f
-												)
-											}));
-										}}
-										class="size-3 rounded border-input accent-primary"
-									/>
-									<span>Aplicar como precio del borrador</span>
-								</label>
 							</div>
 						</div>
 					{/each}

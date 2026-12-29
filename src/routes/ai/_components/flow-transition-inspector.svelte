@@ -330,21 +330,4 @@
 			</select>
 		</div>
 	</div>
-
-	<div class="flex items-center justify-between gap-2 border-t border-border bg-muted/20 px-4 py-3">
-		<HoldConfirmButton
-			size="sm"
-			variant="ghost"
-			durationMs={1000}
-			class="h-8 text-xs gap-1"
-			title="Mantené presionado para eliminar este bloque"
-			onConfirm={() => onDeleteBlock(block.id)}
-		>
-			<Trash2 class="size-3.5" />
-			<span>Eliminar bloque</span>
-		</HoldConfirmButton>
-		<Button type="button" size="sm" variant="outline" class="h-8 text-xs cursor-pointer" onclick={onClose}>
-			Listo
-		</Button>
-	</div>
 {/if}

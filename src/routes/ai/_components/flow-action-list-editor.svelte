@@ -319,6 +319,7 @@
 								/>
 								{#if definedVariableKeys.length > 0}
 									<div class="flex flex-wrap items-center gap-1">
+										<span class="text-[10px] text-muted-foreground">Tomar monto del campo:</span>
 										{#each definedVariableKeys as varKey (varKey)}
 											<button
 												type="button"
