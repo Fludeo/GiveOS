@@ -5,7 +5,8 @@ import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 import {
 	FLOW_TEMPLATES,
 	buildFlowFromTemplate,
-	isFlowTemplateId
+	isFlowTemplateId,
+	resolveSalesTemplateFlags
 } from '#lib/features/ai/domain/agent-flow-templates';
 import { getEffectiveNotificationTopics } from '#lib/features/notifications/domain/notification-topic.entity';
 
@@ -15,7 +16,8 @@ export const load: PageServerLoad = async ({ parent }) => {
 	const salesProducts = await orderService.listSalesProducts(activeBusiness.id);
 
 	return {
-		salesProducts
+		salesProducts,
+		salesTemplateFlags: resolveSalesTemplateFlags(activeBusiness.settings)
 	};
 };
 
@@ -31,13 +33,14 @@ export const actions: Actions = {
 		});
 		const { agentFlowService } = getServices();
 
-		const rawTemplateId = String(formData.get('templateId') ?? 'blank').trim();
-		const templateId = isFlowTemplateId(rawTemplateId) ? rawTemplateId : 'blank';
+		const rawTemplateId = String(formData.get('templateId') ?? 'sales_orders').trim();
+		const templateId = isFlowTemplateId(rawTemplateId) ? rawTemplateId : 'sales_orders';
 		const templateMeta = FLOW_TEMPLATES.find((t) => t.id === templateId) ?? FLOW_TEMPLATES[0];
 
 		const topics = getEffectiveNotificationTopics(activeBusiness.settings);
 		const firstTopicId = topics.find((t) => t.enabled)?.id ?? topics[0]?.id ?? 'human_attention';
-		const built = buildFlowFromTemplate(templateId, { topicId: firstTopicId });
+		const flags = resolveSalesTemplateFlags(activeBusiness.settings);
+		const built = buildFlowFromTemplate(templateId, { topicId: firstTopicId, ...flags });
 
 		const name = String(formData.get('name') ?? '').trim() || templateMeta.defaultName;
 		const description =

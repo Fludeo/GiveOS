@@ -32,7 +32,7 @@
 	let showTestDrawer = $state(false);
 	let testingFlowId = $state<string | null>(null);
 	let showNewFlowModal = $state(false);
-	let newFlowTemplateId = $state<FlowTemplateId>('blank');
+	let newFlowTemplateId = $state<FlowTemplateId>('sales_orders');
 	let newFlowName = $state('');
 	let newFlowDescription = $state('');
 	let isCreatingFlow = $state(false);
@@ -59,7 +59,7 @@
 	});
 
 	function openNewFlowModal() {
-		newFlowTemplateId = 'blank';
+		newFlowTemplateId = 'sales_orders';
 		newFlowName = '';
 		newFlowDescription = '';
 		showNewFlowModal = true;
@@ -298,26 +298,44 @@
 					<input type="hidden" name="businessId" value={data.activeBusiness.id} />
 					<input type="hidden" name="templateId" value={newFlowTemplateId} />
 
-					<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+					<div class="space-y-2">
 						{#each FLOW_TEMPLATES as tpl (tpl.id)}
-							{@const active = newFlowTemplateId === tpl.id}
-							<button
-								type="button"
-								onclick={() => (newFlowTemplateId = tpl.id)}
-								class="flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-all cursor-pointer {active
-									? 'border-primary bg-primary/10 ring-1 ring-primary/30'
-									: 'border-border bg-muted/20 hover:border-primary/40 hover:bg-muted/40'}"
-							>
+							<div class="flex flex-col items-start gap-2 rounded-xl border border-primary bg-primary/10 ring-1 ring-primary/30 p-3.5 text-left">
 								<div class="flex w-full items-center justify-between gap-1.5">
 									<span class="text-xs font-bold text-foreground">{tpl.label}</span>
 									<Badge variant="outline" class="shrink-0 text-[9px] px-1.5 py-0">
-										{tpl.stateCount} {tpl.stateCount === 1 ? 'paso' : 'pasos'}
+										{tpl.stateCount} pasos
 									</Badge>
 								</div>
 								<p class="text-[11px] leading-snug text-muted-foreground">
 									{tpl.description}
 								</p>
-							</button>
+								<div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+									<Badge variant="default" class="text-[10px] px-2 py-0.5">
+										Comprobante manual: Activo
+									</Badge>
+									<Badge
+										variant={data.salesTemplateFlags.enableShippingData ? 'default' : 'outline'}
+										class="text-[10px] px-2 py-0.5 {data.salesTemplateFlags.enableShippingData
+											? ''
+											: 'text-muted-foreground'}"
+									>
+										Datos de envío: {data.salesTemplateFlags.enableShippingData
+											? 'Activo'
+											: 'Desactivado (visible)'}
+									</Badge>
+									<Badge
+										variant={data.salesTemplateFlags.enablePaymentLink ? 'default' : 'outline'}
+										class="text-[10px] px-2 py-0.5 {data.salesTemplateFlags.enablePaymentLink
+											? ''
+											: 'text-muted-foreground'}"
+									>
+										Link de pago: {data.salesTemplateFlags.enablePaymentLink
+											? 'Activo'
+											: 'Desactivado (visible)'}
+									</Badge>
+								</div>
+							</div>
 						{/each}
 					</div>
 
