@@ -2,6 +2,7 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import { getServices } from '#lib/server/container';
 import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 import { FeatureLockedError } from '#lib/features/subscriptions/application/entitlement.service';
+import { signZernioConnectState } from '#lib/features/integrations/zernio/infrastructure/zernio-connect-state';
 
 export const POST: RequestHandler = async ({ request, url, locals }) => {
 	const body = await request.json().catch(() => ({}));
@@ -18,7 +19,11 @@ export const POST: RequestHandler = async ({ request, url, locals }) => {
 	const { activeBusiness } = access;
 
 	const origin = (process.env.ORIGIN || url.origin).replace(/\/+$/, '');
-	const redirectUrl = `${origin}/api/integrations/zernio/callback?businessId=${encodeURIComponent(businessId)}`;
+	const state = signZernioConnectState({
+		businessId: activeBusiness.id,
+		userId: locals.user!.id
+	});
+	const redirectUrl = `${origin}/api/integrations/zernio/callback?businessId=${encodeURIComponent(activeBusiness.id)}&state=${encodeURIComponent(state)}`;
 
 	try {
 		const { zernioWhatsAppAdapter, entitlementService } = getServices();

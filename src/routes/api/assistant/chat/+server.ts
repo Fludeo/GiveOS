@@ -4,6 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import type { AiProviderType } from '#lib/features/ai/application/ai-provider-factory';
 import { getServices } from '#lib/server/container';
 import { requireBusinessApiAccess } from '#lib/server/business-resolver';
+import { InsufficientCreditsError } from '#lib/features/subscriptions/application/entitlement.service';
 import { getDb } from '#lib/server/db';
 import { assistantSessions, type AssistantSessionMessage } from '#lib/server/db/schema';
 
@@ -34,7 +35,17 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const providerOverride: AiProviderType | undefined =
 		dev && (aiProvider === 'ollama' || aiProvider === 'gemini') ? aiProvider : undefined;
 
-	const { assistantChatService: chatService } = getServices();
+	const { assistantChatService: chatService, entitlementService } = getServices();
+	if (providerOverride !== 'ollama') {
+		try {
+			await entitlementService.assertHasAiCredits(businessId);
+		} catch (err) {
+			if (err instanceof InsufficientCreditsError) {
+				return json({ error: err.message, code: 'INSUFFICIENT_CREDITS' }, { status: 402 });
+			}
+			throw err;
+		}
+	}
 	const startTime = Date.now();
 
 	try {
@@ -137,6 +148,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			sessionTitle: savedSessionTitle
 		});
 	} catch (err: any) {
+		if (err instanceof InsufficientCreditsError) {
+			return json({ error: err.message, code: 'INSUFFICIENT_CREDITS' }, { status: 402 });
+		}
 		console.error('[API Assistant Chat] Error procesando mensaje:', err);
 		return json(
 			{

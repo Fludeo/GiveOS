@@ -1,7 +1,20 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
+import { and, inArray, sql } from 'drizzle-orm';
 import { getZernioApiKey } from '#lib/features/integrations/zernio/infrastructure/zernio-client';
+import { getServices } from '#lib/server/container';
+import { getDb } from '#lib/server/db';
+import { chatMessages } from '#lib/server/db/schema';
 
-function resolveUpstreamAuthHeaders(parsed: URL): { headers: Record<string, string> } | { error: string; status: number } {
+const BLOCKED_MEDIA_CONTENT_TYPES = [
+	'application/json',
+	'text/html',
+	'application/javascript',
+	'text/javascript'
+];
+
+function resolveUpstreamAuthHeaders(
+	parsed: URL
+): { headers: Record<string, string> } | { error: string; status: number } {
 	if (parsed.protocol !== 'https:') {
 		return { error: 'Origen no permitido', status: 400 };
 	}
@@ -40,6 +53,30 @@ export const GET: RequestHandler = async ({ url, locals, request }) => {
 		return json({ error: auth.error }, { status: auth.status });
 	}
 
+	// Verificar que la URL pertenezca efectivamente a un mensaje de un negocio del usuario
+	const { businessService } = getServices();
+	const memberships = await businessService.listUserBusinesses(locals.user.id);
+	const allowedBusinessIds = memberships.map((m) => m.business.id);
+	if (allowedBusinessIds.length === 0) {
+		return json({ error: 'Acceso denegado al archivo' }, { status: 403 });
+	}
+
+	const db = getDb();
+	const [match] = await db
+		.select({ id: chatMessages.id })
+		.from(chatMessages)
+		.where(
+			and(
+				inArray(chatMessages.businessId, allowedBusinessIds),
+				sql`${chatMessages.rawKey}::text LIKE ${'%' + rawUrl + '%'}`
+			)
+		)
+		.limit(1);
+
+	if (!match) {
+		return json({ error: 'Acceso denegado al archivo' }, { status: 403 });
+	}
+
 	const upstreamHeaders: Record<string, string> = { ...auth.headers };
 	const rangeHeader = request.headers.get('range');
 	if (rangeHeader) {
@@ -47,8 +84,13 @@ export const GET: RequestHandler = async ({ url, locals, request }) => {
 	}
 
 	const upstream = await fetch(parsedUrl.toString(), {
-		headers: upstreamHeaders
+		headers: upstreamHeaders,
+		redirect: 'manual'
 	});
+
+	if (upstream.status >= 300 && upstream.status < 400) {
+		return json({ error: 'Redirección no permitida' }, { status: 403 });
+	}
 
 	if (upstream.status === 404 || upstream.status === 410) {
 		return json({ error: 'Archivo expirado o no disponible' }, { status: 404 });
@@ -58,8 +100,12 @@ export const GET: RequestHandler = async ({ url, locals, request }) => {
 		return json({ error: 'No se pudo obtener el archivo' }, { status: upstream.status });
 	}
 
+	const contentType = (upstream.headers.get('content-type') || 'application/octet-stream').toLowerCase();
+	if (BLOCKED_MEDIA_CONTENT_TYPES.some((blocked) => contentType.startsWith(blocked))) {
+		return json({ error: 'Tipo de contenido no permitido' }, { status: 403 });
+	}
+
 	const responseHeaders = new Headers();
-	const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
 	responseHeaders.set('Content-Type', contentType);
 	responseHeaders.set('Cache-Control', 'private, max-age=3600');
 

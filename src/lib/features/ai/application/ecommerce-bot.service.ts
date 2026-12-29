@@ -13,6 +13,7 @@ import type {
 import type { DraftService } from '#lib/features/drafts/application/draft.service';
 import type { OrderService } from '#lib/features/orders/application/order.service';
 import type { CustomerService } from '#lib/features/customers/application/customer.service';
+import type { EntitlementService } from '#lib/features/subscriptions/application/entitlement.service';
 import { getAiProvider, type AiProviderType } from './ai-provider-factory';
 import { recordAiUsage, type RecordAiUsageInput } from './ai-credits.service';
 import type { AgentFlowService } from './agent-flow.service';
@@ -143,6 +144,7 @@ export interface EcommerceBotServiceDeps {
 	getOrderService?: () => OrderService;
 	getCustomerService?: () => CustomerService;
 	getChatService?: () => ChatService;
+	getEntitlementService?: () => Pick<EntitlementService, 'getEntitlementsForBusiness'>;
 	eventBus?: DomainEventBus;
 	recordAiUsage?: (input: RecordAiUsageInput) => Promise<void>;
 }
@@ -493,6 +495,25 @@ export class EcommerceBotService {
 					...(deterministicOrderCreated ? { orderCreated: deterministicOrderCreated } : {}),
 					...(isSandbox ? { sandboxFlowState: currentSandboxFlowState } : {})
 				};
+			}
+		}
+
+		// Bloqueo de créditos IA: solo después de resolver transiciones deterministas / estados estáticos (0 tokens)
+		if (resolvedProviderOverride !== 'ollama' && this.deps?.getEntitlementService) {
+			const ent = await this.deps
+				.getEntitlementService()
+				.getEntitlementsForBusiness(input.businessId);
+			if (ent && ent.wallet.totalRemaining <= 0) {
+				if (isSandbox) {
+					return {
+						replyText:
+							'⚠️ Sin créditos IA disponibles. Mejorá tu plan o comprá un pack extra en Configuración → Mi Plan.'
+					};
+				}
+				console.warn(
+					`[EcommerceBotService] Créditos IA agotados para business=${input.businessId}; omitiendo llamada al modelo.`
+				);
+				return { replyText: '' };
 			}
 		}
 

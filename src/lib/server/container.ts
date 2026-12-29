@@ -499,6 +499,7 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 				getOrderService: () => orderService(),
 				getCustomerService: () => customerService(),
 				getChatService: () => chatService(),
+				getEntitlementService: () => entitlementService(),
 				eventBus: eventBus(),
 				recordAiUsage: (usage) => aiCreditsService().recordAiUsage(usage)
 			})

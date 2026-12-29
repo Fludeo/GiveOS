@@ -31,6 +31,14 @@ export const POST: RequestHandler = async ({ request, url }) => {
 			console.warn('[mercadopago webhook] Firma inválida:', check.reason);
 			return json({ error: 'Invalid webhook signature' }, { status: 401 });
 		}
+	} else if (
+		process.env.NODE_ENV === 'production' &&
+		process.env.MERCADOPAGO_ALLOW_UNSIGNED_WEBHOOKS !== 'true'
+	) {
+		console.error(
+			'[mercadopago webhook] MERCADOPAGO_WEBHOOK_SECRET no configurado en producción; rechazando notificación.'
+		);
+		return json({ error: 'Webhook secret not configured' }, { status: 500 });
 	}
 
 	const { mercadoPagoGateway, subscriptionCheckoutService } = getServices();

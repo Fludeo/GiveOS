@@ -41,8 +41,14 @@ export function verifyZernioWebhookSignature(
 ): boolean {
 	const secret = (ZERNIO_WEBHOOK_SECRET || process.env.ZERNIO_WEBHOOK_SECRET || '').trim();
 	if (!secret) {
+		if (process.env.NODE_ENV === 'production') {
+			console.error(
+				'[Zernio] ZERNIO_WEBHOOK_SECRET no configurado en producción; rechazando webhook sin firma.'
+			);
+			return false;
+		}
 		console.warn(
-			'[Zernio] ZERNIO_WEBHOOK_SECRET no configurado; omitiendo verificación HMAC del webhook.'
+			'[Zernio] ZERNIO_WEBHOOK_SECRET no configurado; omitiendo verificación HMAC del webhook en entorno no productivo.'
 		);
 		return true;
 	}

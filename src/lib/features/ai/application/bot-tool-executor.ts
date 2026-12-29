@@ -1231,6 +1231,13 @@ export async function executeBotToolCall(
 						mensaje: 'Ya se envió una alerta reciente de esta categoría en este chat.'
 					});
 				} else {
+					if (customNotificationCooldownMap.size > 500) {
+						for (const [k, ts] of customNotificationCooldownMap) {
+							if (nowMs - ts >= CUSTOM_NOTIFICATION_COOLDOWN_MS) {
+								customNotificationCooldownMap.delete(k);
+							}
+						}
+					}
 					customNotificationCooldownMap.set(cooldownKey, nowMs);
 					await dispatchCustomTopicNotification({
 						businessId: ctx.businessId,

@@ -18,6 +18,7 @@
 		canBilling?: boolean;
 	} = $props();
 
+	// svelte-ignore state_referenced_locally
 	let summary = $state<MonthlyAiCreditsSummary | null>(creditsSummaryCache.get(businessId) ?? null);
 	let showDetails = $state(false);
 	let resetting = $state(false);

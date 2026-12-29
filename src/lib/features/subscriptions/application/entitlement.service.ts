@@ -18,6 +18,14 @@ export class FeatureLockedError extends Error {
 		this.name = 'FeatureLockedError';
 	}
 }
+
+export class InsufficientCreditsError extends Error {
+	readonly status = 402;
+	constructor(message: string) {
+		super(message);
+		this.name = 'InsufficientCreditsError';
+	}
+}
 import {
 	DAY_MS,
 	resolveEffectiveSubscriptionState,
@@ -163,6 +171,16 @@ export class EntitlementService {
 		const account = await this.resolveAccountForBusiness(businessId);
 		if (!account) return null;
 		return this.getEntitlementsForAccount(account, businessId, now);
+	}
+
+	async assertHasAiCredits(businessId: string): Promise<void> {
+		const entitlements = await this.getEntitlementsForBusiness(businessId);
+		if (!entitlements) return;
+		if (entitlements.wallet.totalRemaining <= 0) {
+			throw new InsufficientCreditsError(
+				'Te quedaste sin créditos IA disponibles. Mejorá tu plan o comprá un pack extra en Configuración → Mi Plan.'
+			);
+		}
 	}
 
 	async assertFeature(businessId: string, featureKey: BooleanFeatureKey): Promise<void> {
