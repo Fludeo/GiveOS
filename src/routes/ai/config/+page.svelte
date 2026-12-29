@@ -175,7 +175,8 @@
 			</div>
 		</div>
 
-		<Card class="border-border shadow-xs max-w-3xl">
+		<div class="grid gap-4 xl:grid-cols-2 items-start">
+			<Card class="border-border shadow-xs">
 			<CardHeader class="p-4 sm:p-5 pb-4 border-b border-border/60">
 				<div class="flex flex-wrap items-center justify-between gap-3">
 					<div class="space-y-0.5">
@@ -375,9 +376,10 @@
 					</Button>
 				</div>
 			</CardContent>
-		</Card>
+			</Card>
 
-		<NotificationTopicsCard businessId={data.activeBusiness.id} bind:topics={notificationTopics} />
+			<NotificationTopicsCard businessId={data.activeBusiness.id} bind:topics={notificationTopics} />
+		</div>
 	</div>
 
 	<AgentTestDrawer
