@@ -58,6 +58,17 @@
 		Object.fromEntries(catalog.map((c) => [c.product.id, c.product.name]))
 	);
 
+	const currentPlanAutoRenewPriceId = $derived.by(() => {
+		if (!ent || ent.plan.isDefaultFree) return null;
+		const currentCatalogPlan = plans.find((p) => p.product.id === ent.plan.id);
+		if (!currentCatalogPlan) return null;
+		const monthlyAuto =
+			currentCatalogPlan.prices.find(
+				(p) => p.billingMode === 'auto_renew' && p.durationDays === 30
+			) ?? currentCatalogPlan.prices.find((p) => p.billingMode === 'auto_renew');
+		return monthlyAuto?.id ?? null;
+	});
+
 	async function requestCheckout(priceId: string) {
 		if (requestingPriceId) return;
 		requestingPriceId = priceId;
@@ -210,7 +221,16 @@
 			entitlements={ent}
 			{isAutoRenewActive}
 			{cancelingAutoRenew}
+			activatingAutoRenew={Boolean(
+				currentPlanAutoRenewPriceId && requestingPriceId === currentPlanAutoRenewPriceId
+			)}
+			canActivateAutoRenew={Boolean(!isAutoRenewActive && currentPlanAutoRenewPriceId)}
 			onCancelAutoRenew={cancelAutoRenew}
+			onActivateAutoRenew={() => {
+				if (currentPlanAutoRenewPriceId) {
+					requestCheckout(currentPlanAutoRenewPriceId);
+				}
+			}}
 		/>
 	{/if}
 

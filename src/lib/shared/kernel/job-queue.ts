@@ -9,7 +9,8 @@
 export const JOB_QUEUES = {
 	ZERNIO_SEND_MESSAGE: 'zernio.send_message',
 	BOT_DEBOUNCED_REPLY: 'bot.debounced_reply',
-	NOTIFICATIONS_WEB_PUSH: 'notifications.web_push'
+	NOTIFICATIONS_WEB_PUSH: 'notifications.web_push',
+	SUBSCRIPTIONS_EXPIRED_CHANNELS_CLEANUP: 'subscriptions.expired_channels_cleanup'
 } as const;
 
 export type KnownJobQueueName = (typeof JOB_QUEUES)[keyof typeof JOB_QUEUES];

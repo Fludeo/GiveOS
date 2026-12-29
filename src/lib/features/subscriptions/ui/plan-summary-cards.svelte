@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { EffectiveEntitlements } from '#lib/features/subscriptions/domain/subscription.entity';
 	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
+	import { Button } from '#lib/components/ui/button';
 	import { Badge } from '#lib/components/ui/badge';
 	import {
 		Card,
@@ -23,12 +24,18 @@
 		entitlements,
 		isAutoRenewActive,
 		cancelingAutoRenew,
-		onCancelAutoRenew
+		activatingAutoRenew = false,
+		canActivateAutoRenew = false,
+		onCancelAutoRenew,
+		onActivateAutoRenew
 	}: {
 		entitlements: EffectiveEntitlements;
 		isAutoRenewActive: boolean;
 		cancelingAutoRenew: boolean;
+		activatingAutoRenew?: boolean;
+		canActivateAutoRenew?: boolean;
 		onCancelAutoRenew: () => void;
+		onActivateAutoRenew?: () => void;
 	} = $props();
 
 	function formatLimit(val: number | null): string {
@@ -146,6 +153,20 @@
 					>
 						{cancelingAutoRenew ? 'Cancelando...' : 'Cancelar renovación automática'}
 					</HoldConfirmButton>
+				</div>
+			{:else if canActivateAutoRenew && onActivateAutoRenew}
+				<div class="pt-1">
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						disabled={activatingAutoRenew}
+						onclick={onActivateAutoRenew}
+						class="h-8 gap-1.5 px-3 text-xs cursor-pointer"
+					>
+						<RefreshCw class="size-3.5 {activatingAutoRenew ? 'animate-spin' : ''}" />
+						<span>{activatingAutoRenew ? 'Generando suscripción...' : 'Activar auto-renovación'}</span>
+					</Button>
 				</div>
 			{/if}
 		</CardContent>
