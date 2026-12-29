@@ -5,35 +5,33 @@
 	import type { PageProps } from './$types';
 	import {
 		calculateEffectiveUnitPrice,
-		getProductAvailableStock,
 		hasProductStockTracking,
 		type PaymentStatus
 	} from '#lib/features/orders/domain/order.entity';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import { Button } from '#lib/components/ui/button';
-	import ShoppingCart from '@lucide/svelte/icons/shopping-cart';
-	import ChevronUp from '@lucide/svelte/icons/chevron-up';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Repeat from '@lucide/svelte/icons/repeat';
 	import Tag from '@lucide/svelte/icons/tag';
-	import X from '@lucide/svelte/icons/x';
-	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 	import { toast } from '#lib/components/ui/toast';
 	import { draftOrderStore } from '#lib/features/orders/ui/draft-order.svelte';
 	import { formatCurrency, type DraftOrderLine } from '../_components/utils';
+	import {
+		computeCartQtyByProduct,
+		computeImmediateQtyByProduct,
+		computeLiveAvailabilityMap,
+		computeLiveSalesProducts,
+		computeReservedItemStock,
+		getMaxImmediateQtyForProduct,
+		type ProductAvailabilityInfo
+	} from './_components/pos-availability';
 	import PosCatalog from './_components/pos-catalog.svelte';
 	import PosItemConfig from './_components/pos-item-config.svelte';
 	import PosCart from './_components/pos-cart.svelte';
+	import PosMobileCartDrawer from './_components/pos-mobile-cart-drawer.svelte';
 
 	let { data }: PageProps = $props();
-
-	interface ProductAvailabilityInfo {
-		shelfStock: number;
-		maxProducibleNow: number;
-		hasImmediateComponent: boolean;
-		atpWarningMaterials: string[];
-	}
 
 	const newOrderPageData = $derived(
 		data as typeof data & {
@@ -186,92 +184,28 @@
 	const draftTotalAmount = $derived(
 		draftLines.reduce((sum, l) => sum + (l.quantity > 0 ? l.quantity : 0) * (l.unitPrice >= 0 ? l.unitPrice : 0), 0)
 	);
+	const draftTotalUnits = $derived(draftLines.reduce((sum, l) => sum + l.quantity, 0));
 
-	// Mapa de stock reservado por componente (itemId) según las líneas de VENTA INMEDIATA en el carrito
-	const reservedItemStockInCart = $derived.by(() => {
-		const reserved: Record<string, number> = {};
-		const byId = new Map(data.salesProducts.map((p) => [p.id, p]));
-		for (const line of draftLines) {
-			if (line.fulfillmentType !== 'immediate' || line.quantity <= 0) continue;
-			const prod = byId.get(line.salesProductId);
-			if (!prod?.components) continue;
-			for (const comp of prod.components) {
-				if (comp.quantity <= 0 || !comp.itemId) continue;
-				reserved[comp.itemId] = (reserved[comp.itemId] ?? 0) + comp.quantity * line.quantity;
-			}
-		}
-		return reserved;
-	});
-
-	// Productos con stock disponible EN VIVO (descontando lo ya reservado en el carrito, incluso entre combos)
-	const liveSalesProducts = $derived.by(() =>
-		data.salesProducts.map((prod) => ({
-			...prod,
-			isShortcut: shortcutOverrides[prod.id] ?? prod.isShortcut,
-			components: prod.components.map((comp) => ({
-				...comp,
-				item: comp.item
-					? {
-							...comp.item,
-							currentStock: Math.max(
-								0,
-								Number(((comp.item.currentStock ?? 0) - (reservedItemStockInCart[comp.itemId] ?? 0)).toFixed(4))
-							)
-						}
-					: comp.item
-			}))
-		}))
+	// Stock reservado y disponibilidad en vivo descontando lo ya cargado en carrito
+	const reservedItemStockInCart = $derived(computeReservedItemStock(data.salesProducts, draftLines));
+	const liveSalesProducts = $derived(
+		computeLiveSalesProducts(data.salesProducts, shortcutOverrides, reservedItemStockInCart)
+	);
+	const liveProductsById = $derived(new Map(liveSalesProducts.map((p) => [p.id, p])));
+	const immediateQtyInCartByProduct = $derived(computeImmediateQtyByProduct(draftLines));
+	const liveProductAvailabilityMap = $derived(
+		computeLiveAvailabilityMap(
+			liveSalesProducts,
+			baseProductAvailabilityMap,
+			immediateQtyInCartByProduct
+		)
 	);
 
-	const liveProductsById = $derived(new Map(liveSalesProducts.map((p) => [p.id, p])));
-
-	// Cantidad ya agregada al carrito por producto en modalidad inmediata
-	const immediateQtyInCartByProduct = $derived.by(() => {
-		const map: Record<string, number> = {};
-		for (const line of draftLines) {
-			if (line.fulfillmentType !== 'immediate' || line.quantity <= 0) continue;
-			map[line.salesProductId] = Number(((map[line.salesProductId] ?? 0) + line.quantity).toFixed(4));
-		}
-		return map;
-	});
-
-	// Disponibilidad en vivo (descontando del mostrador y de la capacidad JIT lo ya cargado en carrito)
-	const liveProductAvailabilityMap = $derived.by<Record<string, ProductAvailabilityInfo>>(() => {
-		const map: Record<string, ProductAvailabilityInfo> = {};
-		for (const prod of liveSalesProducts) {
-			const base = baseProductAvailabilityMap[prod.id];
-			const inCart = immediateQtyInCartByProduct[prod.id] ?? 0;
-			if (base) {
-				const remShelf = Math.max(0, Number((base.shelfStock - inCart).toFixed(4)));
-				const jitUsed = Math.max(0, inCart - base.shelfStock);
-				const remProducible = Math.max(0, Number((base.maxProducibleNow - jitUsed).toFixed(4)));
-				map[prod.id] = {
-					shelfStock: Math.floor(remShelf + 1e-9),
-					maxProducibleNow: Math.floor(remProducible + 1e-9),
-					hasImmediateComponent: base.hasImmediateComponent,
-					atpWarningMaterials: base.atpWarningMaterials ?? []
-				};
-			} else {
-				const fallbackShelf = Math.max(0, getProductAvailableStock(prod));
-				map[prod.id] = {
-					shelfStock: fallbackShelf,
-					maxProducibleNow: 0,
-					hasImmediateComponent: false,
-					atpWarningMaterials: []
-				};
-			}
-		}
-		return map;
-	});
-
 	function getMaxImmediateQty(productId: string): number {
-		const liveProd = liveProductsById.get(productId);
-		if (!liveProd || !hasProductStockTracking(liveProd)) return Infinity;
-		const avail = liveProductAvailabilityMap[productId];
-		if (!avail) return getProductAvailableStock(liveProd);
-		return avail.hasImmediateComponent
-			? avail.maxProducibleNow
-			: avail.shelfStock + avail.maxProducibleNow;
+		return getMaxImmediateQtyForProduct(
+			liveProductsById.get(productId),
+			liveProductAvailabilityMap[productId]
+		);
 	}
 
 	const configuringProduct = $derived(
@@ -283,14 +217,7 @@
 
 	let saleMode = $state<'immediate' | 'order'>('order');
 
-	const cartQtyByProduct = $derived.by<Record<string, number>>(() => {
-		const map: Record<string, number> = {};
-		for (const line of draftLines) {
-			if (line.quantity <= 0) continue;
-			map[line.salesProductId] = Number(((map[line.salesProductId] ?? 0) + line.quantity).toFixed(2));
-		}
-		return map;
-	});
+	const cartQtyByProduct = $derived(computeCartQtyByProduct(draftLines));
 
 	function handleQuickRemoveOne(product: (typeof data.salesProducts)[number]) {
 		const idx = draftLines.findIndex(
@@ -574,6 +501,41 @@
 	<title>Terminal de Órdenes de Compra — {data.activeBusiness.name}</title>
 </svelte:head>
 
+{#snippet cartForm(isMobileDrawer: boolean)}
+	<form
+		method="POST"
+		action={stayInPos ? '?/createOrder&stay=1' : '?/createOrder'}
+		use:enhance
+		class={isMobileDrawer
+			? 'overflow-y-auto space-y-5 pt-3'
+			: 'sticky top-6 rounded-2xl border border-border bg-card p-6 shadow-lg space-y-5'}
+	>
+		<PosCart
+			activeBusinessId={data.activeBusiness.id}
+			bind:draftLines
+			bind:draftCustomerId
+			bind:draftCustomerName
+			bind:draftCustomerPhone
+			bind:draftPaymentStatus
+			bind:draftPaidAmount
+			bind:draftDeliveryDate
+			bind:draftNotes
+			bind:draftTransactionId
+			bind:draftCreateAsUnconfirmed
+			isSubmitting={$delayed}
+			{isMobileDrawer}
+			{saleMode}
+			onChangeSaleMode={handleChangeSaleMode}
+			{canToggleLineFulfillment}
+			onToggleLineFulfillment={handleToggleLineFulfillment}
+			{canIncrementLine}
+			onChangeLineQuantity={handleChangeLineQuantity}
+			onRemoveLine={handleRemoveLine}
+			onClearCart={handleClearOrder}
+		/>
+	</form>
+{/snippet}
+
 <AppShell
 	user={data.user}
 	activeBusiness={data.activeBusiness}
@@ -663,155 +625,19 @@
 					</div>
 				{/if}
 
-				<form
-					method="POST"
-					action={stayInPos ? '?/createOrder&stay=1' : '?/createOrder'}
-					use:enhance
-					class="sticky top-6 rounded-2xl border border-border bg-card p-6 shadow-lg space-y-5"
-				>
-					<PosCart
-						activeBusinessId={data.activeBusiness.id}
-						bind:draftLines
-						bind:draftCustomerId
-						bind:draftCustomerName
-						bind:draftCustomerPhone
-						bind:draftPaymentStatus
-						bind:draftPaidAmount
-						bind:draftDeliveryDate
-						bind:draftNotes
-						bind:draftTransactionId
-						bind:draftCreateAsUnconfirmed
-						isSubmitting={$delayed}
-						isMobileDrawer={false}
-						{saleMode}
-						onChangeSaleMode={handleChangeSaleMode}
-						{canToggleLineFulfillment}
-						onToggleLineFulfillment={handleToggleLineFulfillment}
-						{canIncrementLine}
-						onChangeLineQuantity={handleChangeLineQuantity}
-						onRemoveLine={handleRemoveLine}
-						onClearCart={handleClearOrder}
-					/>
-				</form>
+				{@render cartForm(false)}
 			</div>
 
-			<!-- Versión Mobile: Barra Inferior Fija de Carrito (sin colisión con Dock) -->
-			{#if draftLines.length > 0}
-				<div
-					class="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md shadow-[0_-6px_24px_-6px_rgba(0,0,0,0.15)] lg:hidden"
-				>
-					<button
-						type="button"
-						onclick={() => (isMobileCartOpen = true)}
-						class="flex w-full items-center justify-between rounded-2xl bg-primary p-3.5 text-primary-foreground shadow-md transition-all active:scale-[0.98] cursor-pointer"
-					>
-						<div class="flex items-center gap-3">
-							<div class="relative flex size-10 items-center justify-center rounded-xl bg-white/20">
-								<ShoppingCart class="size-5" />
-								<span class="absolute -top-1 -right-1 flex size-5 items-center justify-center rounded-full bg-destructive text-[11px] font-bold text-white shadow-xs">
-									{draftLines.reduce((s, l) => s + l.quantity, 0)}
-								</span>
-							</div>
-							<div class="text-left">
-								<p class="text-[11px] font-medium text-primary-foreground/85">
-									{draftLines.length} {draftLines.length === 1 ? 'producto' : 'productos'} en la orden
-								</p>
-								<p class="font-mono text-base font-bold leading-none">{formatCurrency(draftTotalAmount)}</p>
-							</div>
-						</div>
-						<div class="flex items-center gap-1.5 font-bold text-xs bg-white/20 px-3 py-2 rounded-xl">
-							<span>Ver Orden</span>
-							<ChevronUp class="size-4" />
-						</div>
-					</button>
-				</div>
-			{/if}
-
-			<!-- Versión Mobile: Drawer / Modal Deslizable de la Comanda -->
-			{#if isMobileCartOpen}
-				<div class="fixed inset-0 z-50 flex flex-col justify-end lg:hidden">
-					<!-- Backdrop -->
-					<button
-						type="button"
-						class="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity cursor-default"
-						onclick={() => (isMobileCartOpen = false)}
-						aria-label="Cerrar carrito"
-					></button>
-
-					<!-- Panel Drawer -->
-					<div class="relative z-10 max-h-[92dvh] flex flex-col rounded-t-3xl border-t border-border bg-card px-5 pt-5 pb-0 shadow-2xl overflow-hidden">
-						<div class="flex items-center justify-between pb-3 border-b border-border">
-							<div class="flex items-center gap-2">
-								<ShoppingCart class="size-5 text-primary" />
-								<h3 class="text-base font-bold text-foreground">Orden de Compra</h3>
-								<div class="flex items-center gap-1.5">
-									<span class="rounded-full bg-primary/10 px-2.5 py-0.5 font-mono text-xs font-bold text-primary">
-										{draftLines.length} {draftLines.length === 1 ? 'producto' : 'productos'}
-									</span>
-									{#if draftLines.length > 0}
-										<button
-											type="button"
-											onclick={handleClearOrder}
-											class="inline-flex items-center gap-1 rounded-lg border border-destructive/20 bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive hover:bg-destructive hover:text-white transition-all cursor-pointer active:scale-95"
-											title="Vaciar comanda completa"
-										>
-											<Trash2 class="size-3" />
-											<span>Vaciar</span>
-										</button>
-									{/if}
-								</div>
-							</div>
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon"
-								class="size-8 cursor-pointer"
-								onclick={() => (isMobileCartOpen = false)}
-							>
-								<X class="size-5" />
-							</Button>
-						</div>
-
-						{#if $message}
-							<div class="mt-3 flex items-center gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-destructive">
-								<AlertTriangle class="size-4 shrink-0" />
-								<p class="text-xs font-semibold">{$message}</p>
-							</div>
-						{/if}
-
-						<form
-							method="POST"
-							action={stayInPos ? '?/createOrder&stay=1' : '?/createOrder'}
-							use:enhance
-							class="overflow-y-auto space-y-5 pt-3"
-						>
-							<PosCart
-								activeBusinessId={data.activeBusiness.id}
-								bind:draftLines
-								bind:draftCustomerId
-								bind:draftCustomerName
-								bind:draftCustomerPhone
-								bind:draftPaymentStatus
-								bind:draftPaidAmount
-								bind:draftDeliveryDate
-								bind:draftNotes
-								bind:draftTransactionId
-								bind:draftCreateAsUnconfirmed
-								isSubmitting={$delayed}
-								isMobileDrawer={true}
-								{saleMode}
-								onChangeSaleMode={handleChangeSaleMode}
-								{canToggleLineFulfillment}
-								onToggleLineFulfillment={handleToggleLineFulfillment}
-								{canIncrementLine}
-								onChangeLineQuantity={handleChangeLineQuantity}
-								onRemoveLine={handleRemoveLine}
-								onClearCart={handleClearOrder}
-							/>
-						</form>
-					</div>
-				</div>
-			{/if}
+			<PosMobileCartDrawer
+				bind:open={isMobileCartOpen}
+				lineCount={draftLines.length}
+				totalUnits={draftTotalUnits}
+				totalAmount={draftTotalAmount}
+				errorMessage={$message}
+				onClearOrder={handleClearOrder}
+			>
+				{@render cartForm(true)}
+			</PosMobileCartDrawer>
 		</div>
 	{/if}
 </AppShell>

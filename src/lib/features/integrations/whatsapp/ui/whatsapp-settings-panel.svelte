@@ -2,74 +2,37 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Badge } from '#lib/components/ui/badge';
 	import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '#lib/components/ui/card';
-	import { Switch } from '#lib/components/ui/switch';
-	import { Input } from '#lib/components/ui/input';
+	import { ModalShell } from '#lib/components/ui/modal-shell';
 	import QrCode from '@lucide/svelte/icons/qr-code';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-	import X from '@lucide/svelte/icons/x';
 	import LogOut from '@lucide/svelte/icons/log-out';
-	import Bot from '@lucide/svelte/icons/bot';
-	import Sparkles from '@lucide/svelte/icons/sparkles';
-	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import Smartphone from '@lucide/svelte/icons/smartphone';
-	import Check from '@lucide/svelte/icons/check';
 	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import MessageSquare from '@lucide/svelte/icons/message-square';
 	import { toast } from '#lib/components/ui/toast';
 	import type { WhatsAppSessionStatus } from '../domain/whatsapp.entity';
-	import {
-		BOT_TONE_PRESETS,
-		BOT_RESPONSE_DELAY_DEFAULT_SECONDS,
-		BOT_RESPONSE_DELAY_MAX_SECONDS,
-		BOT_RESPONSE_DELAY_MIN_SECONDS,
-		normalizeBotResponseDelaySeconds,
-		type BotSettingsConfig,
-		type BotToneLevel,
-		buildBotSystemPrompt
-	} from '#lib/features/ai/domain/bot-config.entity';
+	import WhatsAppSandboxCard from './whatsapp-sandbox-card.svelte';
 
 	interface Props {
 		businessId: string;
-		business?: {
-			name?: string | null;
-			description?: string | null;
-			openingHours?: string | null;
-			currencySymbol?: string | null;
-		};
 		zernioConfigured?: boolean;
 		allowSandbox?: boolean;
-		isLocalDev?: boolean;
-		defaultAiProvider?: 'ollama' | 'gemini';
-		catalogProducts?: Array<{ id: string; code: string; name: string; salePrice: number }>;
 		initialStatus?: WhatsAppSessionStatus;
 		initialPhone?: string | null;
 		initialPushName?: string | null;
-		initialBotSettings?: Partial<BotSettingsConfig>;
 	}
 
 	let {
 		businessId,
-		business,
 		zernioConfigured = false,
 		allowSandbox = false,
-		isLocalDev = false,
-		defaultAiProvider = 'ollama',
-		catalogProducts = [],
 		initialStatus = 'disconnected',
 		initialPhone = null,
-		initialPushName = null,
-		initialBotSettings
+		initialPushName = null
 	}: Props = $props();
 
-	let sandboxPhoneInput = $state('');
-	let sandboxNumber = $state<string | null>(null);
-	let sandboxPending = $state(false);
-	let isStartingSandbox = $state(false);
-	let isCheckingSandbox = $state(false);
 	let isStartingHostedConnect = $state(false);
-	let showSandboxSection = $state(false);
-
 	let status = $state<WhatsAppSessionStatus>('disconnected');
 	let phone = $state<string | null>(null);
 	let pushName = $state<string | null>(null);
@@ -77,80 +40,11 @@
 	let showDisconnectModal = $state(false);
 	let isDisconnecting = $state(false);
 
-	// Configuración simplificada del bot: únicamente enabled + systemPrompt
-	const defaultSystemPrompt = $derived(
-		buildBotSystemPrompt({
-			name: business?.name || 'mi negocio',
-			description: business?.description,
-			openingHours: business?.openingHours,
-			currencySymbol: business?.currencySymbol || '$'
-		})
-	);
-
-	let botEnabled = $state(false);
-	let systemPrompt = $state('');
-	let catalogMode = $state<'all' | 'selected'>('all');
-	let allowedProductIds = $state<string[]>([]);
-	let productSearch = $state('');
-	let paymentInstructions = $state('');
-	let toneLevel = $state<BotToneLevel>(2);
-	let useEmojis = $state(false);
-	let responseDelaySeconds = $state<number>(BOT_RESPONSE_DELAY_DEFAULT_SECONDS);
-	let customRules = $state('');
-	let aiProvider = $state<'ollama' | 'gemini'>('ollama');
-	let isSavingBotSettings = $state(false);
-
-	const activeTonePreset = $derived(BOT_TONE_PRESETS[toneLevel] ?? BOT_TONE_PRESETS[2]);
-	const tonePreviewText = $derived(
-		useEmojis ? activeTonePreset.previewWithEmojis : activeTonePreset.previewWithoutEmojis
-	);
-
-	const filteredCatalogProducts = $derived.by(() => {
-		const q = productSearch.trim().toLowerCase();
-		if (!q) return catalogProducts;
-		return catalogProducts.filter(
-			(p) => p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q)
-		);
-	});
-
-	function toggleAllowedProduct(productId: string) {
-		if (allowedProductIds.includes(productId)) {
-			allowedProductIds = allowedProductIds.filter((id) => id !== productId);
-		} else {
-			allowedProductIds = [...allowedProductIds, productId];
-		}
-	}
-
 	// Sincronizar props iniciales
 	$effect(() => {
 		if (initialStatus) status = initialStatus;
 		if (initialPhone) phone = initialPhone;
 		if (initialPushName) pushName = initialPushName;
-		if (initialBotSettings) {
-			if (typeof initialBotSettings.enabled === 'boolean') botEnabled = initialBotSettings.enabled;
-			systemPrompt = initialBotSettings.systemPrompt?.trim() || defaultSystemPrompt;
-			catalogMode = initialBotSettings.catalogMode === 'selected' ? 'selected' : 'all';
-			allowedProductIds = Array.isArray(initialBotSettings.allowedProductIds)
-				? [...initialBotSettings.allowedProductIds]
-				: [];
-			paymentInstructions = initialBotSettings.paymentInstructions || '';
-			toneLevel =
-				initialBotSettings.toneLevel === 1 ||
-				initialBotSettings.toneLevel === 2 ||
-				initialBotSettings.toneLevel === 3 ||
-				initialBotSettings.toneLevel === 4
-					? initialBotSettings.toneLevel
-					: 2;
-			useEmojis = initialBotSettings.useEmojis === true;
-			responseDelaySeconds = normalizeBotResponseDelaySeconds(
-				initialBotSettings.responseDelaySeconds
-			);
-			customRules = initialBotSettings.customRules || '';
-			aiProvider = initialBotSettings.aiProvider || defaultAiProvider;
-		} else {
-			if (!systemPrompt) systemPrompt = defaultSystemPrompt;
-			aiProvider = defaultAiProvider;
-		}
 	});
 
 	// Sincronización en tiempo real vía SSE
@@ -200,79 +94,6 @@
 		}
 	}
 
-	async function handleToggleBot(newVal: boolean) {
-		botEnabled = newVal;
-		isSavingBotSettings = true;
-		try {
-			const res = await fetch('/api/integrations/whatsapp/bot/settings', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId,
-					enabled: newVal,
-					systemPrompt
-				})
-			});
-			const result = await res.json();
-			if (result.success) {
-				toast.success(
-					newVal ? 'Bot activado' : 'Bot pausado',
-					newVal
-						? 'El bot responderá automáticamente los mensajes de los clientes.'
-						: 'El bot ha sido pausado. Podrás responder manualmente desde Mensajes.'
-				);
-			} else {
-				botEnabled = !newVal;
-				toast.error('Error al actualizar bot', result.error || 'No se pudo guardar la configuración.');
-			}
-		} catch (e: any) {
-			botEnabled = !newVal;
-			toast.error('Error de red', e.message || 'No se pudo conectar con el servidor.');
-		} finally {
-			isSavingBotSettings = false;
-		}
-	}
-
-	async function handleSaveBotSettings() {
-		isSavingBotSettings = true;
-		try {
-			const res = await fetch('/api/integrations/whatsapp/bot/settings', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId,
-					enabled: botEnabled,
-					catalogMode,
-					allowedProductIds,
-					paymentInstructions,
-					toneLevel,
-					useEmojis,
-					responseDelaySeconds: normalizeBotResponseDelaySeconds(responseDelaySeconds),
-					customRules,
-					...(isLocalDev ? { aiProvider } : {})
-				})
-			});
-			const result = await res.json();
-			if (result.success) {
-				toast.success('Configuración guardada', 'Las opciones del bot fueron actualizadas con éxito.');
-			} else {
-				toast.error('Error al guardar', result.error || 'No se pudo guardar.');
-			}
-		} catch (e: any) {
-			toast.error('Error de red', e.message || 'Error al conectar.');
-		} finally {
-			isSavingBotSettings = false;
-		}
-	}
-
-	function resetToDefaults() {
-		toneLevel = 2;
-		useEmojis = false;
-		responseDelaySeconds = BOT_RESPONSE_DELAY_DEFAULT_SECONDS;
-		customRules = '';
-		toast.info('Valores restablecidos', 'Se cargaron los valores recomendados de tono y formato.');
-	}
-
 	// Mostrar toast al volver del callback OAuth de Zernio
 	$effect(() => {
 		if (typeof window === 'undefined') return;
@@ -313,72 +134,6 @@
 		} catch (e: any) {
 			toast.error('Error de red', e.message || 'No se pudo conectar con el servidor.');
 			isStartingHostedConnect = false;
-		}
-	}
-
-	async function handleStartZernioSandbox() {
-		const cleaned = sandboxPhoneInput.trim();
-		if (!cleaned) {
-			toast.error('Teléfono requerido', 'Ingresa tu número en formato E.164 (ej. +5491123456789).');
-			return;
-		}
-
-		isStartingSandbox = true;
-		try {
-			const res = await fetch('/api/integrations/zernio/sandbox/start', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ businessId, phone: cleaned })
-			});
-			const result = await res.json();
-			if (res.ok && result.success) {
-				sandboxNumber = result.sandboxNumber || null;
-				sandboxPending = result.status !== 'active';
-				if (result.status === 'active') {
-					status = 'connected';
-					phone = cleaned.replace(/\D/g, '');
-					toast.success('Sandbox activo', 'Tu número ya está conectado al Sandbox de Zernio.');
-				} else {
-					toast.info(
-						'Responde el mensaje de WhatsApp',
-						`Zernio envió un mensaje a ${cleaned}. Respóndelo y luego pulsa "Verificar activación".`
-					);
-				}
-			} else {
-				toast.error('Error al iniciar Sandbox', result.error || 'No se pudo iniciar el sandbox.');
-			}
-		} catch (e: any) {
-			toast.error('Error de red', e.message || 'No se pudo conectar con el servidor.');
-		} finally {
-			isStartingSandbox = false;
-		}
-	}
-
-	async function handleCheckZernioSandbox() {
-		isCheckingSandbox = true;
-		try {
-			const res = await fetch(`/api/integrations/zernio/sandbox/status?businessId=${businessId}`);
-			const result = await res.json();
-			if (res.ok && result.success) {
-				if (result.active) {
-					status = 'connected';
-					phone = (result.phoneE164 || sandboxPhoneInput).replace(/\D/g, '');
-					pushName = 'Zernio WhatsApp Sandbox';
-					sandboxPending = false;
-					toast.success('WhatsApp Sandbox Conectado', 'La sesión quedó activa por 7 días.');
-				} else {
-					toast.info(
-						'Aún pendiente',
-						'Todavía no recibimos tu respuesta en WhatsApp. Responde el mensaje del sandbox y vuelve a verificar.'
-					);
-				}
-			} else {
-				toast.error('Error al verificar', result.error || 'No se pudo consultar el estado.');
-			}
-		} catch (e: any) {
-			toast.error('Error de red', e.message || 'No se pudo conectar con el servidor.');
-		} finally {
-			isCheckingSandbox = false;
 		}
 	}
 </script>
@@ -506,77 +261,16 @@
 						</p>
 					</div>
 
-					<!-- Opción de pruebas (solo visible en staging / desarrollo) -->
 					{#if allowSandbox}
-						<div class="p-4 rounded-xl border border-border bg-muted/30 space-y-3">
-							<div class="flex items-center justify-between gap-2">
-								<div class="space-y-0.5">
-									<p class="text-xs font-semibold text-foreground">
-										Modo de pruebas (Sandbox)
-									</p>
-									<p class="text-[11px] text-muted-foreground">
-										Prueba el bot desde tu celular sin vincular un número comercial.
-									</p>
-								</div>
-								<Button
-									type="button"
-									size="sm"
-									variant="ghost"
-									class="h-7 text-xs"
-									onclick={() => (showSandboxSection = !showSandboxSection)}
-								>
-									{showSandboxSection ? 'Ocultar' : 'Abrir pruebas'}
-								</Button>
-							</div>
-
-							{#if showSandboxSection}
-								<div class="pt-2 border-t border-border space-y-3">
-									<div class="flex flex-col sm:flex-row gap-2">
-										<Input
-											type="tel"
-											inputmode="tel"
-											placeholder="+5491123456789"
-											bind:value={sandboxPhoneInput}
-											class="sm:max-w-xs h-10 sm:h-9 text-base sm:text-xs font-mono"
-											disabled={isStartingSandbox}
-										/>
-										<Button
-											type="button"
-											size="sm"
-											class="h-10 sm:h-9 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 cursor-pointer"
-											disabled={isStartingSandbox || !zernioConfigured}
-											onclick={handleStartZernioSandbox}
-										>
-											{#if isStartingSandbox}
-												<RefreshCw class="size-3.5 animate-spin" />
-												<span>Enviando...</span>
-											{:else}
-												<Smartphone class="size-3.5" />
-												<span>Activar prueba</span>
-											{/if}
-										</Button>
-
-										<Button
-											type="button"
-											size="sm"
-											variant="outline"
-											class="h-10 sm:h-9 text-xs gap-1.5 cursor-pointer"
-											disabled={isCheckingSandbox || !zernioConfigured}
-											onclick={handleCheckZernioSandbox}
-										>
-											<RefreshCw class="size-3.5 {isCheckingSandbox ? 'animate-spin' : ''}" />
-											<span>Verificar</span>
-										</Button>
-									</div>
-
-									{#if sandboxPending}
-										<p class="text-xs text-emerald-700 dark:text-emerald-400">
-											Mensaje enviado{sandboxNumber ? ` desde ${sandboxNumber}` : ''}. Respóndelo en tu celular y luego pulsa <strong>"Verificar"</strong>.
-										</p>
-									{/if}
-								</div>
-							{/if}
-						</div>
+						<WhatsAppSandboxCard
+							{businessId}
+							{zernioConfigured}
+							onConnected={(nextPhone, nextPushName) => {
+								status = 'connected';
+								phone = nextPhone;
+								if (nextPushName !== undefined) pushName = nextPushName;
+							}}
+						/>
 					{/if}
 				</div>
 			{/if}
@@ -585,45 +279,48 @@
 </div>
 
 <!-- MODAL CONFIRMAR DESCONEXIÓN -->
-{#if showDisconnectModal}
-	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px] p-4 animate-in fade-in duration-200">
-		<div class="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-2xl space-y-3">
-			<div class="flex items-center gap-3 text-destructive">
-				<LogOut class="size-5" />
-				<h3 class="font-bold text-sm text-foreground">¿Desvincular WhatsApp?</h3>
-			</div>
-
-			<p class="text-xs text-muted-foreground leading-relaxed">
-				Esta acción desconectará tu número de WhatsApp Business de este negocio y detendrá la recepción automática de mensajes hasta que vuelvas a vincularlo.
-			</p>
-
-			<div class="flex items-center justify-end gap-2 pt-2">
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					class="text-xs h-8"
-					disabled={isDisconnecting}
-					onclick={() => (showDisconnectModal = false)}
-				>
-					Cancelar
-				</Button>
-				<Button
-					type="button"
-					variant="destructive"
-					size="sm"
-					class="text-xs h-8 font-semibold"
-					disabled={isDisconnecting}
-					onclick={() => handleDisconnect(true)}
-				>
-					{#if isDisconnecting}
-						<RefreshCw class="size-3.5 animate-spin" />
-						<span>Borrando sesión...</span>
-					{:else}
-						<span>Sí, borrar todo y desvincular</span>
-					{/if}
-				</Button>
-			</div>
-		</div>
+<ModalShell
+	open={showDisconnectModal}
+	onClose={() => (showDisconnectModal = false)}
+	closeDisabled={isDisconnecting}
+	size="sm"
+	labelledBy="wa-disconnect-title"
+	panelClass="p-5 space-y-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5"
+>
+	<div class="flex items-center gap-3 text-destructive">
+		<LogOut class="size-5" />
+		<h3 id="wa-disconnect-title" class="font-bold text-sm text-foreground">¿Desvincular WhatsApp?</h3>
 	</div>
-{/if}
+
+	<p class="text-xs text-muted-foreground leading-relaxed">
+		Esta acción desconectará tu número de WhatsApp Business de este negocio y detendrá la recepción automática de mensajes hasta que vuelvas a vincularlo.
+	</p>
+
+	<div class="flex items-center justify-end gap-2 pt-2">
+		<Button
+			type="button"
+			variant="outline"
+			size="sm"
+			class="text-xs h-8"
+			disabled={isDisconnecting}
+			onclick={() => (showDisconnectModal = false)}
+		>
+			Cancelar
+		</Button>
+		<Button
+			type="button"
+			variant="destructive"
+			size="sm"
+			class="text-xs h-8 font-semibold"
+			disabled={isDisconnecting}
+			onclick={() => handleDisconnect(true)}
+		>
+			{#if isDisconnecting}
+				<RefreshCw class="size-3.5 animate-spin" />
+				<span>Borrando sesión...</span>
+			{:else}
+				<span>Sí, borrar todo y desvincular</span>
+			{/if}
+		</Button>
+	</div>
+</ModalShell>

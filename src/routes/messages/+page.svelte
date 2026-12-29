@@ -1,11 +1,7 @@
 <script lang="ts">
 	import type { PageProps } from './$types';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
-	import { Button } from '#lib/components/ui/button';
 	import MessageSquare from '@lucide/svelte/icons/message-square';
-	import Loader2 from '@lucide/svelte/icons/loader-2';
-	import Settings2 from '@lucide/svelte/icons/settings-2';
-	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import { toast } from '#lib/components/ui/toast';
 	import { readUrlParam, syncUrlParams } from '#lib/utils/url-params';
 	import ChatOrderSidePanel from './_components/chat-order-side-panel.svelte';
@@ -16,13 +12,18 @@
 	import ChatMessageThread from './_components/chat-message-thread.svelte';
 	import ChatComposer from './_components/chat-composer.svelte';
 	import ChatManualTransitionModal from './_components/chat-manual-transition-modal.svelte';
+	import ChatConnectionEmptyState from './_components/chat-connection-empty-state.svelte';
 	import {
 		buildConversations,
+		filterConversationsList,
+		findMatchingRegisteredCustomers,
+		findNewChatMatchingCustomers,
 		formatPauseUntilLabel,
 		formatPhoneNumber,
+		getActivePauseEntry,
+		getActiveTopicAlert,
 		getConversationAttention as computeConversationAttention,
 		getOrderStatusMeta,
-		normalizeSearchText,
 		type AlertEntry,
 		type Conversation,
 		type ConversationFilter,
@@ -30,24 +31,40 @@
 		type RegisteredCustomerSummary,
 		type TopicAlertSummary
 	} from './_components/chat-workspace.helpers';
+	import {
+		acknowledgeChatAlert,
+		advanceChatManualFlow,
+		clearChatHistory,
+		confirmChatOrder,
+		markChatMessagesRead,
+		rejectChatOrder,
+		renameChatContact,
+		resetChatFlowState,
+		sendChatMessage,
+		setChatBotControl,
+		updateBotSettings
+	} from './_components/chat-api';
+	import {
+		acknowledgeAlertsForPhone,
+		applyContactRename,
+		connectChatRealtime,
+		upsertAlertEntry,
+		upsertFlowState,
+		upsertPausedSession
+	} from './_components/chat-realtime';
 	import type {
 		ChatFlowManualTransition,
 		ChatFlowStateSummary,
 		ChatOrderDraftSummary
 	} from '#lib/features/messaging/domain/chat.entity';
 	import type { ChatEvent } from '#lib/features/messaging/domain/chat-event.entity';
-	import { DEFAULT_BOT_PROMPT } from '#lib/features/ai/domain/bot-prompt.constants';
 	import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
 	import {
 		phonesMatch,
 		type WhatsAppMessage,
 		type WhatsAppSessionStatus
 	} from '#lib/features/integrations/whatsapp/domain/whatsapp.entity';
-	import {
-		matchesCustomerQuery,
-		normalizeCustomerPhone,
-		phonesMatchCustomer
-	} from '#lib/features/customers/domain/customer.entity';
+	import { normalizeCustomerPhone } from '#lib/features/customers/domain/customer.entity';
 
 	let { data }: PageProps = $props();
 
@@ -71,7 +88,6 @@
 
 	// Estado del Bot de Ventas IA y Pedidos No Confirmados
 	let botEnabled = $state(false);
-	let botPrompt = $state(DEFAULT_BOT_PROMPT);
 	let isSavingBotSettings = $state(false);
 
 	let unconfirmedOrders = $state<any[]>([]);
@@ -109,6 +125,10 @@
 		return typeof window !== 'undefined' && window.innerWidth >= 1280;
 	}
 
+	function isDesktopViewport(): boolean {
+		return typeof window !== 'undefined' && window.innerWidth >= 768;
+	}
+
 	$effect(() => {
 		if (isWideDesktop()) {
 			showOrderPanel = true;
@@ -134,6 +154,7 @@
 
 	const unconfirmedCount = $derived(unconfirmedOrders.length);
 	const isConnected = $derived(status === 'connected' && !!phone);
+	const notificationTopics = $derived((data.notificationTopics ?? []) as NotificationTopic[]);
 
 	// Sincronizar estado inicial desde el servidor
 	$effect(() => {
@@ -142,7 +163,6 @@
 			phone = data.initialWhatsAppSession.phone || null;
 			pushName = data.initialWhatsAppSession.pushName || null;
 
-			// Deduplicar mensajes iniciales por id
 			const seen = new Set<string>();
 			messages = (data.initialWhatsAppSession.messages || []).filter((m) => {
 				if (!m.id || seen.has(m.id)) return false;
@@ -152,9 +172,6 @@
 		}
 		if (data.botSettings) {
 			botEnabled = data.botSettings.enabled;
-			if (data.botSettings.systemPrompt) {
-				botPrompt = data.botSettings.systemPrompt;
-			}
 		}
 		if (data.unconfirmedOrders) {
 			unconfirmedOrders = data.unconfirmedOrders;
@@ -172,7 +189,7 @@
 			sessionFlowStates = data.sessionFlowStates;
 		}
 		if (data.pausedSessions) {
-			const map: Record<string, { pausedAt: string | null; pausedUntil: string | null }> = {};
+			const map: Record<string, PauseEntry> = {};
 			for (const ps of data.pausedSessions) {
 				map[ps.phone] = {
 					pausedAt: ps.botPausedAt ?? null,
@@ -182,10 +199,7 @@
 			pausedSessionsMap = map;
 		}
 		if (data.sessionAlerts) {
-			const alertMap: Record<
-				string,
-				{ topicId: string; alertAt: string | null; acknowledgedAt: string | null }
-			> = {};
+			const alertMap: Record<string, AlertEntry> = {};
 			for (const sa of data.sessionAlerts) {
 				alertMap[sa.phone] = {
 					topicId: sa.topicId,
@@ -229,103 +243,62 @@
 	$effect(() => {
 		if (typeof window === 'undefined') return;
 
-		const es = new EventSource(`/api/realtime?business=${data.activeBusiness.id}`);
-
-		es.addEventListener('whatsapp:status', (e) => {
-			try {
-				const payload = JSON.parse(e.data);
+		return connectChatRealtime(data.activeBusiness.id, {
+			onStatus: (payload) => {
 				status = payload.status;
 				phone = payload.phone ?? null;
 				pushName = payload.pushName ?? null;
-				if (status === 'connected') {
-					isResolvingStatus = false;
-				}
-			} catch (_) {}
-		});
-
-		es.addEventListener('whatsapp:message', (e) => {
-			try {
-				const payload = JSON.parse(e.data);
-				const msg = payload.message as WhatsAppMessage;
+				if (status === 'connected') isResolvingStatus = false;
+			},
+			onMessage: (msg) => {
 				if (!messages.some((m) => m.id === msg.id)) {
 					messages = [msg, ...messages];
 					if (!msg.fromMe && !selectedRecipient && isDesktopViewport()) {
 						selectedRecipient = msg.from;
 					}
 				}
-			} catch (_) {}
-		});
-
-		es.addEventListener('whatsapp:unconfirmed_order_created', (e) => {
-			try {
-				const payload = JSON.parse(e.data);
-				if (payload.order) {
-					if (payload.order.status === 'unconfirmed') {
-						unconfirmedOrders = [
-							payload.order,
-							...unconfirmedOrders.filter((o: any) => o.id !== payload.order.id)
-						];
-					}
-					allChatOrders = [
-						payload.order,
-						...allChatOrders.filter((o: any) => o.id !== payload.order.id)
+			},
+			onUnconfirmedOrderCreated: (order) => {
+				if (order.status === 'unconfirmed') {
+					unconfirmedOrders = [
+						order,
+						...unconfirmedOrders.filter((o: any) => o.id !== order.id)
 					];
-					if (isWideDesktop()) showOrderPanel = true;
 				}
-			} catch (_) {}
-		});
-
-		es.addEventListener('chat:event_created', (e) => {
-			try {
-				const payload = JSON.parse(e.data);
-				const ev = payload.event as ChatEvent | undefined;
-				if (ev?.id) {
-					chatEvents = [ev, ...chatEvents.filter((item) => item.id !== ev.id)].slice(0, 600);
-				}
-			} catch (_) {}
-		});
-
-		es.addEventListener('whatsapp:order_resolved', (e) => {
-			try {
-				const payload = JSON.parse(e.data);
+				allChatOrders = [order, ...allChatOrders.filter((o: any) => o.id !== order.id)];
+				if (isWideDesktop()) showOrderPanel = true;
+			},
+			onChatEventCreated: (ev) => {
+				chatEvents = [ev, ...chatEvents.filter((item) => item.id !== ev.id)].slice(0, 600);
+			},
+			onOrderResolved: (payload) => {
 				const resolvedOrderId = payload.orderId;
-				if (resolvedOrderId) {
-					unconfirmedOrders = unconfirmedOrders.filter((o: any) => o.id !== resolvedOrderId);
-					allChatOrders = allChatOrders.map((o: any) =>
-						o.id === resolvedOrderId
-							? {
-									...o,
-									status: payload.status || o.status,
-									paidAmount:
-										typeof payload.paidAmount === 'number' ? payload.paidAmount : o.paidAmount,
-									paymentStatus: payload.paymentStatus || o.paymentStatus
-								}
-							: o
-					);
-					if (selectedOrderToConfirm?.id === resolvedOrderId) {
-						showConfirmOrderModal = false;
-						selectedOrderToConfirm = null;
-					}
-					if (selectedOrderToReject?.id === resolvedOrderId) {
-						showRejectOrderModal = false;
-						selectedOrderToReject = null;
-					}
+				if (!resolvedOrderId) return;
+				unconfirmedOrders = unconfirmedOrders.filter((o: any) => o.id !== resolvedOrderId);
+				allChatOrders = allChatOrders.map((o: any) =>
+					o.id === resolvedOrderId
+						? {
+								...o,
+								status: payload.status || o.status,
+								paidAmount:
+									typeof payload.paidAmount === 'number' ? payload.paidAmount : o.paidAmount,
+								paymentStatus: payload.paymentStatus || o.paymentStatus
+							}
+						: o
+				);
+				if (selectedOrderToConfirm?.id === resolvedOrderId) {
+					showConfirmOrderModal = false;
+					selectedOrderToConfirm = null;
 				}
-				if (payload.phone) {
-					const rawPhone = String(payload.phone);
-					const clean = rawPhone.replace(/\D/g, '') || rawPhone;
+				if (selectedOrderToReject?.id === resolvedOrderId) {
+					showRejectOrderModal = false;
+					selectedOrderToReject = null;
 				}
-			} catch (_) {}
-		});
-
-		es.addEventListener('whatsapp:draft_updated', (e) => {
-			try {
-				const payload = JSON.parse(e.data);
-				const phoneKey = String(payload.phone || '');
-				if (!phoneKey) return;
-				if (payload.draft) {
+			},
+			onDraftUpdated: (phoneKey, draft) => {
+				if (draft) {
 					activeOrderDrafts = [
-						payload.draft as ChatOrderDraftSummary,
+						draft,
 						...activeOrderDrafts.filter((d) => !phonesMatch(d.phone, phoneKey))
 					];
 					if (selectedRecipient && phonesMatch(selectedRecipient, phoneKey) && isWideDesktop()) {
@@ -334,35 +307,17 @@
 				} else {
 					activeOrderDrafts = activeOrderDrafts.filter((d) => !phonesMatch(d.phone, phoneKey));
 				}
-			} catch (_) {}
-		});
-
-		es.addEventListener('whatsapp:bot_pause_changed', (e) => {
-			try {
-				const payload = JSON.parse(e.data);
-				const phoneKey = String(payload.phone || '');
-				if (!phoneKey) return;
-				const next = { ...pausedSessionsMap };
-				if (payload.botPaused) {
-					next[phoneKey] = {
-						pausedAt: payload.botPausedAt || new Date().toISOString(),
-						pausedUntil: payload.botPausedUntil ?? null
-					};
-				} else {
-					for (const k of Object.keys(next)) {
-						if (phonesMatch(k, phoneKey)) delete next[k];
-					}
-				}
-				pausedSessionsMap = next;
-			} catch (_) {}
-		});
-
-		es.addEventListener('whatsapp:custom_notification', (e) => {
-			try {
-				const payload = JSON.parse(e.data);
-				const phoneKey = String(payload.phone || '');
-				const topicId = String(payload.topicId || '');
-				if (!phoneKey || !topicId) return;
+			},
+			onBotPauseChanged: ({ phoneKey, botPaused, botPausedAt, botPausedUntil }) => {
+				pausedSessionsMap = upsertPausedSession(
+					pausedSessionsMap,
+					phoneKey,
+					botPaused,
+					botPausedAt,
+					botPausedUntil
+				);
+			},
+			onCustomNotification: (phoneKey, topicId) => {
 				sessionAlertsMap = {
 					...sessionAlertsMap,
 					[phoneKey]: {
@@ -371,111 +326,38 @@
 						acknowledgedAt: null
 					}
 				};
-			} catch (_) {}
-		});
-
-		es.addEventListener('whatsapp:alert_updated', (e) => {
-			try {
-				const payload = JSON.parse(e.data);
-				const phoneKey = String(payload.phone || '');
-				if (!phoneKey) return;
-				const next = { ...sessionAlertsMap };
-				for (const k of Object.keys(next)) {
-					if (phonesMatch(k, phoneKey)) delete next[k];
-				}
-				if (payload.topicId) {
-					next[phoneKey] = {
-						topicId: String(payload.topicId),
-						alertAt: payload.alertAt ?? null,
-						acknowledgedAt: payload.acknowledgedAt ?? null
-					};
-				}
-				sessionAlertsMap = next;
-			} catch (_) {}
-		});
-
-		es.addEventListener('whatsapp:flow_state_updated', (e) => {
-			try {
-				const payload = JSON.parse(e.data);
-				const phoneKey = String(payload.phone || '');
-				if (!phoneKey) return;
-				const nextFlowState = payload.flowState as ChatFlowStateSummary | null;
-				if (nextFlowState) {
-					const idx = sessionFlowStates.findIndex((s) => phonesMatch(s.phone, phoneKey));
-					if (idx >= 0) {
-						sessionFlowStates[idx] = nextFlowState;
-						sessionFlowStates = [...sessionFlowStates];
-					} else {
-						sessionFlowStates = [nextFlowState, ...sessionFlowStates];
-					}
-				} else {
-					sessionFlowStates = sessionFlowStates.filter((s) => !phonesMatch(s.phone, phoneKey));
-				}
-			} catch (_) {}
-		});
-
-		es.addEventListener('whatsapp:session_read', (e) => {
-			try {
-				const payload = JSON.parse(e.data);
-				const cleanTarget = (payload.phone || '').replace(/\D/g, '');
-				if (cleanTarget) {
-					let changed = false;
-					for (const m of messages) {
-						if (!m.fromMe && !m.isRead && phonesMatch(m.from, cleanTarget)) {
-							m.isRead = true;
-							changed = true;
-						}
-					}
-					if (changed) {
-						messages = [...messages];
+			},
+			onAlertUpdated: (phoneKey, entry) => {
+				sessionAlertsMap = upsertAlertEntry(sessionAlertsMap, phoneKey, entry);
+			},
+			onFlowStateUpdated: (phoneKey, nextFlowState) => {
+				sessionFlowStates = upsertFlowState(sessionFlowStates, phoneKey, nextFlowState);
+			},
+			onSessionRead: (cleanTarget) => {
+				let changed = false;
+				for (const m of messages) {
+					if (!m.fromMe && !m.isRead && phonesMatch(m.from, cleanTarget)) {
+						m.isRead = true;
+						changed = true;
 					}
 				}
-			} catch (_) {}
+				if (changed) messages = [...messages];
+			},
+			onContactUpdated: ({ phoneKey, nextName, customerId, customerCode }) => {
+				const patched = applyContactRename({
+					phoneKey,
+					nextName,
+					customerId,
+					customerCode,
+					customContactNames,
+					registeredCustomers
+				});
+				customContactNames = patched.customContactNames;
+				registeredCustomers = patched.registeredCustomers;
+			}
 		});
-
-		es.addEventListener('whatsapp:contact_updated', (e) => {
-			try {
-				const payload = JSON.parse(e.data);
-				const phoneKey = String(payload.phone || '').trim();
-				const nextName = String(payload.name || '').trim();
-				if (!phoneKey || !nextName) return;
-
-				const nextNames = { ...customContactNames, [phoneKey]: nextName };
-				for (const k of Object.keys(nextNames)) {
-					if (phonesMatch(k, phoneKey)) {
-						nextNames[k] = nextName;
-					}
-				}
-				customContactNames = nextNames;
-
-				const phoneNorm = normalizeCustomerPhone(phoneKey);
-				if (phoneNorm) {
-					const existingIdx = registeredCustomers.findIndex((c) =>
-						phonesMatch(c.phoneNormalized || c.phone, phoneKey)
-					);
-					const nextEntry = {
-						id: String(payload.customerId || (existingIdx >= 0 ? registeredCustomers[existingIdx].id : phoneNorm)),
-						code: String(payload.customerCode || (existingIdx >= 0 ? registeredCustomers[existingIdx].code : '')),
-						name: nextName,
-						phone: existingIdx >= 0 ? registeredCustomers[existingIdx].phone || phoneKey : phoneKey,
-						phoneNormalized: phoneNorm
-					};
-					if (existingIdx >= 0) {
-						registeredCustomers[existingIdx] = nextEntry;
-						registeredCustomers = [...registeredCustomers];
-					} else {
-						registeredCustomers = [nextEntry, ...registeredCustomers];
-					}
-				}
-			} catch (_) {}
-		});
-
-		return () => {
-			es.close();
-		};
 	});
 
-	// Agrupar mensajes en conversaciones por número de teléfono
 	function getCustomerForPhone(phoneVal: string) {
 		return (
 			registeredCustomers.find((c) => phonesMatch(c.phoneNormalized || c.phone, phoneVal)) ?? null
@@ -486,49 +368,32 @@
 		buildConversations(messages, customContactNames, registeredCustomers)
 	);
 
-	function getConversationPauseEntry(phone: string): PauseEntry | null {
-		const matchedKey = Object.keys(pausedSessionsMap).find((k) => phonesMatch(k, phone));
-		if (!matchedKey) return null;
-		const entry = pausedSessionsMap[matchedKey];
-		if (!entry) return null;
-		if (entry.pausedUntil) {
-			const untilMs = new Date(entry.pausedUntil).getTime();
-			if (!Number.isNaN(untilMs) && untilMs <= nowMs) {
-				return null;
-			}
-		}
-		return entry;
+	function getConversationPauseEntry(phoneVal: string): PauseEntry | null {
+		return getActivePauseEntry(pausedSessionsMap, phoneVal, nowMs);
 	}
 
-	function isConversationBotPaused(phone: string): boolean {
-		return Boolean(getConversationPauseEntry(phone));
+	function isConversationBotPaused(phoneVal: string): boolean {
+		return Boolean(getConversationPauseEntry(phoneVal));
 	}
 
-	function getConversationPausedAt(phone: string): string | null {
-		return getConversationPauseEntry(phone)?.pausedAt ?? null;
+	function getConversationPausedAt(phoneVal: string): string | null {
+		return getConversationPauseEntry(phoneVal)?.pausedAt ?? null;
 	}
 
-	function getConversationPausedUntil(phone: string): string | null {
-		return getConversationPauseEntry(phone)?.pausedUntil ?? null;
+	function getConversationPausedUntil(phoneVal: string): string | null {
+		return getConversationPauseEntry(phoneVal)?.pausedUntil ?? null;
 	}
 
-	function getConversationDraft(phone: string): ChatOrderDraftSummary | null {
-		return activeOrderDrafts.find((d) => phonesMatch(d.phone, phone)) ?? null;
+	function getConversationDraft(phoneVal: string): ChatOrderDraftSummary | null {
+		return activeOrderDrafts.find((d) => phonesMatch(d.phone, phoneVal)) ?? null;
 	}
 
-	function getConversationTopicAlert(phone: string): TopicAlertSummary | null {
-		const matchedKey = Object.keys(sessionAlertsMap).find((k) => phonesMatch(k, phone));
-		if (!matchedKey) return null;
-		const entry = sessionAlertsMap[matchedKey];
-		const topicId = entry?.topicId;
-		if (!topicId) return null;
-		const topics = (data.notificationTopics ?? []) as NotificationTopic[];
-		const topic = topics.find((t) => t.id === topicId) ?? null;
-		if (!topic) return null;
-		return {
-			topic,
-			acknowledged: Boolean(entry.acknowledgedAt)
-		};
+	function getConversationTopicAlert(phoneVal: string): TopicAlertSummary | null {
+		return getActiveTopicAlert(sessionAlertsMap, phoneVal, notificationTopics);
+	}
+
+	function getConversationAttention(conv: Conversation) {
+		return computeConversationAttention(conv, unconfirmedOrders);
 	}
 
 	const alertsCount = $derived(
@@ -557,69 +422,28 @@
 		);
 	});
 
-	function isDesktopViewport(): boolean {
-		return typeof window !== 'undefined' && window.innerWidth >= 768;
-	}
+	const filteredConversations = $derived.by<Conversation[]>(() =>
+		filterConversationsList({
+			conversations,
+			filter: conversationFilter,
+			search: contactSearch,
+			registeredCustomers,
+			unconfirmedOrders,
+			pausedSessionsMap,
+			sessionAlertsMap,
+			activeOrderDrafts,
+			notificationTopics,
+			nowMs
+		})
+	);
 
-	// Filtrar conversaciones por filtro rápido y término de búsqueda
-	const filteredConversations = $derived.by<Conversation[]>(() => {
-		let list = conversations;
-		if (conversationFilter === 'alerts') {
-			list = list.filter((c) => {
-				const alert = getConversationTopicAlert(c.phone);
-				return Boolean(alert && !alert.acknowledged);
-			});
-		} else if (conversationFilter === 'paused') {
-			list = list.filter((c) => isConversationBotPaused(c.phone));
-		} else if (conversationFilter === 'drafts') {
-			list = list.filter((c) => !!getConversationDraft(c.phone));
-		} else if (conversationFilter === 'orders') {
-			list = list.filter((c) => !!getConversationAttention(c));
-		}
+	const matchingRegisteredCustomers = $derived.by(() =>
+		findMatchingRegisteredCustomers(registeredCustomers, filteredConversations, contactSearch)
+	);
 
-		if (!contactSearch.trim()) return list;
-		const term = normalizeSearchText(contactSearch);
-		const termDigits = normalizeCustomerPhone(contactSearch);
-		return list.filter((c) => {
-			const linked = getCustomerForPhone(c.phone);
-			const matchText =
-				normalizeSearchText(c.contactName).includes(term) ||
-				normalizeSearchText(c.lastMessage.text).includes(term) ||
-				(linked ? normalizeSearchText(linked.name).includes(term) : false) ||
-				(linked ? normalizeSearchText(linked.code).includes(term) : false);
-			const phoneNorm = normalizeCustomerPhone(c.phone);
-			const matchDigits =
-				termDigits.length >= 2 &&
-				(phoneNorm.includes(termDigits) ||
-					(termDigits.length >= 7 && phonesMatchCustomer(phoneNorm, termDigits)));
-			const matchCustomer = linked ? matchesCustomerQuery(linked, contactSearch) : false;
-			return matchText || matchDigits || matchCustomer;
-		});
-	});
-
-	const matchingRegisteredCustomers = $derived.by(() => {
-		const q = contactSearch.trim();
-		if (!q) return [];
-		return registeredCustomers
-			.filter((c) => {
-				const phoneNorm = c.phoneNormalized || normalizeCustomerPhone(c.phone);
-				if (phoneNorm.length < 6) return false;
-				if (!matchesCustomerQuery(c, q)) return false;
-				return !filteredConversations.some((conv) => phonesMatch(conv.phone, phoneNorm));
-			})
-			.slice(0, 6);
-	});
-
-	const newChatMatchingCustomers = $derived.by(() => {
-		const q = newChatPhone.trim();
-		if (!q) return [];
-		return registeredCustomers
-			.filter((c) => {
-				const phoneNorm = c.phoneNormalized || normalizeCustomerPhone(c.phone);
-				return phoneNorm.length >= 6 && matchesCustomerQuery(c, q);
-			})
-			.slice(0, 5);
-	});
+	const newChatMatchingCustomers = $derived.by(() =>
+		findNewChatMatchingCustomers(registeredCustomers, newChatPhone)
+	);
 
 	function openCustomerChat(customer: { name: string; phone: string; phoneNormalized: string }) {
 		const clean = customer.phoneNormalized || normalizeCustomerPhone(customer.phone);
@@ -635,7 +459,7 @@
 		if (isWideDesktop()) showOrderPanel = true;
 	}
 
-	// Conversación actualmente seleccionada (si el destinatario es nuevo y no tiene mensajes, sintetiza un hilo vacío en lugar de caer al chat de otro cliente)
+	// Conversación actualmente seleccionada
 	const activeConversation = $derived.by<Conversation | null>(() => {
 		if (!selectedRecipient) return null;
 		const existing = conversations.find((c) => phonesMatch(c.phone, selectedRecipient));
@@ -662,8 +486,6 @@
 	const activeAlert = $derived(
 		activeConversation ? getConversationTopicAlert(activeConversation.phone) : null
 	);
-
-	// Pedido pendiente de confirmación correspondiente al chat activo
 	const activeUnconfirmedOrder = $derived.by<any | null>(() => {
 		if (!activeConversation) return null;
 		return (
@@ -672,16 +494,12 @@
 			) ?? null
 		);
 	});
-
-	// Todos los pedidos históricos y activos vinculados a este chat (cualquier estado)
 	const activeChatOrders = $derived.by<any[]>(() => {
 		if (!activeConversation) return [];
 		return allChatOrders.filter((ord: any) =>
 			phonesMatch(ord.transactionId, activeConversation.phone)
 		);
 	});
-
-	// Eventos persistentes (transiciones, reglas, pausas, equipo, pedidos, custom) del chat activo
 	const activeChatEvents = $derived.by<ChatEvent[]>(() => {
 		if (!activeConversation) return [];
 		return chatEvents.filter((ev) => phonesMatch(ev.customerPhone, activeConversation.phone));
@@ -718,21 +536,17 @@
 		}, 2600);
 	}
 
-	// Borrador de pedido activo correspondiente al chat activo
 	const activeDraft = $derived<ChatOrderDraftSummary | null>(
 		activeConversation ? getConversationDraft(activeConversation.phone) : null
 	);
-
 	const isActiveChatBotPaused = $derived<boolean>(
 		activeConversation ? isConversationBotPaused(activeConversation.phone) : false
 	);
-
 	const activeFlowState = $derived<ChatFlowStateSummary | null>(
 		activeConversation
 			? (sessionFlowStates.find((s) => phonesMatch(s.phone, activeConversation.phone)) ?? null)
 			: null
 	);
-
 	const displayedFlowState = $derived(
 		activeFlowState ??
 			(activeConversation && data.defaultFlowInitialState
@@ -744,12 +558,12 @@
 					}
 				: null)
 	);
-
 	const manualPauseQuickMinutes = $derived(
 		data.botSettings?.manualReplyPauseMinutes && data.botSettings.manualReplyPauseMinutes > 0
 			? data.botSettings.manualReplyPauseMinutes
 			: 30
 	);
+	const activeManualTransitions = $derived(displayedFlowState?.manualTransitions ?? []);
 
 	async function setActiveChatBotPause(
 		paused: boolean,
@@ -759,43 +573,36 @@
 		isTogglingBotControl = true;
 		pauseMenuOpen = false;
 		try {
-			const res = await fetch('/api/integrations/whatsapp/chat/bot-control', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId: data.activeBusiness.id,
-					contactId: activeConversation.phone,
-					channel: activeConversation.channel || 'whatsapp',
-					paused,
-					mode: options?.mode,
-					durationMinutes: options?.durationMinutes
-				})
+			const { ok, data: result } = await setChatBotControl({
+				businessId: data.activeBusiness.id,
+				contactId: activeConversation.phone,
+				channel: activeConversation.channel || 'whatsapp',
+				paused,
+				mode: options?.mode,
+				durationMinutes: options?.durationMinutes
 			});
-			const result = await res.json();
-			if (!res.ok || !result.success) {
+			if (!ok || !result.success) {
 				throw new Error(result.error || 'No se pudo cambiar el control del bot');
 			}
-			const nextMap = { ...pausedSessionsMap };
+			pausedSessionsMap = upsertPausedSession(
+				pausedSessionsMap,
+				activeConversation.phone,
+				paused,
+				result.botPausedAt,
+				result.botPausedUntil
+			);
 			if (paused) {
-				nextMap[activeConversation.phone] = {
-					pausedAt: result.botPausedAt || new Date().toISOString(),
-					pausedUntil: result.botPausedUntil ?? null
-				};
 				const label = formatPauseUntilLabel(nowMs, result.botPausedUntil, result.botPausedAt);
 				toast.info(
 					'Bot pausado',
 					`El bot quedó pausado ${label} en el chat de ${activeConversation.contactName}.`
 				);
 			} else {
-				for (const k of Object.keys(nextMap)) {
-					if (phonesMatch(k, activeConversation.phone)) delete nextMap[k];
-				}
 				toast.success(
 					'Bot reanudado',
 					`El asistente volvió a atender el chat de ${activeConversation.contactName}.`
 				);
 			}
-			pausedSessionsMap = nextMap;
 		} catch (e: any) {
 			toast.error('Error', e.message || 'No se pudo actualizar el estado del bot.');
 		} finally {
@@ -803,19 +610,14 @@
 		}
 	}
 
-	// Determina si una conversación tiene un pedido pendiente o comprobante enviado
-	function getConversationAttention(conv: Conversation) {
-		return computeConversationAttention(conv, unconfirmedOrders);
-	}
-
-	// Seleccionar automáticamente la primera conversación SOLO en desktop (>= md) para no marcar leídos en mobile sin abrir el chat
+	// Seleccionar automáticamente la primera conversación SOLO en desktop (>= md)
 	$effect(() => {
 		if (!selectedRecipient && conversations.length > 0 && isDesktopViewport()) {
 			selectedRecipient = conversations[0].phone;
 		}
 	});
 
-	// Auto-marcar como leído solo cuando el chat está efectivamente visible (desktop o mobileView === 'chat')
+	// Auto-marcar como leído solo cuando el chat está efectivamente visible
 	$effect(() => {
 		const targetRecipient = selectedRecipient;
 		const isChatOpen = mobileView === 'chat' || isDesktopViewport();
@@ -826,7 +628,7 @@
 		}
 	});
 
-	// Auto-scroll al final del chat al abrir, cambiar de conversación, abrir vista móvil o recibir mensajes
+	// Auto-scroll al final del chat
 	$effect(() => {
 		const recipient = selectedRecipient;
 		const view = mobileView;
@@ -835,7 +637,6 @@
 		const lastMsgId = count > 0 ? msgs![count - 1]?.id : null;
 		const container = chatScrollContainer;
 		if (!recipient || count === 0 || !container) return;
-		// En móvil, esperar a que la vista del chat esté visible
 		if (view === 'list' && !isDesktopViewport()) return;
 		void lastMsgId;
 
@@ -858,15 +659,10 @@
 		botEnabled = targetStatus;
 		isSavingBotSettings = true;
 		try {
-			const res = await fetch('/api/integrations/whatsapp/bot/settings', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId: data.activeBusiness.id,
-					enabled: targetStatus
-				})
+			const { data: result } = await updateBotSettings({
+				businessId: data.activeBusiness.id,
+				enabled: targetStatus
 			});
-			const result = await res.json();
 			if (result.success) {
 				toast.success(
 					targetStatus ? 'Bot activado' : 'Bot pausado',
@@ -897,17 +693,12 @@
 		if (!orderToConfirm) return;
 		isConfirmingOrder = true;
 		try {
-			const res = await fetch('/api/integrations/whatsapp/orders/confirm', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId: data.activeBusiness.id,
-					orderId: orderToConfirm.id,
-					paidAmount: Number(confirmPaidAmount) || orderToConfirm.totalAmount,
-					sendWhatsApp: sendWhatsAppConfirm
-				})
+			const { data: result } = await confirmChatOrder({
+				businessId: data.activeBusiness.id,
+				orderId: orderToConfirm.id,
+				paidAmount: Number(confirmPaidAmount) || orderToConfirm.totalAmount,
+				sendWhatsApp: sendWhatsAppConfirm
 			});
-			const result = await res.json();
 			if (result.success) {
 				toast.success(
 					'¡Pedido confirmado!',
@@ -937,17 +728,12 @@
 		if (!orderToReject) return;
 		isRejectingOrder = true;
 		try {
-			const res = await fetch('/api/integrations/whatsapp/orders/reject', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId: data.activeBusiness.id,
-					orderId: orderToReject.id,
-					reason: rejectReason.trim(),
-					sendWhatsApp: sendWhatsAppReject
-				})
+			const { data: result } = await rejectChatOrder({
+				businessId: data.activeBusiness.id,
+				orderId: orderToReject.id,
+				reason: rejectReason.trim(),
+				sendWhatsApp: sendWhatsAppReject
 			});
-			const result = await res.json();
 			if (result.success) {
 				toast.info(
 					'Pedido cancelado',
@@ -976,17 +762,12 @@
 		try {
 			const activeChannel =
 				conversations.find((c) => c.phone === target)?.channel || 'whatsapp';
-			const res = await fetch('/api/integrations/whatsapp/send', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId: data.activeBusiness.id,
-					to: target,
-					text,
-					channel: activeChannel
-				})
+			const { data: result } = await sendChatMessage({
+				businessId: data.activeBusiness.id,
+				to: target,
+				text,
+				channel: activeChannel
 			});
-			const result = await res.json();
 			if (result.success) {
 				replyText = '';
 			} else {
@@ -1003,16 +784,12 @@
 		msg.isRead = true;
 		messages = [...messages];
 		try {
-			await fetch('/api/integrations/whatsapp/read', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId: data.activeBusiness.id,
-					messageKey: msg.key,
-					messageId: msg.id,
-					messageIds: msg.id ? [msg.id] : undefined,
-					phone: msg.from
-				})
+			await markChatMessagesRead({
+				businessId: data.activeBusiness.id,
+				messageKey: msg.key,
+				messageId: msg.id,
+				messageIds: msg.id ? [msg.id] : undefined,
+				phone: msg.from
 			});
 		} catch (e) {
 			console.error('[handleMarkAsRead] Error:', e);
@@ -1028,17 +805,11 @@
 		}
 		messages = [...messages];
 
-		const messageIds = unreadMsgs.map((m) => m.id).filter(Boolean);
-
 		try {
-			const res = await fetch('/api/integrations/whatsapp/read', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId: data.activeBusiness.id,
-					phone: conv.phone,
-					messageIds
-				})
+			const res = await markChatMessagesRead({
+				businessId: data.activeBusiness.id,
+				phone: conv.phone,
+				messageIds: unreadMsgs.map((m) => m.id).filter(Boolean)
 			});
 			if (!res.ok) {
 				console.error('[handleMarkAllAsRead] Error HTTP del servidor:', res.status);
@@ -1053,15 +824,10 @@
 		const targetPhone = activeConversation.phone;
 		isClearingChat = true;
 		try {
-			const res = await fetch('/api/integrations/whatsapp/chat/clear', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId: data.activeBusiness.id,
-					phone: targetPhone
-				})
+			const { data: result } = await clearChatHistory({
+				businessId: data.activeBusiness.id,
+				phone: targetPhone
 			});
-			const result = await res.json();
 			if (result.success) {
 				messages = messages.filter((m) => m.from !== targetPhone);
 				toast.success('Chat vaciado', 'El historial del chat fue borrado con éxito.');
@@ -1088,30 +854,19 @@
 		showNewChatInput = false;
 	}
 
-	const activeManualTransitions = $derived(displayedFlowState?.manualTransitions ?? []);
-
 	async function handleResetFlowState() {
 		if (!activeConversation || isResettingFlowState) return;
 		const targetPhone = activeFlowState?.phone || activeConversation.phone;
 		isResettingFlowState = true;
 		try {
-			const res = await fetch('/api/integrations/whatsapp/chat/flow-reset', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId: data.activeBusiness.id,
-					contactId: targetPhone,
-					channel: 'whatsapp'
-				})
+			const { ok, data: result } = await resetChatFlowState({
+				businessId: data.activeBusiness.id,
+				contactId: targetPhone,
+				channel: 'whatsapp'
 			});
-			const result = await res.json();
-			if (res.ok && result.success) {
-				sessionFlowStates = sessionFlowStates.filter((s) => !phonesMatch(s.phone, targetPhone));
-				const nextAlerts = { ...sessionAlertsMap };
-				for (const k of Object.keys(nextAlerts)) {
-					if (phonesMatch(k, targetPhone)) delete nextAlerts[k];
-				}
-				sessionAlertsMap = nextAlerts;
+			if (ok && result.success) {
+				sessionFlowStates = upsertFlowState(sessionFlowStates, targetPhone, null);
+				sessionAlertsMap = upsertAlertEntry(sessionAlertsMap, targetPhone, null);
 				toast.success('Flujo reiniciado', 'El cliente volverá al estado inicial en su próximo mensaje.');
 			} else {
 				toast.error('Error al reiniciar', result.error || 'No se pudo reiniciar el estado.');
@@ -1144,37 +899,22 @@
 		const targetPhone = activeFlowState?.phone || activeConversation.phone;
 		isAdvancingFlow = transitionId;
 		try {
-			const res = await fetch('/api/integrations/whatsapp/chat/flow-advance', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId: data.activeBusiness.id,
-					contactId: targetPhone,
-					transitionId,
-					channel: 'whatsapp',
-					...(variables ? { variables } : {})
-				})
+			const { ok, data: result } = await advanceChatManualFlow({
+				businessId: data.activeBusiness.id,
+				contactId: targetPhone,
+				transitionId,
+				channel: 'whatsapp',
+				...(variables ? { variables } : {})
 			});
-			const result = await res.json();
-			if (res.ok && result.success) {
-				if (result.flowState) {
-					const idx = sessionFlowStates.findIndex((s) => phonesMatch(s.phone, targetPhone));
-					if (idx >= 0) {
-						sessionFlowStates[idx] = result.flowState;
-						sessionFlowStates = [...sessionFlowStates];
-					} else {
-						sessionFlowStates = [result.flowState, ...sessionFlowStates];
-					}
-				} else {
-					sessionFlowStates = sessionFlowStates.filter((s) => !phonesMatch(s.phone, targetPhone));
-				}
-				const nextAlerts = { ...sessionAlertsMap };
-				for (const k of Object.keys(nextAlerts)) {
-					if (phonesMatch(k, targetPhone) && !nextAlerts[k].acknowledgedAt) {
-						nextAlerts[k] = { ...nextAlerts[k], acknowledgedAt: new Date().toISOString() };
-					}
-				}
-				sessionAlertsMap = nextAlerts;
+			if (ok && result.success) {
+				sessionFlowStates = upsertFlowState(sessionFlowStates, targetPhone, result.flowState ?? null);
+				sessionAlertsMap = acknowledgeAlertsForPhone(
+					sessionAlertsMap,
+					targetPhone,
+					true,
+					new Date().toISOString(),
+					true
+				);
 				toast.success(
 					result.flowState ? 'Flujo avanzado' : 'Flujo reiniciado',
 					result.flowState
@@ -1203,32 +943,22 @@
 		const targetPhone = activeConversation.phone;
 		isAcknowledgingAlert = true;
 		try {
-			const res = await fetch('/api/integrations/whatsapp/chat/alert-ack', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId: data.activeBusiness.id,
-					contactId: targetPhone,
-					channel: 'whatsapp',
-					acknowledged: nextAcknowledged
-				})
+			const { ok, data: result } = await acknowledgeChatAlert({
+				businessId: data.activeBusiness.id,
+				contactId: targetPhone,
+				channel: 'whatsapp',
+				acknowledged: nextAcknowledged
 			});
-			const result = await res.json();
-			if (res.ok && result.success) {
-				const next = { ...sessionAlertsMap };
-				for (const k of Object.keys(next)) {
-					if (phonesMatch(k, targetPhone)) {
-						next[k] = {
-							...next[k],
-							acknowledgedAt: nextAcknowledged
-								? (result.acknowledgedAt ?? new Date().toISOString())
-								: null
-						};
-					}
-				}
-				sessionAlertsMap = next;
+			if (ok && result.success) {
+				sessionAlertsMap = acknowledgeAlertsForPhone(
+					sessionAlertsMap,
+					targetPhone,
+					nextAcknowledged,
+					result.acknowledgedAt
+				);
 			}
-		} catch (_) {
+		} catch {
+			// Ignorar errores silenciosos de acuse
 		} finally {
 			isAcknowledgingAlert = false;
 		}
@@ -1248,19 +978,13 @@
 
 		isRenamingContact = true;
 		try {
-			const res = await fetch('/api/integrations/whatsapp/chat/rename', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId: data.activeBusiness.id,
-					phone: targetPhone,
-					name: newName
-				})
+			const { data: result } = await renameChatContact({
+				businessId: data.activeBusiness.id,
+				phone: targetPhone,
+				name: newName
 			});
-			const result = await res.json();
 			if (result.success) {
-				customContactNames[targetPhone] = newName;
-				customContactNames = { ...customContactNames };
+				customContactNames = { ...customContactNames, [targetPhone]: newName };
 				toast.success('Nombre actualizado', `El contacto ahora se llama "${newName}".`);
 				showRenameModal = false;
 			} else {
@@ -1315,53 +1039,17 @@
 	{/snippet}
 
 	{#if isResolvingStatus && !isConnected && (status === 'connecting' || data.hasConfiguredSession)}
-		<!-- LOADER ELEGANTE MIENTRAS SE COMPRUEBA / CONECTA EL ESTADO -->
-		<div class="flex flex-1 min-h-0 w-full items-center justify-center bg-card">
-			<div class="text-center space-y-4 max-w-sm px-4">
-				<div class="flex size-14 items-center justify-center rounded-2xl bg-emerald-500/10 text-success dark:text-success/90 mx-auto shadow-xs">
-					<Loader2 class="size-7 animate-spin" />
-				</div>
-				<div class="space-y-1.5">
-					<h3 class="text-base font-semibold text-foreground">Conectando con WhatsApp...</h3>
-					<p class="text-xs text-muted-foreground leading-relaxed">
-						Comprobando sesión y sincronizando mensajes en tiempo real.
-					</p>
-				</div>
-			</div>
-		</div>
+		<ChatConnectionEmptyState
+			mode="connecting"
+			canManageIntegrations={Boolean(data.canManageIntegrations)}
+		/>
 	{:else if !isConnected && !data.hasConfiguredSession && messages.length === 0}
-		<!-- ESTADO VACÍO: WHATSAPP NO CONECTADO -->
-		<div class="flex flex-1 min-h-0 items-center justify-center overflow-y-auto">
-			<div class="mx-auto max-w-xl py-16 px-4 text-center space-y-6">
-				<div class="flex size-20 items-center justify-center rounded-3xl bg-emerald-500/10 mx-auto shadow-xs">
-					<svg class="size-10 fill-[#25D366] text-[#25D366]" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-						<path fill="#25D366" d="M12.004 2C6.48 2 2 6.48 2 12c0 1.83.498 3.55 1.364 5.035L2 22l5.12-1.33A9.957 9.957 0 0012.004 22c5.523 0 10.004-4.48 10.004-10S17.527 2 12.004 2zm5.827 14.185c-.244.686-1.42 1.309-1.96 1.353-.51.042-1.157.062-3.738-.974-3.13-1.258-5.114-4.444-5.27-4.65-.157-.207-1.264-1.684-1.264-3.212 0-1.528.8-2.28 1.083-2.589.284-.31.623-.387.83-.387.208 0 .416.002.599.012.193.01.45.074.704.64.265.592.906 2.215.986 2.378.08.163.133.354.026.568-.106.213-.16.347-.318.533-.16.186-.337.416-.48.558-.16.158-.328.33-.14.653.187.324.832 1.371 1.786 2.222 1.228 1.094 2.263 1.433 2.586 1.593.324.16.513.134.704-.085.191-.22.822-.958 1.042-1.286.22-.328.44-.274.743-.162.304.112 1.93.91 2.261 1.074.33.164.55.244.63.382.08.138.08.802-.164 1.488z"/>
-					</svg>
-				</div>
-
-				<div class="space-y-2">
-					<h2 class="text-xl sm:text-2xl font-bold text-foreground">WhatsApp no está conectado</h2>
-					<p class="text-sm text-muted-foreground max-w-md mx-auto leading-relaxed">
-						Para recibir y responder los mensajes de tus clientes y permitir que el bot con IA tome pedidos automáticamente, primero debes vincular tu número de WhatsApp.
-					</p>
-				</div>
-
-				{#if data.canManageIntegrations}
-					<div class="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
-						<Button
-							href="/settings?tab=integrations"
-							class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-2 h-10 px-5 shadow-xs cursor-pointer"
-						>
-							<Settings2 class="size-4" />
-							<span>Ir a Configurar WhatsApp</span>
-							<ArrowRight class="size-4" />
-						</Button>
-					</div>
-				{/if}
-			</div>
-		</div>
+		<ChatConnectionEmptyState
+			mode="disconnected"
+			canManageIntegrations={Boolean(data.canManageIntegrations)}
+		/>
 	{:else}
-		<!-- CHAT WORKSPACE FULL-BLEED: SIN PADDING HORIZONTAL, MASTER-DETAIL MOBILE + MULTI-COLUMNA DESKTOP -->
+		<!-- CHAT WORKSPACE FULL-BLEED -->
 		<div class="flex flex-1 min-h-0 w-full bg-card overflow-hidden">
 			<ChatConversationList
 				{mobileView}
@@ -1398,7 +1086,6 @@
 				onOpenCustomerChat={openCustomerChat}
 			/>
 
-			<!-- CONTENEDOR DE LA CONVERSACIÓN ACTIVA: CHAT + PANEL LATERAL/DRAWER DE ORDEN -->
 			<div
 				class="{mobileView === 'list'
 					? 'hidden md:flex'
@@ -1417,7 +1104,6 @@
 						</div>
 					</div>
 				{:else}
-					<!-- SUB-COLUMNA DEL CHAT (flex-1) -->
 					<div class="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
 						<ChatHeaderBar
 							{activeConversation}
@@ -1470,7 +1156,6 @@
 						/>
 					</div>
 
-					<!-- PANEL DERECHO ADAPTATIVO: DRAWER OVERLAY EN < xl, SIDEBAR FIJA EN xl+ -->
 					<ChatOrderSidePanel
 						open={showOrderPanel}
 						businessId={data.activeBusiness.id}

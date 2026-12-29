@@ -25,34 +25,25 @@
 		toggleStateWithCascade
 	} from '#lib/features/ai/domain/agent-flow-activation';
 	import {
-		FLOW_RECIPES,
 		buildFlowRecipe,
 		type FlowRecipeId
 	} from '#lib/features/ai/domain/agent-flow-recipes';
 	import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
-	import { Button } from '#lib/components/ui/button';
-	import Bot from '@lucide/svelte/icons/bot';
-	import ShoppingCart from '@lucide/svelte/icons/shopping-cart';
-	import MessageSquareText from '@lucide/svelte/icons/message-square-text';
-	import Hand from '@lucide/svelte/icons/hand';
-	import Sparkles from '@lucide/svelte/icons/sparkles';
-	import X from '@lucide/svelte/icons/x';
 	import FlowStateNode from './flow-state-node.svelte';
 	import FlowExternalNode from './flow-external-node.svelte';
 	import FlowTransitionNode from './flow-transition-node.svelte';
 	import FlowStartNode from './flow-start-node.svelte';
 	import FlowCanvasToolbar from './flow-canvas-toolbar.svelte';
+	import FlowQuickAddMenu from './flow-quick-add-menu.svelte';
 	import FlowTransitionInspector from './flow-transition-inspector.svelte';
 	import FlowStateInspector from './flow-state-inspector.svelte';
 	import {
 		computeBlockPosition,
-		computeNextStepPositions,
 		computeStatePositions,
 		normalizeLayoutPreset,
 		resolveLayoutDirection
 	} from './flow-canvas-layout';
 	import {
-		buildPresetState,
 		duplicateFlowState,
 		hydrateBlocksFromStates,
 		serializeBlocksToStates
@@ -63,6 +54,14 @@
 		TR_PREFIX,
 		buildCanvasGraph
 	} from './flow-canvas-graph-builder';
+	import {
+		buildLiveCanvasIssues,
+		buildQuickAddPresetStep,
+		buildUnconnectedTransitionBlock,
+		disconnectWireFromBlocks,
+		extractDefinedVariableKeys,
+		resolveCanvasConnection
+	} from './flow-canvas-operations';
 	import type {
 		LayoutPreset,
 		SelectedWire,
@@ -203,28 +202,7 @@
 		}
 	}
 
-	const definedVariableKeys = $derived.by(() => {
-		const keys = new Set<string>();
-		for (const st of states) {
-			for (const act of [...(st.onEnter ?? []), ...(st.onExit ?? []), ...(st.onMessage ?? [])]) {
-				if (act.type !== 'set_variables' || !act.values) continue;
-				for (const k of Object.keys(act.values)) {
-					const clean = k.trim();
-					if (clean) keys.add(clean);
-				}
-			}
-			for (const tr of st.transitions) {
-				for (const act of tr.actions ?? []) {
-					if (act.type !== 'set_variables' || !act.values) continue;
-					for (const k of Object.keys(act.values)) {
-						const clean = k.trim();
-						if (clean) keys.add(clean);
-					}
-				}
-			}
-		}
-		return Array.from(keys);
-	});
+	const definedVariableKeys = $derived(extractDefinedVariableKeys(states));
 
 	const graphValidation = $derived(
 		validateFlowGraph(states, initialStateId, {
@@ -234,57 +212,9 @@
 		})
 	);
 
-	const unconnectedActiveBlocks = $derived(
-		transitionBlocks.filter(
-			(b) =>
-				b.enabled &&
-				(b.sourceStateIds.filter((sid) => states.some((s) => s.id === sid)).length === 0 ||
-					!b.targetType ||
-					!b.targetId)
-		)
+	const liveIssues = $derived(
+		buildLiveCanvasIssues(graphValidation.issues, transitionBlocks, states)
 	);
-
-	const allLiveIssues = $derived.by<FlowGraphIssue[]>(() => {
-		const extra: FlowGraphIssue[] = unconnectedActiveBlocks.map((b) => ({
-			severity: 'warning',
-			code: 'dead_end_state',
-			message: `Bloque de transición "${b.when?.trim() || 'sin condición'}" está activo pero incompleto (sin origen o destino).`,
-			groupId: b.id
-		}));
-		return [...graphValidation.issues, ...extra];
-	});
-
-	const liveErrorCount = $derived(allLiveIssues.filter((i) => i.severity === 'error').length);
-	const liveWarningCount = $derived(allLiveIssues.filter((i) => i.severity === 'warning').length);
-
-	const stateIssueMap = $derived.by(() => {
-		const map = new Map<string, { severity: 'error' | 'warning'; count: number }>();
-		for (const issue of allLiveIssues) {
-			if (!issue.stateId) continue;
-			const cur = map.get(issue.stateId);
-			if (!cur) {
-				map.set(issue.stateId, { severity: issue.severity, count: 1 });
-			} else {
-				map.set(issue.stateId, {
-					severity: cur.severity === 'error' || issue.severity === 'error' ? 'error' : 'warning',
-					count: cur.count + 1
-				});
-			}
-		}
-		return map;
-	});
-
-	const blockIssueMap = $derived.by(() => {
-		const map = new Map<string, 'error' | 'warning'>();
-		for (const issue of allLiveIssues) {
-			if (!issue.groupId) continue;
-			const cur = map.get(issue.groupId);
-			if (!cur || issue.severity === 'error') {
-				map.set(issue.groupId, issue.severity);
-			}
-		}
-		return map;
-	});
 
 	const layoutDirection = $derived(resolveLayoutDirection(layoutPreset));
 	const fallbackLayout = $derived(computeStatePositions(states, initialStateId, layoutPreset));
@@ -405,8 +335,8 @@
 			selectedStateId,
 			selectedBlockId,
 			selectedWire,
-			stateIssueMap,
-			blockIssueMap,
+			stateIssueMap: liveIssues.stateIssueMap,
+			blockIssueMap: liveIssues.blockIssueMap,
 			onToggleStateEnabled: toggleStateEnabled,
 			onToggleStateMedia: toggleStateMedia,
 			onQuickAddFromState: (stateId) => {
@@ -471,21 +401,8 @@
 	function disconnectSelectedWire() {
 		if (!selectedWire) return;
 		pushHistory();
-		const { kind, blockId, sourceStateId } = selectedWire;
-		let updatedBlocks = transitionBlocks;
-		if (kind === 'in' && sourceStateId) {
-			updatedBlocks = transitionBlocks.map((b) =>
-				b.id === blockId
-					? { ...b, sourceStateIds: b.sourceStateIds.filter((sid) => sid !== sourceStateId) }
-					: b
-			);
-		} else if (kind === 'out') {
-			updatedBlocks = transitionBlocks.map((b) =>
-				b.id === blockId ? { ...b, targetType: null, targetId: '' } : b
-			);
-		}
-		const cascaded = cascadeDisableUnreachable(states, updatedBlocks, initialStateId);
-		applyActivationResult(cascaded.states, cascaded.blocks);
+		const res = disconnectWireFromBlocks(selectedWire, states, transitionBlocks, initialStateId);
+		applyActivationResult(res.states, res.blocks);
 		selectedWire = null;
 	}
 
@@ -507,25 +424,14 @@
 		const source = quickAddSourceState;
 		if (!source) return;
 		pushHistory();
-		const srcPos = source.position ?? fallbackLayout.get(source.id) ?? { x: 80, y: 140 };
-		const siblingIndex = transitionBlocks.filter((b) => b.sourceStateIds.includes(source.id)).length;
-		const { blockPos, statePos } = computeNextStepPositions(srcPos, layoutDirection, siblingIndex);
-		const newState = buildPresetState(preset, states.length + 1, statePos, source.enabled === true);
-		const newBlock: TransitionBlock = {
-			id: `tr_${Date.now().toString(36)}_${transitionBlocks.length}`,
-			when:
-				preset === 'ai_order'
-					? 'Cuando el cliente quiere hacer un pedido'
-					: preset === 'static_message'
-						? 'Cuando corresponde enviar este mensaje fijo'
-						: 'Cuando se cumpla el objetivo de este paso.',
-			enabled: source.enabled === true,
-			mode: 'ai',
-			sourceStateIds: [source.id],
-			targetType: 'state',
-			targetId: newState.id,
-			position: blockPos
-		};
+		const { newState, newBlock } = buildQuickAddPresetStep({
+			preset,
+			source,
+			statesCount: states.length,
+			transitionBlocks,
+			fallbackLayout,
+			layoutDirection
+		});
 		states = [...states, newState];
 		const nextBlocks = [...transitionBlocks, newBlock];
 		transitionBlocks = nextBlocks;
@@ -556,35 +462,17 @@
 
 	function handleCreateUnconnectedTransition(preferredSourceId?: string, mode?: 'manual') {
 		pushHistory();
-		const id = `tr_${Date.now().toString(36)}_${transitionBlocks.length}`;
-		const baseState = preferredSourceId
-			? states.find((s) => s.id === preferredSourceId)
-			: selectedStateId
-				? states.find((s) => s.id === selectedStateId)
-				: states[states.length - 1];
-		const basePos = baseState?.position ?? { x: 80, y: 140 };
-		const offsetIdx = transitionBlocks.filter(
-			(b) => b.sourceStateIds.length === 0 || !b.targetId
-		).length;
-
-		const newBlock: TransitionBlock = {
-			id,
-			when: mode === 'manual' ? 'Acción manual del operador' : '',
-			enabled: false,
-			...(mode === 'manual' ? { mode: 'manual', buttonLabel: 'Continuar', autoRespond: false } : {}),
-			sourceStateIds: preferredSourceId ? [preferredSourceId] : [],
-			targetType: null,
-			targetId: '',
-			position: {
-				x: Math.round(basePos.x + 300),
-				y: Math.round(basePos.y + 40 + offsetIdx * 110)
-			}
-		};
-
+		const newBlock = buildUnconnectedTransitionBlock({
+			states,
+			transitionBlocks,
+			preferredSourceId,
+			selectedStateId,
+			mode
+		});
 		transitionBlocks = [...transitionBlocks, newBlock];
 		selectedStateId = null;
 		selectedWire = null;
-		selectedBlockId = id;
+		selectedBlockId = newBlock.id;
 	}
 
 	function handleInsertRecipe(recipeId: FlowRecipeId, explicitSourceId?: string | null) {
@@ -728,104 +616,19 @@
 	}
 
 	function handleConnect(connection: Connection) {
-		if (!connection.source || !connection.target) return;
-		if (connection.source === START_NODE_ID || connection.source.startsWith(EXT_PREFIX)) return;
-
+		const res = resolveCanvasConnection({
+			connection,
+			states: $state.snapshot(states),
+			transitionBlocks: $state.snapshot(transitionBlocks),
+			initialStateId,
+			fallbackLayout,
+			layoutDirection
+		});
+		if (!res.changed) return;
 		pushHistory();
-		const sourceIsTr = connection.source.startsWith(TR_PREFIX);
-		const targetIsTr = connection.target.startsWith(TR_PREFIX);
-		const targetIsExt = connection.target.startsWith(EXT_PREFIX);
-
-		if (!sourceIsTr && targetIsTr) {
-			const blockId = connection.target.slice(TR_PREFIX.length);
-			const srcEnabled = states.find((s) => s.id === connection.source)?.enabled === true;
-			const updated = transitionBlocks.map((b) =>
-				b.id === blockId
-					? {
-							...b,
-							sourceStateIds: b.sourceStateIds.includes(connection.source!)
-								? b.sourceStateIds
-								: [...b.sourceStateIds, connection.source!]
-						}
-					: b
-			);
-			const blockAfter = updated.find((b) => b.id === blockId);
-			if (srcEnabled && blockAfter && !blockAfter.enabled && blockAfter.targetType && blockAfter.targetId) {
-				const res = toggleBlockWithCascade(blockId, states, updated, initialStateId);
-				applyActivationResult(res.states, res.blocks);
-			} else {
-				transitionBlocks = updated;
-				syncBlocksToStates(updated);
-			}
-			selectedStateId = null;
-			selectedBlockId = blockId;
-			return;
-		}
-
-		if (sourceIsTr && !targetIsTr) {
-			const blockId = connection.source.slice(TR_PREFIX.length);
-			const targetType: 'state' | 'flow' = targetIsExt ? 'flow' : 'state';
-			const targetId = targetIsExt ? connection.target.slice(EXT_PREFIX.length) : connection.target;
-			const updated = transitionBlocks.map((b) =>
-				b.id === blockId ? { ...b, targetType, targetId } : b
-			);
-			const blockAfter = updated.find((b) => b.id === blockId);
-			const hasActiveSrc =
-				blockAfter?.sourceStateIds.some((sid) => states.find((s) => s.id === sid)?.enabled) ?? false;
-			if (hasActiveSrc && blockAfter && !blockAfter.enabled) {
-				const res = toggleBlockWithCascade(blockId, states, updated, initialStateId);
-				applyActivationResult(res.states, res.blocks);
-			} else {
-				if (hasActiveSrc && blockAfter?.enabled && targetType === 'state') {
-					const targetIdx = states.findIndex((s) => s.id === targetId);
-					if (targetIdx >= 0 && !states[targetIdx].enabled) states[targetIdx].enabled = true;
-				}
-				transitionBlocks = updated;
-				syncBlocksToStates(updated);
-			}
-			selectedStateId = null;
-			selectedBlockId = blockId;
-			return;
-		}
-
-		if (!sourceIsTr && !targetIsTr) {
-			const targetType: 'state' | 'flow' = targetIsExt ? 'flow' : 'state';
-			const targetId = targetIsExt ? connection.target.slice(EXT_PREFIX.length) : connection.target;
-			const srcEnabled = states.find((s) => s.id === connection.source)?.enabled === true;
-
-			const statePosMap = new Map<string, { x: number; y: number }>();
-			for (const st of states) {
-				statePosMap.set(st.id, st.position ?? fallbackLayout.get(st.id) ?? { x: 80, y: 140 });
-			}
-			const newId = `tr_${Date.now().toString(36)}_${transitionBlocks.length}`;
-			const pos = computeBlockPosition(
-				[connection.source],
-				targetType,
-				targetId,
-				statePosMap,
-				transitionBlocks.length,
-				layoutDirection
-			);
-
-			const newBlock: TransitionBlock = {
-				id: newId,
-				when: 'Cuando se cumpla el objetivo de este paso.',
-				enabled: srcEnabled,
-				sourceStateIds: [connection.source],
-				targetType,
-				targetId,
-				position: pos
-			};
-			if (srcEnabled && targetType === 'state') {
-				const targetIdx = states.findIndex((s) => s.id === targetId);
-				if (targetIdx >= 0 && !states[targetIdx].enabled) states[targetIdx].enabled = true;
-			}
-			const nextBlocks = [...transitionBlocks, newBlock];
-			transitionBlocks = nextBlocks;
-			syncBlocksToStates(nextBlocks);
-			selectedStateId = null;
-			selectedBlockId = newId;
-		}
+		applyActivationResult(res.states, res.blocks);
+		selectedStateId = null;
+		selectedBlockId = res.selectedBlockId;
 	}
 
 	function handleRemoveStateAndCleanup(stateId: string) {
@@ -871,9 +674,9 @@
 		canUndo={historyPast.length > 0}
 		canRedo={historyFuture.length > 0}
 		summary={graphValidation.summary}
-		issues={allLiveIssues}
-		errorCount={liveErrorCount}
-		warningCount={liveWarningCount}
+		issues={liveIssues.allLiveIssues}
+		errorCount={liveIssues.errorCount}
+		warningCount={liveIssues.warningCount}
 		onApplyLayout={applyAutoLayout}
 		onCreateState={handleCreateStateClick}
 		onInsertRecipe={(recipeId) => handleInsertRecipe(recipeId)}
@@ -883,94 +686,13 @@
 	/>
 
 	{#if quickAddSourceState}
-		<div class="absolute top-16 left-3 z-30 w-80 max-w-[calc(100%-1.5rem)] rounded-xl border border-border bg-card/98 p-2.5 shadow-2xl backdrop-blur-md space-y-2">
-			<div class="flex items-center justify-between gap-2 px-1">
-				<div class="min-w-0">
-					<p class="text-[10px] font-semibold uppercase tracking-wider text-primary">
-						Siguiente paso conectado
-					</p>
-					<p class="truncate text-xs font-bold text-foreground">
-						Desde "{quickAddSourceState.name}"
-					</p>
-				</div>
-				<Button
-					type="button"
-					size="icon"
-					variant="ghost"
-					class="size-6 shrink-0 cursor-pointer"
-					onclick={() => (quickAddSourceStateId = null)}
-					aria-label="Cerrar menú rápido"
-				>
-					<X class="size-3.5" />
-				</Button>
-			</div>
-
-			<div class="space-y-1">
-				<button
-					type="button"
-					onclick={() => handleQuickAddPreset('ai_chat')}
-					class="flex w-full items-center gap-2.5 rounded-lg border border-transparent px-2 py-1.5 text-left hover:border-border hover:bg-muted transition-colors cursor-pointer"
-				>
-					<Bot class="size-4 shrink-0 text-primary" />
-					<div class="min-w-0">
-						<div class="text-xs font-semibold text-foreground">Estado IA (conversación)</div>
-						<div class="text-[10px] text-muted-foreground">Paso libre con catálogo y preguntas</div>
-					</div>
-				</button>
-				<button
-					type="button"
-					onclick={() => handleQuickAddPreset('ai_order')}
-					class="flex w-full items-center gap-2.5 rounded-lg border border-transparent px-2 py-1.5 text-left hover:border-border hover:bg-muted transition-colors cursor-pointer"
-				>
-					<ShoppingCart class="size-4 shrink-0 text-primary" />
-					<div class="min-w-0">
-						<div class="text-xs font-semibold text-foreground">Tomar pedido IA</div>
-						<div class="text-[10px] text-muted-foreground">Con borrador y datos de cliente activos</div>
-					</div>
-				</button>
-				<button
-					type="button"
-					onclick={() => handleQuickAddPreset('static_message')}
-					class="flex w-full items-center gap-2.5 rounded-lg border border-transparent px-2 py-1.5 text-left hover:border-border hover:bg-muted transition-colors cursor-pointer"
-				>
-					<MessageSquareText class="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-					<div class="min-w-0">
-						<div class="text-xs font-semibold text-foreground">Mensaje fijo (0 tokens)</div>
-						<div class="text-[10px] text-muted-foreground">Respuesta exacta sin gastar IA</div>
-					</div>
-				</button>
-				<button
-					type="button"
-					onclick={handleQuickAddManualTransition}
-					class="flex w-full items-center gap-2.5 rounded-lg border border-transparent px-2 py-1.5 text-left hover:border-border hover:bg-muted transition-colors cursor-pointer"
-				>
-					<Hand class="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-					<div class="min-w-0">
-						<div class="text-xs font-semibold text-foreground">Transición manual (botón)</div>
-						<div class="text-[10px] text-muted-foreground">Avance disparado por el operador</div>
-					</div>
-				</button>
-			</div>
-
-			<div class="border-t border-border/60 pt-2 space-y-1">
-				<p class="flex items-center gap-1 px-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-					<Sparkles class="size-3 text-primary" />
-					<span>Recetas rápidas</span>
-				</p>
-				<div class="max-h-44 overflow-y-auto space-y-0.5">
-					{#each FLOW_RECIPES as recipe (recipe.id)}
-						<button
-							type="button"
-							onclick={() => handleInsertRecipe(recipe.id, quickAddSourceStateId)}
-							class="w-full rounded-lg px-2 py-1.5 text-left hover:bg-muted transition-colors cursor-pointer"
-						>
-							<div class="text-[11px] font-semibold text-foreground">{recipe.label}</div>
-							<div class="text-[10px] text-muted-foreground line-clamp-1">{recipe.description}</div>
-						</button>
-					{/each}
-				</div>
-			</div>
-		</div>
+		<FlowQuickAddMenu
+			sourceStateName={quickAddSourceState.name}
+			onSelectPreset={handleQuickAddPreset}
+			onSelectManualTransition={handleQuickAddManualTransition}
+			onInsertRecipe={(recipeId) => handleInsertRecipe(recipeId, quickAddSourceStateId)}
+			onClose={() => (quickAddSourceStateId = null)}
+		/>
 	{/if}
 
 	{#if isClient}

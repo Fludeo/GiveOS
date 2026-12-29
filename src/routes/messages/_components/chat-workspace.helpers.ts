@@ -1,10 +1,18 @@
 import { formatRelativeDistance } from '#lib/utils/format-date';
-import type { ChatMessageAttachment } from '#lib/features/messaging/domain/chat.entity';
+import type {
+	ChatMessageAttachment,
+	ChatOrderDraftSummary
+} from '#lib/features/messaging/domain/chat.entity';
 import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
 import {
 	phonesMatch,
 	type WhatsAppMessage
 } from '#lib/features/integrations/whatsapp/domain/whatsapp.entity';
+import {
+	matchesCustomerQuery,
+	normalizeCustomerPhone,
+	phonesMatchCustomer
+} from '#lib/features/customers/domain/customer.entity';
 
 export interface Conversation {
 	phone: string;
@@ -263,4 +271,132 @@ export function getConversationAttention(
 		order,
 		hasProofSubmitted
 	};
+}
+
+export function getActivePauseEntry(
+	pausedSessionsMap: Record<string, PauseEntry>,
+	phone: string,
+	nowMs: number
+): PauseEntry | null {
+	const matchedKey = Object.keys(pausedSessionsMap).find((k) => phonesMatch(k, phone));
+	if (!matchedKey) return null;
+	const entry = pausedSessionsMap[matchedKey];
+	if (!entry) return null;
+	if (entry.pausedUntil) {
+		const untilMs = new Date(entry.pausedUntil).getTime();
+		if (!Number.isNaN(untilMs) && untilMs <= nowMs) {
+			return null;
+		}
+	}
+	return entry;
+}
+
+export function getActiveTopicAlert(
+	sessionAlertsMap: Record<string, AlertEntry>,
+	phone: string,
+	topics: NotificationTopic[]
+): TopicAlertSummary | null {
+	const matchedKey = Object.keys(sessionAlertsMap).find((k) => phonesMatch(k, phone));
+	if (!matchedKey) return null;
+	const entry = sessionAlertsMap[matchedKey];
+	const topicId = entry?.topicId;
+	if (!topicId) return null;
+	const topic = topics.find((t) => t.id === topicId) ?? null;
+	if (!topic) return null;
+	return {
+		topic,
+		acknowledged: Boolean(entry.acknowledgedAt)
+	};
+}
+
+export function filterConversationsList(params: {
+	conversations: Conversation[];
+	filter: ConversationFilter;
+	search: string;
+	registeredCustomers: RegisteredCustomerSummary[];
+	unconfirmedOrders: any[];
+	pausedSessionsMap: Record<string, PauseEntry>;
+	sessionAlertsMap: Record<string, AlertEntry>;
+	activeOrderDrafts: ChatOrderDraftSummary[];
+	notificationTopics: NotificationTopic[];
+	nowMs: number;
+}): Conversation[] {
+	const {
+		conversations,
+		filter,
+		search,
+		registeredCustomers,
+		unconfirmedOrders,
+		pausedSessionsMap,
+		sessionAlertsMap,
+		activeOrderDrafts,
+		notificationTopics,
+		nowMs
+	} = params;
+
+	let list = conversations;
+	if (filter === 'alerts') {
+		list = list.filter((c) => {
+			const alert = getActiveTopicAlert(sessionAlertsMap, c.phone, notificationTopics);
+			return Boolean(alert && !alert.acknowledged);
+		});
+	} else if (filter === 'paused') {
+		list = list.filter((c) => Boolean(getActivePauseEntry(pausedSessionsMap, c.phone, nowMs)));
+	} else if (filter === 'drafts') {
+		list = list.filter((c) => activeOrderDrafts.some((d) => phonesMatch(d.phone, c.phone)));
+	} else if (filter === 'orders') {
+		list = list.filter((c) => Boolean(getConversationAttention(c, unconfirmedOrders)));
+	}
+
+	if (!search.trim()) return list;
+	const term = normalizeSearchText(search);
+	const termDigits = normalizeCustomerPhone(search);
+	return list.filter((c) => {
+		const linked =
+			registeredCustomers.find((cust) => phonesMatch(cust.phoneNormalized || cust.phone, c.phone)) ??
+			null;
+		const matchText =
+			normalizeSearchText(c.contactName).includes(term) ||
+			normalizeSearchText(c.lastMessage.text).includes(term) ||
+			(linked ? normalizeSearchText(linked.name).includes(term) : false) ||
+			(linked ? normalizeSearchText(linked.code).includes(term) : false);
+		const phoneNorm = normalizeCustomerPhone(c.phone);
+		const matchDigits =
+			termDigits.length >= 2 &&
+			(phoneNorm.includes(termDigits) ||
+				(termDigits.length >= 7 && phonesMatchCustomer(phoneNorm, termDigits)));
+		const matchCustomer = linked ? matchesCustomerQuery(linked, search) : false;
+		return matchText || matchDigits || matchCustomer;
+	});
+}
+
+export function findMatchingRegisteredCustomers(
+	registeredCustomers: RegisteredCustomerSummary[],
+	filteredConversations: Conversation[],
+	search: string
+): RegisteredCustomerSummary[] {
+	const q = search.trim();
+	if (!q) return [];
+	return registeredCustomers
+		.filter((c) => {
+			const phoneNorm = c.phoneNormalized || normalizeCustomerPhone(c.phone);
+			if (phoneNorm.length < 6) return false;
+			if (!matchesCustomerQuery(c, q)) return false;
+			return !filteredConversations.some((conv) => phonesMatch(conv.phone, phoneNorm));
+		})
+		.slice(0, 6);
+}
+
+export function findNewChatMatchingCustomers(
+	registeredCustomers: RegisteredCustomerSummary[],
+	query: string
+): RegisteredCustomerSummary[] {
+	const q = query.trim();
+	if (!q) return [];
+	return registeredCustomers
+		.filter((c) => {
+			const phoneNorm = c.phoneNormalized || normalizeCustomerPhone(c.phone);
+			return phoneNorm.length >= 6 && matchesCustomerQuery(c, q);
+		})
+		.slice(0, 5);
 }

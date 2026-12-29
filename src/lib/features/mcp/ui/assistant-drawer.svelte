@@ -2,28 +2,34 @@
 	import { dev } from '$app/env';
 	import { page } from '$app/state';
 	import { tick, untrack } from 'svelte';
-	import { Button } from '#lib/components/ui/button';
-	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Input } from '#lib/components/ui/input';
-	import { Badge } from '#lib/components/ui/badge';
 	import { toast } from '#lib/components/ui/toast';
 	import VoiceHoldButton from '#lib/components/ui/voice-hold-button.svelte';
+	import {
+		loadVoiceSettings,
+		matchesVoiceShortcut
+	} from '#lib/components/ui/voice-hold-helpers';
 	import type { DraftSummaryStatus } from '#lib/features/drafts/domain/draft.entity';
 	import AssistantDraftPanel from './assistant-draft-panel.svelte';
+	import AssistantDrawerHeader from './assistant-drawer-header.svelte';
 	import AssistantChatMessages, {
 		type AssistantChatMessage
 	} from './assistant-chat-messages.svelte';
 	import AssistantSessionHistory, {
 		type AssistantSessionSummary
 	} from './assistant-session-history.svelte';
+	import {
+		deleteAssistantSession,
+		fetchAssistantDraft,
+		fetchAssistantSessionDetail,
+		fetchAssistantSessions,
+		postAssistantChat,
+		postAssistantDraftAction
+	} from './assistant-api';
 	import { resolveAssistantSection } from '#lib/features/mcp/domain/assistant-sections';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
-	import X from '@lucide/svelte/icons/x';
 	import Send from '@lucide/svelte/icons/send';
-	import Maximize2 from '@lucide/svelte/icons/maximize-2';
-	import Minimize2 from '@lucide/svelte/icons/minimize-2';
 	import History from '@lucide/svelte/icons/history';
-	import Settings2 from '@lucide/svelte/icons/settings-2';
 	import Layers from '@lucide/svelte/icons/layers';
 	import SquarePen from '@lucide/svelte/icons/square-pen';
 
@@ -129,22 +135,6 @@
 		showHistory = false;
 	}
 
-	function matchesVoiceShortcut(e: KeyboardEvent, combo: string): boolean {
-		if (!combo) return false;
-		const parts = combo.split('+').map((p) => p.trim().toLowerCase());
-		const needCtrl = parts.includes('ctrl') || parts.includes('control');
-		const needAlt = parts.includes('alt');
-		const needShift = parts.includes('shift');
-		const needMeta = parts.includes('meta');
-		const mainKey = parts.find((p) => !['ctrl', 'control', 'alt', 'shift', 'meta'].includes(p));
-		if (!mainKey) return false;
-		if (e.ctrlKey !== needCtrl || e.altKey !== needAlt || e.shiftKey !== needShift || e.metaKey !== needMeta) {
-			return false;
-		}
-		const eventKey = e.code === 'Space' ? 'space' : e.key.toLowerCase();
-		return eventKey === mainKey;
-	}
-
 	function handleWindowKeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape' && isOpen) {
 			if (showHistory) {
@@ -155,18 +145,7 @@
 			return;
 		}
 		if (!isOpen && !e.repeat) {
-			let ptt = 'Ctrl+Space';
-			let lock = 'Ctrl+Shift+Space';
-			try {
-				const raw = localStorage.getItem('giveos_voice_settings_v2');
-				if (raw) {
-					const parsed = JSON.parse(raw);
-					if (typeof parsed.pttShortcut === 'string' && parsed.pttShortcut.trim()) ptt = parsed.pttShortcut;
-					if (typeof parsed.lockShortcut === 'string' && parsed.lockShortcut.trim()) lock = parsed.lockShortcut;
-				}
-			} catch {
-				// Ignorar
-			}
+			const { pttShortcut: ptt, lockShortcut: lock } = loadVoiceSettings();
 			if (matchesVoiceShortcut(e, lock)) {
 				e.preventDefault();
 				pendingVoiceStart = 'lock';
@@ -218,12 +197,9 @@
 		}
 		loadingDraft = true;
 		try {
-			const res = await fetch(
-				`/api/assistant/draft?businessId=${encodeURIComponent(businessId)}&sessionId=${encodeURIComponent(draftSessionId)}`
-			);
-			if (res.ok) {
-				const data = await res.json();
-				draftSummary = data.summary ?? null;
+			const summary = await fetchAssistantDraft(businessId, draftSessionId);
+			if (summary) {
+				draftSummary = summary;
 			}
 		} catch {
 			// silencioso
@@ -236,11 +212,7 @@
 		if (!businessId) return;
 		loadingSessions = true;
 		try {
-			const res = await fetch(`/api/assistant/sessions?businessId=${encodeURIComponent(businessId)}`);
-			if (res.ok) {
-				const data = await res.json();
-				sessions = Array.isArray(data.sessions) ? data.sessions : [];
-			}
+			sessions = await fetchAssistantSessions(businessId);
 		} catch {
 			// silencioso
 		} finally {
@@ -250,13 +222,10 @@
 
 	async function openSession(id: string) {
 		try {
-			const res = await fetch(
-				`/api/assistant/sessions?businessId=${encodeURIComponent(businessId)}&sessionId=${encodeURIComponent(id)}`
-			);
-			if (!res.ok) return;
-			const data = await res.json();
-			activeSessionId = data.session.id;
-			messages = Array.isArray(data.session.messages) ? data.session.messages : [];
+			const session = await fetchAssistantSessionDetail(businessId, id);
+			if (!session) return;
+			activeSessionId = session.id;
+			messages = session.messages;
 			showHistory = false;
 			await refreshDraft();
 			await scrollToBottom();
@@ -267,12 +236,8 @@
 
 	async function deleteSession(id: string) {
 		try {
-			const res = await fetch('/api/assistant/sessions', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ businessId, action: 'delete', sessionId: id })
-			});
-			if (res.ok) {
+			const ok = await deleteAssistantSession(businessId, id);
+			if (ok) {
 				sessions = sessions.filter((s) => s.id !== id);
 				if (activeSessionId === id) {
 					activeSessionId = null;
@@ -312,21 +277,15 @@
 		await scrollToBottom();
 
 		try {
-			const res = await fetch('/api/assistant/chat', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId,
-					messageText: text,
-					chatHistory: historyForApi,
-					currentRoute,
-					assistantSessionId: activeSessionId,
-					persistSession: true,
-					...(dev ? { aiProvider: selectedAiProvider } : {})
-				})
+			const data = await postAssistantChat({
+				businessId,
+				messageText: text,
+				chatHistory: historyForApi,
+				currentRoute,
+				assistantSessionId: activeSessionId,
+				persistSession: true,
+				...(dev ? { aiProvider: selectedAiProvider } : {})
 			});
-			const data = await res.json();
-			if (!res.ok) throw new Error(data.error || 'Error al consultar al asistente');
 
 			if (data.assistantSessionId) {
 				activeSessionId = data.assistantSessionId;
@@ -362,18 +321,12 @@
 	async function handleDraftAction(action: 'commit' | 'clear' | 'remove_entry', entryId?: string) {
 		if (action === 'commit') committingDraft = true;
 		try {
-			const res = await fetch('/api/assistant/draft', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId,
-					sessionId: draftSessionId,
-					action,
-					...(entryId ? { entryId } : {})
-				})
+			const data = await postAssistantDraftAction({
+				businessId,
+				sessionId: draftSessionId,
+				action,
+				...(entryId ? { entryId } : {})
 			});
-			const data = await res.json();
-			if (!res.ok) throw new Error(data.error || 'Error en el borrador');
 			if (data.summary) draftSummary = data.summary;
 			if (action === 'commit') toast.success('Borrador confirmado y guardado');
 			if (action === 'clear') toast.success('Borrador vaciado');
@@ -443,99 +396,20 @@
 		aria-modal="true"
 		aria-label="Asistente global"
 	>
-		<!-- Barra superior minimalista -->
-		<header class="flex min-h-14 shrink-0 items-center justify-between px-4 pt-[env(safe-area-inset-top)] sm:px-6 lg:pt-0">
-			<div class="flex items-center gap-2">
-				<Sparkles class="size-4 text-primary" />
-				<span class="text-sm font-bold tracking-tight text-foreground">Asistente</span>
-				<Badge variant="secondary" class="h-5 px-1.5 text-[10px] font-medium">Beta</Badge>
-			</div>
-
-			<div class="flex items-center gap-1.5">
-				{#if dev}
-					<div class="hidden sm:inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[10px] mr-1">
-						<button
-							type="button"
-							onclick={() => (selectedAiProvider = 'gemini')}
-							class="rounded px-2 py-0.5 font-medium cursor-pointer {selectedAiProvider === 'gemini'
-								? 'bg-primary text-primary-foreground'
-								: 'text-muted-foreground hover:text-foreground'}"
-						>
-							Gemini
-						</button>
-						<button
-							type="button"
-							onclick={() => (selectedAiProvider = 'ollama')}
-							class="rounded px-2 py-0.5 font-medium cursor-pointer {selectedAiProvider === 'ollama'
-								? 'bg-primary text-primary-foreground'
-								: 'text-muted-foreground hover:text-foreground'}"
-						>
-							Ollama
-						</button>
-					</div>
-				{/if}
-
-				{#if hasDraft}
-					<Button
-						type="button"
-						variant={showDraftPanel ? 'secondary' : 'outline'}
-						size="sm"
-						onclick={() => (showDraftPanel = !showDraftPanel)}
-						class="h-8 gap-1.5 rounded-xl px-2.5 text-xs font-medium cursor-pointer"
-						title={showDraftPanel ? 'Ocultar borrador' : 'Ver borrador'}
-					>
-						<Layers class="size-3.5 text-primary" />
-						<span>Borrador</span>
-						<span class="rounded-full bg-primary/15 px-1.5 py-0.2 text-[10px] font-bold text-primary tabular-nums">
-							{draftCount}
-						</span>
-					</Button>
-				{/if}
-
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					class="size-8 rounded-xl cursor-pointer {showVoiceSettings
-						? 'bg-primary/15 text-primary'
-						: 'text-muted-foreground hover:text-foreground'}"
-					onclick={() => (showVoiceSettings = !showVoiceSettings)}
-					title="Configurar comandos y atajos de voz"
-					aria-label="Configurar comandos y atajos de voz"
-					aria-pressed={showVoiceSettings}
-				>
-					<Settings2 class="size-4" />
-				</Button>
-
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					class="hidden lg:inline-flex size-8 rounded-xl text-muted-foreground hover:text-foreground cursor-pointer"
-					onclick={toggleFullscreen}
-					title={isFullscreen ? 'Modo compacto lateral' : 'Pantalla completa'}
-					aria-label={isFullscreen ? 'Modo compacto lateral' : 'Pantalla completa'}
-				>
-					{#if isFullscreen}
-						<Minimize2 class="size-4" />
-					{:else}
-						<Maximize2 class="size-4" />
-					{/if}
-				</Button>
-
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					class="size-8 rounded-xl text-muted-foreground hover:text-foreground cursor-pointer"
-					onclick={closeDrawer}
-					title="Cerrar asistente"
-					aria-label="Cerrar asistente"
-				>
-					<X class="size-4" />
-				</Button>
-			</div>
-		</header>
+		<AssistantDrawerHeader
+			isDev={dev}
+			{selectedAiProvider}
+			{hasDraft}
+			{draftCount}
+			{showDraftPanel}
+			{showVoiceSettings}
+			{isFullscreen}
+			onSelectAiProvider={(p) => (selectedAiProvider = p)}
+			onToggleDraftPanel={() => (showDraftPanel = !showDraftPanel)}
+			onToggleVoiceSettings={() => (showVoiceSettings = !showVoiceSettings)}
+			onToggleFullscreen={toggleFullscreen}
+			onClose={closeDrawer}
+		/>
 
 		<!-- Área principal dividida: Chat centrado + Panel derecho opcional de Borrador -->
 		<div class="relative flex flex-1 min-h-0 overflow-hidden">

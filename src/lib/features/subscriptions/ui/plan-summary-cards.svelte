@@ -1,0 +1,164 @@
+<script lang="ts">
+	import type { EffectiveEntitlements } from '#lib/features/subscriptions/domain/subscription.entity';
+	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
+	import { Badge } from '#lib/components/ui/badge';
+	import {
+		Card,
+		CardContent,
+		CardDescription,
+		CardHeader,
+		CardTitle
+	} from '#lib/components/ui/card';
+	import { formatFullDate, formatSmartDate } from '#lib/utils/format-date';
+	import CreditCard from '@lucide/svelte/icons/credit-card';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import Clock from '@lucide/svelte/icons/clock';
+	import Building2 from '@lucide/svelte/icons/building-2';
+	import Users from '@lucide/svelte/icons/users';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import BellRing from '@lucide/svelte/icons/bell-ring';
+
+	let {
+		entitlements,
+		isAutoRenewActive,
+		cancelingAutoRenew,
+		onCancelAutoRenew
+	}: {
+		entitlements: EffectiveEntitlements;
+		isAutoRenewActive: boolean;
+		cancelingAutoRenew: boolean;
+		onCancelAutoRenew: () => void;
+	} = $props();
+
+	function formatLimit(val: number | null): string {
+		return val === null ? 'Ilimitado' : String(val);
+	}
+</script>
+
+<!-- Resumen de suscripción y billetera -->
+<div class="grid gap-4 md:grid-cols-2">
+	<Card class="border-border shadow-xs">
+		<CardHeader class="pb-3">
+			<div class="flex items-center justify-between gap-2">
+				<CardTitle class="flex items-center gap-2 text-base">
+					<CreditCard class="size-4.5 text-primary" />
+					<span>Plan {entitlements.plan.name}</span>
+				</CardTitle>
+				{#if entitlements.effectiveState.inGracePeriod}
+					<Badge variant="destructive" class="text-[10px]">
+						Gracia ({entitlements.effectiveState.graceDaysRemaining}d)
+					</Badge>
+				{:else if entitlements.effectiveState.isPaidAccessActive}
+					<Badge variant="default" class="text-[10px]">
+						Activo · {entitlements.effectiveState.daysRemaining}d restantes
+					</Badge>
+				{:else}
+					<Badge variant="secondary" class="text-[10px]">Plan Free</Badge>
+				{/if}
+			</div>
+			<CardDescription>{entitlements.plan.description}</CardDescription>
+		</CardHeader>
+		<CardContent class="space-y-3 text-xs">
+			<div class="grid grid-cols-2 gap-3">
+				<div class="rounded-xl border border-border bg-muted/30 p-3">
+					<p class="flex items-center gap-1.5 text-muted-foreground">
+						<Building2 class="size-3.5" />
+						<span>Sucursales</span>
+					</p>
+					<p class="mt-1 text-base font-bold text-foreground tabular-nums">
+						{entitlements.usage.businessCount} / {formatLimit(entitlements.features.maxBusinesses)}
+					</p>
+				</div>
+				<div class="rounded-xl border border-border bg-muted/30 p-3">
+					<p class="flex items-center gap-1.5 text-muted-foreground">
+						<Users class="size-3.5" />
+						<span>Equipo activo</span>
+					</p>
+					<p class="mt-1 text-base font-bold text-foreground tabular-nums">
+						{entitlements.usage.teamMemberCount} / {formatLimit(entitlements.features.maxTeamMembers)}
+					</p>
+				</div>
+			</div>
+
+			{#if entitlements.subscription?.currentPeriodEnd}
+				<div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+					<p
+						class="flex items-center gap-1.5 text-muted-foreground"
+						title={formatFullDate(entitlements.subscription.currentPeriodEnd)}
+					>
+						<Clock class="size-3.5" />
+						<span>
+							{isAutoRenewActive ? 'Próximo débito:' : 'Vence:'}{' '}
+							<strong class="font-semibold text-foreground">{formatSmartDate(entitlements.subscription.currentPeriodEnd)}</strong>
+						</span>
+					</p>
+					{#if isAutoRenewActive}
+						<Badge variant="outline" class="gap-1 text-[10px] border-emerald-500/40 text-emerald-700 dark:text-emerald-300">
+							<RefreshCw class="size-2.5" />
+							<span>Auto-renovación activa</span>
+						</Badge>
+					{:else if !entitlements.plan.isDefaultFree}
+						<Badge variant="outline" class="gap-1 text-[10px]">
+							<BellRing class="size-2.5" />
+							<span>Con aviso de renovación</span>
+						</Badge>
+					{/if}
+				</div>
+			{/if}
+
+			{#if isAutoRenewActive}
+				<div class="pt-1">
+					<HoldConfirmButton
+						variant="subtle"
+						size="sm"
+						durationMs={1400}
+						disabled={cancelingAutoRenew}
+						loading={cancelingAutoRenew}
+						onConfirm={onCancelAutoRenew}
+						title="Mantené presionado para cancelar la renovación automática. Conservarás tu plan hasta el final del período ya pagado."
+						class="h-8 px-2.5 text-xs"
+					>
+						{cancelingAutoRenew ? 'Cancelando...' : 'Cancelar renovación automática'}
+					</HoldConfirmButton>
+				</div>
+			{/if}
+		</CardContent>
+	</Card>
+
+	<Card class="border-border shadow-xs">
+		<CardHeader class="pb-3">
+			<div class="flex items-center justify-between gap-2">
+				<CardTitle class="flex items-center gap-2 text-base">
+					<Sparkles class="size-4.5 text-primary" />
+					<span>Billetera de Créditos IA</span>
+				</CardTitle>
+				<Badge variant="outline" class="tabular-nums">
+					{entitlements.wallet.totalRemaining.toLocaleString('es-AR')} disponibles
+				</Badge>
+			</div>
+			<CardDescription>
+				Se consume primero la cuota mensual y luego tus packs extra (que no vencen).
+			</CardDescription>
+		</CardHeader>
+		<CardContent class="space-y-2.5 text-xs">
+			<div class="flex items-center justify-between rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
+				<span class="text-muted-foreground">Cuota del ciclo actual</span>
+				<span class="font-semibold text-foreground tabular-nums">
+					{entitlements.wallet.planCycleRemaining.toLocaleString('es-AR')} / {entitlements.wallet.planCycleTotal.toLocaleString('es-AR')}
+				</span>
+			</div>
+			<div class="flex items-center justify-between rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
+				<span class="text-muted-foreground">Packs extra (sin vencimiento)</span>
+				<span class="font-semibold text-foreground tabular-nums">
+					{entitlements.wallet.packRemaining.toLocaleString('es-AR')} créditos
+				</span>
+			</div>
+			{#if entitlements.wallet.nextExpirationAt}
+				<p class="text-[11px] text-muted-foreground" title={formatFullDate(entitlements.wallet.nextExpirationAt)}>
+					La cuota del ciclo actual renueva/vence:{' '}
+					<strong class="font-medium text-foreground">{formatSmartDate(entitlements.wallet.nextExpirationAt)}</strong>.
+				</p>
+			{/if}
+		</CardContent>
+	</Card>
+</div>

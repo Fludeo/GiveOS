@@ -12,13 +12,7 @@
 		type SalesProductWithItems
 	} from '#lib/features/orders/domain/order.entity';
 	import { formatCurrency } from '../../_components/utils';
-
-	interface ProductAvailabilityInfo {
-		shelfStock: number;
-		maxProducibleNow: number;
-		hasImmediateComponent: boolean;
-		atpWarningMaterials: string[];
-	}
+	import type { ProductAvailabilityInfo } from './pos-availability';
 
 	let {
 		salesProducts,

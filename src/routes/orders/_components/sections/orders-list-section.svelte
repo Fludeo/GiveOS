@@ -2,35 +2,28 @@
 	import type { OrderWithItems } from '#lib/features/orders/domain/order.entity';
 	import {
 		hasOrderPendingBalance,
-		isOrderReadyToDeliver,
-		ORDER_STATUS_LABELS
+		isOrderReadyToDeliver
 	} from '#lib/features/orders/domain/order.entity';
 	import TablePagination from '#lib/components/ui/pagination/table-pagination.svelte';
-	import { ActionMenu, type ActionMenuItem } from '#lib/components/ui/action-menu';
 	import { Button } from '#lib/components/ui/button';
-	import { Badge } from '#lib/components/ui/badge';
 	import { Input } from '#lib/components/ui/input';
 	import { Card, CardContent, CardHeader } from '#lib/components/ui/card';
 	import Search from '@lucide/svelte/icons/search';
 	import ShoppingBag from '@lucide/svelte/icons/shopping-bag';
-	import Calendar from '@lucide/svelte/icons/calendar';
-	import Check from '@lucide/svelte/icons/check';
-	import MessageSquare from '@lucide/svelte/icons/message-square';
-	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
 	import PackageCheck from '@lucide/svelte/icons/package-check';
-	import Eye from '@lucide/svelte/icons/eye';
-	import X from '@lucide/svelte/icons/x';
-	import Zap from '@lucide/svelte/icons/zap';
 	import DollarSign from '@lucide/svelte/icons/dollar-sign';
 	import Layers from '@lucide/svelte/icons/layers';
-	import { formatCurrency, formatDateTime } from '../utils';
-	import { formatFullDateTime } from '#lib/utils/format-date';
-	import { extractDraftLineDisplay } from '#lib/features/drafts/domain/draft-display';
 	import { readUrlParam, syncUrlParams } from '#lib/utils/url-params';
 	import {
-		normalizeCustomerPhone,
-		phonesMatchCustomer
-	} from '#lib/features/customers/domain/customer.entity';
+		VALID_FILTERS,
+		buildOrderActions,
+		filterAndSortOrders,
+		isActiveOrder,
+		isInProduction,
+		type SimpleFilter
+	} from './orders-list-helpers';
+	import OrdersListTable from './orders-list-table.svelte';
+	import OrdersListCards from './orders-list-cards.svelte';
 
 	interface Props {
 		orders: OrderWithItems[];
@@ -52,16 +45,6 @@
 		onProduceOrders
 	}: Props = $props();
 
-	type SimpleFilter = 'active' | 'unconfirmed' | 'production' | 'ready' | 'unpaid' | 'history';
-	const VALID_FILTERS: readonly SimpleFilter[] = [
-		'active',
-		'unconfirmed',
-		'production',
-		'ready',
-		'unpaid',
-		'history'
-	];
-
 	function parseInitialFilter(): SimpleFilter {
 		const raw = readUrlParam('filter');
 		return raw && (VALID_FILTERS as readonly string[]).includes(raw)
@@ -76,99 +59,15 @@
 	let pageSize = $state(15);
 	let initializedFilterKey = $state(false);
 
-	function isInProduction(order: OrderWithItems): boolean {
-		return order.status === 'pending' && !isOrderReadyToDeliver(order);
-	}
-
-	function isActiveOrder(order: OrderWithItems): boolean {
-		return order.status === 'unconfirmed' || order.status === 'pending';
-	}
-
-	function buildOrderActions(order: OrderWithItems): ActionMenuItem[] {
-		const ready = isOrderReadyToDeliver(order);
-		const inProd = isInProduction(order);
-		const balance = getRemainingBalance(order);
-		const hasBalance = hasOrderPendingBalance(order);
-		const items: ActionMenuItem[] = [];
-
-		if (order.status === 'unconfirmed') {
-			items.push({
-				label: 'Confirmar pedido',
-				icon: Check,
-				variant: 'primary',
-				onclick: () => onConfirmOrder(order)
-			});
-		} else if (inProd && onProduceOrders) {
-			items.push({
-				label: 'Marcar listo',
-				icon: CheckCircle2,
-				variant: 'primary',
-				onclick: () => onProduceOrders([order], order.orderNumber)
-			});
-		} else if (ready || inProd) {
-			items.push({
-				label: hasBalance ? 'Cobrar y entregar' : 'Entregar',
-				icon: PackageCheck,
-				variant: 'primary',
-				onclick: () => onDeliverOrder(order)
-			});
-		} else if (order.status === 'completed' && hasBalance) {
-			items.push({
-				label: `Cobrar saldo (${formatCurrency(balance)})`,
-				icon: DollarSign,
-				variant: 'warning',
-				onclick: () => onPayOrder(order)
-			});
-		}
-
-		if (inProd && onProduceOrders) {
-			items.push({
-				label: 'Entregar directo',
-				icon: PackageCheck,
-				title: 'Entregar sin paso intermedio',
-				onclick: () => onDeliverOrder(order)
-			});
-		}
-
-		if (hasBalance && order.status !== 'completed' && order.status !== 'cancelled') {
-			items.push({
-				label: `Registrar cobro (${formatCurrency(balance)})`,
-				icon: DollarSign,
-				variant: 'warning',
-				onclick: () => onPayOrder(order)
-			});
-		}
-
-		items.push({
-			label: 'Ver detalle',
-			icon: Eye,
-			separatorBefore: items.length > 0,
-			onclick: () => onViewOrder(order)
+	function getActions(order: OrderWithItems) {
+		return buildOrderActions(order, {
+			onViewOrder,
+			onPayOrder,
+			onDeliverOrder,
+			onCancelOrder,
+			onConfirmOrder,
+			onProduceOrders
 		});
-
-		if (order.transactionId) {
-			items.push({
-				label: 'Ver chat',
-				icon: MessageSquare,
-				href: `/messages?chat=${encodeURIComponent(order.transactionId)}`
-			});
-		}
-
-		if (order.status === 'unconfirmed' || order.status === 'pending') {
-			items.push({
-				label: 'Cancelar orden',
-				icon: X,
-				variant: 'destructive',
-				separatorBefore: true,
-				onclick: () => onCancelOrder(order)
-			});
-		}
-
-		return items;
-	}
-
-	function getRemainingBalance(order: OrderWithItems): number {
-		return Math.max(0, Number((order.totalAmount - order.paidAmount).toFixed(2)));
 	}
 
 	const activeOrdersCount = $derived(orders.filter(isActiveOrder).length);
@@ -187,83 +86,14 @@
 		}
 	});
 
-	function normalizeSearchText(text: string): string {
-		return text
-			.toLowerCase()
-			.normalize('NFD')
-			.replace(/[\u0300-\u036f]/g, '')
-			.trim();
-	}
-
-	const filteredOrders = $derived.by(() => {
-		const list = orders.filter((order) => {
-			switch (activeFilter) {
-				case 'active':
-					if (!isActiveOrder(order)) return false;
-					break;
-				case 'unconfirmed':
-					if (order.status !== 'unconfirmed') return false;
-					break;
-				case 'production':
-					if (!isInProduction(order)) return false;
-					break;
-				case 'ready':
-					if (!isOrderReadyToDeliver(order)) return false;
-					break;
-				case 'unpaid':
-					if (!hasOrderPendingBalance(order)) return false;
-					break;
-				case 'history':
-					if (order.status !== 'completed' && order.status !== 'cancelled') return false;
-					if (!includeCancelledInHistory && order.status === 'cancelled') return false;
-					break;
-			}
-
-			if (searchQuery.trim()) {
-				const q = normalizeSearchText(searchQuery);
-				const qDigits = normalizeCustomerPhone(searchQuery);
-				const qLetters = q.replace(/[^a-z\s]+/g, ' ').replace(/\s+/g, ' ').trim();
-
-				const matchHeader =
-					normalizeSearchText(order.orderNumber).includes(q) ||
-					normalizeSearchText(order.customerName).includes(q) ||
-					normalizeSearchText(order.notes ?? '').includes(q);
-				const matchItems = order.items.some((i) => normalizeSearchText(i.productName).includes(q));
-
-				const phoneNorm = normalizeCustomerPhone(order.customerPhone);
-				const txNorm = normalizeCustomerPhone(order.transactionId);
-				const matchPhone =
-					qDigits.length >= 2 &&
-					(phoneNorm.includes(qDigits) ||
-						txNorm.includes(qDigits) ||
-						(qDigits.length >= 7 &&
-							(phonesMatchCustomer(order.customerPhone, qDigits) ||
-								phonesMatchCustomer(order.transactionId, qDigits))));
-
-				if (qLetters && qDigits.length >= 2) {
-					return (
-						matchHeader ||
-						matchItems ||
-						(normalizeSearchText(order.customerName).includes(qLetters) && matchPhone)
-					);
-				}
-
-				return matchHeader || matchItems || matchPhone;
-			}
-			return true;
-		});
-
-		// En vistas activas, ordenar por fecha de entrega más próxima primero; en historial, más recientes primero.
-		return [...list].sort((a, b) => {
-			if (activeFilter === 'history') {
-				return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-			}
-			const tA = a.deliveryDate ? new Date(a.deliveryDate).getTime() : Number.MAX_SAFE_INTEGER;
-			const tB = b.deliveryDate ? new Date(b.deliveryDate).getTime() : Number.MAX_SAFE_INTEGER;
-			if (tA !== tB) return tA - tB;
-			return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-		});
-	});
+	const filteredOrders = $derived(
+		filterAndSortOrders({
+			orders,
+			activeFilter,
+			searchQuery,
+			includeCancelledInHistory
+		})
+	);
 
 	$effect(() => {
 		void searchQuery;
@@ -406,320 +236,22 @@
 	<CardContent class="p-0 sm:p-6 sm:pt-3">
 		{#if filteredOrders.length > 0}
 			<div class="space-y-4">
-				<!-- DESKTOP: Tabla limpia y escaneable -->
-				<div class="hidden md:block overflow-x-auto rounded-xl border border-border">
-					<table class="w-full text-left text-sm">
-						<thead class="border-b border-border bg-muted/40 text-xs font-semibold text-muted-foreground">
-							<tr>
-								<th class="px-4 py-3">Orden / Cliente</th>
-								<th class="px-4 py-3">Productos</th>
-								<th class="px-4 py-3">Entrega</th>
-								<th class="px-4 py-3">Estado</th>
-								<th class="px-4 py-3 text-right">Cobro</th>
-								<th class="px-4 py-3 text-right">Acción</th>
-							</tr>
-						</thead>
-						<tbody class="divide-y divide-border/70">
-							{#each paginatedOrders as order (order.id)}
-								{@const ready = isOrderReadyToDeliver(order)}
-								{@const inProd = isInProduction(order)}
-								{@const balance = getRemainingBalance(order)}
-								{@const hasBalance = hasOrderPendingBalance(order)}
-								{@const doneLinesCount = order.items.filter((i) => i.status === 'ready' || i.status === 'delivered').length}
-								{@const hasPartialProgress = inProd && doneLinesCount > 0 && doneLinesCount < order.items.length}
-								<tr class="transition-colors hover:bg-muted/20">
-									<td class="px-4 py-3 align-middle">
-										<button
-											type="button"
-											onclick={() => onViewOrder(order)}
-											class="group text-left cursor-pointer"
-										>
-											<div class="flex items-center gap-2">
-												<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground group-hover:bg-primary/10 group-hover:text-primary transition-colors">
-													{order.orderNumber}
-												</span>
-												<span class="font-semibold text-foreground group-hover:text-primary transition-colors">{order.customerName}</span>
-												{#if order.customerPhone}
-													<span class="font-mono text-[11px] text-muted-foreground">
-														· {order.customerPhone}
-													</span>
-												{/if}
-											</div>
-											{#if order.notes}
-												<p class="mt-0.5 max-w-xs truncate text-xs text-muted-foreground">
-													{order.notes}
-												</p>
-											{/if}
-										</button>
-									</td>
+				<OrdersListTable
+					orders={paginatedOrders}
+					{onViewOrder}
+					{onPayOrder}
+					{getActions}
+				/>
 
-									<td class="px-4 py-3 align-middle">
-										<div class="space-y-1 text-xs">
-											{#each order.items.slice(0, 3) as line (line.id)}
-												{@const lineDisplay = extractDraftLineDisplay(line)}
-												<div class="space-y-0.5">
-													<div class="flex items-baseline gap-1.5">
-														<span class="font-mono font-bold text-foreground">{line.quantity}×</span>
-														<span class="text-foreground">{line.productName}</span>
-													</div>
-													{#if lineDisplay.optionsSummary}
-														<p class="pl-5 text-[11px] text-primary/90 leading-snug">{lineDisplay.optionsSummary}</p>
-													{/if}
-													{#if lineDisplay.notes}
-														<p class="pl-5 text-[11px] text-muted-foreground italic leading-snug">Nota: {lineDisplay.notes}</p>
-													{/if}
-												</div>
-											{/each}
-											{#if order.items.length > 3}
-												<span class="text-[11px] text-muted-foreground">
-													+{order.items.length - 3} más
-												</span>
-											{/if}
-										</div>
-									</td>
-
-									<td class="px-4 py-3 align-middle whitespace-nowrap text-xs">
-										{#if order.deliveryDate}
-											<span
-												class="inline-flex items-center gap-1.5 font-medium text-foreground"
-												title={formatFullDateTime(order.deliveryDate)}
-											>
-												<Calendar class="size-3.5 text-primary" />
-												{formatDateTime(order.deliveryDate)}
-											</span>
-										{:else}
-											<span class="inline-flex items-center gap-1 text-muted-foreground">
-												<Zap class="size-3.5" />
-												Inmediata
-											</span>
-										{/if}
-									</td>
-
-									<td class="px-4 py-3 align-middle whitespace-nowrap">
-										{#if order.status === 'unconfirmed'}
-											<Badge variant="outline" class="border-secondary/40 bg-secondary/10 text-secondary text-[11px]">
-												{ORDER_STATUS_LABELS.unconfirmed}
-											</Badge>
-										{:else if ready}
-											<Badge variant="outline" class="border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] gap-1">
-												<PackageCheck class="size-3" />
-												Lista
-											</Badge>
-										{:else if order.status === 'pending'}
-											<div class="flex flex-col items-start gap-1">
-												<Badge variant="outline" class="border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-[11px]">
-													{ORDER_STATUS_LABELS.pending}
-												</Badge>
-												{#if hasPartialProgress}
-													<span class="text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
-														{doneLinesCount}/{order.items.length} avanzados
-													</span>
-												{/if}
-											</div>
-										{:else if order.status === 'completed'}
-											<Badge variant="outline" class="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px]">
-												{ORDER_STATUS_LABELS.completed}
-											</Badge>
-										{:else}
-											<Badge variant="outline" class="border-destructive/40 bg-destructive/10 text-destructive text-[11px]">
-												{ORDER_STATUS_LABELS.cancelled}
-											</Badge>
-										{/if}
-									</td>
-
-									<td class="px-4 py-3 align-middle text-right whitespace-nowrap">
-										<div class="font-mono text-sm font-bold text-foreground">
-											{formatCurrency(order.totalAmount)}
-										</div>
-										{#if order.status === 'cancelled'}
-											<span class="text-[11px] text-muted-foreground">—</span>
-										{:else if !hasBalance}
-											<span class="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-												Pagado
-											</span>
-										{:else}
-											<button
-												type="button"
-												onclick={() => onPayOrder(order)}
-												class="text-[11px] font-semibold text-amber-700 hover:underline dark:text-amber-400 cursor-pointer"
-											>
-												Debe {formatCurrency(balance)}
-											</button>
-										{/if}
-									</td>
-
-									<td class="px-4 py-3 align-middle text-right whitespace-nowrap">
-										<div class="inline-flex justify-end">
-											<ActionMenu items={buildOrderActions(order)} />
-										</div>
-									</td>
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</div>
-
-				<!-- MOBILE: Tarjetas compactas accionables en 1 toque -->
-				<div class="grid grid-cols-1 gap-3 md:hidden">
-					{#each paginatedOrders as order (order.id)}
-						{@const ready = isOrderReadyToDeliver(order)}
-						{@const inProd = isInProduction(order)}
-						{@const balance = getRemainingBalance(order)}
-						{@const hasBalance = hasOrderPendingBalance(order)}
-						{@const doneLinesCount = order.items.filter((i) => i.status === 'ready' || i.status === 'delivered').length}
-						{@const hasPartialProgress = inProd && doneLinesCount > 0 && doneLinesCount < order.items.length}
-						<div class="rounded-2xl border border-border bg-card p-4 space-y-3 shadow-2xs">
-							<button
-								type="button"
-								onclick={() => onViewOrder(order)}
-								class="block w-full text-left space-y-2.5 cursor-pointer active:opacity-80"
-							>
-								<div class="flex items-start justify-between gap-2">
-									<div class="min-w-0">
-										<div class="flex items-center gap-2">
-											<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-semibold text-muted-foreground">
-												{order.orderNumber}
-											</span>
-											<h3 class="truncate text-base font-bold text-foreground">
-												{order.customerName}
-											</h3>
-										</div>
-										<p class="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-											{#if order.deliveryDate}
-												<Calendar class="size-3.5 text-primary shrink-0" />
-												<span>{formatDateTime(order.deliveryDate)}</span>
-											{:else}
-												<Zap class="size-3.5 shrink-0" />
-												<span>Entrega inmediata</span>
-											{/if}
-										</p>
-									</div>
-
-									{#if order.status === 'unconfirmed'}
-										<Badge variant="outline" class="shrink-0 border-secondary/40 bg-secondary/10 text-secondary text-[11px]">
-											{ORDER_STATUS_LABELS.unconfirmed}
-										</Badge>
-									{:else if ready}
-										<Badge variant="outline" class="shrink-0 border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px]">
-											Lista
-										</Badge>
-									{:else if order.status === 'pending'}
-										<div class="flex flex-col items-end gap-1 shrink-0">
-											<Badge variant="outline" class="shrink-0 border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-[11px]">
-												{ORDER_STATUS_LABELS.pending}
-											</Badge>
-											{#if hasPartialProgress}
-												<span class="text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
-													{doneLinesCount}/{order.items.length} avanzados
-												</span>
-											{/if}
-										</div>
-									{:else if order.status === 'completed'}
-										<Badge variant="outline" class="shrink-0 border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px]">
-											{ORDER_STATUS_LABELS.completed}
-										</Badge>
-									{:else}
-										<Badge variant="outline" class="shrink-0 border-destructive/40 bg-destructive/10 text-destructive text-[11px]">
-											{ORDER_STATUS_LABELS.cancelled}
-										</Badge>
-									{/if}
-								</div>
-
-								<div class="space-y-1.5 border-t border-border/60 pt-2 text-xs">
-									{#each order.items as line (line.id)}
-										{@const lineDisplay = extractDraftLineDisplay(line)}
-										<div class="space-y-0.5">
-											<div class="flex items-baseline gap-1.5">
-												<span class="font-mono font-bold text-foreground">{line.quantity}×</span>
-												<span class="text-foreground">{line.productName}</span>
-											</div>
-											{#if lineDisplay.optionsSummary}
-												<p class="pl-5 text-[11px] text-primary/90 leading-snug">{lineDisplay.optionsSummary}</p>
-											{/if}
-											{#if lineDisplay.notes}
-												<p class="pl-5 text-[11px] text-muted-foreground italic leading-snug">Nota: {lineDisplay.notes}</p>
-											{/if}
-										</div>
-									{/each}
-									{#if order.notes}
-										<p class="pt-0.5 text-[11px] italic text-muted-foreground">"{order.notes}"</p>
-									{/if}
-								</div>
-							</button>
-
-							<div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-								<div class="min-w-0">
-									<span class="font-mono text-sm font-bold text-foreground">
-										{formatCurrency(order.totalAmount)}
-									</span>
-									{#if order.status !== 'cancelled'}
-										{#if !hasBalance}
-											<span class="ml-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-												Pagado
-											</span>
-										{:else}
-											<button
-												type="button"
-												onclick={() => onPayOrder(order)}
-												class="ml-1.5 text-xs font-semibold text-amber-700 underline dark:text-amber-400 cursor-pointer"
-											>
-												Debe {formatCurrency(balance)}
-											</button>
-										{/if}
-									{/if}
-								</div>
-
-								<div class="flex items-center gap-1.5 shrink-0">
-									{#if order.status === 'unconfirmed'}
-										<Button
-											type="button"
-											size="sm"
-											class="h-9 gap-1 px-3 text-xs font-semibold cursor-pointer"
-											onclick={() => onConfirmOrder(order)}
-										>
-											<Check class="size-3.5" />
-											<span>Confirmar</span>
-										</Button>
-									{:else if inProd && onProduceOrders}
-										<Button
-											type="button"
-											size="sm"
-											variant="secondary"
-											class="h-9 gap-1 px-3 text-xs font-semibold cursor-pointer"
-											onclick={() => onProduceOrders([order], order.orderNumber)}
-										>
-											<CheckCircle2 class="size-3.5" />
-											<span>Listo</span>
-										</Button>
-									{:else if ready || inProd}
-										<Button
-											type="button"
-											size="sm"
-											class="h-9 gap-1 px-3 text-xs font-semibold cursor-pointer"
-											onclick={() => onDeliverOrder(order)}
-										>
-											<PackageCheck class="size-3.5" />
-											<span>{hasBalance ? 'Cobrar y entregar' : 'Entregar'}</span>
-										</Button>
-									{:else if order.status === 'completed' && hasBalance}
-										<Button
-											type="button"
-											size="sm"
-											variant="outline"
-											class="h-9 gap-1 px-3 text-xs font-semibold border-amber-500/40 text-amber-800 dark:text-amber-300 cursor-pointer"
-											onclick={() => onPayOrder(order)}
-										>
-											<DollarSign class="size-3.5" />
-											<span>Cobrar</span>
-										</Button>
-									{/if}
-
-									<ActionMenu items={buildOrderActions(order)} triggerVariant="outline" />
-								</div>
-							</div>
-						</div>
-					{/each}
-				</div>
+				<OrdersListCards
+					orders={paginatedOrders}
+					{onViewOrder}
+					{onPayOrder}
+					{onDeliverOrder}
+					{onConfirmOrder}
+					{onProduceOrders}
+					{getActions}
+				/>
 
 				<TablePagination
 					totalItems={filteredOrders.length}
