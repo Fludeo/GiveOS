@@ -6,7 +6,12 @@
 	import Hand from '@lucide/svelte/icons/hand';
 	import Power from '@lucide/svelte/icons/power';
 	import AlertCircle from '@lucide/svelte/icons/alert-circle';
-	import type { AgentFlowTransitionMode } from '#lib/features/ai/domain/agent-flow.entity';
+	import Bot from '@lucide/svelte/icons/bot';
+	import MessageSquareText from '@lucide/svelte/icons/message-square-text';
+	import type {
+		AgentFlowStateMode,
+		AgentFlowTransitionMode
+	} from '#lib/features/ai/domain/agent-flow.entity';
 
 	export interface FlowTransitionNodeData extends Record<string, unknown> {
 		when: string;
@@ -22,6 +27,7 @@
 		hasTarget: boolean;
 		issueSeverity?: 'error' | 'warning' | null;
 		onToggleEnabled?: () => void;
+		onCreateTargetState?: (mode: AgentFlowStateMode) => void;
 		direction?: 'TB' | 'LR' | 'BT' | 'RL';
 	}
 
@@ -59,7 +65,7 @@
 </script>
 
 <div
-	class="w-[235px] rounded-xl border bg-card text-card-foreground shadow-sm transition-all {isDisabled
+	class="group relative w-[235px] rounded-xl border bg-card text-card-foreground shadow-sm transition-all {isDisabled
 		? selected
 			? 'border-dashed border-muted-foreground ring-2 ring-muted-foreground/30 opacity-70'
 			: 'border-dashed border-muted-foreground/60 bg-muted/40 opacity-55'
@@ -203,4 +209,47 @@
 		position={sourcePos}
 		class="!size-3 !border-2 !border-background {isDisabled ? '!bg-muted-foreground' : data.isExternal ? '!bg-amber-500' : '!bg-primary'}"
 	/>
+
+	{#if !data.isExternal && data.onCreateTargetState}
+		{@const menuPosClass =
+			data.direction === 'LR'
+				? 'top-1/2 -translate-y-1/2 left-full pl-3'
+				: data.direction === 'RL'
+					? 'top-1/2 -translate-y-1/2 right-full pr-3'
+					: data.direction === 'BT'
+						? 'left-1/2 -translate-x-1/2 bottom-full pb-3'
+						: 'left-1/2 -translate-x-1/2 top-full pt-3'}
+		<div
+			class="nodrag nopan absolute z-30 transition-opacity {menuPosClass} {selected
+				? 'opacity-100 pointer-events-auto'
+				: 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'}"
+		>
+			<div class="flex items-center gap-1 rounded-xl border border-border bg-card/95 backdrop-blur-md px-1.5 py-1 shadow-lg whitespace-nowrap">
+				<button
+					type="button"
+					title="Crear estado IA conectado"
+					onclick={(e) => {
+						e.stopPropagation();
+						data.onCreateTargetState?.('ai');
+					}}
+					class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+				>
+					<Bot class="size-3" />
+					<span>+ Estado IA</span>
+				</button>
+				<button
+					type="button"
+					title="Crear estado de mensaje fijo conectado"
+					onclick={(e) => {
+						e.stopPropagation();
+						data.onCreateTargetState?.('static');
+					}}
+					class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 transition-colors cursor-pointer"
+				>
+					<MessageSquareText class="size-3" />
+					<span>+ Mensaje fijo</span>
+				</button>
+			</div>
+		</div>
+	{/if}
 </div>

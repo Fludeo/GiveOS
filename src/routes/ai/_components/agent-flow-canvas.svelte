@@ -11,7 +11,9 @@
 	import '@xyflow/svelte/dist/style.css';
 	import type {
 		AgentFlowState,
-		AgentFlowToolId
+		AgentFlowStateMode,
+		AgentFlowToolId,
+		AgentFlowTransitionMode
 	} from '#lib/features/ai/domain/agent-flow.entity';
 	import {
 		validateFlowGraph,
@@ -57,6 +59,7 @@
 	import {
 		buildLiveCanvasIssues,
 		buildQuickAddPresetStep,
+		buildTargetStateForTransition,
 		buildUnconnectedTransitionBlock,
 		disconnectWireFromBlocks,
 		extractDefinedVariableKeys,
@@ -343,6 +346,8 @@
 				showRecipesMenu = false;
 				quickAddSourceStateId = quickAddSourceStateId === stateId ? null : stateId;
 			},
+			onCreateTransitionFromState: (stateId, mode) => handleCreateUnconnectedTransition(stateId, mode),
+			onCreateTargetStateFromBlock: handleCreateTargetStateFromBlock,
 			onToggleBlockEnabled: toggleBlockEnabled,
 			onOpenExternalFlow: onNavigateToFlow
 		});
@@ -460,19 +465,39 @@
 		selectedStateId = dup.id;
 	}
 
-	function handleCreateUnconnectedTransition(preferredSourceId?: string, mode?: 'manual') {
+	function handleCreateUnconnectedTransition(preferredSourceId?: string, mode?: AgentFlowTransitionMode) {
 		pushHistory();
 		const newBlock = buildUnconnectedTransitionBlock({
 			states,
 			transitionBlocks,
 			preferredSourceId,
 			selectedStateId,
-			mode
+			mode,
+			layoutDirection
 		});
 		transitionBlocks = [...transitionBlocks, newBlock];
 		selectedStateId = null;
 		selectedWire = null;
 		selectedBlockId = newBlock.id;
+	}
+
+	function handleCreateTargetStateFromBlock(blockId: string, mode: AgentFlowStateMode) {
+		const block = transitionBlocks.find((b) => b.id === blockId);
+		if (!block) return;
+		pushHistory();
+		const { newState, updatedBlock } = buildTargetStateForTransition({
+			block,
+			mode,
+			states,
+			layoutDirection
+		});
+		states = [...states, newState];
+		const nextBlocks = transitionBlocks.map((b) => (b.id === blockId ? updatedBlock : b));
+		transitionBlocks = nextBlocks;
+		syncBlocksToStates(nextBlocks);
+		selectedBlockId = null;
+		selectedWire = null;
+		selectedStateId = newState.id;
 	}
 
 	function handleInsertRecipe(recipeId: FlowRecipeId, explicitSourceId?: string | null) {

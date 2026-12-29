@@ -1,5 +1,9 @@
 import { MarkerType, type Edge, type Node } from '@xyflow/svelte';
-import type { AgentFlowState } from '#lib/features/ai/domain/agent-flow.entity';
+import type {
+	AgentFlowState,
+	AgentFlowStateMode,
+	AgentFlowTransitionMode
+} from '#lib/features/ai/domain/agent-flow.entity';
 import {
 	canToggleBlockActivation,
 	canToggleStateActivation
@@ -33,6 +37,8 @@ export interface BuildCanvasGraphParams {
 	onToggleStateEnabled: (stateId: string) => void;
 	onToggleStateMedia: (stateId: string, field: 'allowImages' | 'allowAudio' | 'allowVideo') => void;
 	onQuickAddFromState: (stateId: string) => void;
+	onCreateTransitionFromState: (stateId: string, mode: AgentFlowTransitionMode) => void;
+	onCreateTargetStateFromBlock: (blockId: string, mode: AgentFlowStateMode) => void;
 	onToggleBlockEnabled: (blockId: string) => void;
 	onOpenExternalFlow?: (flowId: string) => void;
 }
@@ -59,6 +65,8 @@ export function buildCanvasGraph(params: BuildCanvasGraphParams): {
 		onToggleStateEnabled,
 		onToggleStateMedia,
 		onQuickAddFromState,
+		onCreateTransitionFromState,
+		onCreateTargetStateFromBlock,
 		onToggleBlockEnabled,
 		onOpenExternalFlow
 	} = params;
@@ -124,6 +132,8 @@ export function buildCanvasGraph(params: BuildCanvasGraphParams): {
 				onToggleAllowAudio: () => onToggleStateMedia(stateIdRef, 'allowAudio'),
 				onToggleAllowVideo: () => onToggleStateMedia(stateIdRef, 'allowVideo'),
 				onQuickAdd: () => onQuickAddFromState(stateIdRef),
+				onCreateTransition: (mode: AgentFlowTransitionMode) =>
+					onCreateTransitionFromState(stateIdRef, mode),
 				catalogMode: st.catalogMode,
 				allowedProductCount: availableProductNames.length,
 				availableProductNames,
@@ -280,6 +290,8 @@ export function buildCanvasGraph(params: BuildCanvasGraphParams): {
 				hasTarget,
 				issueSeverity: blockIssue,
 				onToggleEnabled: () => onToggleBlockEnabled(blockIdRef),
+				onCreateTargetState: (mode: AgentFlowStateMode) =>
+					onCreateTargetStateFromBlock(blockIdRef, mode),
 				direction: layoutDirection
 			}
 		});
