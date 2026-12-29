@@ -24,7 +24,7 @@
 		label: string;
 		color: NotificationTopicColor;
 		icon: 'bell' | 'pause' | 'play' | 'var' | 'trash' | 'check' | 'reset' | 'activity';
-		phase?: 'Al entrar' | 'Al salir' | 'Al recibir mensaje';
+		phase?: 'Al entrar';
 	}
 
 	let {
@@ -61,11 +61,11 @@
 			class="pointer-events-none invisible opacity-0 group-hover/actions:visible group-hover/actions:opacity-100 transition-opacity duration-150 absolute bottom-full left-0 z-50 mb-1.5 w-56 rounded-lg border border-border bg-popover p-2 text-[10px] text-popover-foreground shadow-lg"
 		>
 			<div class="font-semibold text-foreground mb-1 flex items-center justify-between gap-1">
-				<span>Acciones automáticas</span>
+				<span>Acciones al entrar</span>
 				<span class="text-muted-foreground font-mono">({actionCount})</span>
 			</div>
 			{#if lifecycleActions.length === 0}
-				<p class="text-muted-foreground italic">Sin acciones automáticas</p>
+				<p class="text-muted-foreground italic">Sin acciones al entrar</p>
 			{:else}
 				<ul class="space-y-1 max-h-40 overflow-hidden">
 					{#each lifecycleActions as lb, i (`act-${i}`)}

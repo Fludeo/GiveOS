@@ -23,7 +23,6 @@ import type { OrderService } from '#lib/features/orders/application/order.servic
 import type { CustomerService } from '#lib/features/customers/application/customer.service';
 import {
 	interpolateLifecycleTemplate,
-	runStateOnMessageHooks,
 	runStateTransitionHooks,
 	type CreatedOrderActionResult
 } from './state-lifecycle-runner';
@@ -361,39 +360,6 @@ export async function evaluateDeterministicFlowTurn(params: {
 	const lifecycleLogs: string[] = [...(params.initialLifecycleLogs ?? [])];
 	const prevFlow = resolvedFlow.flow;
 	const prevState = resolvedFlow.state;
-	if (params.isSandbox && params.db && (prevState.onMessage ?? []).some((a) => a.enabled !== false)) {
-		const msgHookRes = await runStateOnMessageHooks({
-			state: prevState,
-			variables: resolvedFlow.variables,
-			messageText: params.messageText,
-			ctx: {
-				businessId: params.businessId,
-				businessSettings: params.businessSettings,
-				channel: params.activeChannel,
-				customerPhone: params.customerPhone,
-				customerName: params.customerName,
-				messageText: params.messageText,
-				triggerMessageId: params.triggerMessageId,
-				flowId: prevFlow.id,
-				flowName: prevFlow.name,
-				stateId: prevState.id,
-				stateName: prevState.name,
-				sessionChatId: params.sessionChatId,
-				isSandbox: true,
-				now: params.now,
-				db: params.db,
-				chatService: params.chatService,
-				draftService: params.draftService,
-				orderService: params.orderService,
-				customerService: params.customerService,
-				eventBus: params.eventBus
-			},
-			persistVariables: async (nextVars) => {
-				resolvedFlow = { ...resolvedFlow, variables: nextVars };
-			}
-		});
-		lifecycleLogs.push(...msgHookRes.sandboxLogs);
-	}
 	const buildStaticTemplateVars = (vars: Record<string, string>): Record<string, string> => ({
 		...vars,
 		customerName: params.customerName?.trim() || params.customerPhone,

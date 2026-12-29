@@ -110,10 +110,6 @@ export interface AgentFlowState {
 	allowVideo?: boolean;
 	/** Acciones deterministas ejecutadas al entrar al estado. */
 	onEnter?: StateLifecycleAction[];
-	/** Acciones deterministas ejecutadas al salir del estado. */
-	onExit?: StateLifecycleAction[];
-	/** Acciones deterministas ejecutadas al recibir un mensaje del cliente en este estado (incluso con el bot pausado). */
-	onMessage?: StateLifecycleAction[];
 	transitions: AgentFlowTransition[];
 	position?: { x: number; y: number };
 }
@@ -124,7 +120,7 @@ export function isTransitionEnabled(tr: Pick<AgentFlowTransition, 'enabled'>): b
 
 /**
  * Extrae los IDs únicos de categorías de notificación (`notify`) usadas en un flujo
- * (revisando `onEnter`, `onExit`, `onMessage` y `transitions[].actions`).
+ * (revisando `onEnter` y `transitions[].actions`).
  */
 export function extractFlowNotificationTopicIds(
 	flow: Pick<AgentFlow, 'states'>
@@ -140,8 +136,6 @@ export function extractFlowNotificationTopicIds(
 	};
 	for (const s of flow.states ?? []) {
 		collect(s.onEnter);
-		collect(s.onExit);
-		collect(s.onMessage);
 		if (
 			s.allowedTools?.includes('send_custom_notification') &&
 			Array.isArray(s.allowedNotificationTopicIds)
@@ -247,7 +241,7 @@ export function hasUnpublishedFlowChanges(flow: AgentFlow): boolean {
 
 export interface FlowTraceEvent {
 	at: string;
-	kind: 'reset' | 'transition' | 'on_message';
+	kind: 'reset' | 'transition';
 	mode?: 'ai' | 'deterministic' | 'manual' | 'system';
 	fromStateId?: string;
 	fromStateName?: string;

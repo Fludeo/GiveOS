@@ -9,7 +9,6 @@ vi.mock('$app/env/private', () => ({
 import type { AgentFlowState } from '../domain/agent-flow.entity';
 import {
 	interpolateLifecycleTemplate,
-	runStateOnMessageHooks,
 	runStateTransitionHooks
 } from './state-lifecycle-runner';
 
@@ -68,7 +67,7 @@ describe('state-lifecycle-runner', () => {
 		expect(res.sandboxLogs).toEqual([]);
 	});
 
-	it('ejecuta onExit -> set_variables -> persistState -> onEnter en orden en Sandbox sin efectos reales', async () => {
+	it('ejecuta transitionActions -> set_variables -> persistState -> onEnter en orden en Sandbox sin efectos reales', async () => {
 		const order: string[] = [];
 		const setSessionBotPaused = vi.fn(async () => ({
 			botPaused: true,
@@ -79,11 +78,7 @@ describe('state-lifecycle-runner', () => {
 
 		const fromState = makeState({
 			id: 'from',
-			name: 'Inicio',
-			onExit: [
-				{ id: 'ex1', type: 'set_variables', values: { etapa: 'presupuesto' } },
-				{ id: 'ex2', type: 'resume_bot' }
-			]
+			name: 'Inicio'
 		});
 		const toState = makeState({
 			id: 'to',
@@ -103,6 +98,10 @@ describe('state-lifecycle-runner', () => {
 		const res = await runStateTransitionHooks({
 			fromState,
 			toState,
+			transitionActions: [
+				{ id: 'tx1', type: 'set_variables', values: { etapa: 'presupuesto' } },
+				{ id: 'tx2', type: 'resume_bot' }
+			],
 			variables: {},
 			ctx: {
 				businessId: 'biz-1',
@@ -125,8 +124,8 @@ describe('state-lifecycle-runner', () => {
 		expect(broadcast).not.toHaveBeenCalled();
 		expect(res.variables).toEqual({ etapa: 'presupuesto', prioridad: 'alta' });
 		expect(res.sandboxLogs).toEqual([
-			'[onExit] Variables: {"etapa":"presupuesto"}',
-			'[onExit] Reanudar bot',
+			'[transition] Variables: {"etapa":"presupuesto"}',
+			'[transition] Reanudar bot',
 			'[onEnter] Variables: {"prioridad":"alta"}',
 			'[onEnter] Notificar (Presupuesto): Sofía pidió presupuesto (alta)',
 			'[onEnter] Pausar bot (45 min)'
@@ -204,54 +203,6 @@ describe('state-lifecycle-runner', () => {
 			mode: 'end_of_day',
 			durationMinutes: undefined
 		});
-	});
-
-	it('ejecuta onMessage interpolando {{mensaje}} y {{nombreCliente}} en Sandbox', async () => {
-		const st = makeState({
-			id: 'atencion_humana',
-			name: 'Atención humana',
-			onMessage: [
-				{
-					id: 'msg1',
-					type: 'notify',
-					topicId: 'human-attention',
-					messageTemplate: '{{nombreCliente}} escribió: {{mensaje}}'
-				}
-			]
-		});
-
-		const res = await runStateOnMessageHooks({
-			state: st,
-			variables: {},
-			messageText: 'Hola, siguen ahí?',
-			ctx: {
-				businessId: 'biz-1',
-				businessSettings: {
-					notificationTopics: [
-						{
-							id: 'human-attention',
-							name: 'Atención humana',
-							color: 'rose',
-							priority: 'high',
-							enabled: true
-						}
-					]
-				},
-				channel: 'whatsapp',
-				customerPhone: '5491112345678',
-				customerName: 'Sofía',
-				sessionChatId: null,
-				isSandbox: true,
-				now: new Date(),
-				db: {} as any,
-				chatService: {} as any
-			}
-		});
-
-		expect(res.sandboxLogs).toEqual([
-			'[onMessage] Notificar (Atención humana): Sofía escribió: Hola, siguen ahí?'
-		]);
-		expect(res.executedActions).toEqual(['Notificar (Atención humana)']);
 	});
 
 	it('aborta persistState si commit_draft falla y reporta executedActions en transitionActions', async () => {

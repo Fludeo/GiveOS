@@ -10,11 +10,21 @@ import { AGENT_FLOW_TOOLS } from './bot-tool-registry';
 import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
 import { isValidChatEventColor } from '#lib/features/messaging/domain/chat-event.entity';
 
-function normalizeLifecycleActions(rawActions: unknown, prefix: string): StateLifecycleAction[] | undefined {
+function normalizeLifecycleActions(
+	rawActions: unknown,
+	prefix: string,
+	scope: 'state' | 'transition' = 'transition'
+): StateLifecycleAction[] | undefined {
 	if (!Array.isArray(rawActions) || rawActions.length === 0) return undefined;
 	const result: StateLifecycleAction[] = [];
 	rawActions.forEach((raw: any, idx: number) => {
 		if (!raw || typeof raw !== 'object') return;
+		if (
+			scope === 'state' &&
+			(raw.type === 'commit_draft' || raw.type === 'discard_draft' || raw.type === 'reset_flow')
+		) {
+			return;
+		}
 		const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `${prefix}_${idx + 1}`;
 		const enabled = raw.enabled === false ? false : undefined;
 		switch (raw.type) {
@@ -209,9 +219,7 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 			const allowImages = s.allowImages === false ? false : true;
 			const allowAudio = s.allowAudio === false ? false : true;
 			const allowVideo = s.allowVideo === false ? false : true;
-			const onEnter = normalizeLifecycleActions(s.onEnter, `enter_${idx}`);
-			const onExit = normalizeLifecycleActions(s.onExit, `exit_${idx}`);
-			const onMessage = normalizeLifecycleActions(s.onMessage, `msg_${idx}`);
+			const onEnter = normalizeLifecycleActions(s.onEnter, `enter_${idx}`, 'state');
 			const transitions = Array.isArray(s.transitions)
 				? s.transitions
 						.filter((t: any) => t && typeof t === 'object' && t.targetId)
@@ -334,8 +342,6 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 				...(allowAudio ? {} : { allowAudio: false }),
 				...(allowVideo ? {} : { allowVideo: false }),
 				...(onEnter ? { onEnter } : {}),
-				...(onExit ? { onExit } : {}),
-				...(onMessage ? { onMessage } : {}),
 				transitions,
 				...(position ? { position } : {})
 			};
@@ -660,8 +666,6 @@ export function validateFlowGraph(
 			}
 		};
 		validateHookList(s.onEnter, 'Al entrar');
-		validateHookList(s.onExit, 'Al salir');
-		validateHookList(s.onMessage, 'Al recibir mensaje');
 
 		if (
 			ctx.notificationTopics &&

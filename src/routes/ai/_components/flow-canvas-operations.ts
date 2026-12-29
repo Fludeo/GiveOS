@@ -28,7 +28,7 @@ import type {
 export function extractDefinedVariableKeys(states: AgentFlowState[]): string[] {
 	const keys = new Set<string>();
 	for (const st of states) {
-		for (const act of [...(st.onEnter ?? []), ...(st.onExit ?? []), ...(st.onMessage ?? [])]) {
+		for (const act of st.onEnter ?? []) {
 			if (act.type !== 'set_variables' || !act.values) continue;
 			for (const k of Object.keys(act.values)) {
 				const clean = k.trim();

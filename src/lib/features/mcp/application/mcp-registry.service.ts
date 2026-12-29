@@ -792,12 +792,22 @@ export class McpRegistryService {
 							'Botón en el chat para que el operador avance manualmente (admite buttonLabel, autoRespond e inputFields con applyToDraftUnitPrice).'
 					},
 					deterministicMatchTypes: ['exact', 'contains', 'regex', 'media_image', 'media_any', 'media_audio', 'media_video'],
-					lifecycleActionTypes: {
+					stateOnEnterActionTypes: {
 						notify: 'Dispara una notificación custom (topicId, messageTemplate con {{customerName}}, {{customerPhone}} o variables del flujo).',
 						pause_bot: 'Pausa el bot en el chat (mode: "minutes" con durationMinutes, o "end_of_day" hasta 23:59).',
 						resume_bot: 'Reanuda el bot automático en el chat.',
 						set_variables: 'Guarda variables clave-valor en la sesión.',
-						discard_draft: 'Descarta el borrador de pedido activo sin pausar el bot.'
+						log_event: 'Registra un evento personalizado en el historial del chat.'
+					},
+					transitionActionTypes: {
+						commit_draft: 'Crea el pedido real desde el borrador activo antes de cambiar de estado (si falla, aborta la transición).',
+						discard_draft: 'Descarta el borrador de pedido activo sin pausar el bot.',
+						reset_flow: 'Reinicia el flujo al estado inicial.',
+						notify: 'Dispara una notificación custom (topicId, messageTemplate con variables).',
+						pause_bot: 'Pausa el bot en el chat (mode: "minutes" o "end_of_day").',
+						resume_bot: 'Reanuda el bot automático en el chat.',
+						set_variables: 'Guarda variables clave-valor en la sesión.',
+						log_event: 'Registra un evento personalizado en el historial del chat.'
 					},
 					catalogModes: {
 						all: 'El bot ve todos los productos activos.',
@@ -816,7 +826,8 @@ export class McpRegistryService {
 						'Mantené 1 objetivo claro por estado (idealmente 4–6 estados) y condiciones (when) mutuamente excluyentes dentro de un mismo estado.',
 						'Principio de mínimo privilegio: asigná cada herramienta en allowedTools solo al estado donde corresponde y usá catalogMode "none" cuando el estado no necesite ver productos.',
 						'Flujo determinista recomendado (0 tokens): usá transiciones mode "deterministic" con matchType "media_image" (o "media_any") + estado destino mode "static" + onEnter [notify, pause_bot] para comprobantes de pago o derivaciones garantizadas. Para menús simples usá exact/contains/regex.',
-						'Los borradores de pedido no caducan solos por tiempo: usá la acción discard_draft en onEnter si querés limpiar un borrador al reiniciar o cancelar.',
+						'Acciones en 2 momentos: en el estado solo existe onEnter (notify, pause_bot, resume_bot, set_variables, log_event); no existen onExit ni onMessage. Las acciones transaccionales (commit_draft, discard_draft, reset_flow) van siempre en transitions[].actions, que se ejecutan antes de cambiar de estado.',
+						'Los borradores de pedido no caducan solos por tiempo: usá discard_draft en transitions[].actions si querés limpiar un borrador al reiniciar o cancelar.',
 						'create_flow y update_flow guardan el flujo en el borrador activo; al confirmarse con commit_draft queda inactivo hasta publish_flow.'
 					]
 				};
@@ -825,7 +836,7 @@ export class McpRegistryService {
 		{
 			name: 'upsert_notification_topic',
 			description:
-				'Crea o actualiza una categoría de notificación personalizada del negocio para usarla en onEnter/onExit o con la herramienta send_custom_notification.',
+				'Crea o actualiza una categoría de notificación personalizada del negocio para usarla en states[].onEnter, transitions[].actions o con la herramienta send_custom_notification.',
 			schema: z.object({
 				id: z.string().optional().describe('ID existente si deseas actualizar una categoría.'),
 				name: z.string().min(1).describe('Nombre visible de la categoría (ej. "Mayoristas", "Presupuesto personalizado").'),

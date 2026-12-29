@@ -47,9 +47,7 @@
 	} = $props();
 
 	const isStatic = $derived(st.mode === 'static');
-	const hooksCount = $derived(
-		(st.onEnter?.length ?? 0) + (st.onExit?.length ?? 0) + (st.onMessage?.length ?? 0)
-	);
+	const hooksCount = $derived(st.onEnter?.length ?? 0);
 </script>
 
 <Card class="border-border shadow-2xs transition-colors hover:border-primary/40 {st.enabled === false ? 'opacity-65 border-dashed' : ''}">

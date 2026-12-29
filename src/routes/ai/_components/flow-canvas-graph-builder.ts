@@ -141,16 +141,10 @@ export function buildCanvasGraph(params: BuildCanvasGraphParams): {
 				allowImages: st.allowImages,
 				allowAudio: st.allowAudio,
 				allowVideo: st.allowVideo,
-				lifecycleBadges: [
-					...(st.onEnter ?? []).map((a) => ({ action: a, phase: 'Al entrar' as const })),
-					...(st.onExit ?? []).map((a) => ({ action: a, phase: 'Al salir' as const })),
-					...(st.onMessage ?? []).map((a) => ({
-						action: a,
-						phase: 'Al recibir mensaje' as const
-					}))
-				]
-					.filter(({ action }) => action.enabled !== false)
-					.map(({ action: a, phase }) => {
+				lifecycleBadges: (st.onEnter ?? [])
+					.filter((action) => action.enabled !== false)
+					.map((a) => {
+						const phase = 'Al entrar' as const;
 						if (a.type === 'notify') {
 							const t = notificationTopics.find((top) => top.id === a.topicId);
 							return {

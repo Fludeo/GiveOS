@@ -3,8 +3,7 @@
 		AGENT_FLOW_TOOLS,
 		AGENT_FLOW_TOOL_LABELS,
 		type AgentFlowState,
-		type AgentFlowToolId,
-		type StateLifecycleAction
+		type AgentFlowToolId
 	} from '#lib/features/ai/domain/agent-flow.entity';
 	import {
 		NOTIFICATION_TOPIC_COLOR_STYLES,
@@ -76,16 +75,6 @@
 		onSelectTransitionBlock
 	}: Props = $props();
 
-	let lifecycleTab = $state<'onEnter' | 'onExit' | 'onMessage'>('onEnter');
-
-	const activeHookActions = $derived(
-		lifecycleTab === 'onEnter'
-			? (flowState.onEnter ?? [])
-			: lifecycleTab === 'onExit'
-				? (flowState.onExit ?? [])
-				: (flowState.onMessage ?? [])
-	);
-
 	const definedFlowVariableKeys = $derived(extractDefinedVariableKeys(states));
 	const aiNotificationTopics = $derived(
 		notificationTopics.filter((t) => t.enabled !== false && t.allowAiTrigger === true)
@@ -103,16 +92,6 @@
 			return;
 		}
 		flowState.allowedNotificationTopicIds = [...current, topicId];
-	}
-
-	function setHookActions(next: StateLifecycleAction[]) {
-		if (lifecycleTab === 'onEnter') {
-			flowState.onEnter = next;
-		} else if (lifecycleTab === 'onExit') {
-			flowState.onExit = next;
-		} else {
-			flowState.onMessage = next;
-		}
 	}
 </script>
 
@@ -284,80 +263,29 @@
 		</details>
 	{/if}
 
-	<!-- Acciones automáticas (onEnter / onExit / onMessage) -->
+	<!-- Acciones automáticas al entrar al estado -->
 	<details class="group rounded-xl border border-border bg-muted/15 p-3">
 		<summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
 			<div class="flex items-center gap-1.5">
 				<Bell class="size-3.5 text-primary" />
 				<span class="font-semibold text-foreground">
-					Acciones automáticas ({(flowState.onEnter?.length ?? 0) + (flowState.onExit?.length ?? 0) + (flowState.onMessage?.length ?? 0)})
+					Acciones al entrar ({flowState.onEnter?.length ?? 0})
 				</span>
 			</div>
 			<ChevronDown class="size-3.5 text-muted-foreground transition-transform group-open:rotate-180" />
 		</summary>
-		<div class="pt-2.5 space-y-2.5">
-			<div class="flex flex-wrap items-center justify-between gap-2">
-				<div class="inline-flex flex-wrap rounded-lg border border-border bg-background p-0.5 text-[11px]">
-					<button
-						type="button"
-						onclick={() => (lifecycleTab = 'onEnter')}
-						class="rounded-md px-2 py-0.5 font-medium cursor-pointer {lifecycleTab === 'onEnter'
-							? 'bg-primary text-primary-foreground'
-							: 'text-muted-foreground hover:text-foreground'}"
-					>
-						Al entrar ({flowState.onEnter?.length ?? 0})
-					</button>
-					<button
-						type="button"
-						onclick={() => (lifecycleTab = 'onExit')}
-						class="rounded-md px-2 py-0.5 font-medium cursor-pointer {lifecycleTab === 'onExit'
-							? 'bg-primary text-primary-foreground'
-							: 'text-muted-foreground hover:text-foreground'}"
-					>
-						Al salir ({flowState.onExit?.length ?? 0})
-					</button>
-					<button
-						type="button"
-						onclick={() => (lifecycleTab = 'onMessage')}
-						class="rounded-md px-2 py-0.5 font-medium cursor-pointer {lifecycleTab === 'onMessage'
-							? 'bg-primary text-primary-foreground'
-							: 'text-muted-foreground hover:text-foreground'}"
-					>
-						Al recibir mensaje ({flowState.onMessage?.length ?? 0})
-					</button>
-				</div>
-			</div>
-
-			{#if lifecycleTab === 'onMessage'}
-				<p class="text-[11px] text-muted-foreground">
-					Se ejecuta cada vez que el cliente escribe mientras está en este estado, incluso si el bot está pausado.
-				</p>
-			{/if}
-
+		<div class="pt-2.5">
 			<FlowActionListEditor
-				actions={activeHookActions}
-				allowedTypes={[
-					'notify',
-					'log_event',
-					'pause_bot',
-					'resume_bot',
-					'set_variables',
-					'commit_draft',
-					'discard_draft'
-				]}
-				onChange={setHookActions}
-				emptyText={`Sin acciones ${
-					lifecycleTab === 'onEnter'
-						? 'al entrar a'
-						: lifecycleTab === 'onExit'
-							? 'al salir de'
-							: 'al recibir mensaje en'
-				} este estado.`}
+				actions={flowState.onEnter ?? []}
+				allowedTypes={['notify', 'log_event', 'pause_bot', 'resume_bot', 'set_variables']}
+				onChange={(next) => (flowState.onEnter = next)}
+				emptyText="Sin acciones al entrar a este estado."
+				helperText="Se ejecutan automáticamente al llegar a este estado, sin importar desde qué camino vino el cliente."
 				{businessId}
 				{notificationTopics}
 				{onTopicCreated}
 				definedVariableKeys={definedFlowVariableKeys}
-				includeMessageVariable={lifecycleTab === 'onMessage'}
+				includeMessageVariable={false}
 			/>
 		</div>
 	</details>

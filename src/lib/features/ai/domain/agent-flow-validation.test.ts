@@ -407,4 +407,42 @@ describe('autoLayoutStates', () => {
 			validation.issues.filter((i) => i.code === 'empty_log_event_title').length
 		).toBe(2);
 	});
+
+	it('descarta commit_draft, discard_draft y reset_flow en onEnter y omite onExit/onMessage', () => {
+		const normalized = normalizeStates([
+			{
+				id: 'start',
+				name: 'Inicio',
+				objective: 'Atender',
+				onEnter: [
+					{ type: 'commit_draft' },
+					{ type: 'discard_draft' },
+					{ type: 'reset_flow' },
+					{ type: 'pause_bot', mode: 'end_of_day' }
+				],
+				onExit: [{ type: 'resume_bot' }],
+				onMessage: [{ type: 'pause_bot', mode: 'minutes', durationMinutes: 10 }],
+				transitions: [
+					{
+						id: 'tr_ok',
+						when: 'Confirmar',
+						targetType: 'state',
+						targetId: 'start',
+						actions: [{ type: 'commit_draft' }, { type: 'discard_draft' }, { type: 'reset_flow' }]
+					}
+				]
+			}
+		]);
+
+		expect(normalized[0].onEnter).toEqual([
+			{ id: 'enter_0_4', type: 'pause_bot', mode: 'end_of_day' }
+		]);
+		expect('onExit' in normalized[0]).toBe(false);
+		expect('onMessage' in normalized[0]).toBe(false);
+		expect(normalized[0].transitions[0].actions?.map((a) => a.type)).toEqual([
+			'commit_draft',
+			'discard_draft',
+			'reset_flow'
+		]);
+	});
 });

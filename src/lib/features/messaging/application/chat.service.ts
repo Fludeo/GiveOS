@@ -2,7 +2,6 @@ import { eq, and, isNotNull } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index';
 import { businesses, orders, orderItems, chatSessions } from '#lib/server/db/schema';
 import {
-	DEFAULT_BUSINESS_TIMEZONE,
 	JOB_QUEUES,
 	type DomainEventBus,
 	type IJobQueue
@@ -40,10 +39,6 @@ import type { OrderService } from '#lib/features/orders/application/order.servic
 import type { CustomerService } from '#lib/features/customers/application/customer.service';
 import { DrizzleChatRepository } from '../infrastructure/drizzle-chat.repository';
 import { DrizzleChatEventRepository } from '../infrastructure/drizzle-chat-event.repository';
-import { getPublishedFlowView, resolveActiveStateForTurn } from '#lib/features/ai/domain/agent-flow.entity';
-import { runStateOnMessageHooks } from '#lib/features/ai/application/state-lifecycle-runner';
-import { DrizzleAgentFlowRepository } from '#lib/features/ai/infrastructure/drizzle-agent-flow.repository';
-import { AgentFlowService } from '#lib/features/ai/application/agent-flow.service';
 
 export interface BotDebouncedReplyJob {
 	businessId: string;
@@ -270,17 +265,6 @@ export class ChatService {
 				const botConfig = biz?.settings?.integrations?.bot;
 
 				if (!botConfig?.enabled) return;
-
-				await this.triggerCurrentStateOnMessageHooks({
-					businessId,
-					businessSettings: biz?.settings,
-					channel,
-					cleanContact,
-					customerName,
-					getRecentMessages: params.getRecentMessages
-				}).catch((err) => {
-					console.error('[ChatService] Error ejecutando onMessage hooks:', err);
-				});
 
 				// Verificar si un humano tomó control (pausó el bot) en esta conversación puntual
 				if (await this.isSessionPauseActiveOrExpire(businessId, cleanContact, channel)) {
@@ -739,126 +723,6 @@ export class ChatService {
 		channel?: MessagingChannelId
 	): Promise<void> {
 		await this.chatRepository.updateContactName(businessId, contactId, newName, channel);
-	}
-
-	private async triggerCurrentStateOnMessageHooks(params: {
-		businessId: string;
-		businessSettings?: any;
-		channel: MessagingChannelId;
-		cleanContact: string;
-		customerName: string;
-		getRecentMessages?: () => ChatMessage[];
-	}): Promise<void> {
-		const db = getDb();
-		const flowService = new AgentFlowService(new DrizzleAgentFlowRepository(() => db));
-		const rawFlows = await flowService.listFlows(params.businessId);
-		const publishedFlows = rawFlows.map((f) => getPublishedFlowView(f));
-		if (!publishedFlows.some((f) => f.isActive)) return;
-
-		const sessionStateInfo = await flowService.getSessionFlowState(
-			params.businessId,
-			params.channel,
-			params.cleanContact
-		);
-		const timeZone = params.businessSettings?.timezone || DEFAULT_BUSINESS_TIMEZONE;
-		const resolved = resolveActiveStateForTurn(
-			publishedFlows,
-			sessionStateInfo?.state,
-			Date.now(),
-			undefined,
-			timeZone
-		);
-		if (!resolved) return;
-
-		const activeOnMessage = (resolved.state.onMessage ?? []).filter((a) => a.enabled !== false);
-		if (activeOnMessage.length === 0) return;
-
-		let latestText = '';
-		let latestMsgId: string | null = null;
-		if (params.getRecentMessages) {
-			const recent = params.getRecentMessages();
-			const lastClientMsg = [...recent].reverse().find((m) => !m.fromMe && !m.isBot);
-			latestText = lastClientMsg?.text ?? '';
-			latestMsgId = lastClientMsg?.id ?? null;
-		} else {
-			const allMsgs = await this.chatRepository.getConversationsWithMessages(
-				params.businessId,
-				params.channel
-			);
-			const contactMsgs = allMsgs.filter((m) => contactsMatch(m.from, params.cleanContact));
-			const lastClientMsg = [...contactMsgs].reverse().find((m) => !m.fromMe && !m.isBot);
-			latestText = lastClientMsg?.text ?? '';
-			latestMsgId = lastClientMsg?.id ?? null;
-		}
-
-		const hookRes = await runStateOnMessageHooks({
-			state: resolved.state,
-			variables: resolved.variables,
-			messageText: latestText,
-			ctx: {
-				businessId: params.businessId,
-				businessSettings: params.businessSettings,
-				channel: params.channel,
-				customerPhone: params.cleanContact,
-				customerName: params.customerName,
-				messageText: latestText,
-				triggerMessageId: latestMsgId,
-				flowId: resolved.flow.id,
-				flowName: resolved.flow.name,
-				stateId: resolved.state.id,
-				stateName: resolved.state.name,
-				sessionChatId: sessionStateInfo?.chatSessionId ?? null,
-				isSandbox: false,
-				now: new Date(),
-				db,
-				chatService: this,
-				draftService: this.getDraftService?.(),
-				orderService: this.getOrderService?.(),
-				customerService: this.getCustomerService?.(),
-				eventBus: this.eventBus
-			},
-			persistVariables: async (nextVars) => {
-				await flowService.saveSessionFlowState(
-					params.businessId,
-					params.channel,
-					params.cleanContact,
-					{
-						activeFlowId: resolved.flow.id,
-						currentStateId: resolved.state.id,
-						variables: nextVars,
-						updatedAt: new Date().toISOString(),
-						...(sessionStateInfo?.state?.trace ? { trace: sessionStateInfo.state.trace } : {})
-					}
-				);
-			}
-		});
-
-		if (hookRes.executedActions.length > 0) {
-			await this.recordChatEvent({
-				businessId: params.businessId,
-				sessionId: sessionStateInfo?.chatSessionId ?? null,
-				channel: params.channel,
-				customerPhone: params.cleanContact,
-				type: 'flow_on_message',
-				mode: 'system',
-				actorType: 'customer',
-				actorName: params.customerName || params.cleanContact,
-				messageId: latestMsgId,
-				flowId: resolved.flow.id,
-				flowName: resolved.flow.name,
-				fromStateId: resolved.state.id,
-				fromStateName: resolved.state.name,
-				toStateId: resolved.state.id,
-				toStateName: resolved.state.name,
-				title: `Acción al recibir mensaje en "${resolved.state.name}"`,
-				summary: hookRes.executedActions.join(' · '),
-				payload: {
-					triggerMessageText: latestText.trim().slice(0, 240),
-					actions: hookRes.executedActions,
-					variables: hookRes.variables
-				}
-			});
-		}
 	}
 
 	private async isSessionPauseActiveOrExpire(

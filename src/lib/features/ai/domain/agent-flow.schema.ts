@@ -111,8 +111,83 @@ export function createStateLifecycleActionSchema<T extends z.ZodTypeAny>(idSchem
 	]);
 }
 
+export const STATE_ON_ENTER_ACTION_TYPES = [
+	'notify',
+	'pause_bot',
+	'resume_bot',
+	'set_variables',
+	'log_event'
+] as const;
+
+export type StateOnEnterActionType = (typeof STATE_ON_ENTER_ACTION_TYPES)[number];
+
+export function createStateOnEnterActionSchema<T extends z.ZodTypeAny>(idSchema: T) {
+	return z.discriminatedUnion('type', [
+		z.object({
+			id: idSchema,
+			type: z.literal('notify'),
+			topicId: z
+				.string()
+				.min(1)
+				.describe('ID de la categoría de notificación (ver get_flow_building_blocks).'),
+			messageTemplate: z
+				.string()
+				.optional()
+				.describe(
+					'Plantilla opcional con variables: {{customerName}}, {{customerPhone}} o variables del flujo.'
+				),
+			enabled: z.boolean().optional()
+		}),
+		z.object({
+			id: idSchema,
+			type: z.literal('pause_bot'),
+			mode: z
+				.enum(['minutes', 'end_of_day'])
+				.describe('"minutes" o "end_of_day" (23:59 del negocio).'),
+			durationMinutes: z
+				.number()
+				.int()
+				.min(1)
+				.max(240)
+				.optional()
+				.describe('Solo si mode es "minutes".'),
+			enabled: z.boolean().optional()
+		}),
+		z.object({
+			id: idSchema,
+			type: z.literal('resume_bot'),
+			enabled: z.boolean().optional()
+		}),
+		z.object({
+			id: idSchema,
+			type: z.literal('set_variables'),
+			values: z
+				.record(z.string(), z.string())
+				.describe('Mapa clave-valor de variables a guardar en el chat.'),
+			enabled: z.boolean().optional()
+		}),
+		z.object({
+			id: idSchema,
+			type: z.literal('log_event'),
+			eventKey: z.string().optional().describe('Clave técnica opcional (ej. lead_calificado).'),
+			title: z
+				.string()
+				.describe('Título visible en el historial de eventos (soporta {{variables}}).'),
+			description: z
+				.string()
+				.optional()
+				.describe('Detalle opcional (soporta {{variables}}).'),
+			color: z.enum(CHAT_EVENT_COLORS).optional(),
+			enabled: z.boolean().optional()
+		})
+	]);
+}
+
 export const stateLifecycleActionSchema = createStateLifecycleActionSchema(z.string().min(1));
 export const stateLifecycleActionInputSchema = createStateLifecycleActionSchema(
+	z.string().optional()
+);
+export const stateOnEnterActionInputSchema = createStateOnEnterActionSchema(
 	z.string().optional()
 );
 
@@ -270,20 +345,10 @@ export const agentFlowStateInputSchema = z.object({
 		.optional()
 		.describe('Si es false, rechaza videos en este estado sin gastar tokens (default: true).'),
 	onEnter: z
-		.array(stateLifecycleActionInputSchema)
+		.array(stateOnEnterActionInputSchema)
 		.optional()
 		.describe(
-			'Acciones deterministas ejecutadas al entrar al estado (notificar, pausar/reanudar bot, variables, descartar borrador).'
-		),
-	onExit: z
-		.array(stateLifecycleActionInputSchema)
-		.optional()
-		.describe('Acciones deterministas ejecutadas al salir del estado.'),
-	onMessage: z
-		.array(stateLifecycleActionInputSchema)
-		.optional()
-		.describe(
-			'Acciones deterministas ejecutadas cada vez que el cliente escribe en este estado (incluso si el bot está pausado).'
+			'Acciones automáticas (0 tokens) ejecutadas al entrar al estado: notify, pause_bot, resume_bot, set_variables o log_event. Para commit_draft, discard_draft o reset_flow usá transitions[].actions.'
 		),
 	transitions: z
 		.array(agentFlowTransitionInputSchema)

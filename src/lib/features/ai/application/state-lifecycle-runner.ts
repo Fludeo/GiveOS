@@ -236,7 +236,7 @@ export async function runStateTransitionHooks(params: {
 	};
 
 	const executeSideEffectAction = async (
-		hookLabel: 'onExit' | 'onEnter' | 'onMessage' | 'transition',
+		hookLabel: 'onEnter' | 'transition',
 		action: StateLifecycleAction
 	) => {
 		if (action.enabled === false) return;
@@ -271,8 +271,8 @@ export async function runStateTransitionHooks(params: {
 				triggerMessageId: ctx.triggerMessageId,
 				flowId: ctx.flowId,
 				flowName: ctx.flowName,
-				stateId: hookLabel === 'onExit' ? fromState?.id ?? toState.id : toState.id,
-				stateName: hookLabel === 'onExit' ? fromState?.name ?? toState.name : toState.name,
+				stateId: toState.id,
+				stateName: toState.name,
 				actor: ctx.actor
 			});
 			return;
@@ -446,25 +446,9 @@ export async function runStateTransitionHooks(params: {
 		}
 	};
 
-	const onExitActions = (fromState?.onExit ?? []).filter((a) => a.enabled !== false);
 	const onEnterActions = (toState.onEnter ?? []).filter((a) => a.enabled !== false);
 
-	// 1. Ejecutar fromState.onExit (mutando variables primero si aplica)
-	for (const act of onExitActions) {
-		if (act.type === 'set_variables') {
-			for (const [k, v] of Object.entries(act.values)) {
-				nextVariables[k] = v;
-			}
-			if (ctx.isSandbox) {
-				sandboxLogs.push(`[onExit] Variables: ${JSON.stringify(act.values)}`);
-			}
-		} else {
-			await executeSideEffectAction('onExit', act);
-		}
-		executedActions.push(describeLifecycleAction(act, topics));
-	}
-
-	// 1b. Ejecutar acciones propias de la transición (ej. commit_draft, discard_draft, log_event, etc.)
+	// 1. Ejecutar acciones propias de la transición (ej. commit_draft, discard_draft, log_event, etc.)
 	// Se ejecutan ANTES de persistir el nuevo estado para abortar la transición si falla commit_draft.
 	for (const act of activeTransitionActions) {
 		if (act.type === 'set_variables') {
@@ -509,259 +493,4 @@ export async function runStateTransitionHooks(params: {
 		executedActions,
 		...(orderCreated ? { orderCreated } : {})
 	};
-}
-
-export async function runStateOnMessageHooks(params: {
-	state: AgentFlowState;
-	variables: Record<string, string>;
-	messageText: string;
-	ctx: StateLifecycleRunnerContext;
-	persistVariables?: (nextVariables: Record<string, string>) => Promise<void>;
-}): Promise<{
-	variables: Record<string, string>;
-	sandboxLogs: string[];
-	executedActions: string[];
-	orderCreated?: CreatedOrderActionResult;
-}> {
-	const onMessageActions = (params.state.onMessage ?? []).filter((a) => a.enabled !== false);
-	if (onMessageActions.length === 0) {
-		return { variables: { ...params.variables }, sandboxLogs: [], executedActions: [] };
-	}
-
-	const { ctx } = params;
-	const nextVariables: Record<string, string> = { ...params.variables };
-	const sandboxLogs: string[] = [];
-	const executedActions: string[] = [];
-	let orderCreated: CreatedOrderActionResult | undefined = undefined;
-	const topics = getEffectiveNotificationTopics(ctx.businessSettings);
-	const cleanMsg = params.messageText.trim();
-
-	const templateVars: Record<string, string> = {
-		...nextVariables,
-		customerName: ctx.customerName?.trim() || ctx.customerPhone,
-		customerPhone: ctx.customerPhone,
-		nombreCliente: ctx.customerName?.trim() || ctx.customerPhone,
-		telefonoCliente: ctx.customerPhone,
-		mensaje: cleanMsg,
-		messageText: cleanMsg
-	};
-
-	let varsMutated = false;
-	for (const act of onMessageActions) {
-		if (act.type === 'set_variables') {
-			for (const [k, v] of Object.entries(act.values)) {
-				nextVariables[k] = v;
-			}
-			varsMutated = true;
-			if (ctx.isSandbox) {
-				sandboxLogs.push(`[onMessage] Variables: ${JSON.stringify(act.values)}`);
-			}
-		}
-	}
-
-	for (const act of onMessageActions) {
-		if (act.type === 'set_variables') continue;
-
-		if (act.type === 'notify') {
-			const topic = topics.find((t) => t.id === act.topicId);
-			if (!topic || !topic.enabled) continue;
-
-			const mergedTemplateVars = { ...templateVars, ...nextVariables };
-			const rawTemplate =
-				act.messageTemplate?.trim() ||
-				`Nuevo mensaje de {{nombreCliente}}: {{mensaje}}`;
-			const rendered = interpolateLifecycleTemplate(rawTemplate, mergedTemplateVars).trim();
-
-			if (ctx.isSandbox) {
-				sandboxLogs.push(`[onMessage] Notificar (${topic.name}): ${rendered}`);
-				continue;
-			}
-
-			await dispatchCustomTopicNotification({
-				businessId: ctx.businessId,
-				channel: ctx.channel,
-				customerPhone: ctx.customerPhone,
-				customerName: ctx.customerName,
-				sessionChatId: ctx.sessionChatId,
-				topic,
-				message: rendered,
-				now: ctx.now,
-				db: ctx.db,
-				chatService: ctx.chatService,
-				eventBus: ctx.eventBus,
-				triggerMessageId: ctx.triggerMessageId,
-				flowId: ctx.flowId,
-				flowName: ctx.flowName,
-				stateId: params.state.id,
-				stateName: params.state.name,
-				actor: ctx.actor
-			});
-		} else if (act.type === 'log_event') {
-			const mergedTemplateVars = { ...templateVars, ...nextVariables };
-			const title =
-				interpolateLifecycleTemplate(act.title || '', mergedTemplateVars).trim() ||
-				act.eventKey?.trim() ||
-				'Evento personalizado';
-			const description = act.description
-				? interpolateLifecycleTemplate(act.description, mergedTemplateVars).trim()
-				: '';
-
-			if (ctx.isSandbox) {
-				sandboxLogs.push(
-					`[onMessage] Evento (${title})${description ? `: ${description}` : ''}`
-				);
-				continue;
-			}
-
-			await ctx.chatService.recordChatEvent?.({
-				businessId: ctx.businessId,
-				sessionId: ctx.sessionChatId ?? null,
-				channel: ctx.channel,
-				customerPhone: ctx.customerPhone,
-				type: 'custom_event',
-				mode: ctx.actor?.type === 'user' ? 'manual' : 'system',
-				actorType: ctx.actor?.type ?? 'customer',
-				actorUserId: ctx.actor?.userId ?? null,
-				actorName: ctx.actor?.name ?? ctx.customerName ?? null,
-				messageId: ctx.triggerMessageId ?? null,
-				flowId: ctx.flowId ?? null,
-				flowName: ctx.flowName ?? null,
-				fromStateId: params.state.id,
-				fromStateName: params.state.name,
-				toStateId: params.state.id,
-				toStateName: params.state.name,
-				title,
-				summary: description || null,
-				payload: {
-					...(act.eventKey?.trim() ? { eventKey: act.eventKey.trim() } : {}),
-					...(act.color ? { color: act.color } : {}),
-					variables: { ...nextVariables },
-					...(cleanMsg ? { triggerMessageText: cleanMsg.slice(0, 240) } : {})
-				},
-				createdAt: ctx.now
-			});
-		} else if (act.type === 'pause_bot') {
-			const mode = actionMode(act.mode);
-			if (ctx.isSandbox) {
-				const detail = mode === 'minutes' ? `${act.durationMinutes ?? 30} min` : 'fin del día';
-				sandboxLogs.push(`[onMessage] Pausar bot (${detail})`);
-				continue;
-			}
-			await ctx.chatService.setSessionBotPaused(
-				ctx.businessId,
-				ctx.customerPhone,
-				true,
-				ctx.channel,
-				{
-					mode,
-					durationMinutes: act.durationMinutes,
-					...(ctx.actor ? { actor: ctx.actor } : {})
-				}
-			);
-		} else if (act.type === 'resume_bot') {
-			if (ctx.isSandbox) {
-				sandboxLogs.push(`[onMessage] Reanudar bot`);
-				continue;
-			}
-			if (ctx.actor) {
-				await ctx.chatService.setSessionBotPaused(
-					ctx.businessId,
-					ctx.customerPhone,
-					false,
-					ctx.channel,
-					{ actor: ctx.actor }
-				);
-			} else {
-				await ctx.chatService.setSessionBotPaused(
-					ctx.businessId,
-					ctx.customerPhone,
-					false,
-					ctx.channel
-				);
-			}
-		} else if (act.type === 'discard_draft') {
-			if (ctx.isSandbox) {
-				sandboxLogs.push(`[onMessage] Descartar borrador de pedido`);
-				continue;
-			}
-			await discardBotOrderDraft(
-				{
-					getDb: () => ctx.db,
-					getChatService: () => ctx.chatService
-				},
-				{
-					businessId: ctx.businessId,
-					channel: ctx.channel,
-					customerPhone: ctx.customerPhone,
-					pauseBot: false,
-					actor: ctx.actor,
-					triggerMessageId: ctx.triggerMessageId
-				}
-			);
-		} else if (act.type === 'commit_draft') {
-			if (ctx.isSandbox) {
-				sandboxLogs.push(
-					`[onMessage] Crear pedido desde borrador (${act.orderStatus === 'unconfirmed' ? 'por confirmar' : 'confirmado'})`
-				);
-				continue;
-			}
-			if (!ctx.draftService || !ctx.orderService) {
-				throw new Error('Servicios de borradores/pedidos no disponibles para confirmar el borrador.');
-			}
-			const paidAmount = act.paidAmountVar
-				? parseOptionalPaidAmount(nextVariables[act.paidAmountVar])
-				: undefined;
-			const finalized = await finalizeBotDraftOnPaymentProof(
-				{
-					getDb: () => ctx.db,
-					getDraftService: () => ctx.draftService!,
-					getOrderService: () => ctx.orderService!,
-					...(ctx.customerService ? { getCustomerService: () => ctx.customerService! } : {}),
-					getChatService: () => ctx.chatService
-				},
-				{
-					businessId: ctx.businessId,
-					channel: ctx.channel,
-					customerPhone: ctx.customerPhone,
-					customerName: ctx.customerName,
-					orderStatus: act.orderStatus,
-					...(paidAmount !== undefined ? { paidAmount } : {}),
-					actor: ctx.actor,
-					triggerMessageId: ctx.triggerMessageId
-				}
-			);
-			if (!finalized.fromDraft || !finalized.orderCreated) {
-				throw new Error(
-					finalized.replyText || 'No se encontró un borrador de pedido completo para confirmar.'
-				);
-			}
-			orderCreated = finalized.orderCreated;
-			nextVariables.order_id = finalized.orderCreated.orderId;
-			nextVariables.order_number = finalized.orderCreated.orderNumber;
-			nextVariables.order_total = String(finalized.orderCreated.totalAmount);
-			if (finalized.orderCreated.status) {
-				nextVariables.order_status = finalized.orderCreated.status;
-			}
-			varsMutated = true;
-		}
-	}
-
-	if (varsMutated && params.persistVariables) {
-		await params.persistVariables(nextVariables);
-	}
-
-	for (const act of onMessageActions) {
-		executedActions.push(describeLifecycleAction(act, topics));
-	}
-
-	return {
-		variables: nextVariables,
-		sandboxLogs,
-		executedActions,
-		...(orderCreated ? { orderCreated } : {})
-	};
-}
-
-function actionMode(mode: string): 'minutes' | 'end_of_day' {
-	return mode === 'minutes' ? 'minutes' : 'end_of_day';
 }

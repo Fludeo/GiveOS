@@ -668,8 +668,6 @@ export const draftAgentFlowStateSchema = z.object({
 	allowAudio: z.boolean().optional(),
 	allowVideo: z.boolean().optional(),
 	onEnter: z.array(draftStateLifecycleActionSchema).optional(),
-	onExit: z.array(draftStateLifecycleActionSchema).optional(),
-	onMessage: z.array(draftStateLifecycleActionSchema).optional(),
 	transitions: z.array(draftAgentFlowTransitionSchema).default([]),
 	position: z.object({ x: z.number(), y: z.number() }).optional()
 });
