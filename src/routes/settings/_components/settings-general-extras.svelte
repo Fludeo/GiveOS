@@ -4,7 +4,6 @@
 	import { Button } from '#lib/components/ui/button';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import PushSettingsCard from '#lib/features/notifications/ui/push-settings-card.svelte';
-	import NotificationTopicsCard from '#lib/features/notifications/ui/notification-topics-card.svelte';
 	import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
 	import { buildStorefrontUrl, PUBLIC_ROOT_DOMAIN } from '#lib/utils/tenant-host';
 	import { pwaStore } from '#lib/pwa.svelte';
@@ -19,7 +18,7 @@
 	let {
 		businessId,
 		businessSlug,
-		notificationTopics = $bindable<NotificationTopic[]>([])
+		notificationTopics = []
 	}: {
 		businessId: string;
 		businessSlug: string | null;
@@ -75,8 +74,6 @@
 		</div>
 	</div>
 {/if}
-
-<NotificationTopicsCard {businessId} bind:topics={notificationTopics} />
 
 <PushSettingsCard {businessId} topics={notificationTopics} />
 

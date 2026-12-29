@@ -38,21 +38,15 @@
 		PaymentMethod
 	} from '#lib/features/businesses/domain/commerce-methods.entity';
 	import SlugField, { type SlugCheckStatus } from '#lib/features/businesses/ui/slug-field.svelte';
-	import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
 	import SettingsScheduleEditor from './_components/settings-schedule-editor.svelte';
 	import SettingsGeneralExtras from './_components/settings-general-extras.svelte';
 	import SettingsPwaInstallModal from './_components/settings-pwa-install-modal.svelte';
 
 	let { data }: PageProps = $props();
 	// svelte-ignore state_referenced_locally
-	let notificationTopics = $state<NotificationTopic[]>(data.notificationTopics ?? []);
-	// svelte-ignore state_referenced_locally
 	let deliveryMethods = $state<DeliveryMethod[]>(data.deliveryMethods ?? []);
 	// svelte-ignore state_referenced_locally
 	let paymentMethods = $state<PaymentMethod[]>(data.paymentMethods ?? []);
-	$effect(() => {
-		notificationTopics = data.notificationTopics ?? [];
-	});
 	$effect(() => {
 		deliveryMethods = data.deliveryMethods ?? [];
 	});
@@ -381,7 +375,7 @@
 			<SettingsGeneralExtras
 				businessId={data.activeBusiness.id}
 				businessSlug={data.activeBusiness.slug}
-				bind:notificationTopics
+				notificationTopics={data.notificationTopics ?? []}
 			/>
 		{/if}
 	</div>

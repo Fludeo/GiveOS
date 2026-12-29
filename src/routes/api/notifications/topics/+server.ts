@@ -19,7 +19,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 		return json({ error: 'businessId requerido' }, { status: 400 });
 	}
 
-	const access = await requireBusinessApiAccess(locals, businessId, ['integrations', 'messages']);
+	const access = await requireBusinessApiAccess(locals, businessId, ['integrations', 'messages', 'agents']);
 	if (!access.ok) return access.response;
 	const { activeBusiness } = access;
 	return json({
@@ -39,7 +39,7 @@ export const PUT: RequestHandler = async ({ request, locals }) => {
 		return json({ error: 'businessId y topics (array) son requeridos' }, { status: 400 });
 	}
 
-	const access = await requireBusinessApiAccess(locals, businessId, 'integrations');
+	const access = await requireBusinessApiAccess(locals, businessId, ['integrations', 'agents']);
 	if (!access.ok) return access.response;
 
 	const db = getDb();
@@ -89,7 +89,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: 'businessId y name son requeridos' }, { status: 400 });
 	}
 
-	const access = await requireBusinessApiAccess(locals, businessId, 'integrations');
+	const access = await requireBusinessApiAccess(locals, businessId, ['integrations', 'agents']);
 	if (!access.ok) return access.response;
 
 	const db = getDb();

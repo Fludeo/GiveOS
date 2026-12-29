@@ -11,6 +11,8 @@
 	} from '#lib/features/ai/domain/bot-config.entity';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import AgentTestDrawer from '../_components/agent-test-drawer.svelte';
+	import NotificationTopicsCard from '#lib/features/notifications/ui/notification-topics-card.svelte';
+	import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
 	import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -25,6 +27,10 @@
 	let { data }: PageProps = $props();
 
 	let showTestDrawer = $state(false);
+	let notificationTopics = $state<NotificationTopic[]>([]);
+	$effect(() => {
+		notificationTopics = data.notificationTopics ?? [];
+	});
 
 	const businessSuffix = $derived.by(() => {
 		const b = page.url.searchParams.get('business');
@@ -370,6 +376,8 @@
 				</div>
 			</CardContent>
 		</Card>
+
+		<NotificationTopicsCard businessId={data.activeBusiness.id} bind:topics={notificationTopics} />
 	</div>
 
 	<AgentTestDrawer
