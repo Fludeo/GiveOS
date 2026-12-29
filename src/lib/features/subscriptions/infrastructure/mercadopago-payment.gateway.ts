@@ -70,15 +70,22 @@ export class MercadoPagoPaymentGateway implements IPaymentGateway {
 	private readonly accessToken: string;
 	private readonly apiBaseUrl: string;
 	private readonly fetchFn: typeof fetch;
+	private readonly testPayerEmail?: string;
 
 	constructor(options: {
 		accessToken: string;
 		apiBaseUrl?: string;
 		fetchFn?: typeof fetch;
+		testPayerEmail?: string;
 	}) {
 		this.accessToken = options.accessToken.trim();
 		this.apiBaseUrl = (options.apiBaseUrl || 'https://api.mercadopago.com').replace(/\/+$/, '');
 		this.fetchFn = options.fetchFn ?? fetch;
+		this.testPayerEmail = options.testPayerEmail?.trim() || undefined;
+	}
+
+	private resolvePayerEmail(email?: string | null): string | null {
+		return this.testPayerEmail || email?.trim() || null;
 	}
 
 	private async requestJson<T>(
@@ -142,8 +149,9 @@ export class MercadoPagoPaymentGateway implements IPaymentGateway {
 			}
 		};
 
-		if (input.payerEmail?.trim()) {
-			payload.payer = { email: input.payerEmail.trim() };
+		const payerEmail = this.resolvePayerEmail(input.payerEmail);
+		if (payerEmail) {
+			payload.payer = { email: payerEmail };
 		}
 		if (isHttpsUrl(input.successUrl)) {
 			payload.auto_return = 'approved';
@@ -188,8 +196,9 @@ export class MercadoPagoPaymentGateway implements IPaymentGateway {
 			status: 'pending'
 		};
 
-		if (input.payerEmail?.trim()) {
-			payload.payer_email = input.payerEmail.trim();
+		const payerEmail = this.resolvePayerEmail(input.payerEmail);
+		if (payerEmail) {
+			payload.payer_email = payerEmail;
 		}
 
 		const data = await this.requestJson<{

@@ -213,7 +213,8 @@ export function createAppContainer(overrides: AppContainerOverrides = {}) {
 	);
 	const mercadoPagoGateway = lazy('mercadoPagoGateway', () => {
 		const token = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim();
-		return token ? new MercadoPagoPaymentGateway({ accessToken: token }) : null;
+		const testPayerEmail = process.env.MERCADOPAGO_TEST_PAYER_EMAIL?.trim() || undefined;
+		return token ? new MercadoPagoPaymentGateway({ accessToken: token, testPayerEmail }) : null;
 	});
 	const subscriptionCatalogService = lazy(
 		'subscriptionCatalogService',
