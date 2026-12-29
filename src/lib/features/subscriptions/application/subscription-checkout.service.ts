@@ -127,7 +127,13 @@ export class SubscriptionCheckoutService {
 			billingModeOverride?: SubscriptionBillingMode;
 		}
 	): Promise<SubscriptionPayment> {
-		return this.runInTransaction(async () => {
+		let subToCancelAfterTx: {
+			accountId: string;
+			provider: PaymentProvider;
+			externalSubscriptionId: string;
+		} | null = null;
+
+		const resultPayment = await this.runInTransaction(async () => {
 			const payment = await this.repo.findPaymentById(paymentId);
 			if (!payment) {
 				throw new Error('Pago no encontrado.');
@@ -144,11 +150,23 @@ export class SubscriptionCheckoutService {
 			}
 
 			const now = new Date();
-			const updatedPayment = await this.repo.updatePaymentStatus(payment.id, {
-				status: 'paid',
-				...(options?.externalPaymentId ? { externalPaymentId: options.externalPaymentId } : {}),
-				paidAt: now
-			});
+			let updatedPayment: SubscriptionPayment | null = null;
+			if (this.repo.claimPaymentAsPaid) {
+				updatedPayment = await this.repo.claimPaymentAsPaid(payment.id, {
+					externalPaymentId: options?.externalPaymentId,
+					paidAt: now
+				});
+				if (!updatedPayment) {
+					// Otro webhook concurrente ya reclamó y aplicó este pago
+					return payment;
+				}
+			} else {
+				updatedPayment = await this.repo.updatePaymentStatus(payment.id, {
+					status: 'paid',
+					...(options?.externalPaymentId ? { externalPaymentId: options.externalPaymentId } : {}),
+					paidAt: now
+				});
+			}
 
 			if (payment.kind === 'plan_period' || payment.kind === 'manual_grant') {
 				const existingSub = await this.repo.findSubscriptionByAccountId(payment.accountId);
@@ -158,6 +176,30 @@ export class SubscriptionCheckoutService {
 					if (price?.billingMode === 'auto_renew') {
 						effectiveBillingMode = 'auto_renew';
 					}
+				}
+
+				const previousAutoRenewSub =
+					existingSub?.billingMode === 'auto_renew' && existingSub.externalSubscriptionId
+						? {
+								provider: existingSub.provider,
+								externalSubscriptionId: existingSub.externalSubscriptionId
+							}
+						: null;
+
+				const nextExternalSubId =
+					effectiveBillingMode === 'auto_renew'
+						? (options?.externalSubscriptionId ?? existingSub?.externalSubscriptionId ?? null)
+						: null;
+
+				if (
+					previousAutoRenewSub &&
+					previousAutoRenewSub.externalSubscriptionId !== nextExternalSubId
+				) {
+					subToCancelAfterTx = {
+						accountId: payment.accountId,
+						provider: previousAutoRenewSub.provider,
+						externalSubscriptionId: previousAutoRenewSub.externalSubscriptionId
+					};
 				}
 
 				const durationDays = Math.max(1, payment.durationDays ?? 30);
@@ -179,8 +221,7 @@ export class SubscriptionCheckoutService {
 					priceId: payment.priceId ?? null,
 					provider: payment.provider,
 					billingMode: effectiveBillingMode,
-					externalSubscriptionId:
-						options?.externalSubscriptionId ?? existingSub?.externalSubscriptionId ?? null,
+					externalSubscriptionId: nextExternalSubId,
 					status: 'active',
 					currentPeriodStart: isSamePaidPlan ? existingSub!.currentPeriodStart : now,
 					currentPeriodEnd: nextEnd,
@@ -231,6 +272,37 @@ export class SubscriptionCheckoutService {
 
 			return updatedPayment ?? payment;
 		});
+
+		// Cancelar suscripción recurrente anterior fuera de la transacción para evitar doble cobro
+		if (subToCancelAfterTx) {
+			const { accountId, provider, externalSubscriptionId } = subToCancelAfterTx as {
+				accountId: string;
+				provider: PaymentProvider;
+				externalSubscriptionId: string;
+			};
+			const oldGateway = this.gateways.get(provider);
+			if (oldGateway?.cancelSubscription) {
+				try {
+					await oldGateway.cancelSubscription(externalSubscriptionId);
+					await this.repo.insertAuditLog({
+						actorUserId,
+						accountId,
+						action: 'previous_subscription_canceled',
+						entityType: 'subscription',
+						entityId: externalSubscriptionId,
+						payload: { provider },
+						reason: 'Cancelada automáticamente al cambiar o reemplazar de plan.'
+					});
+				} catch (err) {
+					console.error(
+						`[SubscriptionCheckoutService] Error cancelando suscripción anterior ${externalSubscriptionId}:`,
+						err
+					);
+				}
+			}
+		}
+
+		return resultPayment;
 	}
 
 	async handleMercadoPagoPaymentEvent(
@@ -287,16 +359,45 @@ export class SubscriptionCheckoutService {
 		}
 
 		if (mpPayment.status === 'refunded' || mpPayment.status === 'charged_back') {
+			if (payment.status === 'refunded') {
+				return { handled: true, reason: 'already_refunded' };
+			}
+			const now = new Date();
 			await this.repo.updatePaymentStatus(payment.id, {
 				status: 'refunded',
 				externalPaymentId: externalId
 			});
+			const revokedGrants = (await this.repo.revokeCreditGrantsByPaymentId?.(payment.id)) ?? 0;
+
+			if (payment.kind === 'plan_period') {
+				const existingSub = await this.repo.findSubscriptionByAccountId(payment.accountId);
+				if (
+					existingSub &&
+					existingSub.productId === payment.productId &&
+					existingSub.status === 'active'
+				) {
+					await this.repo.upsertSubscription({
+						accountId: existingSub.accountId,
+						productId: existingSub.productId,
+						priceId: existingSub.priceId,
+						provider: existingSub.provider,
+						billingMode: 'prepaid',
+						externalSubscriptionId: null,
+						status: 'canceled',
+						currentPeriodStart: existingSub.currentPeriodStart,
+						currentPeriodEnd: now,
+						gracePeriodEndsAt: now,
+						canceledAt: now
+					});
+				}
+			}
+
 			await this.repo.insertAuditLog({
 				accountId: payment.accountId,
 				action: 'payment_refunded',
 				entityType: 'subscription_payment',
 				entityId: payment.id,
-				payload: { mpPaymentId: externalId, status: mpPayment.status }
+				payload: { mpPaymentId: externalId, status: mpPayment.status, revokedGrants }
 			});
 			return { handled: true };
 		}

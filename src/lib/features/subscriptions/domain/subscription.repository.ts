@@ -165,6 +165,14 @@ export interface ISubscriptionRepository {
 			paidAt?: Date | null;
 		}
 	): Promise<SubscriptionPayment | null>;
+	claimPaymentAsPaid?(
+		paymentId: string,
+		input: {
+			externalPaymentId?: string | null;
+			paidAt: Date;
+		}
+	): Promise<SubscriptionPayment | null>;
+	revokeCreditGrantsByPaymentId?(paymentId: string): Promise<number>;
 
 	// Credit Grants (FIFO Wallet)
 	listCreditGrantsByAccountId(accountId: string): Promise<AiCreditGrant[]>;

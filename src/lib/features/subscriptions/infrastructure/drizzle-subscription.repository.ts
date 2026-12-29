@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, isNull, ne, or, sql } from 'drizzle-orm';
 import { getActiveDb, type AppDb } from '#lib/server/db/index';
 import * as schema from '#lib/server/db/schema';
 import { parsePlanFeatures, type PlanFeatures } from '../domain/plan-features';
@@ -571,6 +571,42 @@ export class DrizzleSubscriptionRepository implements ISubscriptionRepository {
 			.where(eq(schema.subscriptionPayments.id, paymentId))
 			.returning();
 		return updated ?? null;
+	}
+
+	async claimPaymentAsPaid(
+		paymentId: string,
+		input: {
+			externalPaymentId?: string | null;
+			paidAt: Date;
+		}
+	): Promise<SubscriptionPayment | null> {
+		const [updated] = await this.db
+			.update(schema.subscriptionPayments)
+			.set({
+				status: 'paid',
+				...(input.externalPaymentId !== undefined
+					? { externalPaymentId: input.externalPaymentId }
+					: {}),
+				paidAt: input.paidAt,
+				updatedAt: new Date()
+			})
+			.where(
+				and(
+					eq(schema.subscriptionPayments.id, paymentId),
+					ne(schema.subscriptionPayments.status, 'paid')
+				)
+			)
+			.returning();
+		return updated ?? null;
+	}
+
+	async revokeCreditGrantsByPaymentId(paymentId: string): Promise<number> {
+		const rows = await this.db
+			.update(schema.aiCreditGrants)
+			.set({ remainingCredits: 0 })
+			.where(eq(schema.aiCreditGrants.paymentId, paymentId))
+			.returning({ id: schema.aiCreditGrants.id });
+		return rows.length;
 	}
 
 	async listCreditGrantsByAccountId(accountId: string): Promise<AiCreditGrant[]> {

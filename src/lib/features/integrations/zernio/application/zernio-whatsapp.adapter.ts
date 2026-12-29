@@ -56,6 +56,8 @@ export interface ZernioOutboundMessageJob {
 	localMessageId: string;
 }
 
+const inFlightZernioMessageIds = new Set<string>();
+
 function parseRetryAfterHeader(raw: unknown): number | null {
 	if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
 		return Math.ceil(raw);
@@ -902,6 +904,23 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 		const timestamp = message?.timestamp ? new Date(message.timestamp).getTime() : Date.now();
 
 		const db = getDb();
+
+		// Deduplicación temprana ANTES de descargar/transcribir audios o disparar el bot
+		if (messageId) {
+			if (inFlightZernioMessageIds.has(messageId)) {
+				return { handled: false, reason: 'duplicate_in_flight' };
+			}
+			const existingMsg = await db.query.chatMessages.findFirst({
+				where: eq(chatMessages.id, messageId),
+				columns: { id: true }
+			});
+			if (existingMsg) {
+				return { handled: false, reason: 'duplicate_message' };
+			}
+			inFlightZernioMessageIds.add(messageId);
+		}
+
+		try {
 		const business = await db.query.businesses.findFirst({
 			where: eq(businesses.id, businessId)
 		});
@@ -944,6 +963,12 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 			if (Number.isFinite(audioDurationSec) && audioDurationSec > maxAudioSec) {
 				skipBotFallbackMessage = tooLongMessage;
 			} else {
+				const ent = await getServices().entitlementService.getEntitlementsForBusiness(businessId);
+				if (ent && ent.wallet.totalRemaining <= 0) {
+					console.warn(
+						`[ZernioWhatsAppAdapter] Créditos IA agotados para business=${businessId}; omitiendo transcripción de audio.`
+					);
+				} else {
 				const zernioApiKey = getZernioApiKey();
 				if (zernioApiKey) {
 					try {
@@ -978,6 +1003,7 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 					} catch (err) {
 						console.warn('[ZernioWhatsAppAdapter] Error descargando/transcribiendo audio:', err);
 					}
+				}
 				}
 			}
 		}
@@ -1053,6 +1079,11 @@ export class ZernioWhatsAppAdapter implements MessagingChannelPort {
 		}
 
 		return { handled: true };
+		} finally {
+			if (messageId) {
+				inFlightZernioMessageIds.delete(messageId);
+			}
+		}
 	}
 
 	private async resolveBusinessIdByAccountId(accountId?: string): Promise<string | null> {

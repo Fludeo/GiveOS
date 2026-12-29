@@ -148,6 +148,31 @@ function createTestHarness() {
 			payments.set(id, updated);
 			return updated;
 		}),
+		claimPaymentAsPaid: vi.fn(async (id, input) => {
+			const existing = payments.get(id);
+			if (!existing || existing.status === 'paid') return null;
+			const updated = {
+				...existing,
+				status: 'paid' as const,
+				externalPaymentId:
+					input.externalPaymentId !== undefined
+						? input.externalPaymentId
+						: existing.externalPaymentId,
+				paidAt: input.paidAt
+			};
+			payments.set(id, updated);
+			return updated;
+		}),
+		revokeCreditGrantsByPaymentId: vi.fn(async (paymentId) => {
+			let count = 0;
+			for (const g of grants) {
+				if (g.paymentId === paymentId) {
+					g.remainingCredits = 0;
+					count++;
+				}
+			}
+			return count;
+		}),
 		createCreditGrant: vi.fn(async (input) => {
 			const grant: AiCreditGrant = {
 				id: `grant-${grants.length + 1}`,
@@ -352,5 +377,127 @@ describe('SubscriptionCheckoutService', () => {
 		expect(canceled.billingMode).toBe('prepaid');
 		expect(canceled.status).toBe('active');
 		expect(canceled.canceledAt).not.toBeNull();
+	});
+
+	it('claims payment atomically so concurrent approvals grant credits only once', async () => {
+		const { checkoutService, grants, repo } = createTestHarness();
+
+		const payment = await (repo as ISubscriptionRepository).createPayment({
+			id: 'pay-race-1',
+			accountId: 'acc-1',
+			productId: 'prod-pack-5k',
+			kind: 'credit_pack',
+			provider: 'mercadopago',
+			idempotencyKey: 'idem-race-1',
+			status: 'pending',
+			amountCents: 750000,
+			currency: 'ARS',
+			countryCode: 'AR',
+			creditsAmount: 5000
+		});
+
+		await Promise.all([
+			checkoutService.approveAndApplyPayment(payment.id, null, 'webhook 1'),
+			checkoutService.approveAndApplyPayment(payment.id, null, 'webhook 2')
+		]);
+
+		expect(grants).toHaveLength(1);
+		expect(grants[0].totalCredits).toBe(5000);
+	});
+
+	it('cancels previous auto_renew subscription when switching to a new plan', async () => {
+		const { checkoutService, repo, cancelSubscriptionMock } = createTestHarness();
+
+		await (repo as ISubscriptionRepository).upsertSubscription({
+			accountId: 'acc-1',
+			productId: 'prod-starter',
+			priceId: 'price-starter-ars',
+			provider: 'mercadopago',
+			billingMode: 'auto_renew',
+			externalSubscriptionId: 'preapp_old',
+			status: 'active',
+			currentPeriodStart: new Date(),
+			currentPeriodEnd: new Date(Date.now() + 15 * 86_400_000),
+			gracePeriodEndsAt: new Date(Date.now() + 18 * 86_400_000)
+		});
+
+		const payment = await (repo as ISubscriptionRepository).createPayment({
+			id: 'pay-switch-1',
+			accountId: 'acc-1',
+			productId: 'prod-starter',
+			kind: 'plan_period',
+			provider: 'mercadopago',
+			idempotencyKey: 'idem-switch-1',
+			status: 'pending',
+			amountCents: 1800000,
+			currency: 'ARS',
+			countryCode: 'AR',
+			durationDays: 30
+		});
+
+		await checkoutService.approveAndApplyPayment(payment.id, null, 'new plan', {
+			externalSubscriptionId: 'preapp_new',
+			billingModeOverride: 'auto_renew'
+		});
+
+		expect(cancelSubscriptionMock).toHaveBeenCalledWith('preapp_old');
+	});
+
+	it('revokes credit grants and expires active plan on refund/chargeback', async () => {
+		const { checkoutService, grants, getCurrentSub, repo } = createTestHarness();
+
+		const packPayment = await (repo as ISubscriptionRepository).createPayment({
+			id: 'pay-ref-pack',
+			accountId: 'acc-1',
+			productId: 'prod-pack-5k',
+			kind: 'credit_pack',
+			provider: 'mercadopago',
+			idempotencyKey: 'idem-ref-pack',
+			status: 'pending',
+			amountCents: 750000,
+			currency: 'ARS',
+			countryCode: 'AR',
+			creditsAmount: 5000
+		});
+		await checkoutService.approveAndApplyPayment(packPayment.id, null, 'paid', {
+			externalPaymentId: 'mp_pack_1'
+		});
+		expect(grants[0].remainingCredits).toBe(5000);
+
+		await checkoutService.handleMercadoPagoPaymentEvent({
+			id: 'mp_pack_1',
+			status: 'refunded',
+			external_reference: packPayment.id,
+			transaction_amount: 7500,
+			currency_id: 'ARS'
+		});
+		expect(grants[0].remainingCredits).toBe(0);
+
+		const planPayment = await (repo as ISubscriptionRepository).createPayment({
+			id: 'pay-ref-plan',
+			accountId: 'acc-1',
+			productId: 'prod-starter',
+			kind: 'plan_period',
+			provider: 'mercadopago',
+			idempotencyKey: 'idem-ref-plan',
+			status: 'pending',
+			amountCents: 1800000,
+			currency: 'ARS',
+			countryCode: 'AR',
+			durationDays: 30
+		});
+		await checkoutService.approveAndApplyPayment(planPayment.id, null, 'paid', {
+			externalPaymentId: 'mp_plan_1'
+		});
+		expect(getCurrentSub()?.status).toBe('active');
+
+		await checkoutService.handleMercadoPagoPaymentEvent({
+			id: 'mp_plan_1',
+			status: 'charged_back',
+			external_reference: planPayment.id,
+			transaction_amount: 18000,
+			currency_id: 'ARS'
+		});
+		expect(getCurrentSub()?.status).toBe('canceled');
 	});
 });
