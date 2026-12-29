@@ -9,7 +9,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Badge } from '#lib/components/ui/badge';
 	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
-	import Workflow from '@lucide/svelte/icons/workflow';
+	import DiagramFlowHorizontal from '#lib/components/icons/diagram-flow-horizontal.svelte';
 	import Star from '@lucide/svelte/icons/star';
 	import Play from '@lucide/svelte/icons/play';
 	import Copy from '@lucide/svelte/icons/copy';
@@ -128,7 +128,7 @@
 								? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
 								: 'border-border bg-muted/40 text-primary'}"
 						>
-							<Workflow class="size-4" />
+							<DiagramFlowHorizontal class="size-4" />
 						</div>
 						<div class="min-w-0">
 							<a

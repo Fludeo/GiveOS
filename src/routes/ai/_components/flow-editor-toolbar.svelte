@@ -4,7 +4,7 @@
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Check from '@lucide/svelte/icons/check';
 	import Star from '@lucide/svelte/icons/star';
-	import Workflow from '@lucide/svelte/icons/workflow';
+	import DiagramFlowHorizontal from '#lib/components/icons/diagram-flow-horizontal.svelte';
 	import List from '@lucide/svelte/icons/list';
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 	import Rocket from '@lucide/svelte/icons/rocket';
@@ -141,7 +141,7 @@
 					? 'bg-background text-foreground shadow-2xs'
 					: 'text-muted-foreground hover:text-foreground'}"
 			>
-				<Workflow class="size-3.5" />
+				<DiagramFlowHorizontal class="size-3.5" />
 				<span class="hidden sm:inline">Mapa</span>
 			</button>
 		</div>

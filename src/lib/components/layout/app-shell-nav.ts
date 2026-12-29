@@ -11,6 +11,7 @@ import DollarSign from '@lucide/svelte/icons/dollar-sign';
 import Boxes from '@lucide/svelte/icons/boxes';
 import Factory from '@lucide/svelte/icons/factory';
 import Bot from '@lucide/svelte/icons/bot';
+import DiagramFlowHorizontal from '#lib/components/icons/diagram-flow-horizontal.svelte';
 import Users from '@lucide/svelte/icons/users';
 import Shield from '@lucide/svelte/icons/shield';
 import Coins from '@lucide/svelte/icons/coins';
@@ -221,7 +222,7 @@ export function buildSidebarNavItems(params: {
 							{
 								label: 'Flujos',
 								href: '/ai/flows',
-								icon: Bot,
+								icon: DiagramFlowHorizontal,
 								active: pathname.startsWith('/ai/flows') || pathname === '/ai'
 							},
 							{

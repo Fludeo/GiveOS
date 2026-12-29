@@ -18,7 +18,7 @@
 	import { Badge } from '#lib/components/ui/badge';
 	import { toast } from '#lib/components/ui/toast';
 	import Bot from '@lucide/svelte/icons/bot';
-	import Workflow from '@lucide/svelte/icons/workflow';
+	import DiagramFlowHorizontal from '#lib/components/icons/diagram-flow-horizontal.svelte';
 	import Play from '@lucide/svelte/icons/play';
 	import Check from '@lucide/svelte/icons/check';
 
@@ -156,7 +156,7 @@
 					href={`/ai/flows${businessSuffix}`}
 					class="inline-flex h-9 sm:h-8 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors text-muted-foreground hover:text-foreground"
 				>
-					<Workflow class="size-3.5" />
+					<DiagramFlowHorizontal class="size-3.5" />
 					<span>Flujos ({data.flows.length})</span>
 				</a>
 				<a
