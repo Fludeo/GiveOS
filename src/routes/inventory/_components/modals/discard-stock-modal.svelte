@@ -2,7 +2,6 @@
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import {
-		getDirectUnitCost,
 		formatUnit,
 		roundStockQty,
 		isBatchExpiringSoon,
@@ -10,7 +9,6 @@
 		type Item,
 		type ItemStockBatch
 	} from '#lib/features/items/domain/item.entity';
-	import type { StockLossReason } from '#lib/features/items/domain/stock-loss.entity';
 	import { Button } from '#lib/components/ui/button';
 	import { ModalShell } from '#lib/components/ui/modal-shell';
 	import { Input } from '#lib/components/ui/input';
@@ -20,22 +18,18 @@
 	import PackageX from '@lucide/svelte/icons/package-x';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import Timer from '@lucide/svelte/icons/timer';
-	import Info from '@lucide/svelte/icons/info';
-	import { formatCurrency, formatDate, getDaysAgo, formatQuantity } from '../utils';
-
-	type ManualDiscardReason = Extract<
-		StockLossReason,
-		'expired' | 'damaged' | 'production_error' | 'leftover' | 'quality' | 'other'
-	>;
-
-	const MANUAL_DISCARD_REASONS: Array<{ value: ManualDiscardReason; label: string }> = [
-		{ value: 'expired', label: 'Vencido / Caducado' },
-		{ value: 'damaged', label: 'Dañado / Roto' },
-		{ value: 'production_error', label: 'Error de producción / Quemado' },
-		{ value: 'leftover', label: 'Sobrante del día' },
-		{ value: 'quality', label: 'Calidad deficiente' },
-		{ value: 'other', label: 'Otro' }
-	];
+	import { formatCurrency, formatDate, formatQuantity } from '../utils';
+	import {
+		MANUAL_DISCARD_REASONS,
+		computeDiscardLossPreview,
+		computeQuickFractionQty,
+		formatBatchOptionLabel,
+		isBatchExpiredOrExpiringSoon,
+		resolveFallbackUnitCost,
+		sortBatchesFefo,
+		type ManualDiscardReason
+	} from './discard-stock-helpers';
+	import DiscardStockImpactBanner from './discard-stock-impact-banner.svelte';
 
 	interface Props {
 		open: boolean;
@@ -73,20 +67,7 @@
 		return item.batches.filter((b) => b.remainingQuantity > 0);
 	});
 
-	// Orden FEFO/FIFO idéntico al consumo de dominio (vencimiento más próximo primero, luego creación)
-	const fefoSortedBatches = $derived.by<ItemStockBatch[]>(() => {
-		return activeBatches
-			.map((batch, index) => ({ batch, index }))
-			.sort((a, b) => {
-				const aExp = a.batch.expiresAt ? new Date(a.batch.expiresAt).getTime() : Infinity;
-				const bExp = b.batch.expiresAt ? new Date(b.batch.expiresAt).getTime() : Infinity;
-				const aSafe = Number.isFinite(aExp) ? aExp : Infinity;
-				const bSafe = Number.isFinite(bExp) ? bExp : Infinity;
-				if (aSafe !== bSafe) return aSafe - bSafe;
-				return a.index - b.index;
-			})
-			.map((entry) => entry.batch);
-	});
+	const fefoSortedBatches = $derived<ItemStockBatch[]>(sortBatchesFefo(activeBatches));
 
 	const selectedBatch = $derived<ItemStockBatch | null>(
 		selectedBatchId ? (activeBatches.find((b) => b.id === selectedBatchId) ?? null) : null
@@ -109,50 +90,20 @@
 
 	const isQtyExceeded = $derived(qtyNum > maxAvailableQty + 0.0005);
 
-	const fallbackUnitCost = $derived.by(() => {
-		if (!item) return 0;
-		if (item.replenishmentMode !== 'buy') {
-			return estimatedUnitCost > 0 ? estimatedUnitCost : getDirectUnitCost(item);
-		}
-		const direct = getDirectUnitCost(item);
-		return direct > 0 ? direct : estimatedUnitCost;
-	});
+	const fallbackUnitCost = $derived(item ? resolveFallbackUnitCost(item, estimatedUnitCost) : 0);
 
-	const estimatedLossPreview = $derived.by(() => {
-		if (!item || qtyNum <= 0) {
-			return { totalCost: 0, effectiveUnitCost: fallbackUnitCost };
-		}
-		const effectiveQty = Math.min(qtyNum, maxAvailableQty > 0 ? maxAvailableQty : qtyNum);
-
-		if (selectedBatch) {
-			const unitCost = selectedBatch.unitCost > 0 ? selectedBatch.unitCost : fallbackUnitCost;
-			return {
-				totalCost: effectiveQty * unitCost,
-				effectiveUnitCost: unitCost
-			};
-		}
-
-		// Simulación FEFO/FIFO sobre lotes activos + posible remanente sin lote
-		let remaining = effectiveQty;
-		let totalCost = 0;
-
-		for (const batch of fefoSortedBatches) {
-			if (remaining <= 0) break;
-			const take = Math.min(batch.remainingQuantity, remaining);
-			const batchUnitCost = batch.unitCost > 0 ? batch.unitCost : fallbackUnitCost;
-			totalCost += take * batchUnitCost;
-			remaining = Math.max(0, remaining - take);
-		}
-
-		if (remaining > 0.0005) {
-			totalCost += remaining * fallbackUnitCost;
-		}
-
-		return {
-			totalCost,
-			effectiveUnitCost: effectiveQty > 0 ? totalCost / effectiveQty : fallbackUnitCost
-		};
-	});
+	const estimatedLossPreview = $derived(
+		item
+			? computeDiscardLossPreview({
+					item,
+					qtyNum,
+					maxAvailableQty,
+					selectedBatch,
+					fefoSortedBatches,
+					fallbackUnitCost
+				})
+			: { totalCost: 0, effectiveUnitCost: fallbackUnitCost }
+	);
 
 	const canSubmit = $derived(
 		Boolean(
@@ -174,13 +125,7 @@
 			selectedBatchId = matchedBatch;
 			quantityInput = '';
 			const targetBatch = matchedBatch ? batches.find((b) => b.id === matchedBatch) : null;
-			const now = new Date();
-			const shouldDefaultExpired = Boolean(
-				targetBatch?.expiresAt &&
-					(new Date(targetBatch.expiresAt).getTime() <= now.getTime() ||
-						isBatchExpiringSoon(targetBatch.expiresAt, now, 6))
-			);
-			selectedReason = shouldDefaultExpired ? 'expired' : '';
+			selectedReason = isBatchExpiredOrExpiringSoon(targetBatch?.expiresAt) ? 'expired' : '';
 			hasUserSelectedReason = false;
 			notes = '';
 			skipCostImpact = false;
@@ -191,14 +136,13 @@
 
 	// Sugerir motivo 'expired' si el usuario elige un lote vencido o a <= 6 hs de vencer y aún no eligió motivo manualmente
 	$effect(() => {
-		if (open && !hasUserSelectedReason && selectedReason === '' && selectedBatch?.expiresAt) {
-			const now = new Date();
-			if (
-				new Date(selectedBatch.expiresAt).getTime() <= now.getTime() ||
-				isBatchExpiringSoon(selectedBatch.expiresAt, now, 6)
-			) {
-				selectedReason = 'expired';
-			}
+		if (
+			open &&
+			!hasUserSelectedReason &&
+			selectedReason === '' &&
+			isBatchExpiredOrExpiringSoon(selectedBatch?.expiresAt)
+		) {
+			selectedReason = 'expired';
 		}
 	});
 
@@ -211,13 +155,7 @@
 
 	function setQuickFraction(fraction: number) {
 		if (maxAvailableQty <= 0) return;
-		if (fraction >= 1) {
-			quantityInput = String(roundStockQty(maxAvailableQty));
-			return;
-		}
-		const half = Math.round(maxAvailableQty * fraction * 100) / 100;
-		const safeVal = half > 0 ? half : roundStockQty(maxAvailableQty * fraction);
-		quantityInput = String(safeVal);
+		quantityInput = computeQuickFractionQty(maxAvailableQty, fraction);
 	}
 
 	function handleClose() {
@@ -226,24 +164,6 @@
 		skipCostImpact = false;
 		submitError = null;
 		onClose();
-	}
-
-	function formatBatchOptionLabel(batch: ItemStockBatch): string {
-		const datePart = `${formatDate(batch.createdAt)} (${getDaysAgo(batch.createdAt)})`;
-		const qtyPart = `${formatQuantity(batch.remainingQuantity)} ${unitLabel} disp.`;
-		const countdown = batch.expiresAt ? formatExpirationCountdown(batch.expiresAt) : null;
-		const expPart = batch.expiresAt
-			? countdown
-				? ` · ${countdown}`
-				: ` · Vto: ${formatDate(batch.expiresAt)}`
-			: '';
-		const costPart =
-			batch.unitCost > 0
-				? ` · ${formatCurrency(batch.unitCost)}/${unitLabel}`
-				: fallbackUnitCost > 0
-					? ` · ~${formatCurrency(fallbackUnitCost)}/${unitLabel}`
-					: '';
-		return `${datePart} — ${qtyPart}${expPart}${costPart}`;
 	}
 </script>
 
@@ -379,7 +299,7 @@
 							</option>
 							{#each fefoSortedBatches as batch (batch.id)}
 								<option value={batch.id}>
-									{formatBatchOptionLabel(batch)}
+									{formatBatchOptionLabel(batch, unitLabel, fallbackUnitCost)}
 								</option>
 							{/each}
 						</select>
@@ -529,55 +449,14 @@
 					</div>
 				</label>
 
-				<!-- Banner en vivo: Pérdida Estimada / Ajuste Sin Costo -->
-				<div
-					class="rounded-xl border p-3.5 space-y-2 {skipCostImpact
-						? 'border-border bg-muted/30'
-						: qtyNum > 0
-							? 'border-destructive/35 bg-destructive/5'
-							: 'border-border bg-muted/20'}"
-				>
-					<div class="flex items-center justify-between gap-3">
-						<div class="space-y-0.5">
-							<span class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
-								{skipCostImpact ? 'Ajuste de Inventario (Sin Costo)' : 'Pérdida Económica Estimada'}
-							</span>
-							<p class="text-[11px] text-muted-foreground">
-								{#if skipCostImpact}
-									{#if qtyNum > 0}
-										Se descontarán {formatQuantity(Math.min(qtyNum, maxAvailableQty))} {unitLabel} sin imputar costos
-									{:else}
-										Ingresa una cantidad para ajustar el stock
-									{/if}
-								{:else if qtyNum > 0}
-									{formatQuantity(Math.min(qtyNum, maxAvailableQty))} {unitLabel} × {formatCurrency(estimatedLossPreview.effectiveUnitCost)}/{unitLabel}
-								{:else}
-									Ingresa una cantidad para calcular el impacto
-								{/if}
-							</p>
-						</div>
-						<div
-							class="font-mono text-lg sm:text-xl font-black tracking-tight {skipCostImpact
-								? 'text-foreground'
-								: qtyNum > 0
-									? 'text-destructive'
-									: 'text-muted-foreground'}"
-						>
-							{skipCostImpact ? formatCurrency(0) : `- ${formatCurrency(estimatedLossPreview.totalCost)}`}
-						</div>
-					</div>
-
-					{#if item.replenishmentMode !== 'buy' && !skipCostImpact}
-						<div
-							class="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-800 dark:text-amber-300"
-						>
-							<Info class="size-3.5 shrink-0 mt-0.5" />
-							<span class="leading-snug">
-								No devuelve materias primas al stock; registra el costo ya invertido como pérdida.
-							</span>
-						</div>
-					{/if}
-				</div>
+				<DiscardStockImpactBanner
+					{skipCostImpact}
+					{qtyNum}
+					{maxAvailableQty}
+					{unitLabel}
+					{estimatedLossPreview}
+					isNonBuyItem={item.replenishmentMode !== 'buy'}
+				/>
 			</form>
 
 			<!-- Footer de acciones -->

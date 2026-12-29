@@ -1,21 +1,18 @@
 <script lang="ts">
-	import type {
-		AgentFlowState,
-		AgentFlowTransitionMatchType
-	} from '#lib/features/ai/domain/agent-flow.entity';
+	import type { AgentFlowState } from '#lib/features/ai/domain/agent-flow.entity';
 	import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
 	import { Button } from '#lib/components/ui/button';
 	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Label } from '#lib/components/ui/label';
-	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import GitBranch from '@lucide/svelte/icons/git-branch';
-	import Plus from '@lucide/svelte/icons/plus';
 	import Power from '@lucide/svelte/icons/power';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import X from '@lucide/svelte/icons/x';
 	import FlowActionListEditor from './flow-action-list-editor.svelte';
 	import FlowWireInspector from './flow-wire-inspector.svelte';
+	import FlowTransitionManualFields from './flow-transition-manual-fields.svelte';
+	import FlowTransitionDeterministicFields from './flow-transition-deterministic-fields.svelte';
 	import type { SelectedWire, TransitionBlock } from './flow-canvas.types';
 
 	interface Props {
@@ -205,298 +202,15 @@
 		</div>
 
 		{#if block.mode === 'manual'}
-			{@const hasReplyMsg = Boolean(block.replyMessage?.trim())}
-			{@const hasResetAction = (block.actions ?? []).some((a) => a.enabled !== false && a.type === 'reset_flow')}
-			{@const autoRespondOverridden = hasReplyMsg || hasResetAction}
-			<div class="space-y-2.5 rounded-xl border border-violet-500/30 bg-violet-500/5 p-3">
-				<p class="text-[11px] text-muted-foreground">
-					Esta transición <strong>no</strong> la dispara el bot: aparece como botón en el chat para que el vendedor avance la conversación manualmente.
-				</p>
-				<div class="space-y-1">
-					<Label for="inspector-block-button-label" class="text-xs font-semibold">
-						Etiqueta del botón en el chat
-					</Label>
-					<input
-						id="inspector-block-button-label"
-						type="text"
-						value={block.buttonLabel ?? ''}
-						oninput={(e) => {
-							const val = e.currentTarget.value;
-							onUpdateBlock(block.id, (b) => ({ ...b, buttonLabel: val }));
-						}}
-						placeholder="Ej. Aprobar cotización / Pasar a pago"
-						class="flex h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-					/>
-				</div>
-				<div class="space-y-1.5">
-					<Label for="inspector-block-reply-message" class="text-xs font-semibold">
-						Mensaje de respuesta al tocar el botón (opcional)
-					</Label>
-					<textarea
-						id="inspector-block-reply-message"
-						rows="3"
-						value={block.replyMessage ?? ''}
-						oninput={(e) => {
-							const val = e.currentTarget.value;
-							onUpdateBlock(block.id, (b) => ({ ...b, replyMessage: val }));
-						}}
-						placeholder={'Ej. ¡Gracias {{nombreCliente}}! Tu pedido #{{order_number}} quedó confirmado por ${{order_total}}.'}
-						class="flex w-full rounded-md border border-input bg-background px-2.5 py-2 text-xs leading-relaxed resize-y"
-					></textarea>
-					<div class="flex flex-wrap items-center gap-1">
-						{#each [
-							{ key: 'nombreCliente', label: 'Nombre' },
-							{ key: 'order_number', label: 'N° pedido' },
-							{ key: 'order_total', label: 'Total' },
-							...(block.inputFields ?? [])
-								.filter((f) => f.key.trim())
-								.map((f) => ({ key: f.key.trim(), label: f.label.trim() || f.key.trim() }))
-						] as chip (chip.key)}
-							<button
-								type="button"
-								onclick={() => {
-									const token = `{{${chip.key}}}`;
-									onUpdateBlock(block.id, (b) => {
-										const current = b.replyMessage ?? '';
-										const sep = current && !current.endsWith(' ') ? ' ' : '';
-										return { ...b, replyMessage: `${current}${sep}${token}` };
-									});
-								}}
-								title={`Insertar {{${chip.key}}}`}
-								class="inline-flex items-center rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-medium text-muted-foreground hover:border-primary/50 hover:text-foreground transition-colors cursor-pointer"
-							>
-								+{chip.label}
-							</button>
-						{/each}
-					</div>
-				</div>
-				<div class="space-y-1">
-					<label
-						class="flex items-start gap-2 text-[11px] {autoRespondOverridden
-							? 'opacity-55 cursor-not-allowed'
-							: 'cursor-pointer'}"
-					>
-						<input
-							type="checkbox"
-							disabled={autoRespondOverridden}
-							checked={!autoRespondOverridden && block.autoRespond !== false}
-							onchange={(e) => {
-								const checked = e.currentTarget.checked;
-								onUpdateBlock(block.id, (b) => ({ ...b, autoRespond: checked }));
-							}}
-							class="mt-0.5 size-3.5 rounded border-input accent-primary"
-						/>
-						<span class="text-foreground">
-							Responder automáticamente al avanzar (si el bot no está pausado)
-						</span>
-					</label>
-					{#if hasReplyMsg}
-						<p class="pl-5 text-[10px] text-muted-foreground leading-snug">
-							Se enviará el mensaje de respuesta fijo de arriba en lugar de la respuesta automática del estado destino.
-						</p>
-					{:else if hasResetAction}
-						<p class="pl-5 text-[10px] text-muted-foreground leading-snug">
-							Desactivado porque el botón reinicia el flujo al inicio (podés usar el mensaje fijo de arriba si querés avisar al cliente).
-						</p>
-					{/if}
-				</div>
-
-				<details class="group border-t border-violet-500/20 pt-2">
-					<summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
-						<span class="text-[11px] font-semibold text-foreground">
-							Campos a completar al avanzar ({(block.inputFields ?? []).length})
-						</span>
-						<ChevronDown class="size-3.5 text-muted-foreground transition-transform group-open:rotate-180" />
-					</summary>
-					<div class="pt-2 space-y-2">
-						<div class="flex justify-end">
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								class="h-6 px-2 text-[10px] gap-1 cursor-pointer"
-								onclick={() => {
-									onUpdateBlock(block.id, (b) => ({
-										...b,
-										inputFields: [
-											...(b.inputFields ?? []),
-											{
-												key: `campo_${(b.inputFields ?? []).length + 1}`,
-												label: '',
-												placeholder: '',
-												required: true
-											}
-										]
-									}));
-								}}
-							>
-								<Plus class="size-3" />
-								<span>Agregar campo</span>
-							</Button>
-						</div>
-
-					{#if (block.inputFields ?? []).length > 0}
-						<div class="space-y-2">
-							{#each block.inputFields ?? [] as field, fi (fi)}
-								<div class="rounded-lg border border-border bg-background p-2 space-y-1.5">
-									<div class="flex items-center gap-1.5">
-										<input
-											type="text"
-											value={field.key}
-											oninput={(e) => {
-												const val = e.currentTarget.value;
-												onUpdateBlock(block.id, (b) => ({
-													...b,
-													inputFields: (b.inputFields ?? []).map((f, idx) =>
-														idx === fi ? { ...f, key: val } : f
-													)
-												}));
-											}}
-											placeholder="Variable (ej. precio_cotizado)"
-											class="h-7 flex-1 min-w-0 rounded border border-input bg-background px-2 font-mono text-[11px]"
-										/>
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon"
-											class="size-7 shrink-0 text-destructive hover:bg-destructive/10 cursor-pointer"
-											title="Eliminar campo"
-											onclick={() => {
-												onUpdateBlock(block.id, (b) => ({
-													...b,
-													inputFields: (b.inputFields ?? []).filter((_, idx) => idx !== fi)
-												}));
-											}}
-										>
-											<Trash2 class="size-3" />
-										</Button>
-									</div>
-									<input
-										type="text"
-										value={field.label}
-										oninput={(e) => {
-											const val = e.currentTarget.value;
-											onUpdateBlock(block.id, (b) => ({
-												...b,
-												inputFields: (b.inputFields ?? []).map((f, idx) =>
-													idx === fi ? { ...f, label: val } : f
-												)
-											}));
-										}}
-										placeholder="Etiqueta visible (ej. Precio cotizado $)"
-										class="h-7 w-full rounded border border-input bg-background px-2 text-[11px]"
-									/>
-									<input
-										type="text"
-										value={field.placeholder ?? ''}
-										oninput={(e) => {
-											const val = e.currentTarget.value;
-											onUpdateBlock(block.id, (b) => ({
-												...b,
-												inputFields: (b.inputFields ?? []).map((f, idx) =>
-													idx === fi ? { ...f, placeholder: val } : f
-												)
-											}));
-										}}
-										placeholder="Placeholder (opcional, ej. 25000)"
-										class="h-7 w-full rounded border border-input bg-background px-2 text-[11px]"
-									/>
-									<div class="flex flex-wrap items-center gap-3 pt-0.5 text-[10px]">
-										<label class="flex items-center gap-1 cursor-pointer">
-											<input
-												type="checkbox"
-												checked={field.required === true}
-												onchange={(e) => {
-													const checked = e.currentTarget.checked;
-													onUpdateBlock(block.id, (b) => ({
-														...b,
-														inputFields: (b.inputFields ?? []).map((f, idx) =>
-															idx === fi ? { ...f, required: checked } : f
-														)
-													}));
-												}}
-												class="size-3 rounded border-input accent-primary"
-											/>
-											<span>Requerido</span>
-										</label>
-										<label class="flex items-center gap-1 cursor-pointer">
-											<input
-												type="checkbox"
-												checked={field.applyToDraftUnitPrice === true}
-												onchange={(e) => {
-													const checked = e.currentTarget.checked;
-													onUpdateBlock(block.id, (b) => ({
-														...b,
-														inputFields: (b.inputFields ?? []).map((f, idx) =>
-															idx === fi ? { ...f, applyToDraftUnitPrice: checked } : f
-														)
-													}));
-												}}
-												class="size-3 rounded border-input accent-primary"
-											/>
-											<span>Aplicar como precio del borrador</span>
-										</label>
-									</div>
-								</div>
-							{/each}
-						</div>
-					{/if}
-					</div>
-				</details>
-			</div>
+			<FlowTransitionManualFields
+				{block}
+				onUpdate={(updater) => onUpdateBlock(block.id, updater)}
+			/>
 		{:else if block.mode === 'deterministic'}
-			{@const isMediaMatch =
-				block.matchType === 'media_any' ||
-				block.matchType === 'media_image' ||
-				block.matchType === 'media_audio' ||
-				block.matchType === 'media_video'}
-			<div class="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">
-				<div class="space-y-1">
-					<Label for="inspector-block-matchtype" class="text-xs font-semibold">Coincidencia</Label>
-					<select
-						id="inspector-block-matchtype"
-						value={block.matchType ?? 'exact'}
-						onchange={(e) => {
-							const mt = e.currentTarget.value as AgentFlowTransitionMatchType;
-							onUpdateBlock(block.id, (b) => ({ ...b, matchType: mt }));
-						}}
-						class="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
-					>
-						<option value="exact">Exacta (ej. "1", "menu")</option>
-						<option value="contains">Contiene texto</option>
-						<option value="regex">Expresión regular (RegEx)</option>
-						<option value="media_image">Archivo multimedia: Imagen</option>
-						<option value="media_any">Archivo multimedia: Cualquiera (imagen, audio o video)</option>
-						<option value="media_audio">Archivo multimedia: Audio</option>
-						<option value="media_video">Archivo multimedia: Video</option>
-					</select>
-				</div>
-				{#if isMediaMatch}
-					<p class="text-[11px] text-muted-foreground">
-						Se dispara automáticamente (0 tokens) cuando el cliente envía este tipo de archivo, incluso sin texto.
-					</p>
-				{:else}
-					<div class="space-y-1">
-						<Label for="inspector-block-patterns" class="text-xs font-semibold">
-							Patrones (separados por coma o línea)
-						</Label>
-						<textarea
-							id="inspector-block-patterns"
-							value={(block.patterns ?? []).join('\n')}
-							oninput={(e) => {
-								const list = e.currentTarget.value
-									.split(/[\n,]/)
-									.map((p) => p.trim())
-									.filter(Boolean);
-								onUpdateBlock(block.id, (b) => ({ ...b, patterns: list }));
-							}}
-							rows="3"
-							class="flex w-full rounded-md border border-input bg-background px-2.5 py-1.5 font-mono text-[11px]"
-							placeholder={'1\ncatalogo\nver productos'}
-						></textarea>
-					</div>
-				{/if}
-			</div>
+			<FlowTransitionDeterministicFields
+				{block}
+				onUpdate={(updater) => onUpdateBlock(block.id, updater)}
+			/>
 		{/if}
 
 		<!-- Acciones programáticas al disparar la transición (disponibles en IA, Determinista y Manual) -->

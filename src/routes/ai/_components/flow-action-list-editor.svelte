@@ -4,20 +4,9 @@
 		AGENT_FLOW_LIFECYCLE_ACTION_LABELS,
 		type AgentFlowLifecycleActionType
 	} from '#lib/features/ai/domain/agent-flow.schema';
-	import {
-		NOTIFICATION_TOPIC_COLORS,
-		NOTIFICATION_TOPIC_COLOR_STYLES,
-		type NotificationTopic,
-		type NotificationTopicColor
-	} from '#lib/features/notifications/domain/notification-topic.entity';
-	import {
-		CHAT_EVENT_COLORS,
-		CHAT_EVENT_COLOR_STYLES,
-		type ChatEventColor
-	} from '#lib/features/messaging/domain/chat-event.entity';
+	import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
-	import { toast } from '#lib/components/ui/toast';
 	import Activity from '@lucide/svelte/icons/activity';
 	import Bell from '@lucide/svelte/icons/bell';
 	import Check from '@lucide/svelte/icons/check';
@@ -28,6 +17,8 @@
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import Variable from '@lucide/svelte/icons/variable';
+	import FlowNotifyActionFields from './flow-notify-action-fields.svelte';
+	import FlowLogEventActionFields from './flow-log-event-action-fields.svelte';
 
 	interface Props {
 		actions: StateLifecycleAction[];
@@ -56,10 +47,6 @@
 	}: Props = $props();
 
 	let showAddActionMenu = $state(false);
-	let showQuickTopicForId = $state<string | null>(null);
-	let quickTopicName = $state('');
-	let quickTopicColor = $state<NotificationTopicColor>('indigo');
-	let isCreatingTopic = $state(false);
 
 	function createDefaultAction(type: AgentFlowLifecycleActionType): StateLifecycleAction {
 		const id = `act_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -113,9 +100,6 @@
 	}
 
 	function removeAction(actionId: string) {
-		if (showQuickTopicForId === actionId) {
-			showQuickTopicForId = null;
-		}
 		onChange(actions.filter((a) => a.id !== actionId));
 	}
 
@@ -134,39 +118,6 @@
 			}
 			return prev;
 		});
-	}
-
-	async function handleQuickCreateTopic(targetActionId: string) {
-		const name = quickTopicName.trim();
-		if (!name || !businessId || isCreatingTopic) return;
-		isCreatingTopic = true;
-		try {
-			const res = await fetch('/api/notifications/topics', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					businessId,
-					name,
-					color: quickTopicColor,
-					priority: 'normal'
-				})
-			});
-			const result = await res.json();
-			if (!res.ok || !result.success || !result.topic) {
-				throw new Error(result.error || 'No se pudo crear la categoría.');
-			}
-			onTopicCreated?.(result.topic);
-			updateAction(targetActionId, (a) =>
-				a.type === 'notify' ? { ...a, topicId: result.topic.id } : a
-			);
-			quickTopicName = '';
-			showQuickTopicForId = null;
-			toast.success('Categoría creada', `"${result.topic.name}" quedó lista para usar.`);
-		} catch (err: any) {
-			toast.error('Error', err?.message || 'No se pudo crear la categoría.');
-		} finally {
-			isCreatingTopic = false;
-		}
 	}
 </script>
 
@@ -211,126 +162,19 @@
 					</div>
 
 					{#if act.type === 'notify'}
-						<div class="space-y-1.5">
-							<div class="flex items-center gap-1.5">
-								<select
-									value={act.topicId}
-									onchange={(e) =>
-										updateAction(act.id, (prev) =>
-											prev.type === 'notify'
-												? { ...prev, topicId: e.currentTarget.value }
-												: prev
-										)}
-									class="h-7 flex-1 rounded-md border border-input bg-background px-2 text-[11px] text-foreground"
-								>
-									{#if notificationTopics.length === 0}
-										<option value={act.topicId}>{act.topicId}</option>
-									{:else}
-										{#each notificationTopics as t (t.id)}
-											<option value={t.id}>{t.name}{t.enabled ? '' : ' (desactivada)'}</option>
-										{/each}
-									{/if}
-								</select>
-								{#if businessId}
-									<Button
-										type="button"
-										size="sm"
-										variant="outline"
-										class="h-7 w-7 p-0 shrink-0 cursor-pointer"
-										title="Crear categoría nueva"
-										onclick={() =>
-											(showQuickTopicForId = showQuickTopicForId === act.id ? null : act.id)}
-									>
-										<Plus class="size-3.5" />
-									</Button>
-								{/if}
-							</div>
-
-							{#if showQuickTopicForId === act.id}
-								<div class="rounded-md border border-dashed border-border bg-muted/30 p-2 space-y-1.5">
-									<div class="flex items-center gap-1.5">
-										<Input
-											bind:value={quickTopicName}
-											placeholder="Nueva categoría..."
-											class="h-7 text-[11px] flex-1"
-										/>
-										<Button
-											type="button"
-											size="sm"
-											disabled={isCreatingTopic || !quickTopicName.trim()}
-											onclick={() => handleQuickCreateTopic(act.id)}
-											class="h-7 px-2 text-[11px] cursor-pointer"
-										>
-											Crear
-										</Button>
-									</div>
-									<div class="flex items-center gap-1">
-										{#each NOTIFICATION_TOPIC_COLORS as c (c)}
-											<button
-												type="button"
-												onclick={() => (quickTopicColor = c)}
-												aria-label={NOTIFICATION_TOPIC_COLOR_STYLES[c].label}
-												title={NOTIFICATION_TOPIC_COLOR_STYLES[c].label}
-												class="size-3.5 rounded-full cursor-pointer {NOTIFICATION_TOPIC_COLOR_STYLES[c].dot} {quickTopicColor === c
-													? 'ring-2 ring-offset-1 ring-foreground'
-													: 'opacity-60'}"
-											></button>
-										{/each}
-									</div>
-								</div>
-							{/if}
-
-							<Input
-								value={act.messageTemplate ?? ''}
-								oninput={(e) =>
-									updateAction(act.id, (prev) =>
-										prev.type === 'notify'
-											? { ...prev, messageTemplate: e.currentTarget.value }
-											: prev
-									)}
-								placeholder={'Mensaje opcional (ej. {{nombreCliente}} pidió presupuesto)'}
-								class="h-7 text-[11px]"
-							/>
-							<div class="space-y-1">
-								<div class="flex flex-wrap items-center gap-1">
-									<button
-										type="button"
-										onclick={() => appendTemplateVariable(act.id, 'nombreCliente')}
-										class="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted cursor-pointer"
-									>
-										+ Nombre del cliente
-									</button>
-									<button
-										type="button"
-										onclick={() => appendTemplateVariable(act.id, 'telefonoCliente')}
-										class="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted cursor-pointer"
-									>
-										+ Teléfono
-									</button>
-									{#if includeMessageVariable}
-										<button
-											type="button"
-											onclick={() => appendTemplateVariable(act.id, 'mensaje')}
-											class="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted cursor-pointer"
-										>
-											+ Mensaje
-										</button>
-									{/if}
-									{#each definedVariableKeys as varKey (varKey)}
-										<button
-											type="button"
-											onclick={() => appendTemplateVariable(act.id, varKey)}
-											class="rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/20 cursor-pointer"
-										>
-											+ {varKey}
-										</button>
-									{/each}
-								</div>
-								<p class="text-[10px] text-muted-foreground">
-									Clic para insertar variables en el mensaje.
-								</p>
-							</div>
-						</div>
+						<FlowNotifyActionFields
+							action={act}
+							{businessId}
+							{notificationTopics}
+							{definedVariableKeys}
+							{includeMessageVariable}
+							{onTopicCreated}
+							onUpdate={(patch) =>
+								updateAction(act.id, (prev) =>
+									prev.type === 'notify' ? { ...prev, ...patch } : prev
+								)}
+							onAppendVariable={(varKey) => appendTemplateVariable(act.id, varKey)}
+						/>
 					{:else if act.type === 'pause_bot'}
 						<div class="flex items-center gap-2">
 							<select
@@ -494,91 +338,16 @@
 							</div>
 						</div>
 					{:else if act.type === 'log_event'}
-						{@const activeColor: ChatEventColor = act.color ?? 'indigo'}
-						<div class="space-y-1.5">
-							<Input
-								value={act.title}
-								oninput={(e) =>
-									updateAction(act.id, (prev) =>
-										prev.type === 'log_event' ? { ...prev, title: e.currentTarget.value } : prev
-									)}
-								placeholder={'Título (ej. Lead calificado: {{nombreCliente}})'}
-								class="h-7 text-[11px]"
-							/>
-							<div class="flex flex-wrap items-center gap-1">
-								<button
-									type="button"
-									onclick={() => appendTemplateVariable(act.id, 'nombreCliente')}
-									class="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted cursor-pointer"
-								>
-									+ Nombre
-								</button>
-								<button
-									type="button"
-									onclick={() => appendTemplateVariable(act.id, 'telefonoCliente')}
-									class="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted cursor-pointer"
-								>
-									+ Teléfono
-								</button>
-								{#if includeMessageVariable}
-									<button
-										type="button"
-										onclick={() => appendTemplateVariable(act.id, 'mensaje')}
-										class="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted cursor-pointer"
-									>
-										+ Mensaje
-									</button>
-								{/if}
-								{#each definedVariableKeys as varKey (varKey)}
-									<button
-										type="button"
-										onclick={() => appendTemplateVariable(act.id, varKey)}
-										class="rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/20 cursor-pointer"
-									>
-										+ {varKey}
-									</button>
-								{/each}
-							</div>
-							<Input
-								value={act.description ?? ''}
-								oninput={(e) =>
-									updateAction(act.id, (prev) =>
-										prev.type === 'log_event'
-											? { ...prev, description: e.currentTarget.value }
-											: prev
-									)}
-								placeholder={'Descripción opcional (soporta {{variables}})'}
-								class="h-7 text-[11px]"
-							/>
-							<Input
-								value={act.eventKey ?? ''}
-								oninput={(e) =>
-									updateAction(act.id, (prev) =>
-										prev.type === 'log_event'
-											? { ...prev, eventKey: e.currentTarget.value }
-											: prev
-									)}
-								placeholder="Clave técnica opcional (ej. lead_caliente)"
-								class="h-7 text-[11px] font-mono"
-							/>
-							<div class="flex items-center gap-1.5 pt-0.5">
-								<span class="text-[10px] text-muted-foreground">Color:</span>
-								{#each CHAT_EVENT_COLORS as c (c)}
-									<button
-										type="button"
-										onclick={() =>
-											updateAction(act.id, (prev) =>
-												prev.type === 'log_event' ? { ...prev, color: c } : prev
-											)}
-										aria-label={CHAT_EVENT_COLOR_STYLES[c].label}
-										title={CHAT_EVENT_COLOR_STYLES[c].label}
-										class="size-3.5 rounded-full cursor-pointer {CHAT_EVENT_COLOR_STYLES[c].dot} {activeColor === c
-											? 'ring-2 ring-offset-1 ring-foreground'
-											: 'opacity-55 hover:opacity-90'}"
-									></button>
-								{/each}
-							</div>
-						</div>
+						<FlowLogEventActionFields
+							action={act}
+							{definedVariableKeys}
+							{includeMessageVariable}
+							onUpdate={(patch) =>
+								updateAction(act.id, (prev) =>
+									prev.type === 'log_event' ? { ...prev, ...patch } : prev
+								)}
+							onAppendVariable={(varKey) => appendTemplateVariable(act.id, varKey)}
+						/>
 					{:else if act.type === 'reset_flow'}
 						<p class="text-[10px] text-muted-foreground">
 							Limpia el estado actual y devuelve la conversación al inicio del flujo.

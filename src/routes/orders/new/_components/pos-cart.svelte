@@ -3,15 +3,13 @@
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
 	import ShoppingCart from '@lucide/svelte/icons/shopping-cart';
-	import Calendar from '@lucide/svelte/icons/calendar';
-	import Plus from '@lucide/svelte/icons/plus';
-	import Minus from '@lucide/svelte/icons/minus';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
-	import Zap from '@lucide/svelte/icons/zap';
 	import Check from '@lucide/svelte/icons/check';
 	import type { PaymentStatus } from '#lib/features/orders/domain/order.entity';
 	import CustomerPicker from '#lib/features/customers/ui/customer-picker.svelte';
-	import { formatCurrency, formatDateTime, type DraftOrderLine } from '../../_components/utils';
+	import { formatCurrency, type DraftOrderLine } from '../../_components/utils';
+	import PosCartLines from './pos-cart-lines.svelte';
+	import PosCartPaymentSection from './pos-cart-payment-section.svelte';
 
 	let {
 		activeBusinessId,
@@ -73,11 +71,6 @@
 	const draftHasImmediate = $derived(draftImmediateAmount > 0);
 	const draftHasPreorder = $derived(draftPreorderAmount > 0);
 	const draftIsMixed = $derived(draftHasImmediate && draftHasPreorder);
-	const sliderFillPct = $derived(
-		draftTotalAmount > draftImmediateAmount
-			? Math.min(100, Math.max(0, ((Number(draftPaidAmount) - draftImmediateAmount) / (draftTotalAmount - draftImmediateAmount)) * 100))
-			: 100
-	);
 
 	$effect(() => {
 		if (draftPaymentStatus === 'paid') {
@@ -102,12 +95,6 @@
 			}))
 		)
 	);
-
-	function setDepositPercentage(pct: number) {
-		const targetPreorderPart = (draftPreorderAmount * pct) / 100;
-		const total = draftImmediateAmount + targetPreorderPart;
-		draftPaidAmount = Number(total.toFixed(2));
-	}
 </script>
 
 <input type="hidden" name="businessId" value={activeBusinessId} />
@@ -173,118 +160,15 @@
 	</div>
 {/if}
 
-<!-- Lista de Ítems en la Comanda -->
-{#if draftLines.length === 0}
-	<div class="rounded-xl border border-dashed border-border/80 bg-muted/5 p-8 text-center">
-		<ShoppingCart class="mx-auto size-8 text-muted-foreground/30" />
-		<p class="mt-2 text-sm font-semibold text-foreground">
-			La orden está vacía
-		</p>
-		<p class="text-xs text-muted-foreground">
-			Toca un producto a la izquierda para comenzar a cargar la orden.
-		</p>
-	</div>
-{:else}
-	<div class="{isMobileDrawer ? 'space-y-2.5' : 'max-h-72 overflow-y-auto space-y-2.5 pr-1'}">
-		{#each draftLines as line, idx (line.key)}
-			<div class="rounded-xl border border-border bg-muted/20 p-3 space-y-2 transition-all hover:border-primary/40">
-				<div class="flex items-start justify-between gap-2">
-					<div class="min-w-0 flex-1">
-						<div class="flex flex-wrap items-center gap-1.5">
-							<span class="font-mono text-xs font-bold text-foreground">
-								{line.quantity}×
-							</span>
-							<h5 class="text-xs font-bold text-foreground truncate">
-								{line.productName}
-							</h5>
-							{#if canToggleLineFulfillment?.(idx) && onToggleLineFulfillment}
-								<button
-									type="button"
-									onclick={() => onToggleLineFulfillment(idx)}
-									title="Cambiar entre Stock disponible y JIT (a pedido)"
-									class="inline-flex items-center gap-1 rounded border px-2 py-1 sm:px-1.5 sm:py-0.5 text-[11px] sm:text-[10px] font-bold transition-all cursor-pointer {line.fulfillmentType === 'immediate'
-										? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300'
-										: 'border-amber-500/30 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300'}"
-								>
-									<span>{line.fulfillmentType === 'immediate' ? 'Stock' : 'JIT'}</span>
-									<span class="opacity-60">⇄</span>
-								</button>
-							{:else if line.fulfillmentType === 'immediate'}
-								<span class="rounded bg-emerald-500/15 px-1.5 py-0.2 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-									Venta
-								</span>
-							{:else}
-								<span class="rounded bg-amber-500/15 px-1.5 py-0.2 text-[10px] font-bold text-amber-700 dark:text-amber-300">
-									Encargo
-								</span>
-							{/if}
-						</div>
-
-						{#if line.notes}
-							<div class="mt-1 flex items-start gap-1 rounded bg-amber-500/15 px-2 py-1 text-[11px] text-amber-900 dark:text-amber-200">
-								<span class="font-semibold shrink-0">Nota:</span>
-								<span class="italic font-medium">{line.notes}</span>
-							</div>
-						{/if}
-
-						{#if line.fulfillmentType === 'preorder' && line.deliveryDate}
-							<div class="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground font-mono">
-								<Calendar class="size-3 text-amber-600 dark:text-amber-400" />
-								<span>Entrega: {formatDateTime(line.deliveryDate)}</span>
-							</div>
-						{/if}
-					</div>
-
-					<span class="font-mono text-xs font-bold text-foreground">
-						{formatCurrency(line.quantity * line.unitPrice)}
-					</span>
-				</div>
-
-				<!-- Controles de Cantidad y Eliminar (Área táctil cómoda en mobile) -->
-				<div class="flex items-center justify-between border-t border-border/50 pt-2.5">
-					<div class="flex items-center">
-						<Button
-							type="button"
-							variant="outline"
-							size="icon"
-							onclick={() => onChangeLineQuantity(idx, -1)}
-							aria-label="Restar 1 unidad"
-							class="size-10 sm:size-8 rounded-r-none border-r-0 p-0 text-foreground cursor-pointer"
-						>
-							<Minus class="size-3.5" />
-						</Button>
-						<span class="flex h-10 sm:h-8 min-w-10 items-center justify-center border border-input bg-background px-2 font-mono text-xs font-bold">
-							{line.quantity}
-						</span>
-						<Button
-							type="button"
-							variant="outline"
-							size="icon"
-							disabled={canIncrementLine ? !canIncrementLine(idx) : false}
-							onclick={() => onChangeLineQuantity(idx, 1)}
-							aria-label="Sumar 1 unidad"
-							title={canIncrementLine && !canIncrementLine(idx) ? 'Stock máximo en mostrador alcanzado' : 'Sumar 1 unidad'}
-							class="size-10 sm:size-8 rounded-l-none border-l-0 p-0 text-foreground cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-						>
-							<Plus class="size-3.5" />
-						</Button>
-					</div>
-
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						aria-label="Quitar producto de la orden"
-						class="size-10 sm:size-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-						onclick={() => onRemoveLine(idx)}
-					>
-						<Trash2 class="size-4" />
-					</Button>
-				</div>
-			</div>
-		{/each}
-	</div>
-{/if}
+<PosCartLines
+	{draftLines}
+	{isMobileDrawer}
+	{canToggleLineFulfillment}
+	{onToggleLineFulfillment}
+	{canIncrementLine}
+	{onChangeLineQuantity}
+	{onRemoveLine}
+/>
 
 <!-- Datos del Cliente -->
 <div class="border-t border-border pt-4">
@@ -297,181 +181,16 @@
 	/>
 </div>
 
-<!-- Modalidad de Cobro -->
-<div class="space-y-2.5 border-t border-border pt-4">
-	<div class="flex items-center justify-between">
-		<Label class="text-xs font-semibold">Modalidad de Cobro</Label>
-		{#if draftIsMixed}
-			<span class="rounded bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
-				Venta + Encargo
-			</span>
-		{/if}
-	</div>
-
-	{#if draftIsMixed}
-		<div class="rounded-xl border border-border/80 bg-muted/30 p-2.5 text-xs space-y-1">
-			<div class="flex items-center justify-between">
-				<span class="flex items-center gap-1.5 text-muted-foreground text-[11px]">
-					<Zap class="size-3 text-emerald-600" />
-					<span>Venta (se entrega ahora):</span>
-				</span>
-				<span class="font-mono font-bold text-foreground">
-					{formatCurrency(draftImmediateAmount)}
-				</span>
-			</div>
-			<div class="flex items-center justify-between">
-				<span class="flex items-center gap-1.5 text-muted-foreground text-[11px]">
-					<Calendar class="size-3 text-sky-600" />
-					<span>Encargo pactado:</span>
-				</span>
-				<span class="font-mono text-muted-foreground">
-					{formatCurrency(draftPreorderAmount)}
-				</span>
-			</div>
-			<p class="text-[10px] text-muted-foreground pt-1 border-t border-border/40 italic">
-				* La venta se cobra en el acto de forma obligatoria.
-			</p>
-		</div>
-	{/if}
-
-	{#if draftHasPreorder}
-		<div class="grid {draftIsMixed ? 'grid-cols-2' : 'grid-cols-3'} gap-2">
-			<button
-				type="button"
-				onclick={() => {
-					draftPaymentStatus = 'paid';
-					draftPaidAmount = Number(draftTotalAmount.toFixed(2));
-				}}
-				class="rounded-xl border p-2.5 text-center transition-all cursor-pointer active:scale-95 {draftPaymentStatus === 'paid'
-					? 'border-emerald-500 bg-emerald-500/10 ring-1 ring-success'
-					: 'border-border bg-card hover:bg-muted'}"
-			>
-				<span class="block text-xs font-bold text-foreground">Total</span>
-				<span class="block font-mono text-[11px] text-emerald-600 truncate">
-					{formatCurrency(draftTotalAmount)}
-				</span>
-			</button>
-
-			<button
-				type="button"
-				onclick={() => {
-					draftPaymentStatus = 'partially_paid';
-					if (draftPaidAmount <= draftImmediateAmount || draftPaidAmount >= draftTotalAmount) {
-						setDepositPercentage(50);
-					}
-				}}
-				class="rounded-xl border p-2.5 text-center transition-all cursor-pointer active:scale-95 {draftPaymentStatus === 'partially_paid'
-					? 'border-sky-500 bg-sky-500/10 ring-1 ring-sky-500'
-					: 'border-border bg-card hover:bg-muted'}"
-			>
-				<span class="block text-xs font-bold text-foreground">
-					{draftIsMixed ? 'Venta + Seña' : 'Seña'}
-				</span>
-				<span class="block font-mono text-[11px] text-sky-600 truncate">
-					{draftIsMixed ? 'Anticipo' : 'Parcial'}
-				</span>
-			</button>
-
-			{#if !draftIsMixed}
-				<button
-					type="button"
-					onclick={() => {
-						draftPaymentStatus = 'pending';
-						draftPaidAmount = 0;
-					}}
-					class="rounded-xl border p-2.5 text-center transition-all cursor-pointer active:scale-95 {draftPaymentStatus === 'pending'
-						? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500'
-						: 'border-border bg-card hover:bg-muted'}"
-				>
-					<span class="block text-xs font-bold text-foreground">Al retirar</span>
-					<span class="block font-mono text-[11px] text-amber-600 dark:text-amber-400">
-						$ 0
-					</span>
-				</button>
-			{/if}
-		</div>
-	{:else}
-		<div class="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-center">
-			<span class="block text-xs font-bold text-emerald-600">
-				Cobro Total
-			</span>
-			<span class="block font-mono text-sm font-bold text-emerald-600 mt-1">
-				{formatCurrency(draftTotalAmount)}
-			</span>
-		</div>
-	{/if}
-
-	{#if draftHasPreorder && draftPaymentStatus === 'partially_paid'}
-		<div class="rounded-xl border border-sky-500/30 bg-sky-500/5 p-3.5 space-y-3">
-			<Label class="text-xs font-semibold text-foreground">
-				{draftIsMixed ? 'Ajuste de Seña sobre el Encargo' : 'Ajuste de Seña'}
-			</Label>
-
-			<div class="space-y-1.5">
-				<input
-					type="range"
-					min={draftImmediateAmount}
-					max={draftTotalAmount}
-					step="100"
-					bind:value={draftPaidAmount}
-					style="background: linear-gradient(to right, #0284c7 0%, #0284c7 {sliderFillPct}%, #cbd5e1 {sliderFillPct}%, #cbd5e1 100%);"
-					class="w-full h-2 rounded-lg appearance-none cursor-pointer accent-sky-600 transition-all"
-				/>
-				<div class="flex justify-between text-[10px] font-mono text-muted-foreground">
-					<span>
-						Mín: {formatCurrency(draftImmediateAmount)}
-						{#if draftHasImmediate}<span class="text-emerald-600 font-sans font-medium">(Venta)</span>{/if}
-					</span>
-					<span>
-						Máx: {formatCurrency(draftTotalAmount)}
-						<span class="font-sans font-medium">(Total)</span>
-					</span>
-				</div>
-			</div>
-
-			<div class="space-y-1 pt-0.5">
-				<div class="flex items-center justify-between text-[11px]">
-					<span class="font-medium text-foreground">Total a Cobrar Ahora:</span>
-					<span class="font-mono font-bold text-sky-700 dark:text-sky-300">
-						{formatCurrency(draftPaidAmount)}
-					</span>
-				</div>
-				<div class="relative">
-					<Input
-						type="number"
-						inputmode="decimal"
-						step="100"
-						min={draftImmediateAmount}
-						max={draftTotalAmount}
-						bind:value={draftPaidAmount}
-						class="h-10 sm:h-9 font-mono text-base sm:text-sm font-bold"
-					/>
-				</div>
-			</div>
-
-			<div class="space-y-1 pt-1.5 border-t border-sky-500/20 text-[11px]">
-				{#if draftIsMixed}
-					<div class="flex justify-between text-muted-foreground text-[10px]">
-						<span>Venta en mostrador:</span>
-						<span class="font-mono">{formatCurrency(draftImmediateAmount)}</span>
-					</div>
-					<div class="flex justify-between text-muted-foreground text-[10px]">
-						<span>Seña asignada al encargo:</span>
-						<span class="font-mono font-semibold text-sky-700 dark:text-sky-300">
-							{formatCurrency(Math.max(0, draftPaidAmount - draftImmediateAmount))}
-						</span>
-					</div>
-				{/if}
-				<div class="flex justify-between font-semibold text-foreground pt-0.5">
-					<span>Resta abonar al retirar:</span>
-					<span class="font-mono">
-						{formatCurrency(Math.max(0, draftTotalAmount - draftPaidAmount))}
-					</span>
-				</div>
-			</div>
-		</div>
-	{/if}
-</div>
+<PosCartPaymentSection
+	bind:draftPaymentStatus
+	bind:draftPaidAmount
+	{draftImmediateAmount}
+	{draftPreorderAmount}
+	{draftTotalAmount}
+	{draftHasImmediate}
+	{draftHasPreorder}
+	{draftIsMixed}
+/>
 
 <!-- Comprobante / Transacción y Estado Inicial -->
 <div class="space-y-3 border-t border-border pt-4">

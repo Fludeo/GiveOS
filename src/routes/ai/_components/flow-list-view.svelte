@@ -11,30 +11,21 @@
 		toggleStateWithCascade
 	} from '#lib/features/ai/domain/agent-flow-activation';
 	import type { NotificationTopic } from '#lib/features/notifications/domain/notification-topic.entity';
-	import { Card, CardContent } from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
-	import { Badge } from '#lib/components/ui/badge';
 	import FlowStateInspector from './flow-state-inspector.svelte';
 	import FlowTransitionInspector from './flow-transition-inspector.svelte';
-	import { computeNextStepPositions } from './flow-canvas-layout';
+	import FlowListStateCard from './flow-list-state-card.svelte';
 	import {
-		buildPresetState,
+		buildQuickAddPresetStep,
+		extractDefinedVariableKeys
+	} from './flow-canvas-operations';
+	import {
 		duplicateFlowState,
 		hydrateBlocksFromStates,
 		serializeBlocksToStates
 	} from './flow-canvas-serializer';
 	import type { StatePresetId, TransitionBlock } from './flow-canvas.types';
-	import Bot from '@lucide/svelte/icons/bot';
-	import MessageSquareText from '@lucide/svelte/icons/message-square-text';
-	import ShoppingCart from '@lucide/svelte/icons/shopping-cart';
-	import Hand from '@lucide/svelte/icons/hand';
 	import Plus from '@lucide/svelte/icons/plus';
-	import Copy from '@lucide/svelte/icons/copy';
-	import Pencil from '@lucide/svelte/icons/pencil';
-	import ArrowRight from '@lucide/svelte/icons/arrow-right';
-	import Wrench from '@lucide/svelte/icons/wrench';
-	import Zap from '@lucide/svelte/icons/zap';
-	import X from '@lucide/svelte/icons/x';
 
 	interface Props {
 		flowId: string;
@@ -84,28 +75,7 @@
 		}
 	});
 
-	const definedVariableKeys = $derived.by(() => {
-		const keys = new Set<string>();
-		for (const st of states) {
-			for (const act of [...(st.onEnter ?? []), ...(st.onExit ?? []), ...(st.onMessage ?? [])]) {
-				if (act.type !== 'set_variables' || !act.values) continue;
-				for (const k of Object.keys(act.values)) {
-					const clean = k.trim();
-					if (clean) keys.add(clean);
-				}
-			}
-			for (const tr of st.transitions) {
-				for (const act of tr.actions ?? []) {
-					if (act.type !== 'set_variables' || !act.values) continue;
-					for (const k of Object.keys(act.values)) {
-						const clean = k.trim();
-						if (clean) keys.add(clean);
-					}
-				}
-			}
-		}
-		return Array.from(keys);
-	});
+	const definedVariableKeys = $derived(extractDefinedVariableKeys(states));
 
 	function syncBlocksToStates(blocks: TransitionBlock[]) {
 		const plainStates = structuredClone($state.snapshot(states));
@@ -163,25 +133,14 @@
 	function handleQuickAddPreset(sourceId: string, preset: StatePresetId) {
 		const source = states.find((s) => s.id === sourceId);
 		if (!source) return;
-		const srcPos = source.position ?? { x: 80, y: 140 };
-		const siblingIndex = transitionBlocks.filter((b) => b.sourceStateIds.includes(source.id)).length;
-		const { blockPos, statePos } = computeNextStepPositions(srcPos, 'TB', siblingIndex);
-		const newState = buildPresetState(preset, states.length + 1, statePos, source.enabled === true);
-		const newBlock: TransitionBlock = {
-			id: `tr_${Date.now().toString(36)}_${transitionBlocks.length}`,
-			when:
-				preset === 'ai_order'
-					? 'Cuando el cliente quiere hacer un pedido'
-					: preset === 'static_message'
-						? 'Cuando corresponde enviar este mensaje fijo'
-						: 'Cuando se cumpla el objetivo de este paso.',
-			enabled: source.enabled === true,
-			mode: 'ai',
-			sourceStateIds: [source.id],
-			targetType: 'state',
-			targetId: newState.id,
-			position: blockPos
-		};
+		const { newState, newBlock } = buildQuickAddPresetStep({
+			preset,
+			source,
+			statesCount: states.length,
+			transitionBlocks,
+			fallbackLayout: new Map(),
+			layoutDirection: 'TB'
+		});
 		states = [...states, newState];
 		const nextBlocks = [...transitionBlocks, newBlock];
 		transitionBlocks = nextBlocks;
@@ -309,192 +268,27 @@
 
 	<div class="grid grid-cols-1 gap-3 md:grid-cols-2">
 		{#each states as st (st.id)}
-			{@const isStart = st.id === initialStateId}
-			{@const isStatic = st.mode === 'static'}
-			{@const outgoing = transitionBlocks.filter((b) => b.sourceStateIds.includes(st.id))}
-			{@const hooksCount = (st.onEnter?.length ?? 0) + (st.onExit?.length ?? 0) + (st.onMessage?.length ?? 0)}
-			<Card class="border-border shadow-2xs transition-colors hover:border-primary/40 {st.enabled === false ? 'opacity-65 border-dashed' : ''}">
-				<CardContent class="p-4 space-y-3 text-xs">
-					<div class="flex items-start justify-between gap-2">
-						<div class="min-w-0 space-y-1">
-							<div class="flex flex-wrap items-center gap-1.5">
-								{#if isStatic}
-									<MessageSquareText class="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-								{:else}
-									<Bot class="size-3.5 shrink-0 text-primary" />
-								{/if}
-								<button
-									type="button"
-									onclick={() => {
-										selectedBlockId = null;
-										selectedStateId = st.id;
-									}}
-									class="truncate text-left text-sm font-bold text-foreground hover:text-primary cursor-pointer"
-								>
-									{st.name || 'Sin nombre'}
-								</button>
-								{#if isStart}
-									<Badge variant="default" class="text-[10px]">Inicio</Badge>
-								{/if}
-								<Badge
-									variant="outline"
-									class="text-[10px] {isStatic
-										? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-										: 'border-primary/35 bg-primary/10 text-primary'}"
-								>
-									{isStatic ? 'Estático' : 'IA'}
-								</Badge>
-								{#if st.enabled === false}
-									<Badge variant="secondary" class="text-[10px]">Inactivo</Badge>
-								{/if}
-							</div>
-							<p class="line-clamp-2 text-[11px] leading-relaxed text-muted-foreground {isStatic ? 'italic' : ''}">
-								{isStatic
-									? st.staticMessage || 'Sin mensaje fijo definido.'
-									: st.objective || 'Sin objetivo definido.'}
-							</p>
-						</div>
-
-						<div class="flex items-center gap-1 shrink-0">
-							<Button
-								type="button"
-								size="icon"
-								variant="ghost"
-								class="size-8 cursor-pointer"
-								onclick={() => handleDuplicateState(st.id)}
-								title="Duplicar estado"
-								aria-label="Duplicar estado {st.name}"
-							>
-								<Copy class="size-3.5" />
-							</Button>
-							<Button
-								type="button"
-								size="sm"
-								variant="secondary"
-								class="h-8 gap-1 px-2.5 text-xs font-semibold cursor-pointer"
-								onclick={() => {
-									selectedBlockId = null;
-									selectedStateId = st.id;
-								}}
-							>
-								<Pencil class="size-3" />
-								<span>Editar</span>
-							</Button>
-						</div>
-					</div>
-
-					<div class="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-						{#if !isStatic}
-							<span class="inline-flex items-center gap-1 rounded-md border border-border bg-muted/30 px-2 py-0.5">
-								<Wrench class="size-3" />
-								{st.allowedTools.length} tools
-							</span>
-						{/if}
-						<span class="inline-flex items-center gap-1 rounded-md border border-border bg-muted/30 px-2 py-0.5">
-							<Zap class="size-3" />
-							{hooksCount} acciones
-						</span>
-						<span class="inline-flex items-center gap-1 rounded-md border border-border bg-muted/30 px-2 py-0.5">
-							<ArrowRight class="size-3" />
-							{outgoing.length} {outgoing.length === 1 ? 'salto' : 'saltos'}
-						</span>
-					</div>
-
-					{#if outgoing.length > 0}
-						<div class="flex flex-wrap gap-1.5 border-t border-border/60 pt-2.5">
-							{#each outgoing as ob (ob.id)}
-								{@const destName =
-									ob.targetType === 'flow'
-										? `Flujo: ${otherFlows.find((f) => f.id === ob.targetId)?.name ?? 'Externo'}`
-										: ob.targetType === 'state'
-											? (states.find((s) => s.id === ob.targetId)?.name ?? 'Estado')
-											: 'Sin destino'}
-								<button
-									type="button"
-									onclick={() => {
-										selectedStateId = null;
-										selectedBlockId = ob.id;
-									}}
-									class="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer {ob.mode === 'manual'
-										? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300'
-										: ob.mode === 'deterministic'
-											? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-											: 'border-border bg-background text-foreground hover:border-primary'}"
-									title={ob.when}
-								>
-									<ArrowRight class="size-3 shrink-0" />
-									<span class="truncate max-w-[200px]">{ob.buttonLabel || destName}</span>
-								</button>
-							{/each}
-						</div>
-					{/if}
-
-					<div class="border-t border-border/60 pt-2">
-						{#if quickAddStateId === st.id}
-							<div class="space-y-1.5">
-								<div class="flex items-center justify-between">
-									<span class="text-[10px] font-semibold uppercase tracking-wider text-primary">
-										Agregar siguiente paso
-									</span>
-									<button
-										type="button"
-										onclick={() => (quickAddStateId = null)}
-										class="text-muted-foreground hover:text-foreground cursor-pointer"
-										aria-label="Cerrar"
-									>
-										<X class="size-3.5" />
-									</button>
-								</div>
-								<div class="grid grid-cols-2 gap-1.5">
-									<button
-										type="button"
-										onclick={() => handleQuickAddPreset(st.id, 'ai_chat')}
-										class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2 py-1.5 text-[11px] font-medium hover:border-primary cursor-pointer"
-									>
-										<Bot class="size-3.5 text-primary" />
-										<span>Estado IA</span>
-									</button>
-									<button
-										type="button"
-										onclick={() => handleQuickAddPreset(st.id, 'ai_order')}
-										class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2 py-1.5 text-[11px] font-medium hover:border-primary cursor-pointer"
-									>
-										<ShoppingCart class="size-3.5 text-primary" />
-										<span>Tomar pedido</span>
-									</button>
-									<button
-										type="button"
-										onclick={() => handleQuickAddPreset(st.id, 'static_message')}
-										class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2 py-1.5 text-[11px] font-medium hover:border-primary cursor-pointer"
-									>
-										<MessageSquareText class="size-3.5 text-emerald-600" />
-										<span>Mensaje fijo</span>
-									</button>
-									<button
-										type="button"
-										onclick={() => handleCreateTransition(st.id, 'manual')}
-										class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2 py-1.5 text-[11px] font-medium hover:border-primary cursor-pointer"
-									>
-										<Hand class="size-3.5 text-amber-600" />
-										<span>Botón manual</span>
-									</button>
-								</div>
-							</div>
-						{:else}
-							<Button
-								type="button"
-								size="sm"
-								variant="ghost"
-								class="h-7 gap-1 px-2 text-[11px] text-primary hover:bg-primary/10 cursor-pointer"
-								onclick={() => (quickAddStateId = st.id)}
-							>
-								<Plus class="size-3" />
-								<span>Siguiente paso</span>
-							</Button>
-						{/if}
-					</div>
-				</CardContent>
-			</Card>
+			<FlowListStateCard
+				state={st}
+				isStart={st.id === initialStateId}
+				outgoing={transitionBlocks.filter((b) => b.sourceStateIds.includes(st.id))}
+				allStates={states}
+				{otherFlows}
+				isQuickAdding={quickAddStateId === st.id}
+				onSelectState={(id) => {
+					selectedBlockId = null;
+					selectedStateId = id;
+				}}
+				onDuplicateState={handleDuplicateState}
+				onSelectBlock={(blockId) => {
+					selectedStateId = null;
+					selectedBlockId = blockId;
+				}}
+				onOpenQuickAdd={(id) => (quickAddStateId = id)}
+				onCloseQuickAdd={() => (quickAddStateId = null)}
+				onQuickAddPreset={handleQuickAddPreset}
+				onCreateManualTransition={(id) => handleCreateTransition(id, 'manual')}
+			/>
 		{/each}
 	</div>
 </div>
