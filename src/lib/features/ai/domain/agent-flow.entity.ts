@@ -226,8 +226,134 @@ export function getPublishedFlowView(flow: AgentFlow): AgentFlow {
 	};
 }
 
+function normalizeLifecycleActionsForDiff(actions?: StateLifecycleAction[]): unknown[] {
+	if (!Array.isArray(actions) || actions.length === 0) return [];
+	return actions.map((act) => {
+		const enabled = act.enabled !== false;
+		switch (act.type) {
+			case 'notify':
+				return {
+					type: act.type,
+					enabled,
+					topicId: String(act.topicId ?? '').trim(),
+					messageTemplate: act.messageTemplate?.trim() || ''
+				};
+			case 'pause_bot': {
+				const mode = act.mode === 'minutes' ? 'minutes' : 'end_of_day';
+				const rawMinutes = Number(act.durationMinutes);
+				const durationMinutes =
+					mode === 'minutes'
+						? Number.isFinite(rawMinutes) && rawMinutes > 0
+							? Math.round(rawMinutes)
+							: 30
+						: null;
+				return { type: act.type, enabled, mode, durationMinutes };
+			}
+			case 'resume_bot':
+			case 'discard_draft':
+			case 'reset_flow':
+				return { type: act.type, enabled };
+			case 'commit_draft':
+				return {
+					type: act.type,
+					enabled,
+					orderStatus: act.orderStatus === 'unconfirmed' ? 'unconfirmed' : 'pending',
+					paidAmountVar: act.paidAmountVar?.trim() || ''
+				};
+			case 'set_variables': {
+				const values = Object.entries(act.values ?? {})
+					.map(([k, v]) => [String(k).trim(), String(v ?? '').trim()] as const)
+					.filter(([k]) => Boolean(k))
+					.sort(([a], [b]) => a.localeCompare(b));
+				return { type: act.type, enabled, values };
+			}
+			case 'log_event':
+				return {
+					type: act.type,
+					enabled,
+					eventKey: act.eventKey?.trim() || '',
+					title: act.title?.trim() || '',
+					description: act.description?.trim() || '',
+					color: act.color ?? null
+				};
+		}
+	});
+}
+
+function normalizeTransitionForDiff(tr: AgentFlowTransition) {
+	const mode: AgentFlowTransitionMode =
+		tr.mode === 'deterministic' ? 'deterministic' : tr.mode === 'manual' ? 'manual' : 'ai';
+	return {
+		mode,
+		when: String(tr.when ?? '').trim(),
+		targetType: tr.targetType === 'flow' ? 'flow' : 'state',
+		targetId: String(tr.targetId ?? '').trim(),
+		enabled: isTransitionEnabled(tr),
+		matchType: mode === 'deterministic' ? (tr.matchType ?? 'exact') : null,
+		patterns:
+			mode === 'deterministic'
+				? (tr.patterns ?? []).map((p) => String(p).trim()).filter(Boolean)
+				: [],
+		buttonLabel: mode === 'manual' ? tr.buttonLabel?.trim() || '' : '',
+		autoRespond: mode === 'manual' ? tr.autoRespond !== false : true,
+		replyMessage: mode === 'manual' ? tr.replyMessage?.trim() || '' : '',
+		inputFields:
+			mode === 'manual'
+				? (tr.inputFields ?? []).map((f) => ({
+						key: String(f.key ?? '').trim(),
+						label: String(f.label ?? '').trim(),
+						placeholder: f.placeholder?.trim() || '',
+						required: f.required === true,
+						applyToDraftUnitPrice: f.applyToDraftUnitPrice === true
+					}))
+				: [],
+		actions: normalizeLifecycleActionsForDiff(tr.actions)
+	};
+}
+
+function normalizeStateForDiff(s: AgentFlowState) {
+	const mode: AgentFlowStateMode = s.mode === 'static' ? 'static' : 'ai';
+	const endResetMode = s.endResetMode ?? null;
+	const rawMinutes = Number(s.endResetMinutes);
+	const endResetMinutes =
+		endResetMode === 'timeout'
+			? Number.isFinite(rawMinutes) && rawMinutes > 0
+				? Math.round(rawMinutes)
+				: 60
+			: null;
+	const allowedTools = mode === 'static' ? [] : (s.allowedTools ?? []);
+	return {
+		id: s.id,
+		name: s.name,
+		mode,
+		objective: s.objective,
+		staticMessage: s.staticMessage?.trim() || '',
+		fallbackMessage: s.fallbackMessage?.trim() || '',
+		enabled: s.enabled !== false,
+		endResetMode,
+		endResetMinutes,
+		catalogMode: mode === 'static' ? 'none' : (s.catalogMode ?? 'all'),
+		allowedProductIds: mode === 'static' ? [] : (s.allowedProductIds ?? []),
+		allowedTools,
+		allowedNotificationTopicIds:
+			mode !== 'static' && allowedTools.includes('send_custom_notification')
+				? (s.allowedNotificationTopicIds ?? [])
+				: [],
+		allowImages: s.allowImages !== false,
+		allowAudio: s.allowAudio !== false,
+		allowVideo: s.allowVideo !== false,
+		onEnter: normalizeLifecycleActionsForDiff(s.onEnter),
+		transitions: (s.transitions ?? []).map(normalizeTransitionForDiff)
+	};
+}
+
+export function serializeFlowStatesFunctionalSnapshot(states: AgentFlowState[]): string {
+	return JSON.stringify((states ?? []).map(normalizeStateForDiff));
+}
+
 /**
  * Indica si el borrador (`states` / `initialStateId`) difiere de la versión publicada en vivo.
+ * Ignora coordenadas visuales (`position`) y metadatos sintéticos del canvas (`groupId`, ids).
  */
 export function hasUnpublishedFlowChanges(flow: AgentFlow): boolean {
 	if (!flow.publishedStates || flow.publishedStates.length === 0) {
@@ -236,7 +362,10 @@ export function hasUnpublishedFlowChanges(flow: AgentFlow): boolean {
 	if ((flow.publishedInitialStateId || flow.initialStateId) !== flow.initialStateId) {
 		return true;
 	}
-	return JSON.stringify(flow.states) !== JSON.stringify(flow.publishedStates);
+	return (
+		serializeFlowStatesFunctionalSnapshot(flow.states) !==
+		serializeFlowStatesFunctionalSnapshot(flow.publishedStates)
+	);
 }
 
 export interface FlowTraceEvent {

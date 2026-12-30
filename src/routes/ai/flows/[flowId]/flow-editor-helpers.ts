@@ -1,4 +1,7 @@
-import type { AgentFlowState } from '#lib/features/ai/domain/agent-flow.entity';
+import {
+	serializeFlowStatesFunctionalSnapshot,
+	type AgentFlowState
+} from '#lib/features/ai/domain/agent-flow.entity';
 
 export function buildFlowDraftSnapshot(params: {
 	name: string;
@@ -24,7 +27,10 @@ export function hasFlowDraftDiffFromPublished(
 	if ((publishedInitialStateId || fallbackInitialStateId) !== draftInitialStateId) {
 		return true;
 	}
-	return JSON.stringify(draftStates) !== JSON.stringify(publishedStates);
+	return (
+		serializeFlowStatesFunctionalSnapshot(draftStates) !==
+		serializeFlowStatesFunctionalSnapshot(publishedStates)
+	);
 }
 
 export function createNewFlowState(existingStates: AgentFlowState[]): AgentFlowState {

@@ -126,8 +126,8 @@
 
 	const hasDraftDiffFromPublished = $derived(
 		hasFlowDraftDiffFromPublished(
-			selectedFlow.publishedStates,
-			selectedFlow.publishedInitialStateId,
+			hasPublishedVersion ? selectedFlow.publishedStates : selectedFlow.states,
+			hasPublishedVersion ? selectedFlow.publishedInitialStateId : selectedFlow.initialStateId,
 			selectedFlow.initialStateId,
 			draftInitialStateId,
 			draftStates
@@ -135,9 +135,7 @@
 	);
 
 	const hasSavedDraftPendingPublish = $derived(hasUnpublishedFlowChanges(selectedFlow));
-	const hasAnyUnpublishedChanges = $derived(
-		hasUnsavedFlowChanges || hasDraftDiffFromPublished || hasSavedDraftPendingPublish
-	);
+	const hasAnyUnpublishedChanges = $derived(hasDraftDiffFromPublished);
 
 	const draftGraphValidation = $derived(
 		validateFlowGraph(draftStates, draftInitialStateId, {

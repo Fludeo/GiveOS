@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentFlowState } from '#lib/features/ai/domain/agent-flow.entity';
+import {
+	hasUnpublishedFlowChanges,
+	type AgentFlow,
+	type AgentFlowState
+} from '#lib/features/ai/domain/agent-flow.entity';
 import {
 	duplicateFlowState,
 	hydrateBlocksFromStates,
@@ -116,5 +120,74 @@ describe('flow-canvas-serializer & layout', () => {
 		const step0 = computeNextStepPositions({ x: 100, y: 100 }, 'TB', 0);
 		const step1 = computeNextStepPositions({ x: 100, y: 100 }, 'TB', 1);
 		expect(step1.statePos.x).toBeGreaterThan(step0.statePos.x);
+	});
+
+	it('keeps hasUnpublishedFlowChanges false after moving states and transition blocks in the canvas', () => {
+		const published = structuredClone(baseStates);
+		const blocks = hydrateBlocksFromStates(baseStates, 'start', 'TB');
+
+		const movedStates = structuredClone(baseStates).map((s) =>
+			s.id === 'start' ? { ...s, position: { x: 420, y: 310 } } : s
+		);
+		const movedBlocks = blocks.map((b) =>
+			b.id === 'blk_ai' ? { ...b, position: { x: 510, y: 460 } } : b
+		);
+		const serialized = serializeBlocksToStates(movedStates, movedBlocks);
+
+		const flow: AgentFlow = {
+			id: 'flow-1',
+			businessId: 'biz-1',
+			name: 'Flujo prueba',
+			description: null,
+			isDefault: true,
+			isActive: true,
+			initialStateId: 'start',
+			states: serialized,
+			publishedInitialStateId: 'start',
+			publishedStates: published,
+			publishedAt: new Date(),
+			createdAt: new Date(),
+			updatedAt: new Date()
+		};
+
+		expect(hasUnpublishedFlowChanges(flow)).toBe(false);
+	});
+
+	it('marks hasUnpublishedFlowChanges true when disconnecting a transition block in the canvas', () => {
+		const published = structuredClone(baseStates);
+		const blocks = hydrateBlocksFromStates(baseStates, 'start', 'TB');
+
+		const disconnectedTarget = blocks.map((b) =>
+			b.id === 'blk_ai' ? { ...b, targetId: '' } : b
+		);
+		const serializedNoTarget = serializeBlocksToStates(structuredClone(baseStates), disconnectedTarget);
+
+		const flowNoTarget: AgentFlow = {
+			id: 'flow-1',
+			businessId: 'biz-1',
+			name: 'Flujo prueba',
+			description: null,
+			isDefault: true,
+			isActive: true,
+			initialStateId: 'start',
+			states: serializedNoTarget,
+			publishedInitialStateId: 'start',
+			publishedStates: published,
+			publishedAt: new Date(),
+			createdAt: new Date(),
+			updatedAt: new Date()
+		};
+		expect(hasUnpublishedFlowChanges(flowNoTarget)).toBe(true);
+
+		const disconnectedSource = blocks.map((b) =>
+			b.id === 'blk_det' ? { ...b, sourceStateIds: [] } : b
+		);
+		const serializedNoSource = serializeBlocksToStates(structuredClone(baseStates), disconnectedSource);
+		expect(
+			hasUnpublishedFlowChanges({
+				...flowNoTarget,
+				states: serializedNoSource
+			})
+		).toBe(true);
 	});
 });

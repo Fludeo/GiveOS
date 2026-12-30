@@ -255,6 +255,156 @@ describe('agent-flow.entity', () => {
 		expect(withDraft.states[0].objective).toBe('Nuevo objetivo en borrador');
 	});
 
+	it('ignores position, groupId, synthetic ids, and equivalent defaults in hasUnpublishedFlowChanges', () => {
+		const liveFlow = buildFlow({
+			states: [
+				{
+					id: 'welcome',
+					name: 'Bienvenida',
+					objective: 'Saludar',
+					enabled: true,
+					catalogMode: 'all',
+					allowedProductIds: [],
+					allowedTools: ['get_catalog'],
+					position: { x: 80, y: 40 },
+					transitions: [
+						{
+							id: 'tr_orig',
+							groupId: 'grp_orig',
+							when: 'Cuando quiere pedir',
+							targetType: 'state',
+							targetId: 'done',
+							position: { x: 100, y: 180 },
+							actions: [{ id: 'act_1', type: 'set_variables', values: { a: '1', b: '2' } }]
+						}
+					]
+				},
+				{
+					id: 'done',
+					name: 'Fin',
+					objective: 'Cerrar',
+					enabled: true,
+					isEnd: true,
+					catalogMode: 'none',
+					allowedProductIds: [],
+					allowedTools: [],
+					position: { x: 80, y: 360 },
+					transitions: []
+				}
+			]
+		});
+
+		const movedDraft = buildFlow({
+			publishedInitialStateId: liveFlow.initialStateId,
+			publishedStates: structuredClone(liveFlow.states),
+			states: [
+				{
+					...structuredClone(liveFlow.states[0]),
+					mode: 'ai',
+					onEnter: [],
+					position: { x: 420, y: 260 },
+					transitions: [
+						{
+							id: 'blk_renamed_welcome',
+							groupId: 'blk_renamed',
+							mode: 'ai',
+							enabled: true,
+							when: '  Cuando quiere pedir  ',
+							targetType: 'state',
+							targetId: 'done',
+							position: { x: 350, y: 400 },
+							actions: [{ id: 'act_renamed', type: 'set_variables', values: { b: '2', a: '1' } }]
+						}
+					]
+				},
+				{
+					...structuredClone(liveFlow.states[1]),
+					isEnd: undefined,
+					position: { x: 520, y: 640 }
+				}
+			]
+		});
+
+		expect(hasUnpublishedFlowChanges(movedDraft)).toBe(false);
+	});
+
+	it('detects real functional changes in hasUnpublishedFlowChanges', () => {
+		const liveFlow = buildFlow();
+		const basePublished = structuredClone(liveFlow.states);
+
+		// Transición eliminada / desconectada
+		expect(
+			hasUnpublishedFlowChanges(
+				buildFlow({
+					publishedInitialStateId: liveFlow.initialStateId,
+					publishedStates: basePublished,
+					states: liveFlow.states.map((s) =>
+						s.id === 'welcome' ? { ...s, transitions: [] } : s
+					)
+				})
+			)
+		).toBe(true);
+
+		// Destino de transición modificado
+		expect(
+			hasUnpublishedFlowChanges(
+				buildFlow({
+					publishedInitialStateId: liveFlow.initialStateId,
+					publishedStates: basePublished,
+					states: liveFlow.states.map((s) =>
+						s.id === 'welcome'
+							? {
+									...s,
+									transitions: s.transitions.map((t) => ({ ...t, targetId: 'payment_confirmation' }))
+								}
+							: s
+					)
+				})
+			)
+		).toBe(true);
+
+		// Toggle enabled en transición
+		expect(
+			hasUnpublishedFlowChanges(
+				buildFlow({
+					publishedInitialStateId: liveFlow.initialStateId,
+					publishedStates: basePublished,
+					states: liveFlow.states.map((s) =>
+						s.id === 'welcome'
+							? { ...s, transitions: s.transitions.map((t) => ({ ...t, enabled: false })) }
+							: s
+					)
+				})
+			)
+		).toBe(true);
+
+		// Cambio en onEnter / acción
+		expect(
+			hasUnpublishedFlowChanges(
+				buildFlow({
+					publishedInitialStateId: liveFlow.initialStateId,
+					publishedStates: basePublished,
+					states: liveFlow.states.map((s) =>
+						s.id === 'welcome'
+							? { ...s, onEnter: [{ id: 'a1', type: 'pause_bot', mode: 'end_of_day' }] }
+							: s
+					)
+				})
+			)
+		).toBe(true);
+
+		// Cambio en initialStateId
+		expect(
+			hasUnpublishedFlowChanges(
+				buildFlow({
+					publishedInitialStateId: liveFlow.initialStateId,
+					publishedStates: basePublished,
+					initialStateId: 'collect_order'
+				})
+			)
+		).toBe(true);
+	});
+
 	it('excludes disabled transitions and disabled target states from getActiveStateTransitions and validateFlowTransition', () => {
 		const flow = buildFlow();
 		flow.states[0].transitions.push({

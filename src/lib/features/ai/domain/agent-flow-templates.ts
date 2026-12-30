@@ -550,6 +550,7 @@ export function buildFlowFromTemplate(
 			objective:
 				'Confirmar el resumen del pedido e indicar al cliente que complete el pago mediante el link de pago habilitado.',
 			enabled: true,
+			endResetMode: 'manual',
 			catalogMode: 'none',
 			allowedProductIds: [],
 			allowedTools: ['get_business_info', 'upsert_order_draft'],

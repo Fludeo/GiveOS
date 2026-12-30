@@ -431,6 +431,7 @@ export type FlowGraphIssueCode =
 	| 'cannot_reach_end'
 	| 'end_state_with_outgoing'
 	| 'invalid_end_reset_minutes'
+	| 'human_state_auto_reset'
 	| 'invalid_lifecycle_topic'
 	| 'conflicting_lifecycle_pause'
 	| 'conflicting_transition_actions'
@@ -686,6 +687,32 @@ export function validateFlowGraph(
 		}
 
 		const activeTransitions = s.transitions.filter((t) => isTransitionEnabled(t));
+
+		const hasManualTransitions = activeTransitions.some((t) => t.mode === 'manual');
+		const hasOnEnterNotify = (s.onEnter ?? []).some((a) => a.enabled !== false && a.type === 'notify');
+		if ((hasManualTransitions || hasOnEnterNotify) && s.endResetMode !== 'manual') {
+			const resetMins = Number(s.endResetMinutes);
+			const resetDesc =
+				s.endResetMode === 'next_day'
+					? 'al cambiar de día'
+					: s.endResetMode === 'timeout' && Number.isFinite(resetMins) && resetMins >= 1
+						? `tras ${Math.round(resetMins)} min`
+						: s.endResetMode === 'timeout'
+							? 'por inactividad'
+							: 'tras 24 h por defecto';
+			const detail =
+				hasManualTransitions && hasOnEnterNotify
+					? `dispara una notificación y tiene transiciones manuales, pero usa reinicio automático (${resetDesc}). Si querés que no se reinicie solo antes de que el equipo intervenga, cambialo a "Manual".`
+					: hasManualTransitions
+						? `tiene transiciones manuales, pero usa reinicio automático (${resetDesc}). Si querés que los botones no desaparezcan solos por inactividad, cambialo a "Manual".`
+						: `dispara una notificación al entrar, pero usa reinicio automático (${resetDesc}). Si espera atención humana, conviene cambiar el reinicio a "Manual" para que no vuelva al inicio solo.`;
+			pushIssue({
+				severity: 'warning',
+				code: 'human_state_auto_reset',
+				message: `${label}: ${detail}`,
+				stateId: s.id
+			});
+		}
 
 		for (const t of activeTransitions) {
 			if (t.mode === 'manual' ? !t.buttonLabel?.trim() && !t.when.trim() : !t.when.trim()) {

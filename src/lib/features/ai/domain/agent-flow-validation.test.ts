@@ -182,6 +182,145 @@ describe('validateFlowGraph', () => {
 		];
 		expect(matchDeterministicTransition(transitions, '1')).toBeNull();
 	});
+
+	it('advierte cuando un estado con transiciones manuales usa reinicio automático (default, timeout o next_day)', () => {
+		const modes: Array<{ endResetMode?: 'timeout' | 'next_day'; endResetMinutes?: number; expected: string }> = [
+			{ expected: 'tras 24 h por defecto' },
+			{ endResetMode: 'timeout', endResetMinutes: 30, expected: 'tras 30 min' },
+			{ endResetMode: 'next_day', expected: 'al cambiar de día' }
+		];
+
+		for (const mode of modes) {
+			const states = normalizeStates([
+				{
+					id: 'review',
+					name: 'Revisión',
+					objective: 'Esperar operador',
+					...(mode.endResetMode ? { endResetMode: mode.endResetMode } : {}),
+					...(mode.endResetMinutes !== undefined ? { endResetMinutes: mode.endResetMinutes } : {}),
+					transitions: [
+						{
+							id: 'tr_ok',
+							mode: 'manual',
+							buttonLabel: 'Aprobar',
+							targetType: 'state',
+							targetId: 'done'
+						}
+					]
+				},
+				{
+					id: 'done',
+					name: 'Listo',
+					objective: 'Cerrar',
+					transitions: []
+				}
+			]);
+
+			const res = validateFlowGraph(states, 'review', ctx);
+			const autoResetIssues = res.issues.filter((i) => i.code === 'human_state_auto_reset');
+			expect(res.errors).toEqual([]);
+			expect(res.summary.isCoherent).toBe(true);
+			expect(autoResetIssues).toHaveLength(1);
+			expect(autoResetIssues[0].severity).toBe('warning');
+			expect(autoResetIssues[0].stateId).toBe('review');
+			expect(autoResetIssues[0].message).toContain(mode.expected);
+		}
+	});
+
+	it('advierte cuando un estado con notify en onEnter usa reinicio automático', () => {
+		const states = normalizeStates([
+			{
+				id: 'alert_step',
+				name: 'Aviso',
+				objective: 'Avisar al equipo',
+				endResetMode: 'timeout',
+				endResetMinutes: 45,
+				onEnter: [{ id: 'n1', type: 'notify', topicId: 'human_attention' }],
+				transitions: []
+			}
+		]);
+
+		const res = validateFlowGraph(states, 'alert_step', ctx);
+		const autoResetIssues = res.issues.filter((i) => i.code === 'human_state_auto_reset');
+		expect(res.errors).toEqual([]);
+		expect(autoResetIssues).toHaveLength(1);
+		expect(autoResetIssues[0].severity).toBe('warning');
+		expect(autoResetIssues[0].stateId).toBe('alert_step');
+		expect(autoResetIssues[0].message).toContain('notificación al entrar');
+		expect(autoResetIssues[0].message).toContain('tras 45 min');
+	});
+
+	it('emite un solo aviso combinado cuando tiene notify en onEnter y transiciones manuales con reinicio automático', () => {
+		const states = normalizeStates([
+			{
+				id: 'review',
+				name: 'Revisión',
+				objective: 'Esperar equipo',
+				onEnter: [{ id: 'n1', type: 'notify', topicId: 'human_attention' }],
+				transitions: [
+					{
+						id: 'tr_ok',
+						mode: 'manual',
+						buttonLabel: 'Aprobar',
+						targetType: 'state',
+						targetId: 'done'
+					}
+				]
+			},
+			{
+				id: 'done',
+				name: 'Listo',
+				objective: 'Cerrar',
+				transitions: []
+			}
+		]);
+
+		const res = validateFlowGraph(states, 'review', ctx);
+		const autoResetIssues = res.issues.filter((i) => i.code === 'human_state_auto_reset');
+		expect(autoResetIssues).toHaveLength(1);
+		expect(autoResetIssues[0].message).toContain('dispara una notificación y tiene transiciones manuales');
+	});
+
+	it('no advierte human_state_auto_reset si el reinicio es manual o si el notify y la transición manual están deshabilitados', () => {
+		const states = normalizeStates([
+			{
+				id: 'manual_reset',
+				name: 'Revisión manual',
+				objective: 'Esperar',
+				endResetMode: 'manual',
+				onEnter: [{ id: 'n1', type: 'notify', topicId: 'human_attention' }],
+				transitions: [
+					{
+						id: 'tr_ok',
+						mode: 'manual',
+						buttonLabel: 'Aprobar',
+						targetType: 'state',
+						targetId: 'disabled_triggers'
+					}
+				]
+			},
+			{
+				id: 'disabled_triggers',
+				name: 'Solo automático',
+				objective: 'Atender',
+				endResetMode: 'next_day',
+				onEnter: [{ id: 'n2', type: 'notify', topicId: 'human_attention', enabled: false }],
+				transitions: [
+					{
+						id: 'tr_off',
+						mode: 'manual',
+						buttonLabel: 'Desactivado',
+						enabled: false,
+						targetType: 'state',
+						targetId: 'manual_reset'
+					}
+				]
+			}
+		]);
+
+		const res = validateFlowGraph(states, 'manual_reset', ctx);
+		expect(res.issues.filter((i) => i.code === 'human_state_auto_reset')).toEqual([]);
+	});
 });
 
 describe('autoLayoutStates', () => {
