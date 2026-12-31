@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import type { PageProps } from './$types';
 	import AppShell from '#lib/components/layout/app-shell.svelte';
 	import { Button } from '#lib/components/ui/button';
@@ -177,12 +178,19 @@
 		}
 	}
 
-	function scrollToBottom() {
-		setTimeout(() => {
-			if (chatContainer) {
-				chatContainer.scrollTop = chatContainer.scrollHeight;
-			}
-		}, 30);
+	function isNearBottom(): boolean {
+		if (!chatContainer) return true;
+		return chatContainer.scrollHeight - chatContainer.scrollTop - chatContainer.clientHeight < 140;
+	}
+
+	async function scrollToBottom(smooth = false) {
+		await tick();
+		if (!chatContainer) return;
+		if (smooth) {
+			chatContainer.scrollTo({ top: chatContainer.scrollHeight, behavior: 'smooth' });
+		} else {
+			chatContainer.scrollTop = chatContainer.scrollHeight;
+		}
 	}
 
 	async function refreshDraft() {
@@ -212,7 +220,8 @@
 		const userMsg: AssistantChatMessage = {
 			id: `user-${Date.now()}`,
 			role: 'user',
-			text
+			text,
+			animateReveal: true
 		};
 
 		const historyForApi = messages
@@ -224,8 +233,9 @@
 
 		messages = [...messages, userMsg];
 		isThinking = true;
-		scrollToBottom();
+		void scrollToBottom(true);
 
+		let shouldAutoScroll = true;
 		try {
 			const result = await postAssistantChat({
 				businessId: data.activeBusiness.id,
@@ -250,18 +260,21 @@
 				};
 			}
 
+			shouldAutoScroll = isNearBottom();
 			const botMsg: AssistantChatMessage = {
 				id: `bot-${Date.now()}`,
 				role: 'assistant',
 				text: result.output?.replyText || '',
 				durationMs: result.durationMs,
 				toolsExecuted: result.output?.toolsExecuted || [],
-				showTools: false
+				showTools: false,
+				animateReveal: true
 			};
 
 			messages = [...messages, botMsg];
 			window.dispatchEvent(new CustomEvent('giveos:ai-credits-updated'));
 		} catch (err: any) {
+			shouldAutoScroll = isNearBottom();
 			toast.error(err.message || 'No se pudo procesar tu mensaje');
 			messages = [
 				...messages,
@@ -269,12 +282,13 @@
 					id: `err-${Date.now()}`,
 					role: 'assistant',
 					text:
-						'No pude procesar tu mensaje en este momento. Intenta de nuevo en unos segundos.'
+						'No pude procesar tu mensaje en este momento. Intenta de nuevo en unos segundos.',
+					animateReveal: true
 				}
 			];
 		} finally {
 			isThinking = false;
-			scrollToBottom();
+			if (shouldAutoScroll) void scrollToBottom(true);
 		}
 	}
 

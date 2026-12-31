@@ -2,6 +2,8 @@
 	import { dev } from '$app/env';
 	import { page } from '$app/state';
 	import { tick, untrack } from 'svelte';
+	import { fade, fly, scale } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
 	import { Input } from '#lib/components/ui/input';
 	import { toast } from '#lib/components/ui/toast';
 	import VoiceHoldButton from '#lib/components/ui/voice-hold-button.svelte';
@@ -199,9 +201,17 @@
 		}
 	});
 
-	async function scrollToBottom() {
+	function isNearBottom(): boolean {
+		if (!chatContainer) return true;
+		return chatContainer.scrollHeight - chatContainer.scrollTop - chatContainer.clientHeight < 140;
+	}
+
+	async function scrollToBottom(smooth = false) {
 		await tick();
-		if (chatContainer) {
+		if (!chatContainer) return;
+		if (smooth) {
+			chatContainer.scrollTo({ top: chatContainer.scrollHeight, behavior: 'smooth' });
+		} else {
 			chatContainer.scrollTop = chatContainer.scrollHeight;
 		}
 	}
@@ -291,15 +301,22 @@
 		const historyForApi = messages.map((m) => ({ role: m.role, text: m.text }));
 		messages = [
 			...messages,
-			{ id: `u_${Date.now()}`, role: 'user', text, createdAt: new Date().toISOString() }
+			{
+				id: `u_${Date.now()}`,
+				role: 'user',
+				text,
+				createdAt: new Date().toISOString(),
+				animateReveal: true
+			}
 		];
 		if (!customText) inputText = '';
 		isSending = true;
 		if (wasInputFocused) {
 			requestAnimationFrame(() => drawerInputEl?.focus());
 		}
-		await scrollToBottom();
+		await scrollToBottom(true);
 
+		let shouldAutoScroll = true;
 		try {
 			const data = await postAssistantChat({
 				businessId,
@@ -320,6 +337,7 @@
 			} else if (data.output?.draftSummary && data.output.draftSummary.totalEntries > 0) {
 				applyActiveDrafts([data.output.draftSummary], data.output.draftSummary.draft.scope);
 			}
+			shouldAutoScroll = isNearBottom();
 			messages = [
 				...messages,
 				{
@@ -328,16 +346,18 @@
 					text: data.output?.replyText || 'Listo.',
 					createdAt: new Date().toISOString(),
 					durationMs: data.durationMs,
-					toolsExecuted: data.output?.toolsExecuted ?? []
+					toolsExecuted: data.output?.toolsExecuted ?? [],
+					animateReveal: true
 				}
 			];
 			loadSessions();
 			window.dispatchEvent(new CustomEvent('giveos:ai-credits-updated'));
 		} catch (err: any) {
+			shouldAutoScroll = isNearBottom();
 			toast.error(err?.message || 'Error al enviar mensaje');
 		} finally {
 			isSending = false;
-			await scrollToBottom();
+			if (shouldAutoScroll) await scrollToBottom(true);
 		}
 	}
 
@@ -383,6 +403,7 @@
 {#if !isOpen}
 	<!-- Acceso fijo abajo a la derecha (solo botón circular con gradiente primario → secundario) -->
 	<div
+		transition:scale={{ start: 0.85, duration: 160, easing: cubicOut }}
 		class="fixed bottom-5 right-5 z-40 items-end justify-end {hideMobileTrigger
 			? 'hidden lg:flex'
 			: 'flex'}"
@@ -421,6 +442,7 @@
 	{#if !isFullscreen}
 		<button
 			type="button"
+			transition:fade={{ duration: 150, easing: cubicOut }}
 			aria-label="Cerrar asistente"
 			onclick={closeDrawer}
 			class="fixed inset-0 z-40 bg-background/40 backdrop-blur-[2px]"
@@ -429,6 +451,13 @@
 
 	<!-- Asistente minimalista: pantalla completa o panel lateral -->
 	<div
+		in:fly={{
+			x: isFullscreen ? 0 : 24,
+			y: isFullscreen ? 12 : 0,
+			duration: 200,
+			easing: cubicOut
+		}}
+		out:fade={{ duration: 140, easing: cubicOut }}
 		class={isFullscreen
 			? 'fixed inset-0 z-50 flex flex-col bg-background'
 			: 'fixed inset-0 z-50 flex flex-col bg-background lg:inset-y-4 lg:left-auto lg:right-4 lg:w-[460px] lg:max-w-[calc(100vw-2rem)] lg:rounded-2xl lg:border lg:border-border lg:shadow-2xl lg:overflow-hidden'}
@@ -515,6 +544,7 @@
 							{#if inputText.trim()}
 								<button
 									type="button"
+									transition:scale={{ start: 0.85, duration: 150, easing: cubicOut }}
 									onclick={() => handleSend()}
 									disabled={isSending}
 									class="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:opacity-90 disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
@@ -541,6 +571,7 @@
 			<!-- Panel derecho: Borrador con los cambios (en fullscreen desktop va lado a lado; en mobile o compacto cubre con botón volver) -->
 			{#if hasDraft && focusedDraft && showDraftPanel}
 				<aside
+					transition:fly={{ x: 24, duration: 200, easing: cubicOut }}
 					class={isFullscreen
 						? 'absolute inset-0 z-30 bg-background lg:static lg:inset-auto lg:w-[380px] xl:w-[420px] lg:shrink-0 lg:border-l lg:border-border'
 						: 'absolute inset-0 z-30 bg-background'}

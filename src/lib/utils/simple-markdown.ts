@@ -86,3 +86,117 @@ export function renderSimpleMarkdown(input: string): string {
 
 	return htmlParts.join('');
 }
+
+export interface AnimatedMarkdownResult {
+	html: string;
+	totalDelayMs: number;
+	chunkCount: number;
+}
+
+interface MarkdownSegment {
+	kind: 'raw' | 'chunk';
+	html: string;
+}
+
+/**
+ * Envuelve el HTML seguro generado por `renderSimpleMarkdown` en bloques inline
+ * con `--chunk-delay` escalonado para revelar respuestas nuevas suavemente,
+ * preservando etiquetas HTML, entidades y bloques `<code>` atómicos.
+ */
+export function renderAnimatedSimpleMarkdown(
+	input: string,
+	options?: { maxDurationMs?: number; maxChunks?: number }
+): AnimatedMarkdownResult {
+	const baseHtml = renderSimpleMarkdown(input);
+	if (!baseHtml) {
+		return { html: '', totalDelayMs: 0, chunkCount: 0 };
+	}
+
+	const maxDurationMs = options?.maxDurationMs ?? 720;
+	const maxChunks = options?.maxChunks ?? 56;
+	const parts = baseHtml.split(/(<code\b[^>]*>[\s\S]*?<\/code>|<[^>]+>)/g);
+
+	// Paso 1: contar unidades atómicas (palabras y bloques <code>)
+	let totalUnits = 0;
+	for (const part of parts) {
+		if (!part) continue;
+		if (/^<code\b/i.test(part)) {
+			totalUnits += 1;
+			continue;
+		}
+		if (/^</.test(part)) {
+			continue;
+		}
+		const tokens = part.match(/^\s+|\S+\s*/g) ?? [];
+		for (const token of tokens) {
+			if (!/^\s+$/.test(token)) {
+				totalUnits += 1;
+			}
+		}
+	}
+
+	const wordsPerChunk = Math.max(1, Math.ceil(totalUnits / maxChunks));
+
+	// Paso 2: agrupar texto en chunks sin cruzar etiquetas ni romper entidades
+	const segments: MarkdownSegment[] = [];
+	for (const part of parts) {
+		if (!part) continue;
+
+		if (/^<code\b/i.test(part)) {
+			segments.push({ kind: 'chunk', html: part });
+			continue;
+		}
+
+		if (/^</.test(part)) {
+			segments.push({ kind: 'raw', html: part });
+			continue;
+		}
+
+		const tokens = part.match(/^\s+|\S+\s*/g) ?? [];
+		let buffer = '';
+		let bufferWords = 0;
+
+		const flushBuffer = () => {
+			if (!buffer) return;
+			segments.push({ kind: 'chunk', html: buffer });
+			buffer = '';
+			bufferWords = 0;
+		};
+
+		for (const token of tokens) {
+			if (/^\s+$/.test(token)) {
+				if (bufferWords === 0) {
+					segments.push({ kind: 'raw', html: token });
+				} else {
+					buffer += token;
+				}
+				continue;
+			}
+
+			buffer += token;
+			bufferWords += 1;
+			if (bufferWords >= wordsPerChunk) {
+				flushBuffer();
+			}
+		}
+
+		flushBuffer();
+	}
+
+	const chunkCount = segments.reduce((acc, s) => acc + (s.kind === 'chunk' ? 1 : 0), 0);
+	const totalDelayMs =
+		chunkCount <= 1 ? 0 : Math.min(maxDurationMs, Math.max(140, (chunkCount - 1) * 24));
+
+	let chunkIdx = 0;
+	const html = segments
+		.map((seg) => {
+			if (seg.kind === 'raw') return seg.html;
+			const delayMs =
+				chunkCount <= 1 ? 0 : Math.round((chunkIdx / (chunkCount - 1)) * totalDelayMs);
+			chunkIdx += 1;
+			return `<span class="assistant-reveal-chunk" style="--chunk-delay: ${delayMs}ms">${seg.html}</span>`;
+		})
+		.join('');
+
+	return { html, totalDelayMs, chunkCount };
+}

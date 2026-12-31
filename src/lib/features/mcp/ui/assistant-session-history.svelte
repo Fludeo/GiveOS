@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { fade, fly } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
 	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 
@@ -27,7 +29,11 @@
 </script>
 
 {#if open}
-	<div class="absolute top-13 right-4 sm:right-6 z-20 w-72 max-h-80 overflow-y-auto rounded-2xl border border-border bg-popover p-2 shadow-xl space-y-1">
+	<div
+		in:fly={{ y: -8, duration: 160, easing: cubicOut }}
+		out:fade={{ duration: 120, easing: cubicOut }}
+		class="absolute top-13 right-4 sm:right-6 z-20 w-72 max-h-80 overflow-y-auto rounded-2xl border border-border bg-popover p-2 shadow-xl space-y-1"
+	>
 		<p class="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
 			Conversaciones recientes
 		</p>

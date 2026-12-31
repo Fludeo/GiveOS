@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { slide } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import Check from '@lucide/svelte/icons/check';
@@ -117,7 +119,10 @@
 		</div>
 
 		{#if showNewChatInput}
-			<div class="p-2.5 rounded-xl border border-border bg-card space-y-2 animate-in fade-in">
+			<div
+				transition:slide={{ duration: 180, easing: cubicOut }}
+				class="p-2.5 rounded-xl border border-border bg-card space-y-2"
+			>
 				<label for="new-phone-input" class="text-[11px] font-semibold text-muted-foreground">
 					Buscar cliente por nombre o ingresar número:
 				</label>

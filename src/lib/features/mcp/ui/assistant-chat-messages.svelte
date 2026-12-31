@@ -1,22 +1,24 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { fade, fly, slide } from 'svelte/transition';
+	import { flip } from 'svelte/animate';
+	import { cubicOut } from 'svelte/easing';
 	import {
 		DRAFT_SCOPE_LABELS,
 		type DraftScope,
 		type DraftSummaryStatus
 	} from '#lib/features/drafts/domain/draft.entity';
 	import DraftEntryCompactCard from '#lib/features/drafts/ui/draft-entry-compact-card.svelte';
-	import { renderSimpleMarkdown } from '#lib/utils/simple-markdown';
 	import {
 		buildAnchoredDraftGroups,
 		type AnchoredDraftCardItem
 	} from '../domain/assistant-draft-anchors';
 	import AssistantDraftInlineGroup from './assistant-draft-inline-group.svelte';
+	import AssistantRevealMarkdown from './assistant-reveal-markdown.svelte';
 	import Check from '@lucide/svelte/icons/check';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import ChevronUp from '@lucide/svelte/icons/chevron-up';
 	import Copy from '@lucide/svelte/icons/copy';
-	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import ScanFace from '@lucide/svelte/icons/scan-face';
 	import Wrench from '@lucide/svelte/icons/wrench';
 
@@ -28,6 +30,7 @@
 		durationMs?: number;
 		toolsExecuted?: Array<{ name: string; args: Record<string, any>; result: any }>;
 		showTools?: boolean;
+		animateReveal?: boolean;
 	}
 
 	export interface AssistantQuickSuggestion {
@@ -249,6 +252,7 @@
 	{#if passedCards.length > 0}
 		<div
 			bind:this={stickyDockEl}
+			transition:fade={{ duration: 150, easing: cubicOut }}
 			class="pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-background via-background/92 to-transparent pb-4 pt-2"
 		>
 			<div
@@ -258,16 +262,23 @@
 			>
 				<div class="pointer-events-auto space-y-1.5">
 					{#each visibleStickyCards as card (card.cardKey)}
-						<DraftEntryCompactCard
-							entry={card.entry}
-							scopeLabel={DRAFT_SCOPE_LABELS[card.draft.draft.scope]}
-							{currencySymbol}
-							onClick={() => scrollToDraftCard(card)}
-						/>
+						<div
+							animate:flip={{ duration: 200, easing: cubicOut }}
+							in:fly={{ y: -8, duration: 180, easing: cubicOut }}
+							out:fly={{ y: -6, duration: 140, easing: cubicOut }}
+						>
+							<DraftEntryCompactCard
+								entry={card.entry}
+								scopeLabel={DRAFT_SCOPE_LABELS[card.draft.draft.scope]}
+								{currencySymbol}
+								onClick={() => scrollToDraftCard(card)}
+							/>
+						</div>
 					{/each}
 					{#if stickyOverflowCount > 0}
 						<button
 							type="button"
+							transition:fade={{ duration: 140, easing: cubicOut }}
 							onclick={() => (stackExpanded = !stackExpanded)}
 							class="inline-flex items-center gap-1 rounded-full border border-border/80 bg-card/95 px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-2xs backdrop-blur-md transition hover:border-primary/40 hover:text-foreground cursor-pointer"
 						>
@@ -354,7 +365,14 @@
 						msg.role === 'assistant' ? (anchored.byMessageId.get(msg.id) ?? []) : []}
 					{#if variant === 'drawer'}
 						{#if msg.role === 'user'}
-							<div class="flex flex-col items-end">
+							<div
+								in:fly={{
+									y: msg.animateReveal ? 8 : 0,
+									duration: msg.animateReveal ? 180 : 0,
+									easing: cubicOut
+								}}
+								class="flex flex-col items-end"
+							>
 								<div class="max-w-[85%] rounded-2xl bg-muted/70 px-4 py-2.5 text-sm leading-relaxed text-foreground">
 									<p class="whitespace-pre-wrap">{msg.text}</p>
 								</div>
@@ -366,9 +384,12 @@
 							</div>
 						{:else}
 							<div class="flex flex-col items-start gap-2.5">
-								<div class="prose prose-sm dark:prose-invert max-w-none leading-relaxed text-foreground">
-									{@html renderSimpleMarkdown(msg.text)}
-								</div>
+								<AssistantRevealMarkdown
+									messageId={msg.id}
+									text={msg.text}
+									animate={Boolean(msg.animateReveal)}
+									class="prose prose-sm dark:prose-invert max-w-none leading-relaxed text-foreground"
+								/>
 								{#if anchoredGroups.length > 0}
 									<div class="w-full space-y-2.5 pt-0.5">
 										{#each anchoredGroups as group (group.groupKey)}
@@ -379,6 +400,7 @@
 												{committingDraft}
 												{reviewOpen}
 												{hideReviewOnDesktop}
+												animateEntrance={Boolean(msg.animateReveal)}
 												onRemoveEntry={onRemoveDraftEntry}
 												onReview={onReviewDraft}
 												onCommit={onCommitDraft}
@@ -406,16 +428,26 @@
 							</div>
 						{/if}
 					{:else}
-						<div class="flex flex-col {msg.role === 'user' ? 'items-end' : 'items-start gap-2.5'}">
+						<div
+							in:fly={{
+								y: msg.animateReveal ? 8 : 0,
+								duration: msg.animateReveal ? 180 : 0,
+								easing: cubicOut
+							}}
+							class="flex flex-col {msg.role === 'user' ? 'items-end' : 'items-start gap-2.5'}"
+						>
 							<div
 								class="max-w-[88%] rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 text-sm shadow-2xs {msg.role === 'user'
 									? 'bg-primary text-primary-foreground'
 									: 'border border-border bg-card text-card-foreground'}"
 							>
 								{#if msg.role === 'assistant'}
-									<div class="leading-relaxed break-words">
-										{@html renderSimpleMarkdown(msg.text)}
-									</div>
+									<AssistantRevealMarkdown
+										messageId={msg.id}
+										text={msg.text}
+										animate={Boolean(msg.animateReveal)}
+										class="leading-relaxed break-words"
+									/>
 								{:else}
 									<div class="whitespace-pre-wrap leading-relaxed break-words">{msg.text}</div>
 								{/if}
@@ -441,7 +473,7 @@
 										</button>
 
 										{#if msg.showTools}
-											<div class="mt-2 space-y-2">
+											<div transition:slide={{ duration: 180, easing: cubicOut }} class="mt-2 space-y-2">
 												{#each msg.toolsExecuted as t, idx (idx)}
 													<pre
 														class="max-h-40 overflow-auto rounded-lg bg-muted p-2 font-mono text-[11px] text-foreground">{JSON.stringify(
@@ -466,6 +498,7 @@
 											{committingDraft}
 											{reviewOpen}
 											{hideReviewOnDesktop}
+											animateEntrance={Boolean(msg.animateReveal)}
 											onRemoveEntry={onRemoveDraftEntry}
 											onReview={onReviewDraft}
 											onCommit={onCommitDraft}
@@ -479,17 +512,16 @@
 				{/each}
 
 				{#if isThinking}
-					{#if variant === 'drawer'}
-						<div class="flex items-center gap-2 text-sm text-muted-foreground">
-							<ScanFace class="size-4 animate-pulse text-foreground" />
-							<span>{thinkingLabel}</span>
-						</div>
-					{:else}
-						<div class="flex items-center gap-2 text-xs text-muted-foreground">
-							<RefreshCw class="size-3.5 animate-spin" />
-							<span>{thinkingLabel}</span>
-						</div>
-					{/if}
+					<div
+						in:fade={{ duration: 150, easing: cubicOut }}
+						out:fade={{ duration: 120, easing: cubicOut }}
+						class="flex items-center gap-2 text-muted-foreground {variant === 'drawer'
+							? 'text-sm'
+							: 'text-xs'}"
+					>
+						<ScanFace class="size-4 animate-pulse text-foreground" />
+						<span class="animate-text-shimmer font-medium">{thinkingLabel}</span>
+					</div>
 				{/if}
 			{/if}
 

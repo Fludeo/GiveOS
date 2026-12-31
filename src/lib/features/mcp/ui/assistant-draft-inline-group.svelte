@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { fade, fly } from 'svelte/transition';
+	import { flip } from 'svelte/animate';
+	import { cubicOut } from 'svelte/easing';
 	import { Button } from '#lib/components/ui/button';
 	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import {
@@ -23,6 +26,7 @@
 		committingDraft = false,
 		reviewOpen = false,
 		hideReviewOnDesktop = false,
+		animateEntrance = false,
 		onRemoveEntry,
 		onReview,
 		onCommit,
@@ -34,6 +38,7 @@
 		committingDraft?: boolean;
 		reviewOpen?: boolean;
 		hideReviewOnDesktop?: boolean;
+		animateEntrance?: boolean;
 		onRemoveEntry?: (draft: DraftSummaryStatus, entryId: string) => void;
 		onReview?: (draft: DraftSummaryStatus) => void;
 		onCommit?: (draft: DraftSummaryStatus) => void;
@@ -54,8 +59,16 @@
 		{@const cardKey = makeDraftCardKey(group.draft, entry.entryId)}
 		<div
 			data-draft-card-key={cardKey}
+			animate:flip={{ duration: 200, easing: cubicOut }}
+			in:fly={{
+				y: animateEntrance ? 8 : 0,
+				delay: animateEntrance ? 140 : 0,
+				duration: animateEntrance ? 220 : 0,
+				easing: cubicOut
+			}}
+			out:fade={{ duration: 140, easing: cubicOut }}
 			class="rounded-xl transition-all duration-300 {highlightedCardKey === cardKey
-				? 'ring-2 ring-primary ring-offset-2 ring-offset-background'
+				? 'ring-2 ring-primary ring-offset-2 ring-offset-background animate-draft-highlight'
 				: ''}"
 		>
 			<DraftEntryCard
@@ -70,6 +83,13 @@
 
 	{#if group.isLatestGroupForDraft && (onCommit || onReview || onClear)}
 		<div
+			in:fly={{
+				y: animateEntrance ? 6 : 0,
+				delay: animateEntrance ? 200 : 0,
+				duration: animateEntrance ? 200 : 0,
+				easing: cubicOut
+			}}
+			out:fade={{ duration: 140, easing: cubicOut }}
 			class="flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 shadow-2xs {group.draft.readyToCommit
 				? 'border-emerald-500/30 bg-emerald-500/8'
 				: 'border-amber-500/30 bg-amber-500/8'}"
