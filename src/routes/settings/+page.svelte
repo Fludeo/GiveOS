@@ -156,7 +156,7 @@
 >
 	<div class="{currentTab === 'plan' ? 'max-w-5xl' : 'max-w-4xl'} space-y-5 sm:space-y-6">
 		<!-- Barra de Pestañas Unificada de Configuración (2x3 en mobile cuando incluye Mi Plan, horizontal en sm+) -->
-		<div class="sticky top-1.5 sm:top-2 z-20 grid {data.canBilling ? 'grid-cols-3' : 'grid-cols-5'} gap-1 rounded-2xl border border-border bg-card/95 p-1 sm:p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
+		<div class="sticky top-1.5 sm:top-2 z-20 grid grid-cols-3 gap-1 rounded-2xl border border-border bg-card/95 p-1 sm:p-1.5 shadow-xs backdrop-blur-md sm:inline-flex sm:w-auto sm:gap-1.5">
 			<button
 				type="button"
 				onclick={() => switchTab('general')}

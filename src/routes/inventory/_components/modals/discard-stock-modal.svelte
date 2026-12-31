@@ -292,7 +292,7 @@
 							id="discard-batch-select"
 							name="batchId"
 							bind:value={selectedBatchId}
-							class="flex h-10 sm:h-9 w-full rounded-lg border border-input bg-background px-3 py-1.5 text-xs font-medium text-foreground shadow-2xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
+							class="flex h-10 sm:h-9 w-full rounded-lg border border-input bg-background px-3 py-1.5 text-base sm:text-xs font-medium text-foreground shadow-2xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
 						>
 							<option value="">
 								Automático (primero en rotación · {formatQuantity(item.currentStock)} {unitLabel} disp.)

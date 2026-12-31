@@ -70,7 +70,7 @@
 				<select
 					id="new-item-lot-mode"
 					bind:value={lotSizingMode}
-					class="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-xs"
+					class="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-base sm:text-xs shadow-xs"
 				>
 					{#each LOT_SIZING_MODES as lm}
 						<option value={lm}>{LOT_SIZING_MODE_LABELS[lm]}</option>

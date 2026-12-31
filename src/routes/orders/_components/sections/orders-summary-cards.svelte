@@ -202,7 +202,7 @@
 			<select
 				id="period-select"
 				bind:value={selectedPeriod}
-				class="h-8 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
+				class="h-8 rounded-lg border border-border bg-card px-2.5 py-1 text-base sm:text-xs font-medium text-foreground shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
 			>
 				<option value="current">Este Mes ({currentMonthLabel})</option>
 				{#each availableMonths.filter((m) => m.key !== currentMonthKey) as m}

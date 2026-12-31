@@ -11,11 +11,13 @@
 		canAccessSection,
 		type AppSection
 	} from '#lib/features/businesses/domain/permissions';
+	import { formatCurrency as formatMoney } from '#lib/utils/format-currency';
 	import { formatSmartDateTime, formatFullDateTime } from '#lib/utils/format-date';
 	import ShoppingCart from '@lucide/svelte/icons/shopping-cart';
 	import Repeat from '@lucide/svelte/icons/repeat';
 	import Package from '@lucide/svelte/icons/package';
 	import Factory from '@lucide/svelte/icons/factory';
+	import MessageSquare from '@lucide/svelte/icons/message-square';
 	import Calendar from '@lucide/svelte/icons/calendar';
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 	import DollarSign from '@lucide/svelte/icons/dollar-sign';
@@ -35,12 +37,8 @@
 	});
 	const can = (section: AppSection) => canAccessSection(activeMembership, section);
 
-	function formatCurrency(val: number): string {
-		return `$ ${new Intl.NumberFormat('es-AR', {
-			minimumFractionDigits: 0,
-			maximumFractionDigits: 0
-		}).format(val)}`;
-	}
+	const currencySymbol = $derived(data.activeBusiness.settings?.currencySymbol || '$');
+	const formatCurrency = (val: number) => formatMoney(val, currencySymbol, { space: true });
 
 	const now = $derived(new Date());
 	const todayStart = $derived(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime());
@@ -115,7 +113,7 @@
 
 	<div class="space-y-5">
 		<!-- Accesos rápidos operativos (1 toque en mobile y desktop) -->
-		<div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+		<div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
 			{#if can('orders')}
 				<a
 					href="/orders/new"
@@ -140,6 +138,32 @@
 					<div class="min-w-0">
 						<p class="truncate text-sm font-bold text-foreground">Flujo del día</p>
 						<p class="truncate text-[11px] text-muted-foreground">Pedir · Producir · Entregar</p>
+					</div>
+				</a>
+			{/if}
+
+			{#if can('messages')}
+				<a
+					href={data.unattendedAlertsCount > 0 ? '/messages?filter=alerts' : '/messages'}
+					class="flex items-center gap-3 rounded-2xl border p-3.5 transition-all active:scale-[0.98] {data.unattendedAlertsCount > 0
+						? 'border-violet-500/40 bg-violet-500/5 hover:border-violet-500/60'
+						: 'border-border bg-card hover:border-primary/40 hover:bg-muted/30'}"
+				>
+					<div class="relative flex size-10 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-violet-700 dark:text-violet-300">
+						<MessageSquare class="size-5" />
+						{#if data.unattendedAlertsCount > 0}
+							<span class="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-violet-600 px-1 text-[10px] font-bold text-white ring-2 ring-background tabular-nums">
+								{data.unattendedAlertsCount > 9 ? '9+' : data.unattendedAlertsCount}
+							</span>
+						{/if}
+					</div>
+					<div class="min-w-0">
+						<p class="truncate text-sm font-bold text-foreground">Mensajes</p>
+						<p class="truncate text-[11px] {data.unattendedAlertsCount > 0 ? 'font-semibold text-violet-700 dark:text-violet-300' : 'text-muted-foreground'}">
+							{data.unattendedAlertsCount > 0
+								? `${data.unattendedAlertsCount} alerta${data.unattendedAlertsCount === 1 ? '' : 's'} sin atender`
+								: 'Chats y bot WhatsApp'}
+						</p>
 					</div>
 				</a>
 			{/if}
@@ -188,7 +212,7 @@
 						<span class="text-xs font-medium text-muted-foreground">Por confirmar</span>
 						<Clock class="size-4 {unconfirmedOrders.length > 0 ? 'text-secondary' : 'text-muted-foreground'}" />
 					</div>
-					<p class="mt-2 font-mono text-2xl font-bold text-foreground">{unconfirmedOrders.length}</p>
+					<p class="mt-2 tabular-nums text-2xl font-bold text-foreground">{unconfirmedOrders.length}</p>
 					<p class="mt-1 text-[11px] text-muted-foreground">
 						{dueTodayOrders.length} entrega{dueTodayOrders.length === 1 ? '' : 's'} para hoy
 					</p>
@@ -204,9 +228,9 @@
 						<span class="text-xs font-medium text-muted-foreground">Listos p/ retirar</span>
 						<PackageCheck class="size-4 text-emerald-600 dark:text-emerald-400" />
 					</div>
-					<p class="mt-2 font-mono text-2xl font-bold text-foreground">{readyOrders.length}</p>
+					<p class="mt-2 tabular-nums text-2xl font-bold text-foreground">{readyOrders.length}</p>
 					<p class="mt-1 text-[11px] text-muted-foreground">
-						Ventas hoy: <strong class="font-mono text-foreground">{formatCurrency(completedTodayRevenue)}</strong>
+						Ventas hoy: <strong class="tabular-nums text-foreground">{formatCurrency(completedTodayRevenue)}</strong>
 					</p>
 				</a>
 
@@ -220,7 +244,7 @@
 						<span class="text-xs font-medium text-muted-foreground">Saldo pendiente</span>
 						<DollarSign class="size-4 text-amber-600 dark:text-amber-400" />
 					</div>
-					<p class="mt-2 font-mono text-2xl font-bold text-foreground">
+					<p class="mt-2 tabular-nums text-2xl font-bold text-foreground">
 						{formatCurrency(totalPendingBalance)}
 					</p>
 					<p class="mt-1 text-[11px] text-muted-foreground">
@@ -240,7 +264,7 @@
 						<span class="text-xs font-medium text-muted-foreground">Stock bajo mínimo</span>
 						<AlertTriangle class="size-4 {lowStockItems.length > 0 ? 'text-destructive' : 'text-muted-foreground'}" />
 					</div>
-					<p class="mt-2 font-mono text-2xl font-bold text-foreground">{lowStockItems.length}</p>
+					<p class="mt-2 tabular-nums text-2xl font-bold text-foreground">{lowStockItems.length}</p>
 					<p class="mt-1 text-[11px] text-muted-foreground">
 						de {data.items.length} ítems activos
 					</p>

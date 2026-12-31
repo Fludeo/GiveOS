@@ -15,8 +15,8 @@
 				tertiary: 'bg-tertiary text-tertiary-foreground font-semibold shadow-sm hover:bg-tertiary/90',
 				yellow: 'bg-tertiary text-tertiary-foreground font-semibold shadow-sm hover:bg-tertiary/90',
 				accent: 'bg-lime-400 dark:bg-lime-500 text-lime-950 font-semibold shadow-sm hover:bg-lime-300 dark:hover:bg-lime-400',
-				success: 'bg-emerald-600 text-white shadow-sm hover:bg-emerald-700',
-				warning: 'bg-amber-500 text-white shadow-sm hover:bg-amber-600',
+				success: 'bg-success text-success-foreground shadow-sm hover:bg-success/90',
+				warning: 'bg-warning text-warning-foreground font-semibold shadow-sm hover:bg-warning/90',
 				muted: 'bg-muted text-muted-foreground shadow-sm hover:bg-muted/80',
 				ghost: 'hover:bg-primary/10 hover:text-primary',
 				link: 'text-primary underline-offset-4 hover:underline'

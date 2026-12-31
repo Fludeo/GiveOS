@@ -214,7 +214,7 @@
 											<div class="min-w-0 flex-1 space-y-0.5">
 												<span class="font-semibold text-foreground block truncate">{lineDisplay.productName}</span>
 												<span class="text-[10px] text-muted-foreground block">
-													Cant: {lineDisplay.quantity} × ${(lineDisplay.unitPrice ?? item.unitPrice).toLocaleString('es-AR')}
+													Cant: {lineDisplay.quantity} × {currencySymbol}{(lineDisplay.unitPrice ?? item.unitPrice).toLocaleString('es-AR')}
 												</span>
 												{#if lineDisplay.optionsSummary}
 													<p class="text-[10px] text-primary/90 leading-snug">{lineDisplay.optionsSummary}</p>
@@ -224,7 +224,7 @@
 												{/if}
 											</div>
 											<span class="font-bold text-foreground shrink-0">
-												${(item.quantity * item.unitPrice).toLocaleString('es-AR')}
+												{currencySymbol}{(item.quantity * item.unitPrice).toLocaleString('es-AR')}
 											</span>
 										</div>
 									{/each}
@@ -244,11 +244,11 @@
 						<div class="p-3 rounded-xl border border-border bg-muted/20 flex items-center justify-between">
 							<div>
 								<span class="text-[10px] font-semibold text-muted-foreground block">Monto Total del Pedido</span>
-								<span class="text-lg font-black text-foreground">
-									${activeUnconfirmedOrder.totalAmount.toLocaleString('es-AR')}
+								<span class="text-lg font-black text-foreground tabular-nums">
+									{currencySymbol}{activeUnconfirmedOrder.totalAmount.toLocaleString('es-AR')}
 								</span>
 							</div>
-							<Badge variant="outline" class="border-amber-500/40 bg-amber-500/10 text-amber-700 text-xs font-bold">
+							<Badge variant="outline" class="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-bold">
 								Por cobrar
 							</Badge>
 						</div>

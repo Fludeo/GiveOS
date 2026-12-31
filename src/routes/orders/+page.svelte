@@ -83,7 +83,7 @@
 	description="Gestión de pedidos, producción, entregas y cobranzas"
 >
 	{#snippet headerActions()}
-		<Button href="/orders/new" size="sm" variant="tertiary" class="h-8 gap-1.5 text-xs font-semibold cursor-pointer">
+		<Button href="/orders/new" size="sm" variant="default" class="h-9 sm:h-8 gap-1.5 text-xs font-semibold cursor-pointer">
 			<Plus class="size-3.5" />
 			<span>Nueva Orden</span>
 		</Button>

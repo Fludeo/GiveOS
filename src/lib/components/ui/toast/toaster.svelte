@@ -32,7 +32,7 @@
 </script>
 
 <div
-	class="pointer-events-none fixed top-3 inset-x-0 mx-auto z-[100] flex w-full max-w-[calc(100vw-1.5rem)] sm:max-w-sm flex-col gap-1.5 sm:gap-2.5 px-0 sm:top-5 sm:right-5 sm:left-auto sm:inset-x-auto"
+	class="pointer-events-none fixed top-[calc(0.75rem+env(safe-area-inset-top))] inset-x-0 mx-auto z-[100] flex w-full max-w-[calc(100vw-1.5rem)] sm:max-w-sm flex-col gap-1.5 sm:gap-2.5 px-0 sm:top-5 sm:right-5 sm:left-auto sm:inset-x-auto"
 	aria-live="polite"
 >
 	{#each toast.items as item (item.id)}
@@ -40,7 +40,7 @@
 			in:fly={{ y: -16, duration: 200 }}
 			out:fade={{ duration: 150 }}
 			role={item.variant === 'error' ? 'alert' : 'status'}
-			class="pointer-events-auto flex items-center sm:items-start gap-2.5 sm:gap-3 rounded-xl border bg-card/95 backdrop-blur-md p-2.5 sm:p-3.5 text-card-foreground shadow-lg ring-1 ring-black/5 transition-all {item.variant ===
+			class="pointer-events-auto flex items-center sm:items-start gap-2.5 sm:gap-3 rounded-xl border bg-card/95 backdrop-blur-md p-2.5 sm:p-3.5 text-card-foreground shadow-lg ring-1 ring-black/5 dark:ring-white/10 transition-all {item.variant ===
 			'success'
 				? 'border-l-4 border-border border-l-emerald-500'
 				: item.variant === 'error'
@@ -52,11 +52,11 @@
 			<div
 				class="flex size-6 sm:size-7 shrink-0 items-center justify-center rounded-lg {item.variant ===
 				'success'
-					? 'bg-emerald-500/10 text-emerald-600'
+					? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
 					: item.variant === 'error'
-						? 'bg-red-500/10 text-red-600'
+						? 'bg-red-500/10 text-red-600 dark:text-red-400'
 						: item.variant === 'warning'
-							? 'bg-amber-500/10 text-amber-600'
+							? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
 							: 'bg-primary/10 text-primary'}"
 			>
 				{#if item.variant === 'success'}

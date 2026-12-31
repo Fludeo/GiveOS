@@ -365,7 +365,7 @@
 											</Label>
 											<select
 												bind:value={cost.isScalable}
-												class="h-9 w-full rounded-lg border border-border bg-card px-2.5 text-xs text-foreground font-medium focus:outline-none"
+												class="h-9 w-full rounded-lg border border-border bg-card px-2.5 text-base sm:text-xs text-foreground font-medium focus:outline-none"
 											>
 												<option value={false}>Por Lote completo de la tanda</option>
 												<option value={true}>Por Unidad producida</option>

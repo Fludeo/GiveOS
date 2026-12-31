@@ -173,7 +173,7 @@
 			<form onsubmit={handleGrantPlan} class="space-y-3 text-xs">
 				<div class="space-y-1">
 					<Label>Plan</Label>
-					<select bind:value={grantProductId} class="h-9 w-full rounded-md border border-input bg-background px-3 text-xs">
+					<select bind:value={grantProductId} class="h-9 w-full rounded-md border border-input bg-background px-3 text-base sm:text-xs">
 						{#each plans as p (p.product.id)}
 							<option value={p.product.id}>{p.product.name}</option>
 						{/each}

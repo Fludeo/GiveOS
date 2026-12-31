@@ -1,5 +1,8 @@
 import { redirect } from '@sveltejs/kit';
+import { and, count, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { PageServerLoad } from './$types';
+import { getDb } from '#lib/server/db/index';
+import { chatSessions } from '#lib/server/db/schema';
 import { getServices } from '#lib/server/container';
 import { resolveBusinessOrRedirect } from '#lib/server/business-resolver';
 
@@ -16,15 +19,33 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	);
 
 	const { itemService, recipeService, orderService } = getServices();
+	const db = getDb();
 
 	await itemService.reconcileBusinessExpiredStock(activeBusiness.id);
 
-	const [items, recipeSummaries, preorderForecast, salesProducts, orders] = await Promise.all([
+	const [
+		items,
+		recipeSummaries,
+		preorderForecast,
+		salesProducts,
+		orders,
+		[unattendedAlertsRow]
+	] = await Promise.all([
 		itemService.listItems(activeBusiness.id),
 		recipeService.getAllRecipeSummaries(activeBusiness.id),
 		orderService.getPreorderForecast(activeBusiness.id),
 		orderService.listSalesProducts(activeBusiness.id),
-		orderService.listOrders(activeBusiness.id)
+		orderService.listOrders(activeBusiness.id),
+		db
+			.select({ total: count() })
+			.from(chatSessions)
+			.where(
+				and(
+					eq(chatSessions.businessId, activeBusiness.id),
+					isNotNull(chatSessions.lastAlertTopicId),
+					isNull(chatSessions.lastAlertAcknowledgedAt)
+				)
+			)
 	]);
 
 	return {
@@ -35,6 +56,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		recipeSummaries,
 		preorderForecast,
 		salesProducts: salesProducts.filter((p) => p.isActive),
-		orders
+		orders,
+		unattendedAlertsCount: Number(unattendedAlertsRow?.total ?? 0)
 	};
 };

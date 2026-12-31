@@ -2,6 +2,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { ModalShell } from '#lib/components/ui/modal-shell';
+	import { formatCurrency } from '#lib/utils/format-currency';
 	import Check from '@lucide/svelte/icons/check';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CircleX from '@lucide/svelte/icons/circle-x';
@@ -11,6 +12,7 @@
 	import X from '@lucide/svelte/icons/x';
 
 	interface Props {
+		currencySymbol?: string;
 		showRenameModal: boolean;
 		renameContactInput: string;
 		isRenamingContact: boolean;
@@ -36,6 +38,7 @@
 	}
 
 	let {
+		currencySymbol = '$',
 		showRenameModal = $bindable(),
 		renameContactInput = $bindable(),
 		isRenamingContact,
@@ -195,7 +198,7 @@
 					Cliente: <strong class="text-foreground">{selectedOrderToConfirm.customerName}</strong>
 				</p>
 				<p class="text-muted-foreground">
-					Total del pedido: <strong class="text-foreground">${selectedOrderToConfirm.totalAmount.toLocaleString('es-AR')}</strong>
+					Total del pedido: <strong class="text-foreground tabular-nums">{formatCurrency(selectedOrderToConfirm.totalAmount, currencySymbol)}</strong>
 				</p>
 			</div>
 
@@ -212,7 +215,7 @@
 				/>
 				{#if confirmPaidAmount < selectedOrderToConfirm.totalAmount}
 					<p class="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
-						⚠️ Se registrará como <strong>pago parcial</strong> (Saldo pendiente: ${(selectedOrderToConfirm.totalAmount - confirmPaidAmount).toLocaleString('es-AR')}).
+						⚠️ Se registrará como <strong>pago parcial</strong> (Saldo pendiente: {formatCurrency(selectedOrderToConfirm.totalAmount - confirmPaidAmount, currencySymbol)}).
 					</p>
 				{:else}
 					<p class="text-[11px] text-success dark:text-success/90 font-medium">
@@ -294,7 +297,7 @@
 					Cliente: <strong class="text-foreground">{selectedOrderToReject.customerName}</strong>
 				</p>
 				<p class="text-muted-foreground">
-					Total a cancelar: <strong class="text-foreground">${selectedOrderToReject.totalAmount.toLocaleString('es-AR')}</strong>
+					Total a cancelar: <strong class="text-foreground tabular-nums">{formatCurrency(selectedOrderToReject.totalAmount, currencySymbol)}</strong>
 				</p>
 				<p class="text-[11px] text-muted-foreground pt-1">
 					El pedido pasará a estado <strong>cancelado</strong> y se removerá de la lista de órdenes pendientes.

@@ -1142,6 +1142,7 @@
 						<ChatMessageThread
 							{activeConversation}
 							{activeDraft}
+							currencySymbol={data.activeBusiness.settings?.currencySymbol || '$'}
 							{highlightedMessageId}
 							bind:scrollContainer={chatScrollContainer}
 							onOpenOrderPanel={() => (showOrderPanel = true)}
@@ -1211,6 +1212,7 @@
 </AppShell>
 
 <ChatActionModals
+	currencySymbol={data.activeBusiness.settings?.currencySymbol || '$'}
 	bind:showRenameModal
 	bind:renameContactInput
 	{isRenamingContact}

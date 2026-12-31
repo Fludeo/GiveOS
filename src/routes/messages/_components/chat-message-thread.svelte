@@ -5,6 +5,7 @@
 	import FilePenLine from '@lucide/svelte/icons/file-pen-line';
 	import MessageSquare from '@lucide/svelte/icons/message-square';
 	import ReceiptText from '@lucide/svelte/icons/receipt-text';
+	import { formatCurrency } from '#lib/utils/format-currency';
 	import { formatFullDateTime, formatSmartDate } from '#lib/utils/format-date';
 	import { renderSimpleMarkdown } from '#lib/utils/simple-markdown';
 	import { extractDraftLineDisplay } from '#lib/features/drafts/domain/draft-display';
@@ -23,6 +24,7 @@
 	let {
 		activeConversation,
 		activeDraft,
+		currencySymbol = '$',
 		highlightedMessageId,
 		scrollContainer = $bindable<HTMLDivElement | null>(null),
 		onOpenOrderPanel,
@@ -30,6 +32,7 @@
 	}: {
 		activeConversation: Conversation;
 		activeDraft: ChatOrderDraftSummary | null;
+		currencySymbol?: string;
 		highlightedMessageId: string | null;
 		scrollContainer: HTMLDivElement | null;
 		onOpenOrderPanel: () => void;
@@ -47,8 +50,8 @@
 				<div class="flex items-center gap-2">
 					<FilePenLine class="size-3.5 text-primary shrink-0" />
 					<span class="font-bold text-foreground">Borrador en curso</span>
-					<span class="font-mono font-bold text-foreground">
-						${activeDraft.estimatedTotal.toLocaleString('es-AR')}
+					<span class="tabular-nums font-bold text-foreground">
+						{formatCurrency(activeDraft.estimatedTotal, currencySymbol)}
 					</span>
 				</div>
 				{#if activeDraft.items.length > 0}

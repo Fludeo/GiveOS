@@ -166,7 +166,7 @@
 							id="manual-po-item"
 							name="itemId"
 							bind:value={manualItemId}
-							class="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+							class="flex h-10 w-full rounded-md border border-input bg-background px-3 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 							required
 						>
 							{#each makableItems as it (it.id)}

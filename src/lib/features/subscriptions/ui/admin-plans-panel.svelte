@@ -212,7 +212,7 @@
 						<select
 							id="plan-kind"
 							bind:value={kind}
-							class="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+							class="h-9 w-full rounded-md border border-input bg-background px-3 text-base sm:text-xs"
 						>
 							<option value="plan">Plan</option>
 							<option value="credit_pack">Pack Créditos</option>

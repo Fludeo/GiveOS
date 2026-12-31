@@ -40,6 +40,7 @@
 		upsertOrRemoveAlert,
 		type UnattendedAlertItem
 	} from './app-shell-realtime';
+	import { sidebarState } from './sidebar-state.svelte';
 	import type { AppShellSection } from './app-shell.types';
 
 	let {
@@ -75,7 +76,7 @@
 	let showNotificationsModal = $state(false);
 	let showMobileMoreMenu = $state(false);
 	let assistantOpen = $state(false);
-	let isCollapsed = $state(false);
+	let isCollapsed = $derived(sidebarState.collapsed);
 	let unattendedAlerts = $state<UnattendedAlertItem[]>([]);
 	let liveBusinessUnconfirmedCount = $state(0);
 
@@ -120,21 +121,11 @@
 	});
 
 	$effect(() => {
-		if (typeof window !== 'undefined') {
-			const saved = localStorage.getItem('giveos_sidebar_collapsed');
-			if (saved !== null) {
-				isCollapsed = saved === 'true';
-			} else if (window.innerWidth < 1280) {
-				isCollapsed = true;
-			}
-		}
+		sidebarState.init();
 	});
 
 	function toggleSidebar() {
-		isCollapsed = !isCollapsed;
-		if (typeof window !== 'undefined') {
-			localStorage.setItem('giveos_sidebar_collapsed', String(isCollapsed));
-		}
+		sidebarState.toggle();
 	}
 
 	$effect(() => {
@@ -251,6 +242,9 @@
 			<div class="flex items-center justify-between gap-2 sm:gap-3 {fullBleed ? 'px-3 py-2 lg:px-5 lg:py-2.5' : 'px-3 py-2 sm:px-5 lg:px-8 lg:py-2.5'}">
 				<div class="min-w-0 flex-1">
 					<h1 class="truncate text-base sm:text-lg font-bold tracking-tight text-foreground">{title}</h1>
+					{#if description && !fullBleed}
+						<p class="hidden lg:block truncate text-xs text-muted-foreground">{description}</p>
+					{/if}
 				</div>
 
 				<div class="flex items-center justify-end gap-1.5 sm:gap-2.5 shrink-0">

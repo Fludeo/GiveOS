@@ -4,6 +4,7 @@
 	import { ModalShell } from '#lib/components/ui/modal-shell';
 	import Terminal from '@lucide/svelte/icons/terminal';
 	import X from '@lucide/svelte/icons/x';
+	import { formatFullDateTime, formatSmartDateTime } from '#lib/utils/format-date';
 	import type { McpKeyStatus } from '#lib/features/mcp/application/mcp-tenant-auth';
 
 	let {
@@ -120,7 +121,7 @@
 			llave completa se muestra <strong>una sola vez</strong> al momento de generarla.
 			{#if mcpKeyStatus.expiresAt}
 				<span>
-					· Vence: <strong>{new Date(mcpKeyStatus.expiresAt).toLocaleString()}</strong>
+					· Vence: <strong title={formatFullDateTime(mcpKeyStatus.expiresAt)}>{formatSmartDateTime(mcpKeyStatus.expiresAt)}</strong>
 				</span>
 			{/if}
 		</p>

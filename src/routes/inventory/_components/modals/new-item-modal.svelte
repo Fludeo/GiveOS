@@ -196,7 +196,7 @@
 								<select
 									id="new-item-unit"
 									bind:value={$form.baseUnit}
-									class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs"
+									class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm shadow-xs"
 								>
 									{#each UNITS_OF_MEASURE as u}
 										<option value={u}>{UNIT_LABELS[u]}</option>

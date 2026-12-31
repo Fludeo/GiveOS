@@ -147,7 +147,7 @@
 			<select
 				aria-label="Vigencia de la API key"
 				bind:value={durationDays}
-				class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+				class="h-8 rounded-lg border border-input bg-background px-2.5 text-base sm:text-xs text-foreground"
 			>
 				<option value="30">Expira en 30 días</option>
 				<option value="90">Expira en 90 días</option>

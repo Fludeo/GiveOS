@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button';
 	import { Badge } from '#lib/components/ui/badge';
+	import { ActionMenu, type ActionMenuItem } from '#lib/components/ui/action-menu';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Check from '@lucide/svelte/icons/check';
 	import Star from '@lucide/svelte/icons/star';
@@ -59,6 +60,28 @@
 		onOpenRevertModal: () => void;
 		onPublish: () => void;
 	} = $props();
+
+	const mobileMenuItems = $derived<ActionMenuItem[]>([
+		{
+			label: draftIsDefault ? 'Es el flujo inicial' : 'Marcar como inicial',
+			icon: Star,
+			variant: draftIsDefault ? 'warning' : 'default',
+			onclick: onMarkAsDefault
+		},
+		{
+			label: 'Configuración del flujo',
+			icon: SlidersHorizontal,
+			onclick: onToggleFlowSettings
+		},
+		{
+			label: 'Volver al publicado',
+			icon: RotateCcw,
+			hidden: !(hasPublishedVersion && hasAnyUnpublishedChanges),
+			disabled: isSaving || isReverting,
+			separatorBefore: true,
+			onclick: onOpenRevertModal
+		}
+	]);
 </script>
 
 <div class="shrink-0 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-2.5 py-2 sm:py-1.5 shadow-2xs">
@@ -79,7 +102,7 @@
 				aria-label="Cambiar de flujo"
 				value={selectedFlowId}
 				onchange={(e) => onSwitchFlow(e.currentTarget.value)}
-				class="h-8 max-w-[200px] rounded-md border border-input bg-background px-2 text-xs font-semibold text-foreground shadow-2xs cursor-pointer"
+				class="h-8 max-w-[200px] rounded-md border border-input bg-background px-2 text-base sm:text-xs font-semibold text-foreground shadow-2xs cursor-pointer"
 			>
 				{#each flows as f (f.id)}
 					<option value={f.id}>
@@ -101,19 +124,19 @@
 			title={draftIsDefault
 				? 'Este es el flujo principal (punto de entrada y reinicio). Para cambiarlo, marcá otro flujo como Inicial.'
 				: 'Marcar este flujo como principal (inicio de conversaciones y reinicios)'}
-			class="h-8 gap-1 px-2 text-xs cursor-pointer {draftIsDefault
+			class="hidden md:inline-flex h-8 gap-1 px-2 text-xs cursor-pointer {draftIsDefault
 				? 'border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold'
 				: 'text-muted-foreground'}"
 		>
 			<Star class="size-3.5 {draftIsDefault ? 'fill-current' : ''}" />
-			<span class="hidden md:inline">Inicial</span>
+			<span>Inicial</span>
 		</Button>
 
 		<Button
 			type="button"
 			size="sm"
 			variant={showFlowSettings ? 'secondary' : 'ghost'}
-			class="h-8 gap-1 px-2 text-xs cursor-pointer"
+			class="hidden md:inline-flex h-8 gap-1 px-2 text-xs cursor-pointer"
 			onclick={onToggleFlowSettings}
 			title="Configurar nombre, descripción o eliminar"
 		>
@@ -184,14 +207,22 @@
 				size="sm"
 				variant="outline"
 				disabled={isSaving || isReverting}
-				class="h-8 gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+				class="hidden md:inline-flex h-8 gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
 				onclick={onOpenRevertModal}
 				title="Descartar cambios del borrador y volver a la versión publicada"
 			>
 				<RotateCcw class="size-3.5" />
-				<span class="hidden sm:inline">Volver al publicado</span>
+				<span>Volver al publicado</span>
 			</Button>
 		{/if}
+
+		<ActionMenu
+			items={mobileMenuItems}
+			triggerVariant="outline"
+			size="sm"
+			label="Opciones del flujo"
+			class="md:hidden size-8"
+		/>
 
 		<Button
 			type="button"

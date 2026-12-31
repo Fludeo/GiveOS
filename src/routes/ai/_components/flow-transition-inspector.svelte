@@ -275,7 +275,7 @@
 					onUpdateBlock(block.id, (b) => ({ ...b, when: val }));
 				}}
 				rows="3"
-				class="flex w-full rounded-md border border-input bg-background px-3 py-2 text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+				class="flex w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 				placeholder="Ej. Cuando el cliente confirma productos y quiere pasar al pago."
 			></textarea>
 		</div>
@@ -316,7 +316,7 @@
 				id="inspector-block-target"
 				value={encodeTarget(block.targetType, block.targetId)}
 				onchange={(e) => onSetBlockTargetEncoded(block.id, e.currentTarget.value)}
-				class="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-2xs"
+				class="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-base sm:text-xs shadow-2xs"
 			>
 				<option value="">Sin destino (sin conectar)</option>
 				<optgroup label="Estados de este flujo">

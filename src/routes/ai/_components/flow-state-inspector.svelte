@@ -173,7 +173,7 @@
 				<textarea
 					bind:value={flowState.staticMessage}
 					rows="4"
-					class="flex w-full rounded-md border border-input bg-background px-3 py-2 text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+					class="flex w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 					placeholder="Ej. ¡Hola! Elegí una opción: 1. Ver catálogo, 2. Hacer un pedido, 3. Hablar con un humano"
 				></textarea>
 			</div>
@@ -182,7 +182,7 @@
 				<textarea
 					bind:value={flowState.fallbackMessage}
 					rows="2"
-					class="flex w-full rounded-md border border-input bg-background px-3 py-2 text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+					class="flex w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 					placeholder="Ej. Por favor respondé 1, 2 o 3."
 				></textarea>
 			</div>
@@ -193,7 +193,7 @@
 			<textarea
 				bind:value={flowState.objective}
 				rows="3"
-				class="flex w-full rounded-md border border-input bg-background px-3 py-2 text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+				class="flex w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-xs shadow-2xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 				placeholder="Describe qué debe lograr o preguntar el bot en este paso..."
 			></textarea>
 		</div>

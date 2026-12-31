@@ -92,7 +92,7 @@
 					<Label>Plan / Pack</Label>
 					<select
 						bind:value={productId}
-						class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+						class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-base sm:text-xs"
 					>
 						{#each catalog.filter((c) => !c.product.isDefaultFree) as item (item.product.id)}
 							<option value={item.product.id}>{item.product.name}</option>
@@ -112,7 +112,7 @@
 					<div class="flex gap-1.5">
 						<select
 							bind:value={billingMode}
-							class="h-9 rounded-md border border-input bg-background px-2 text-xs"
+							class="h-9 rounded-md border border-input bg-background px-2 text-base sm:text-xs"
 						>
 							<option value="prepaid">Período</option>
 							<option value="one_time">Único</option>

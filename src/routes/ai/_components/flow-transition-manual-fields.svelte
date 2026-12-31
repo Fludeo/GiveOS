@@ -39,7 +39,7 @@
 				onUpdate((b) => ({ ...b, buttonLabel: val }));
 			}}
 			placeholder="Ej. Aprobar cotización / Pasar a pago"
-			class="flex h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+			class="flex h-9 sm:h-8 w-full rounded-md border border-input bg-background px-2.5 text-base sm:text-xs"
 		/>
 	</div>
 	<div class="space-y-1.5">
@@ -55,7 +55,7 @@
 				onUpdate((b) => ({ ...b, replyMessage: val }));
 			}}
 			placeholder={'Ej. ¡Gracias {{nombreCliente}}! Tu pedido #{{order_number}} quedó confirmado por ${{order_total}}.'}
-			class="flex w-full rounded-md border border-input bg-background px-2.5 py-2 text-xs leading-relaxed resize-y"
+			class="flex w-full rounded-md border border-input bg-background px-2.5 py-2 text-base sm:text-xs leading-relaxed resize-y"
 		></textarea>
 		<div class="flex flex-wrap items-center gap-1">
 			{#each [
@@ -198,7 +198,7 @@
 										}));
 									}}
 									placeholder="Variable (ej. precio_cotizado)"
-									class="h-7 flex-1 min-w-0 rounded border border-input bg-background px-2 font-mono text-[11px]"
+									class="h-9 sm:h-7 flex-1 min-w-0 rounded border border-input bg-background px-2 font-mono text-base sm:text-[11px]"
 								/>
 								<Button
 									type="button"
@@ -229,7 +229,7 @@
 									}));
 								}}
 								placeholder="Etiqueta visible (ej. Precio cotizado $)"
-								class="h-7 w-full rounded border border-input bg-background px-2 text-[11px]"
+								class="h-9 sm:h-7 w-full rounded border border-input bg-background px-2 text-base sm:text-[11px]"
 							/>
 							<input
 								type="text"
@@ -244,7 +244,7 @@
 									}));
 								}}
 								placeholder="Placeholder (opcional, ej. 25000)"
-								class="h-7 w-full rounded border border-input bg-background px-2 text-[11px]"
+								class="h-9 sm:h-7 w-full rounded border border-input bg-background px-2 text-base sm:text-[11px]"
 							/>
 							<div class="flex flex-wrap items-center gap-3 pt-0.5 text-[10px]">
 								<label class="flex items-center gap-1 cursor-pointer">

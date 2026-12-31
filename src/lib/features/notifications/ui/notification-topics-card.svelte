@@ -193,7 +193,7 @@
 								updateTopicField(topic.id, {
 									priority: e.currentTarget.value === 'high' ? 'high' : 'normal'
 								})}
-							class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+							class="h-8 rounded-md border border-input bg-background px-2 text-base sm:text-xs text-foreground"
 						>
 							<option value="normal">Prioridad normal</option>
 							<option value="high">Alta prioridad (sonido)</option>
@@ -285,7 +285,7 @@
 			/>
 			<select
 				bind:value={newPriority}
-				class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+				class="h-8 rounded-md border border-input bg-background px-2 text-base sm:text-xs text-foreground"
 			>
 				<option value="normal">Normal</option>
 				<option value="high">Alta prioridad</option>

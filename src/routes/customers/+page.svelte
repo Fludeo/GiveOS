@@ -10,6 +10,7 @@
 	import { Label } from '#lib/components/ui/label';
 	import { Badge } from '#lib/components/ui/badge';
 	import { toast } from '#lib/components/ui/toast';
+	import { formatCurrency as formatMoney } from '#lib/utils/format-currency';
 	import Users from '@lucide/svelte/icons/users';
 	import UserPlus from '@lucide/svelte/icons/user-plus';
 	import Search from '@lucide/svelte/icons/search';
@@ -154,12 +155,8 @@
 		}
 	}
 
-	function formatCurrency(val: number): string {
-		return `$${new Intl.NumberFormat('es-AR', {
-			minimumFractionDigits: 0,
-			maximumFractionDigits: 0
-		}).format(val)}`;
-	}
+	const currencySymbol = $derived(data.activeBusiness.settings?.currencySymbol || '$');
+	const formatCurrency = (val: number) => formatMoney(val, currencySymbol);
 </script>
 
 <svelte:head>

@@ -103,6 +103,7 @@
 						class="text-muted-foreground hover:text-foreground cursor-pointer p-0.5 rounded"
 						onclick={onOpenRenameModal}
 						title="Editar nombre del contacto"
+						aria-label="Editar nombre del contacto"
 					>
 						<Pencil class="size-3" />
 					</button>
