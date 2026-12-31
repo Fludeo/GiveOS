@@ -12,6 +12,112 @@ import {
 } from './draft.entity';
 import { formatSmartDateTime } from '#lib/utils/format-date';
 
+const KNOWN_ENTRY_ID_PREFIXES = [
+	'sales_product:',
+	'recipe_line:',
+	'agent_flow:',
+	'customer:',
+	'order:',
+	'item:'
+];
+
+const GENERIC_ENTRY_SLUGS = new Set([
+	'actual',
+	'nuevo',
+	'nueva',
+	'new',
+	'draft',
+	'item',
+	'order',
+	'customer',
+	'product',
+	'sales_product',
+	'recipe_line',
+	'agent_flow',
+	'entry'
+]);
+
+function nonEmptyString(val: unknown): string | null {
+	if (typeof val !== 'string') return null;
+	const trimmed = val.trim();
+	return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeRefKey(text: string): string {
+	return text
+		.trim()
+		.toLowerCase()
+		.normalize('NFD')
+		.replace(/[\u0300-\u036f]/g, '');
+}
+
+/**
+ * Convierte un entryId simbólico (ej. "item:harina-0000") en una etiqueta legible ("Harina 0000").
+ * Devuelve null si el slug es numérico, genérico o parece un UUID.
+ */
+export function humanizeDraftEntryId(entryId?: string | null): string | null {
+	const raw = nonEmptyString(entryId);
+	if (!raw) return null;
+	const lower = raw.toLowerCase();
+	let rest = raw;
+	for (const prefix of KNOWN_ENTRY_ID_PREFIXES) {
+		if (lower.startsWith(prefix)) {
+			rest = raw.slice(prefix.length);
+			break;
+		}
+	}
+	const trimmed = rest.trim();
+	if (!trimmed) return null;
+	if (/^\d+$/.test(trimmed)) return null;
+	if (/^[0-9a-f-]{20,}$/i.test(trimmed)) return null;
+	if (GENERIC_ENTRY_SLUGS.has(trimmed.toLowerCase())) return null;
+
+	const spaced = trimmed.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+	if (!spaced || GENERIC_ENTRY_SLUGS.has(spaced.toLowerCase())) return null;
+	return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+/**
+ * Resuelve una referencia simbólica (`itemRef`, `componentRef`, `parentRef`) contra las demás
+ * entradas del mismo borrador para mostrar siempre el nombre real en lugar del slug interno.
+ */
+export function resolveDraftRefLabel(
+	rawRef: unknown,
+	entries?: DraftEntry[] | null,
+	fallback = 'Ítem'
+): string {
+	const raw = nonEmptyString(rawRef);
+	if (!raw) return fallback;
+
+	const lower = raw.toLowerCase();
+	const norm = normalizeRefKey(raw);
+
+	if (Array.isArray(entries) && entries.length > 0) {
+		const match = entries.find((e) => {
+			if (e.entryId.toLowerCase() === lower) return true;
+			if (e.targetId && e.targetId.toLowerCase() === lower) return true;
+			const name = nonEmptyString(e.data?.name);
+			if (name && normalizeRefKey(name) === norm) return true;
+			const previewName = nonEmptyString(e.targetPreview?.name);
+			if (previewName && normalizeRefKey(previewName) === norm) return true;
+			return false;
+		});
+		if (match) {
+			return (
+				nonEmptyString(match.data?.name) ||
+				nonEmptyString(match.targetPreview?.name) ||
+				humanizeDraftEntryId(match.entryId) ||
+				raw
+			);
+		}
+	}
+
+	if (raw.includes(':')) {
+		return humanizeDraftEntryId(raw) || raw;
+	}
+	return raw;
+}
+
 export function getDraftEntrySubject(entry: DraftEntry): string {
 	const data = entry.data || {};
 	let orderSubject: string | null = null;
@@ -19,10 +125,7 @@ export function getDraftEntrySubject(entry: DraftEntry): string {
 		const lines = Array.isArray(data.lines) ? data.lines : [];
 		const isDirectSale =
 			lines.length > 0 && lines.every((l: any) => l?.fulfillmentType === 'immediate');
-		const customer =
-			typeof data.customerName === 'string' && data.customerName.trim()
-				? data.customerName.trim()
-				: entry.targetPreview?.name?.trim() || '';
+		const customer = nonEmptyString(data.customerName) || nonEmptyString(entry.targetPreview?.name) || '';
 		if (isDirectSale) {
 			orderSubject = customer ? `Venta directa — ${customer}` : 'Venta directa (Mostrador)';
 		} else if (customer) {
@@ -30,14 +133,53 @@ export function getDraftEntrySubject(entry: DraftEntry): string {
 		}
 	}
 	return (
-		data.name ||
+		nonEmptyString(data.name) ||
+		nonEmptyString(data.title) ||
+		nonEmptyString(data.itemName) ||
+		nonEmptyString(data.productName) ||
 		orderSubject ||
-		data.customerName ||
-		entry.targetPreview?.name ||
-		data.parentRef ||
-		entry.targetId ||
+		nonEmptyString(data.customerName) ||
+		nonEmptyString(entry.targetPreview?.name) ||
+		resolveDraftRefLabel(data.parentRef, undefined, '') ||
+		humanizeDraftEntryId(entry.entryId) ||
+		nonEmptyString(entry.targetId) ||
 		DRAFT_ENTITY_LABELS[entry.entityType]
 	);
+}
+
+/**
+ * Resumen ultra-breve opcional para la vista compacta/sticky.
+ */
+export function getDraftEntryShortSummary(entry: DraftEntry, currencySymbol = '$'): string | null {
+	const data = entry.data || {};
+	switch (entry.entityType) {
+		case 'sales_product':
+			return typeof data.salePrice === 'number'
+				? `${currencySymbol}${data.salePrice.toLocaleString('es-AR')}`
+				: null;
+		case 'item': {
+			const parts: string[] = [];
+			if (data.replenishmentMode) {
+				parts.push(formatDraftScalarValue('replenishmentMode', data.replenishmentMode, currencySymbol));
+			}
+			if (data.baseUnit) {
+				parts.push(formatDraftScalarValue('baseUnit', data.baseUnit, currencySymbol));
+			}
+			return parts.length > 0 ? parts.join(' · ') : null;
+		}
+		case 'agent_flow':
+			return Array.isArray(data.states) ? `${data.states.length} estados` : null;
+		case 'customer':
+			return nonEmptyString(data.phone);
+		case 'order':
+			return Array.isArray(data.lines)
+				? `${data.lines.length} ${data.lines.length === 1 ? 'producto' : 'productos'}`
+				: null;
+		case 'recipe_line':
+			return data.quantity !== undefined && data.quantity !== null
+				? `${data.quantity} ${data.unit ? formatDraftScalarValue('unit', data.unit, currencySymbol) : ''}`.trim()
+				: null;
+	}
 }
 
 /**

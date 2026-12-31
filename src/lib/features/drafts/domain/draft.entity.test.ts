@@ -18,6 +18,12 @@ import {
 	assistantDraftGetQuerySchema,
 	assistantDraftPostSchema
 } from '#lib/features/mcp/domain/assistant-api.schema';
+import {
+	getDraftEntryShortSummary,
+	getDraftEntrySubject,
+	humanizeDraftEntryId,
+	resolveDraftRefLabel
+} from './draft-display';
 
 describe('draft.entity Zod single source of truth', () => {
 	it('deriva constantes desde las opciones de cada schema Zod', () => {
@@ -67,6 +73,7 @@ describe('draft.entity Zod single source of truth', () => {
 		expect(resolveDefaultDraftScopeForRoute('/inventory')).toBe('catalog');
 		expect(resolveDefaultDraftScopeForRoute('/recipes')).toBe('catalog');
 		expect(resolveDefaultDraftScopeForRoute('/catalog')).toBe('catalog');
+		expect(resolveDefaultDraftScopeForRoute('/products')).toBe('catalog');
 		expect(resolveDefaultDraftScopeForRoute('/dashboard')).toBeNull();
 		expect(resolveDefaultDraftScopeForRoute('/assistant')).toBeNull();
 		expect(resolveDefaultDraftScopeForRoute(null)).toBeNull();
@@ -155,5 +162,49 @@ describe('assistant-api.schema Zod validation', () => {
 				messageText: '   '
 			}).success
 		).toBe(false);
+	});
+});
+
+describe('draft-display name resolution', () => {
+	it('humaniza slugs de entryId y descarta valores genéricos o numéricos', () => {
+		expect(humanizeDraftEntryId('item:harina-0000')).toBe('Harina 0000');
+		expect(humanizeDraftEntryId('sales_product:torta_oreo')).toBe('Torta oreo');
+		expect(humanizeDraftEntryId('item:1')).toBeNull();
+		expect(humanizeDraftEntryId('order:actual')).toBeNull();
+		expect(humanizeDraftEntryId('item:item')).toBeNull();
+		expect(humanizeDraftEntryId('item:550e8400-e29b-41d4-a716-446655440000')).toBeNull();
+	});
+
+	it('resuelve referencias simbólicas contra entradas hermanas del mismo borrador', () => {
+		const entries = [
+			{
+				entryId: 'item:coca-cola',
+				entityType: 'item' as const,
+				action: 'create' as const,
+				data: { name: 'Coca Cola 500ml', replenishmentMode: 'buy', baseUnit: 'unit' },
+				isValid: true,
+				missingOrInvalidFields: [],
+				updatedAt: new Date().toISOString()
+			}
+		];
+
+		expect(resolveDraftRefLabel('item:coca-cola', entries)).toBe('Coca Cola 500ml');
+		expect(resolveDraftRefLabel('item:coca-zero', entries)).toBe('Coca zero');
+		expect(resolveDraftRefLabel('', entries, 'Ítem')).toBe('Ítem');
+	});
+
+	it('usa el nombre real o slug humanizado en getDraftEntrySubject y arma resumen breve', () => {
+		const entry = {
+			entryId: 'item:alfajor-maicena',
+			entityType: 'item' as const,
+			action: 'create' as const,
+			data: { replenishmentMode: 'buy', baseUnit: 'unit' },
+			isValid: false,
+			missingOrInvalidFields: [],
+			updatedAt: new Date().toISOString()
+		};
+
+		expect(getDraftEntrySubject(entry)).toBe('Alfajor maicena');
+		expect(getDraftEntryShortSummary(entry)).toBe('Compra · unidad(es)');
 	});
 });

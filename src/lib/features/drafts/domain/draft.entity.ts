@@ -145,7 +145,8 @@ export function resolveDefaultDraftScopeForRoute(
 	if (
 		pathname.startsWith('/inventory') ||
 		pathname.startsWith('/recipes') ||
-		pathname.startsWith('/catalog')
+		pathname.startsWith('/catalog') ||
+		pathname.startsWith('/products')
 	) {
 		return 'catalog';
 	}

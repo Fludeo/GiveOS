@@ -10,7 +10,6 @@
 		matchesVoiceShortcut
 	} from '#lib/components/ui/voice-hold-helpers';
 	import type { DraftScope, DraftSummaryStatus } from '#lib/features/drafts/domain/draft.entity';
-	import AssistantDraftBar from './assistant-draft-bar.svelte';
 	import AssistantDraftPanel from './assistant-draft-panel.svelte';
 	import AssistantDrawerHeader from './assistant-drawer-header.svelte';
 	import AssistantChatMessages, {
@@ -29,10 +28,8 @@
 		postAssistantDraftAction
 	} from './assistant-api';
 	import { resolveAssistantSection } from '#lib/features/mcp/domain/assistant-sections';
-	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import ScanFace from '@lucide/svelte/icons/scan-face';
 	import Send from '@lucide/svelte/icons/send';
-	import History from '@lucide/svelte/icons/history';
-	import SquarePen from '@lucide/svelte/icons/square-pen';
 
 	let {
 		businessId,
@@ -330,7 +327,8 @@
 					role: 'assistant',
 					text: data.output?.replyText || 'Listo.',
 					createdAt: new Date().toISOString(),
-					durationMs: data.durationMs
+					durationMs: data.durationMs,
+					toolsExecuted: data.output?.toolsExecuted ?? []
 				}
 			];
 			loadSessions();
@@ -343,8 +341,12 @@
 		}
 	}
 
-	async function handleDraftAction(action: 'commit' | 'clear' | 'remove_entry', entryId?: string) {
-		const targetDraft = focusedDraft;
+	async function handleDraftAction(
+		action: 'commit' | 'clear' | 'remove_entry',
+		entryId?: string,
+		targetDraftOverride?: DraftSummaryStatus
+	) {
+		const targetDraft = targetDraftOverride ?? focusedDraft;
 		if (!targetDraft) return;
 		const targetScope = targetDraft.draft.scope;
 		if (action === 'commit') committingDraft = true;
@@ -402,8 +404,8 @@
 			title="Abrir asistente"
 			class="group relative flex size-12 items-center justify-center rounded-full border border-border/70 bg-card/95 text-foreground shadow-xl backdrop-blur-md transition-all duration-200 hover:scale-105 hover:border-primary hover:bg-primary hover:text-primary-foreground active:scale-95 cursor-pointer"
 		>
-			<Sparkles
-				class="size-5 transition-all duration-200 [stroke:url(#assistant-sparkles-grad)] group-hover:scale-110 group-hover:[stroke:currentColor]"
+			<ScanFace
+				class="size-5.5 transition-all duration-200 [stroke:url(#assistant-sparkles-grad)] group-hover:scale-110 group-hover:[stroke:currentColor]"
 			/>
 			{#if draftCount > 0}
 				<span
@@ -432,7 +434,7 @@
 			: 'fixed inset-0 z-50 flex flex-col bg-background lg:inset-y-4 lg:left-auto lg:right-4 lg:w-[460px] lg:max-w-[calc(100vw-2rem)] lg:rounded-2xl lg:border lg:border-border lg:shadow-2xl lg:overflow-hidden'}
 		role="dialog"
 		aria-modal="true"
-		aria-label="Asistente global"
+		aria-label="Asistente GiveOS"
 	>
 		<AssistantDrawerHeader
 			isDev={dev}
@@ -440,9 +442,12 @@
 			{hasDraft}
 			{draftCount}
 			{showDraftPanel}
+			{showHistory}
 			{showVoiceSettings}
 			{isFullscreen}
 			onSelectAiProvider={(p) => (selectedAiProvider = p)}
+			onNewChat={startNewChat}
+			onToggleHistory={() => (showHistory = !showHistory)}
 			onToggleDraftPanel={() => (showDraftPanel = !showDraftPanel)}
 			onToggleVoiceSettings={() => (showVoiceSettings = !showVoiceSettings)}
 			onToggleFullscreen={toggleFullscreen}
@@ -453,31 +458,6 @@
 		<div class="relative flex flex-1 min-h-0 overflow-hidden">
 			<!-- Columna de Chat -->
 			<div class="relative flex flex-1 min-w-0 flex-col">
-				<!-- Botones flotantes arriba a la derecha: Nuevo chat + Historial -->
-				<div class="absolute top-2 right-4 sm:right-6 z-10 flex items-center gap-2">
-					<button
-						type="button"
-						onclick={startNewChat}
-						title="Nueva conversación"
-						aria-label="Nueva conversación"
-						class="flex size-9 items-center justify-center rounded-xl bg-primary/8 text-primary transition-colors hover:bg-primary/15 cursor-pointer"
-					>
-						<SquarePen class="size-4" />
-					</button>
-					<button
-						type="button"
-						onclick={() => (showHistory = !showHistory)}
-						title="Historial de conversaciones"
-						aria-label="Historial de conversaciones"
-						aria-pressed={showHistory}
-						class="flex size-9 items-center justify-center rounded-xl transition-colors cursor-pointer {showHistory
-							? 'bg-primary text-primary-foreground'
-							: 'bg-primary/8 text-primary hover:bg-primary/15'}"
-					>
-						<History class="size-4" />
-					</button>
-				</div>
-
 				<AssistantSessionHistory
 					open={showHistory}
 					loading={loadingSessions}
@@ -496,24 +476,25 @@
 					emptySubtitle={`${currentSection.label} · Preguntá, creá pedidos, recetas o insumos`}
 					suggestions={currentSection.suggestions.slice(0, 4).map((s) => ({ label: s, prompt: s }))}
 					showCopyButton={true}
+					{activeDrafts}
+					{currencySymbol}
+					{committingDraft}
+					reviewOpen={showDraftPanel}
 					bind:scrollContainer={chatContainer}
 					onSelectSuggestion={handleSend}
+					onSelectDraftScope={(s) => (selectedScope = s)}
+					onRemoveDraftEntry={(d, entryId) => handleDraftAction('remove_entry', entryId, d)}
+					onReviewDraft={(d) => {
+						selectedScope = d.draft.scope;
+						showDraftPanel = !showDraftPanel;
+					}}
+					onCommitDraft={(d) => handleDraftAction('commit', undefined, d)}
+					onClearDraft={(d) => handleDraftAction('clear', undefined, d)}
 				/>
 
 				<!-- Píldora inferior flotante (estilo Preguntame) -->
 				<div class="shrink-0 px-4 sm:px-6 pt-2 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-					<div class="mx-auto w-full max-w-2xl space-y-2">
-						{#if hasDraft && !showDraftPanel}
-							<AssistantDraftBar
-								{activeDrafts}
-								{focusedDraft}
-								{selectedScope}
-								{committingDraft}
-								onSelectScope={(s) => (selectedScope = s)}
-								onReview={() => (showDraftPanel = true)}
-								onCommit={() => handleDraftAction('commit')}
-							/>
-						{/if}
+					<div class="mx-auto w-full max-w-2xl">
 						<form
 							class="flex items-center gap-2 rounded-full border border-border/90 bg-card px-4 py-1.5 shadow-md transition-all focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/10"
 							onsubmit={(e) => {

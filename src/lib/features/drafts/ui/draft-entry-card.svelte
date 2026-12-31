@@ -9,7 +9,8 @@
 		formatDraftScalarValue,
 		getDraftEntrySubject,
 		getDraftFieldLabel,
-		getOptionalDraftHints
+		getOptionalDraftHints,
+		resolveDraftRefLabel
 	} from '#lib/features/drafts/domain/draft-display';
 	import OrderDraftCard from './order-draft-card.svelte';
 	import DraftScalarRows from './draft-scalar-rows.svelte';
@@ -42,9 +43,16 @@
 		currencySymbol?: string;
 		onRemove?: (entryId: string) => void;
 		compact?: boolean;
+		draftEntries?: DraftEntry[];
 	}
 
-	let { entry, currencySymbol = '$', onRemove, compact = false }: Props = $props();
+	let {
+		entry,
+		currencySymbol = '$',
+		onRemove,
+		compact = false,
+		draftEntries = []
+	}: Props = $props();
 
 	const subject = $derived(getDraftEntrySubject(entry));
 	const actionLabel = $derived(DRAFT_ACTION_LABELS[entry.action] || entry.action);
@@ -85,7 +93,7 @@
 	const itemScalarRows = $derived(
 		entry.entityType === 'item'
 			? buildDraftScalarRows(entry, data, currentValues, currencySymbol, [
-					'name',
+					...(entry.action === 'update' ? ['name'] : []),
 					'referenceCost',
 					'purchaseQuantity',
 					'yieldQuantity',
@@ -257,15 +265,22 @@
 				{currentValues}
 				scalarRows={productScalarRows}
 				{currencySymbol}
+				{draftEntries}
 			/>
 		{:else if entry.entityType === 'item'}
-			<DraftItemBody {data} scalarRows={itemScalarRows} {currencySymbol} />
+			<DraftItemBody {data} scalarRows={itemScalarRows} {currencySymbol} {draftEntries} />
 		{:else if entry.entityType === 'recipe_line'}
 			<div class="space-y-1.5 rounded-lg border border-border/60 bg-muted/20 px-2.5 py-2">
 				<div class="flex flex-wrap items-center gap-1.5 text-foreground font-medium">
-					<span>{currentValues?.parentName || data.parentRef || 'Elaboración'}</span>
+					<span>
+						{currentValues?.parentName ||
+							resolveDraftRefLabel(data.parentRef, draftEntries, 'Elaboración')}
+					</span>
 					<ArrowRight class="size-3 text-muted-foreground shrink-0" />
-					<span class="text-primary">{currentValues?.componentName || data.componentRef || 'Ingrediente'}</span>
+					<span class="text-primary">
+						{currentValues?.componentName ||
+							resolveDraftRefLabel(data.componentRef, draftEntries, 'Ingrediente')}
+					</span>
 				</div>
 				{#if data.quantity !== undefined && data.quantity !== null}
 					<div class="flex items-center justify-between gap-2">

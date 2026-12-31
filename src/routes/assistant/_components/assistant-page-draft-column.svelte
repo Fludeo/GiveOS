@@ -152,6 +152,7 @@
 			{#each draftSummary.draft.payload.entries as entry (entry.entryId)}
 				<DraftEntryCard
 					{entry}
+					draftEntries={draftSummary.draft.payload.entries}
 					{currencySymbol}
 					onRemove={onRemoveEntry}
 				/>

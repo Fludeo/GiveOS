@@ -13,7 +13,7 @@
 		type MemberSection
 	} from '#lib/features/businesses/domain/permissions';
 	import type { AuthUser } from '#lib/features/auth/domain/auth.entity';
-	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import ScanFace from '@lucide/svelte/icons/scan-face';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { draftOrderStore } from '#lib/features/orders/ui/draft-order.svelte';
 	import {
@@ -262,7 +262,7 @@
 								? 'border-primary bg-primary text-primary-foreground shadow-xs'
 								: 'border-border bg-muted/40 text-primary hover:bg-primary/10'}"
 						>
-							<Sparkles class="size-4" />
+							<ScanFace class="size-4" />
 						</button>
 					{/if}
 					{#if headerActions}

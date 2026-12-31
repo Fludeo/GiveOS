@@ -1,17 +1,23 @@
 <script lang="ts">
 	import { Badge } from '#lib/components/ui/badge';
-	import { formatDraftScalarValue } from '#lib/features/drafts/domain/draft-display';
+	import {
+		formatDraftScalarValue,
+		resolveDraftRefLabel
+	} from '#lib/features/drafts/domain/draft-display';
+	import type { DraftEntry } from '#lib/features/drafts/domain/draft.entity';
 	import type { DraftScalarRow } from './draft-entry-helpers';
 	import DraftScalarRows from './draft-scalar-rows.svelte';
 
 	let {
 		data,
 		scalarRows,
-		currencySymbol
+		currencySymbol,
+		draftEntries = []
 	}: {
 		data: Record<string, any>;
 		scalarRows: DraftScalarRow[];
 		currencySymbol: string;
+		draftEntries?: DraftEntry[];
 	} = $props();
 </script>
 
@@ -51,7 +57,11 @@
 			{#each data.ingredients as ing, idx (`ing-${idx}`)}
 				<div class="flex items-center justify-between gap-2 text-[11px]">
 					<span class="truncate text-foreground font-medium">
-						{ing.componentRef || ing.itemName || ing.name || ing.itemId || 'Insumo'}
+						{resolveDraftRefLabel(
+							ing.componentRef || ing.itemName || ing.name || ing.itemId,
+							draftEntries,
+							'Insumo'
+						)}
 					</span>
 					<span class="shrink-0 font-mono text-muted-foreground">
 						{ing.quantity ?? ''} {ing.unit ?? ''}

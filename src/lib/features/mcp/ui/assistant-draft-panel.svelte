@@ -117,6 +117,7 @@
 		{#each draftEntries as entry (entry.entryId)}
 			<DraftEntryCard
 				{entry}
+				{draftEntries}
 				{currencySymbol}
 				compact={true}
 				onRemove={(id) => onAction('remove_entry', id)}

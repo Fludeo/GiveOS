@@ -7,7 +7,7 @@
 	import Repeat from '@lucide/svelte/icons/repeat';
 	import ShoppingBag from '@lucide/svelte/icons/shopping-bag';
 	import ShoppingCart from '@lucide/svelte/icons/shopping-cart';
-	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import ScanFace from '@lucide/svelte/icons/scan-face';
 	import type { AppShellSection } from './app-shell.types';
 
 	let {
@@ -332,7 +332,7 @@
 							? 'bg-primary/12 text-primary'
 							: 'group-hover:bg-muted/60'}"
 					>
-						<Sparkles class="size-4.5 shrink-0" />
+						<ScanFace class="size-4.5 shrink-0" />
 					</div>
 					<span class="text-[10px] leading-none {assistantOpen ? 'font-bold' : 'font-medium'}">
 						Asistente

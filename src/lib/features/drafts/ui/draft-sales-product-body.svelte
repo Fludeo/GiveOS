@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Badge } from '#lib/components/ui/badge';
+	import { resolveDraftRefLabel } from '#lib/features/drafts/domain/draft-display';
 	import type { DraftEntry } from '#lib/features/drafts/domain/draft.entity';
 	import {
 		OPTION_GROUP_TYPE_LABELS,
@@ -14,13 +15,15 @@
 		data,
 		currentValues,
 		scalarRows,
-		currencySymbol
+		currencySymbol,
+		draftEntries = []
 	}: {
 		entry: DraftEntry;
 		data: Record<string, any>;
 		currentValues: Record<string, any> | null;
 		scalarRows: DraftScalarRow[];
 		currencySymbol: string;
+		draftEntries?: DraftEntry[];
 	} = $props();
 </script>
 
@@ -48,7 +51,9 @@
 		<div class="space-y-1 rounded-lg border border-border/60 bg-muted/30 p-2">
 			{#each data.components as comp, idx (`comp-${idx}`)}
 				<div class="flex items-center justify-between gap-2 text-[11px]">
-					<span class="font-medium text-foreground truncate">{comp.itemRef || 'Ítem'}</span>
+					<span class="font-medium text-foreground truncate">
+						{resolveDraftRefLabel(comp.itemRef || comp.itemName || comp.name, draftEntries, 'Ítem')}
+					</span>
 					<span class="shrink-0 font-mono font-semibold text-primary">×{comp.quantity ?? 1}</span>
 				</div>
 			{/each}
@@ -97,7 +102,9 @@
 										<span class="font-medium text-foreground">{opt.label || 'Opción'}</span>
 										{#if Array.isArray(opt.stockComponents) && opt.stockComponents.length > 0}
 											<span class="block text-[9px] text-muted-foreground">
-												Consume: {opt.stockComponents.map((c: any) => `${c.quantity ?? 1}× ${c.itemRef}`).join(', ')}
+												Consume: {opt.stockComponents
+													.map((c: any) => `${c.quantity ?? 1}× ${resolveDraftRefLabel(c.itemRef || c.itemName || c.name, draftEntries, 'Ítem')}`)
+													.join(', ')}
 											</span>
 										{/if}
 									</div>

@@ -710,6 +710,7 @@ export class McpRegistryService {
 					scope: latestSummary.draft.scope,
 					scopeLabel: DRAFT_SCOPE_LABELS[latestSummary.draft.scope],
 					...(touchedScopes.size > 1 ? { touchedScopes: Array.from(touchedScopes) } : {}),
+					updatedEntryIds: updatedEntries.map((e) => e.entryId),
 					updatedEntriesCount: updatedEntries.length,
 					readyToCommit: latestSummary.readyToCommit,
 					totalEntries: latestSummary.totalEntries,

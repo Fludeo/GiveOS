@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button';
-	import { Badge } from '#lib/components/ui/badge';
-	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import ScanFace from '@lucide/svelte/icons/scan-face';
+	import SquarePen from '@lucide/svelte/icons/square-pen';
+	import History from '@lucide/svelte/icons/history';
 	import X from '@lucide/svelte/icons/x';
 	import Maximize2 from '@lucide/svelte/icons/maximize-2';
 	import Minimize2 from '@lucide/svelte/icons/minimize-2';
@@ -14,9 +15,12 @@
 		hasDraft,
 		draftCount,
 		showDraftPanel,
+		showHistory,
 		showVoiceSettings,
 		isFullscreen,
 		onSelectAiProvider,
+		onNewChat,
+		onToggleHistory,
 		onToggleDraftPanel,
 		onToggleVoiceSettings,
 		onToggleFullscreen,
@@ -27,9 +31,12 @@
 		hasDraft: boolean;
 		draftCount: number;
 		showDraftPanel: boolean;
+		showHistory: boolean;
 		showVoiceSettings: boolean;
 		isFullscreen: boolean;
 		onSelectAiProvider: (provider: 'gemini' | 'ollama') => void;
+		onNewChat: () => void;
+		onToggleHistory: () => void;
 		onToggleDraftPanel: () => void;
 		onToggleVoiceSettings: () => void;
 		onToggleFullscreen: () => void;
@@ -37,15 +44,14 @@
 	} = $props();
 </script>
 
-<!-- Barra superior minimalista -->
-<header class="flex min-h-14 shrink-0 items-center justify-between px-4 pt-[env(safe-area-inset-top)] sm:px-6 lg:pt-0">
-	<div class="flex items-center gap-2">
-		<Sparkles class="size-4 text-primary" />
-		<span class="text-sm font-bold tracking-tight text-foreground">Asistente</span>
-		<Badge variant="secondary" class="h-5 px-1.5 text-[10px] font-medium">Beta</Badge>
+<!-- Barra superior minimalista estilo limpio con logo principal GiveOS -->
+<header class="flex min-h-14 shrink-0 items-center justify-between border-b border-border/40 px-4 pt-[env(safe-area-inset-top)] sm:px-6 lg:pt-0">
+	<div class="flex items-center gap-2 min-w-0">
+		<ScanFace class="size-5 shrink-0 text-foreground" />
+		<span class="truncate text-sm font-semibold tracking-tight text-foreground">GiveOS</span>
 	</div>
 
-	<div class="flex items-center gap-1.5">
+	<div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
 		{#if isDev}
 			<div class="hidden sm:inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[10px] mr-1">
 				<button
@@ -75,11 +81,11 @@
 				variant={showDraftPanel ? 'secondary' : 'outline'}
 				size="sm"
 				onclick={onToggleDraftPanel}
-				class="h-8 gap-1.5 rounded-xl px-2.5 text-xs font-medium cursor-pointer"
+				class="h-9 sm:h-8 gap-1.5 rounded-xl px-2.5 text-xs font-medium cursor-pointer"
 				title={showDraftPanel ? 'Ocultar borrador' : 'Ver borrador'}
 			>
 				<Layers class="size-3.5 text-primary" />
-				<span>Borrador</span>
+				<span class="hidden sm:inline">Borrador</span>
 				<span class="rounded-full bg-primary/15 px-1.5 py-0.2 text-[10px] font-bold text-primary tabular-nums">
 					{draftCount}
 				</span>
@@ -90,7 +96,34 @@
 			type="button"
 			variant="ghost"
 			size="icon"
-			class="size-8 rounded-xl cursor-pointer {showVoiceSettings
+			class="size-9 sm:size-8 rounded-xl text-muted-foreground hover:text-foreground cursor-pointer"
+			onclick={onNewChat}
+			title="Nueva conversación"
+			aria-label="Nueva conversación"
+		>
+			<SquarePen class="size-4" />
+		</Button>
+
+		<Button
+			type="button"
+			variant="ghost"
+			size="icon"
+			class="size-9 sm:size-8 rounded-xl cursor-pointer {showHistory
+				? 'bg-primary/15 text-primary'
+				: 'text-muted-foreground hover:text-foreground'}"
+			onclick={onToggleHistory}
+			title="Historial de conversaciones"
+			aria-label="Historial de conversaciones"
+			aria-pressed={showHistory}
+		>
+			<History class="size-4" />
+		</Button>
+
+		<Button
+			type="button"
+			variant="ghost"
+			size="icon"
+			class="size-9 sm:size-8 rounded-xl cursor-pointer {showVoiceSettings
 				? 'bg-primary/15 text-primary'
 				: 'text-muted-foreground hover:text-foreground'}"
 			onclick={onToggleVoiceSettings}
@@ -121,7 +154,7 @@
 			type="button"
 			variant="ghost"
 			size="icon"
-			class="size-8 rounded-xl text-muted-foreground hover:text-foreground cursor-pointer"
+			class="size-9 sm:size-8 rounded-xl text-muted-foreground hover:text-foreground cursor-pointer"
 			onclick={onClose}
 			title="Cerrar asistente"
 			aria-label="Cerrar asistente"

@@ -14,7 +14,6 @@
 	import AssistantChatMessages, {
 		type AssistantChatMessage
 	} from '#lib/features/mcp/ui/assistant-chat-messages.svelte';
-	import AssistantDraftBar from '#lib/features/mcp/ui/assistant-draft-bar.svelte';
 	import AssistantDraftScopeTabs from '#lib/features/mcp/ui/assistant-draft-scope-tabs.svelte';
 	import AssistantMcpModal from '#lib/features/mcp/ui/assistant-mcp-modal.svelte';
 	import {
@@ -24,7 +23,7 @@
 		postAssistantDraftAction
 	} from '#lib/features/mcp/ui/assistant-api';
 	import AssistantPageDraftColumn from './_components/assistant-page-draft-column.svelte';
-	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import ScanFace from '@lucide/svelte/icons/scan-face';
 	import Send from '@lucide/svelte/icons/send';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Layers from '@lucide/svelte/icons/layers';
@@ -279,13 +278,14 @@
 		}
 	}
 
-	async function handleRemoveEntry(entryId: string) {
+	async function handleRemoveEntry(entryId: string, targetDraftOverride?: DraftSummaryStatus) {
 		isMutatingDraft = true;
-		const targetScope = draftSummary.draft.scope;
+		const targetDraft = targetDraftOverride ?? draftSummary;
+		const targetScope = targetDraft.draft.scope;
 		try {
 			const json = await postAssistantDraftAction({
 				businessId: data.activeBusiness.id,
-				draftId: draftSummary.draft.id || undefined,
+				draftId: targetDraft.draft.id || undefined,
 				scope: targetScope,
 				action: 'remove_entry',
 				entryId
@@ -297,7 +297,7 @@
 			} else {
 				applyActiveDrafts([]);
 			}
-			toast.success(`Entrada "${entryId}" eliminada del borrador`);
+			toast.success(`Entrada eliminada del borrador`);
 		} catch (e: any) {
 			toast.error(e.message || 'Error al eliminar la entrada');
 		} finally {
@@ -305,13 +305,14 @@
 		}
 	}
 
-	async function handleClearDraft() {
+	async function handleClearDraft(targetDraftOverride?: DraftSummaryStatus) {
 		isMutatingDraft = true;
-		const targetScope = draftSummary.draft.scope;
+		const targetDraft = targetDraftOverride ?? draftSummary;
+		const targetScope = targetDraft.draft.scope;
 		try {
 			const json = await postAssistantDraftAction({
 				businessId: data.activeBusiness.id,
-				draftId: draftSummary.draft.id || undefined,
+				draftId: targetDraft.draft.id || undefined,
 				scope: targetScope,
 				action: 'clear'
 			});
@@ -328,13 +329,14 @@
 		}
 	}
 
-	async function handleCommitDraft() {
+	async function handleCommitDraft(targetDraftOverride?: DraftSummaryStatus) {
 		isMutatingDraft = true;
-		const targetScope = draftSummary.draft.scope;
+		const targetDraft = targetDraftOverride ?? draftSummary;
+		const targetScope = targetDraft.draft.scope;
 		try {
 			const json = await postAssistantDraftAction({
 				businessId: data.activeBusiness.id,
-				draftId: draftSummary.draft.id || undefined,
+				draftId: targetDraft.draft.id || undefined,
 				scope: targetScope,
 				action: 'commit'
 			});
@@ -465,11 +467,11 @@
 				<!-- Header del Chat (Desktop lg+) -->
 				<div class="hidden lg:flex shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-3">
 					<div class="flex items-center gap-2.5 min-w-0">
-						<div class="flex size-8 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground">
-							<Sparkles class="size-4" />
+						<div class="flex size-8 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-background text-foreground">
+							<ScanFace class="size-4.5" />
 						</div>
 						<div class="min-w-0">
-							<h2 class="text-sm font-semibold text-foreground">Chat Copiloto GiveOS</h2>
+							<h2 class="text-sm font-semibold text-foreground">GiveOS</h2>
 							<p class="text-xs text-muted-foreground truncate">
 								Carga insumos, recetas, productos y pedidos conversando
 							</p>
@@ -527,25 +529,24 @@
 					emptySubtitle="Escribe o dicta con el micrófono para crear insumos, recetas, productos o pedidos en tu borrador."
 					suggestions={QUICK_PROMPTS}
 					showDevTools={data.isDev}
+					{activeDrafts}
+					currencySymbol={data.activeBusiness.settings?.currencySymbol || '$'}
+					committingDraft={isMutatingDraft}
+					hideReviewOnDesktop={true}
 					bind:scrollContainer={chatContainer}
 					onSelectSuggestion={handleSendMessage}
+					onSelectDraftScope={(s) => (selectedScope = s)}
+					onRemoveDraftEntry={(d, entryId) => handleRemoveEntry(entryId, d)}
+					onReviewDraft={(d) => {
+						selectedScope = d.draft.scope;
+						mobileTab = 'draft';
+					}}
+					onCommitDraft={(d) => handleCommitDraft(d)}
+					onClearDraft={(d) => handleClearDraft(d)}
 				/>
 
 				<!-- Sugerencias rápidas (1 fila compacta en conversación activa) y barra de envío -->
 				<div class="shrink-0 border-t border-border bg-background p-3 space-y-2">
-					{#if activeDrafts.length > 0}
-						<div class="lg:hidden">
-							<AssistantDraftBar
-								{activeDrafts}
-								focusedDraft={draftSummary.totalEntries > 0 ? draftSummary : activeDrafts[0]}
-								{selectedScope}
-								committingDraft={isMutatingDraft}
-								onSelectScope={(s) => (selectedScope = s)}
-								onReview={() => (mobileTab = 'draft')}
-								onCommit={handleCommitDraft}
-							/>
-						</div>
-					{/if}
 					{#if messages.length > 0}
 						<div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
 							{#each QUICK_PROMPTS as item (item.label)}
