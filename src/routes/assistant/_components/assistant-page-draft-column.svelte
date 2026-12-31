@@ -1,8 +1,13 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button';
 	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
-	import type { DraftSummaryStatus } from '#lib/features/drafts/domain/draft.entity';
+	import {
+		DRAFT_SCOPE_LABELS,
+		type DraftScope,
+		type DraftSummaryStatus
+	} from '#lib/features/drafts/domain/draft.entity';
 	import DraftEntryCard from '#lib/features/drafts/ui/draft-entry-card.svelte';
+	import AssistantDraftScopeTabs from '#lib/features/mcp/ui/assistant-draft-scope-tabs.svelte';
 	import Bot from '@lucide/svelte/icons/bot';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
@@ -12,20 +17,24 @@
 
 	let {
 		draftSummary,
+		activeDrafts = [],
 		mobileActive,
 		isDev,
 		isMutatingDraft,
 		currencySymbol,
+		onSelectScope,
 		onClearDraft,
 		onRemoveEntry,
 		onCommitDraft,
 		onSwitchToChat
 	}: {
 		draftSummary: DraftSummaryStatus;
+		activeDrafts?: DraftSummaryStatus[];
 		mobileActive: boolean;
 		isDev: boolean;
 		isMutatingDraft: boolean;
 		currencySymbol: string;
+		onSelectScope?: (scope: DraftScope) => void;
 		onClearDraft: () => void;
 		onRemoveEntry: (entryId: string) => void;
 		onCommitDraft: () => void;
@@ -33,6 +42,22 @@
 	} = $props();
 
 	let showRawJson = $state(false);
+	const scope = $derived(draftSummary.draft.scope ?? 'general');
+	const scopeLabel = $derived(DRAFT_SCOPE_LABELS[scope]);
+	const headerTitle = $derived(
+		scope === 'general'
+			? `Borrador Activo (${draftSummary.totalEntries})`
+			: `Borrador · ${scopeLabel} (${draftSummary.totalEntries})`
+	);
+	const confirmLabel = $derived(
+		draftSummary.readyToCommit
+			? scope === 'general'
+				? `Confirmar y Guardar (${draftSummary.totalEntries})`
+				: `Confirmar ${scopeLabel} (${draftSummary.totalEntries})`
+			: draftSummary.totalEntries === 0
+				? 'Agrega datos al borrador para confirmar'
+				: `Completa los ${draftSummary.invalidEntriesCount} pendiente(s) para confirmar`
+	);
 </script>
 
 <!-- Columna Derecha: Vista en Vivo del Borrador (JSONB) -->
@@ -45,8 +70,8 @@
 		<div class="flex items-center gap-2 min-w-0">
 			<Layers class="size-4 text-primary shrink-0" />
 			<div class="min-w-0">
-				<h2 class="text-sm font-semibold text-foreground truncate">
-					Borrador Activo ({draftSummary.totalEntries})
+				<h2 class="text-sm font-semibold text-foreground truncate tabular-nums">
+					{headerTitle}
 				</h2>
 				<p class="text-xs text-muted-foreground truncate">
 					{draftSummary.validEntriesCount} completas · {draftSummary.invalidEntriesCount} con pendientes
@@ -73,8 +98,8 @@
 					durationMs={1000}
 					onConfirm={onClearDraft}
 					disabled={isMutatingDraft}
-					class="size-8"
-					title="Mantené presionado para vaciar borrador"
+					class="size-9 sm:size-8"
+					title="Mantené presionado para vaciar este borrador"
 					aria-label="Vaciar borrador"
 					hintToastMessage="Mantené presionado el ícono hasta llenar la barra para vaciar el borrador."
 				>
@@ -83,6 +108,16 @@
 			{/if}
 		</div>
 	</div>
+
+	{#if activeDrafts.length > 1 && onSelectScope}
+		<div class="shrink-0 border-b border-border/60 bg-background/60 px-3.5 py-2">
+			<AssistantDraftScopeTabs
+				{activeDrafts}
+				selectedScope={scope}
+				{onSelectScope}
+			/>
+		</div>
+	{/if}
 
 	<!-- Contenido del Borrador -->
 	<div class="flex-1 min-h-0 space-y-3 overflow-y-auto p-3.5 sm:p-4">
@@ -132,13 +167,7 @@
 			class="h-11 sm:h-10 w-full gap-2 font-semibold cursor-pointer"
 		>
 			<CheckCircle2 class="size-4" />
-			<span>
-				{draftSummary.readyToCommit
-					? `Confirmar y Guardar (${draftSummary.totalEntries})`
-					: draftSummary.totalEntries === 0
-						? 'Agrega datos al borrador para confirmar'
-						: `Completa los ${draftSummary.invalidEntriesCount} pendiente(s) para confirmar`}
-			</span>
+			<span>{confirmLabel}</span>
 		</Button>
 	</div>
 </div>

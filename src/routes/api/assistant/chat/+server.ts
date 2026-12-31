@@ -2,6 +2,7 @@ import { dev } from '$app/env';
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
 import type { AiProviderType } from '#lib/features/ai/application/ai-provider-factory';
+import { assistantChatPostSchema } from '#lib/features/mcp/domain/assistant-api.schema';
 import { getServices } from '#lib/server/container';
 import { requireBusinessApiAccess } from '#lib/server/business-resolver';
 import { InsufficientCreditsError } from '#lib/features/subscriptions/application/entitlement.service';
@@ -13,21 +14,26 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: 'No autorizado' }, { status: 401 });
 	}
 
-	const body = await request.json().catch(() => ({}));
+	const rawBody = await request.json().catch(() => ({}));
+	const parsed = assistantChatPostSchema.safeParse(rawBody);
+	if (!parsed.success) {
+		return json(
+			{ error: parsed.error.issues[0]?.message || 'businessId y messageText son requeridos' },
+			{ status: 400 }
+		);
+	}
+
 	const {
 		businessId,
 		messageText,
-		chatHistory = [],
+		chatHistory,
 		sessionId = null,
 		assistantSessionId = null,
-		persistSession = false,
+		persistSession,
 		aiProvider,
-		currentRoute
-	} = body;
-
-	if (!businessId || !messageText?.trim()) {
-		return json({ error: 'businessId y messageText son requeridos' }, { status: 400 });
-	}
+		currentRoute,
+		activeDraftScope = null
+	} = parsed.data;
 
 	const access = await requireBusinessApiAccess(locals, businessId, 'assistant');
 	if (!access.ok) return access.response;
@@ -73,7 +79,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 					existingMessages = Array.isArray(existing.messages) ? existing.messages : [];
 					savedSessionTitle =
 						existing.title === 'Nueva conversación' && existingMessages.length === 0
-							? messageText.trim().slice(0, 60)
+							? messageText.slice(0, 60)
 							: existing.title;
 				} else {
 					resolvedSessionId = null;
@@ -81,7 +87,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			}
 
 			if (!resolvedSessionId) {
-				const nextTitle = messageText.trim().slice(0, 60) || 'Nueva conversación';
+				const nextTitle = messageText.slice(0, 60) || 'Nueva conversación';
 				const [created] = await db
 					.insert(assistantSessions)
 					.values({
@@ -104,8 +110,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			businessId,
 			sessionId: draftSessionId,
 			userId: locals.user.id,
-			messageText: messageText.trim(),
-			currentRoute: typeof currentRoute === 'string' ? currentRoute.slice(0, 200) : null,
+			messageText,
+			currentRoute: typeof currentRoute === 'string' ? currentRoute : null,
+			activeDraftScope,
 			chatHistory,
 			providerOverride
 		});

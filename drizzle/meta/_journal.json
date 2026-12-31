@@ -239,6 +239,13 @@
       "when": 1798410520472,
       "tag": "0033_flashy_baron_strucker",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798744864382,
+      "tag": "0034_worthless_christian_walker",
+      "breakpoints": true
     }
   ]
 }

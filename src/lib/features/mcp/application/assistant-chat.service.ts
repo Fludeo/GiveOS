@@ -8,7 +8,13 @@ import type { AiMessage, AiTokenUsage } from '#lib/features/ai/domain/ai-provide
 import { formatWeeklyScheduleSummary } from '#lib/features/businesses/domain/business.entity';
 import type { IBusinessRepository } from '#lib/features/businesses/domain/business.repository';
 import { getAllDraftEntityJsonSchemas } from '#lib/features/drafts/domain/draft-schema-registry';
-import type { DraftSummaryStatus } from '#lib/features/drafts/domain/draft.entity';
+import {
+	createEmptyDraftSummary,
+	DRAFT_SCOPE_LABELS,
+	resolveDefaultDraftScopeForRoute,
+	type DraftScope,
+	type DraftSummaryStatus
+} from '#lib/features/drafts/domain/draft.entity';
 import type { DraftService } from '#lib/features/drafts/application/draft.service';
 import { getServices } from '#lib/server/container';
 import { getDb } from '#lib/server/db';
@@ -72,14 +78,21 @@ function formatCompactSchemasOverview(schemasOverview: Record<string, any>): str
 
 /**
  * Versión reducida de un resultado de herramienta para el modelo. El resultado completo se
- * conserva en `toolsExecuted` (UI/logs); al modelo no le hace falta releer todo el borrador:
- * ya lo recibe, compacto, en el contexto de cada turno.
+ * conserva en `toolsExecuted` (UI/logs); al modelo no le hace falta releer el borrador entero
+ * en cada upsert/remove. Para `get_draft_status` sí devolvemos las entradas compactadas para
+ * permitir consultar borradores en pausa bajo demanda.
  */
 function slimToolResultForModel(name: string, result: any): any {
 	if (!result || typeof result !== 'object') return result;
-	if (name === 'upsert_draft_entry' || name === 'remove_draft_entry' || name === 'get_draft_status') {
+	if (name === 'upsert_draft_entry' || name === 'remove_draft_entry') {
 		const { entries: _entries, ...rest } = result;
 		return rest;
+	}
+	if (name === 'get_draft_status' && Array.isArray(result.entries)) {
+		return {
+			...result,
+			entries: compactDraftEntriesForModel(result.entries)
+		};
 	}
 	return result;
 }
@@ -132,6 +145,31 @@ function compactDraftEntriesForModel(entries: any[]): any[] {
 	});
 }
 
+function formatPausedDraftsLine(otherDrafts: DraftSummaryStatus[]): string {
+	const parts = otherDrafts.map((d) => {
+		const label = DRAFT_SCOPE_LABELS[d.draft.scope];
+		const countText = `${d.totalEntries} ${d.totalEntries === 1 ? 'cambio' : 'cambios'}`;
+		const statusText = d.readyToCommit
+			? 'listo'
+			: `${d.invalidEntriesCount} ${d.invalidEntriesCount === 1 ? 'pendiente' : 'pendientes'}`;
+		return `${label} [scope="${d.draft.scope}"] (${countText}, ${statusText})`;
+	});
+	return `Otros borradores en pausa (no cargados para ahorrar tokens; usa get_draft_status con scope si el usuario pregunta): ${parts.join(' | ')}`;
+}
+
+async function loadActiveDraftsSafe(
+	draftService: Pick<DraftService, 'getOrCreateActiveDraft'> &
+		Partial<Pick<DraftService, 'listActiveDrafts'>>,
+	businessId: string,
+	sessionId?: string | null
+): Promise<DraftSummaryStatus[]> {
+	if (typeof draftService.listActiveDrafts === 'function') {
+		return draftService.listActiveDrafts(businessId, sessionId, { onlyNonEmpty: true });
+	}
+	const fallback = await draftService.getOrCreateActiveDraft(businessId, sessionId);
+	return fallback.totalEntries > 0 ? [fallback] : [];
+}
+
 export interface AssistantChatInput {
 	businessId: string;
 	sessionId?: string | null;
@@ -139,6 +177,8 @@ export interface AssistantChatInput {
 	messageText: string;
 	/** Ruta actual de la app (solo como pista de contexto, no limita lo que puede hacer). */
 	currentRoute?: string | null;
+	/** Ámbito de borrador enfocado por la UI para inyectar solo ese borrador en el prompt. */
+	activeDraftScope?: DraftScope | null;
 	chatHistory: Array<{ role: 'user' | 'assistant'; text: string }>;
 	providerOverride?: AiProviderType;
 }
@@ -153,12 +193,15 @@ export interface AssistantChatOutput {
 	replyText: string;
 	toolsExecuted: ExecutedToolLog[];
 	draftSummary: DraftSummaryStatus;
+	activeDrafts: DraftSummaryStatus[];
+	focusedScope: DraftScope | null;
 	tokenUsage: AiTokenUsage;
 }
 
 export interface AssistantChatServiceDeps {
 	mcpRegistry?: McpRegistryService;
-	draftService?: Pick<DraftService, 'getOrCreateActiveDraft'>;
+	draftService?: Pick<DraftService, 'getOrCreateActiveDraft'> &
+		Partial<Pick<DraftService, 'listActiveDrafts'>>;
 	businessRepo?: Pick<IBusinessRepository, 'findById'>;
 	recordAiUsage?: (input: RecordAiUsageInput) => Promise<void>;
 }
@@ -182,9 +225,21 @@ export class AssistantChatService {
 			? formatWeeklyScheduleSummary(business.openingHours)
 			: 'No configurado';
 
-		const initialDraftSummary = await draftService.getOrCreateActiveDraft(
+		const activeDraftsBefore = await loadActiveDraftsSafe(
+			draftService,
 			input.businessId,
 			input.sessionId
+		);
+		const routeScope = resolveDefaultDraftScopeForRoute(input.currentRoute);
+		const effectiveScope: DraftScope | null =
+			input.activeDraftScope ??
+			routeScope ??
+			(activeDraftsBefore.length > 0 ? activeDraftsBefore[0].draft.scope : null);
+		const focusedDraftBefore = effectiveScope
+			? (activeDraftsBefore.find((d) => d.draft.scope === effectiveScope) ?? null)
+			: null;
+		const otherActiveDrafts = activeDraftsBefore.filter(
+			(d) => d.draft.id !== focusedDraftBefore?.draft.id
 		);
 
 		const allSchemas = cleanJsonSchemaForAi(getAllDraftEntityJsonSchemas());
@@ -217,7 +272,8 @@ export class AssistantChatService {
 		const compactSchemasText = formatCompactSchemasOverview(schemasOverview);
 		const systemPrompt = `Eres el Asistente Copiloto de GiveOS. Los datos del negocio actual (nombre, moneda, horarios) vienen en el contexto de cada turno.
 Podés ejecutar cualquier tarea de la app desde cualquier pantalla (la sección actual es solo una pista).
-El borrador activo ya viene en el contexto de cada turno. Resolvé fechas en lenguaje natural usando la fecha actual del turno y los horarios del local.
+Los borradores están separados por actividad (catalog, orders, flows); en cada turno solo se carga el borrador enfocado para ahorrar tokens. Si hay otros borradores en pausa y el usuario pregunta o pide confirmarlos, usá get_draft_status/commit_draft con scope.
+Resolvé fechas en lenguaje natural usando la fecha actual del turno y los horarios del local.
 Para minimizar rondas, agrupá búsquedas en un solo \`search_entities\` y múltiples cargas en un solo \`upsert_draft_entry\` usando \`entries\`.
 
 ${GIVEOS_MCP_CORE_INSTRUCTIONS}
@@ -230,22 +286,26 @@ ${GIVEOS_MCP_CORE_INSTRUCTIONS}
 ### SCHEMAS DE ENTIDADES (derivados de Zod; * = obligatorio en create; en update todo es opcional; en delete no hace falta data):
 ${compactSchemasText}`;
 
-		const draftContext =
-			initialDraftSummary.totalEntries > 0
-				? JSON.stringify({
-						draftId: initialDraftSummary.draft.id,
-						readyToCommit: initialDraftSummary.readyToCommit,
-						totalEntries: initialDraftSummary.totalEntries,
-						entries: compactDraftEntriesForModel(initialDraftSummary.draft.payload.entries),
-						pendingQuestionsForUser: initialDraftSummary.pendingQuestionsSummary
-					})
-				: 'vacío (0 entradas)';
+		const draftContext = focusedDraftBefore
+			? JSON.stringify({
+					draftId: focusedDraftBefore.draft.id,
+					scope: focusedDraftBefore.draft.scope,
+					scopeLabel: DRAFT_SCOPE_LABELS[focusedDraftBefore.draft.scope],
+					readyToCommit: focusedDraftBefore.readyToCommit,
+					totalEntries: focusedDraftBefore.totalEntries,
+					entries: compactDraftEntriesForModel(focusedDraftBefore.draft.payload.entries),
+					pendingQuestionsForUser: focusedDraftBefore.pendingQuestionsSummary
+				})
+			: 'vacío (0 entradas)';
+
+		const pausedDraftsContext =
+			otherActiveDrafts.length > 0 ? `\n${formatPausedDraftsLine(otherActiveDrafts)}` : '';
 
 		const dynamicTurnContext = `[Contexto del turno]
 Negocio: "${businessName}" | Moneda: ${currency} | Horarios: ${openingHoursSummary}
 Fecha y hora actual: ${readableNow} (ISO local: ${localIsoDate} ${localTime}).
 Sección actual: ${section.label} (${input.currentRoute ?? 'sin ruta'}).
-Borrador activo: ${draftContext}
+Borrador enfocado${effectiveScope ? ` (${DRAFT_SCOPE_LABELS[effectiveScope]} [scope="${effectiveScope}"])` : ''}: ${draftContext}${pausedDraftsContext}
 
 Mensaje del usuario:
 ${input.messageText}`;
@@ -307,7 +367,8 @@ ${input.messageText}`;
 						{
 							businessId: input.businessId,
 							sessionId: input.sessionId,
-							userId: input.userId ?? null
+							userId: input.userId ?? null,
+							activeDraftScope: focusedDraftBefore?.draft.scope ?? effectiveScope ?? null
 						},
 						call.arguments || {}
 					);
@@ -344,10 +405,42 @@ ${input.messageText}`;
 			});
 		}
 
-		const updatedDraftSummary = await draftService.getOrCreateActiveDraft(
+		let touchedScope: DraftScope | null = null;
+		for (let i = toolsExecuted.length - 1; i >= 0; i--) {
+			const log = toolsExecuted[i];
+			if (log.result?.error) continue;
+			if (typeof log.result?.scope === 'string') {
+				touchedScope = log.result.scope as DraftScope;
+				break;
+			}
+			if (log.name === 'create_flow' || log.name === 'update_flow') {
+				touchedScope = 'flows';
+				break;
+			}
+		}
+
+		const activeDraftsAfter = await loadActiveDraftsSafe(
+			draftService,
 			input.businessId,
 			input.sessionId
 		);
+		const updatedDraftSummary =
+			(touchedScope
+				? activeDraftsAfter.find((d) => d.draft.scope === touchedScope)
+				: undefined) ??
+			(effectiveScope
+				? activeDraftsAfter.find((d) => d.draft.scope === effectiveScope)
+				: undefined) ??
+			activeDraftsAfter[0] ??
+			createEmptyDraftSummary(
+				input.businessId,
+				input.sessionId,
+				touchedScope ?? effectiveScope ?? 'general'
+			);
+		const resolvedFocusedScope: DraftScope | null =
+			updatedDraftSummary.totalEntries > 0
+				? updatedDraftSummary.draft.scope
+				: (touchedScope ?? effectiveScope ?? null);
 
 		if (!finalReply) {
 			if (updatedDraftSummary.pendingQuestionsSummary.length > 0) {
@@ -386,6 +479,8 @@ ${input.messageText}`;
 			replyText: finalReply,
 			toolsExecuted,
 			draftSummary: updatedDraftSummary,
+			activeDrafts: activeDraftsAfter,
+			focusedScope: resolvedFocusedScope,
 			tokenUsage
 		};
 	}

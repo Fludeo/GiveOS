@@ -34,6 +34,11 @@ Dentro de `src/lib/features/<feature>/`:
 - **Sí usar interfaces/puertos** en bordes externos o volátiles (proveedores de IA, canales de mensajería, notificaciones push, transacciones, cachés/schedulers) y en repositorios de agregados complejos (`items`, `recipes`, `orders`, `agent_flows`).
 - **No crear boilerplate innecesario** para consultas simples de solo lectura (ej. reportes agregados o métricas): funciones de lectura que reciban `db` son aceptables en `infrastructure/`.
 
+### Contratos y Validación (Zod como Fuente Única de Verdad)
+- Los schemas Zod puros viven en `src/lib/features/<feature>/domain/*.schema.ts` o `*.entity.ts` (sin imports de Drizzle, DB ni `$app/env`).
+- Los tipos de TypeScript se infieren con `z.infer<typeof schema>`, los enums se obtienen desde `schema.options`, y los JSON Schemas para IA/MCP se generan con `z.toJSONSchema(schema)`.
+- Los handlers HTTP (`+server.ts`) validan `request.json()` y `searchParams` con `.safeParse(...)` reutilizando esos mismos schemas, evitando duplicar validaciones manuales o tipos paralelos.
+
 ---
 
 ## 3. Reglas de Fronteras entre Features

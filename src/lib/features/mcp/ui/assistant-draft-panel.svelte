@@ -2,8 +2,13 @@
 	import { Button } from '#lib/components/ui/button';
 	import { HoldConfirmButton } from '#lib/components/ui/hold-confirm-button';
 	import { Badge } from '#lib/components/ui/badge';
-	import type { DraftSummaryStatus } from '#lib/features/drafts/domain/draft.entity';
+	import {
+		DRAFT_SCOPE_LABELS,
+		type DraftScope,
+		type DraftSummaryStatus
+	} from '#lib/features/drafts/domain/draft.entity';
 	import DraftEntryCard from '#lib/features/drafts/ui/draft-entry-card.svelte';
+	import AssistantDraftScopeTabs from './assistant-draft-scope-tabs.svelte';
 	import Layers from '@lucide/svelte/icons/layers';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import X from '@lucide/svelte/icons/x';
@@ -12,9 +17,11 @@
 
 	interface Props {
 		draftSummary: DraftSummaryStatus;
+		activeDrafts?: DraftSummaryStatus[];
 		loadingDraft: boolean;
 		committingDraft: boolean;
 		currencySymbol?: string;
+		onSelectScope?: (scope: DraftScope) => void;
 		onRefresh: () => void;
 		onAction: (action: 'commit' | 'clear' | 'remove_entry', entryId?: string) => void;
 		onClose: () => void;
@@ -22,9 +29,11 @@
 
 	let {
 		draftSummary,
+		activeDrafts = [],
 		loadingDraft,
 		committingDraft,
 		currencySymbol = '$',
+		onSelectScope,
 		onRefresh,
 		onAction,
 		onClose
@@ -34,6 +43,16 @@
 	const draftCount = $derived(draftSummary?.totalEntries ?? 0);
 	const validCount = $derived(draftEntries.filter((e) => e.isValid).length);
 	const pendingCount = $derived(draftEntries.length - validCount);
+	const scope = $derived(draftSummary?.draft?.scope ?? 'general');
+	const scopeLabel = $derived(DRAFT_SCOPE_LABELS[scope]);
+	const headerTitle = $derived(scope === 'general' ? 'Borrador' : `Borrador · ${scopeLabel}`);
+	const confirmLabel = $derived(
+		committingDraft
+			? 'Guardando...'
+			: scope === 'general'
+				? 'Confirmar todo'
+				: `Confirmar ${scopeLabel}`
+	);
 </script>
 
 <div class="flex h-full flex-col bg-muted/15" role="region" aria-label="Borrador de cambios">
@@ -42,8 +61,8 @@
 			<Layers class="size-4 text-primary shrink-0" />
 			<div class="min-w-0">
 				<div class="flex items-center gap-1.5">
-					<span class="text-xs font-semibold text-foreground">Borrador</span>
-					<Badge variant="outline" class="text-[10px]">{draftCount}</Badge>
+					<span class="text-xs font-semibold text-foreground truncate">{headerTitle}</span>
+					<Badge variant="outline" class="text-[10px] tabular-nums">{draftCount}</Badge>
 				</div>
 				{#if draftCount > 0}
 					<p class="text-[10px] text-muted-foreground truncate">
@@ -61,7 +80,7 @@
 				type="button"
 				variant="ghost"
 				size="icon"
-				class="size-7 cursor-pointer"
+				class="size-9 sm:size-7 cursor-pointer"
 				onclick={onRefresh}
 				disabled={loadingDraft}
 				title="Actualizar borrador"
@@ -73,7 +92,7 @@
 				type="button"
 				variant="ghost"
 				size="icon"
-				class="size-7 cursor-pointer"
+				class="size-9 sm:size-7 cursor-pointer"
 				onclick={onClose}
 				title="Ocultar borrador"
 				aria-label="Ocultar borrador"
@@ -82,6 +101,17 @@
 			</Button>
 		</div>
 	</div>
+
+	{#if activeDrafts.length > 1 && onSelectScope}
+		<div class="shrink-0 border-b border-border/60 bg-background/60 px-3 py-1.5">
+			<AssistantDraftScopeTabs
+				{activeDrafts}
+				selectedScope={scope}
+				{onSelectScope}
+				compact={true}
+			/>
+		</div>
+	{/if}
 
 	<div class="flex-1 overflow-y-auto p-3 space-y-2.5 text-xs">
 		{#each draftEntries as entry (entry.entryId)}
@@ -100,8 +130,8 @@
 			size="sm"
 			durationMs={1000}
 			hintLabel="Mantené..."
-			class="h-9 text-xs gap-1"
-			title="Mantené presionado para vaciar el borrador"
+			class="h-10 sm:h-9 text-xs gap-1"
+			title="Mantené presionado para vaciar este borrador"
 			onConfirm={() => onAction('clear')}
 			disabled={committingDraft}
 		>
@@ -111,12 +141,12 @@
 		<Button
 			type="button"
 			size="sm"
-			class="h-9 flex-1 text-xs cursor-pointer"
+			class="h-10 sm:h-9 flex-1 text-xs cursor-pointer"
 			onclick={() => onAction('commit')}
 			disabled={committingDraft || !draftSummary.readyToCommit}
 		>
 			<CheckCircle2 class="size-3.5 mr-1" />
-			{committingDraft ? 'Guardando...' : 'Confirmar todo'}
+			{confirmLabel}
 		</Button>
 	</div>
 </div>

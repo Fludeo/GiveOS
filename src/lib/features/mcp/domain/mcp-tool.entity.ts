@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import type { AiTool, AiToolParameters } from '#lib/features/ai/domain/ai-provider.interface';
+import type { DraftScope } from '#lib/features/drafts/domain/draft.entity';
 
 export interface McpExecutionContext {
 	businessId: string;
 	sessionId?: string | null;
 	userId?: string | null;
+	activeDraftScope?: DraftScope | null;
 }
 
 export interface McpToolDefinition<TSchema extends z.ZodTypeAny = z.ZodTypeAny> {

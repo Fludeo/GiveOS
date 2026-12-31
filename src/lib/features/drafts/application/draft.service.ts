@@ -23,11 +23,16 @@ import {
 	type SearchCandidate
 } from '#lib/features/mcp/domain/entity-search';
 import {
+	createEmptyDraftSummary,
 	DRAFT_ENTITY_LABELS,
+	DRAFT_SCOPE_LABELS,
+	getDefaultDraftTitleForScope,
+	resolveDraftScopeForEntityType,
 	type Draft,
 	type DraftAction,
 	type DraftEntityType,
 	type DraftEntry,
+	type DraftScope,
 	type DraftSummaryStatus,
 	type DraftTargetPreview
 } from '../domain/draft.entity';
@@ -37,6 +42,7 @@ export interface UpsertDraftEntryInput {
 	businessId: string;
 	draftId?: string | null;
 	sessionId?: string | null;
+	scope?: DraftScope;
 	entryId?: string;
 	entityType: DraftEntityType;
 	action?: DraftAction;
@@ -139,18 +145,34 @@ export class DraftService {
 	async getOrCreateActiveDraft(
 		businessId: string,
 		sessionId?: string | null,
-		title?: string
+		title?: string,
+		scope?: DraftScope
 	): Promise<DraftSummaryStatus> {
-		let draft = await this.draftRepo.findActiveByBusiness(businessId, sessionId);
+		let draft = await this.draftRepo.findActiveByBusiness(businessId, sessionId, scope);
 		if (!draft) {
+			const resolvedScope: DraftScope = scope ?? 'general';
 			draft = await this.draftRepo.create({
 				businessId,
 				sessionId: sessionId ?? null,
-				title: title ?? 'Borrador activo',
+				scope: resolvedScope,
+				title: title ?? getDefaultDraftTitleForScope(resolvedScope),
 				payload: { entries: [] }
 			});
 		}
 		return this.buildSummary(draft);
+	}
+
+	async listActiveDrafts(
+		businessId: string,
+		sessionId?: string | null,
+		options?: { onlyNonEmpty?: boolean }
+	): Promise<DraftSummaryStatus[]> {
+		const active = await this.draftRepo.findActiveListByBusiness(businessId, sessionId);
+		const summaries = active.map((draft) => this.buildSummary(draft));
+		if (options?.onlyNonEmpty) {
+			return summaries.filter((s) => s.totalEntries > 0);
+		}
+		return summaries;
 	}
 
 	async getDraftById(id: string, businessId: string): Promise<DraftSummaryStatus | null> {
@@ -168,7 +190,13 @@ export class DraftService {
 			draft = await this.draftRepo.findById(input.draftId, input.businessId);
 		}
 		if (!draft) {
-			const activeSummary = await this.getOrCreateActiveDraft(input.businessId, input.sessionId);
+			const targetScope = input.scope ?? resolveDraftScopeForEntityType(input.entityType);
+			const activeSummary = await this.getOrCreateActiveDraft(
+				input.businessId,
+				input.sessionId,
+				getDefaultDraftTitleForScope(targetScope),
+				targetScope
+			);
 			draft = activeSummary.draft;
 		}
 
@@ -740,11 +768,23 @@ export class DraftService {
 		businessId: string,
 		entryId: string,
 		draftId?: string | null,
-		sessionId?: string | null
+		sessionId?: string | null,
+		scope?: DraftScope
 	): Promise<DraftSummaryStatus> {
 		let draft: Draft | null = null;
 		if (draftId) {
 			draft = await this.draftRepo.findById(draftId, businessId);
+		}
+		if (!draft && scope) {
+			draft = await this.draftRepo.findActiveByBusiness(businessId, sessionId, scope);
+		}
+		if (!draft) {
+			const activeList = await this.draftRepo.findActiveListByBusiness(businessId, sessionId);
+			const normalizedEntryId = entryId.trim().toLowerCase();
+			draft =
+				activeList.find((candidate) =>
+					candidate.payload.entries.some((e) => e.entryId.toLowerCase() === normalizedEntryId)
+				) ?? null;
 		}
 		if (!draft) {
 			draft = await this.draftRepo.findActiveByBusiness(businessId, sessionId);
@@ -774,17 +814,24 @@ export class DraftService {
 	async clearDraft(
 		businessId: string,
 		draftId?: string | null,
-		sessionId?: string | null
+		sessionId?: string | null,
+		scope?: DraftScope
 	): Promise<DraftSummaryStatus> {
 		let draft: Draft | null = null;
 		if (draftId) {
 			draft = await this.draftRepo.findById(draftId, businessId);
 		}
-		if (!draft) {
-			draft = await this.draftRepo.findActiveByBusiness(businessId, sessionId);
+		if (!draft && scope) {
+			draft = await this.draftRepo.findActiveByBusiness(businessId, sessionId, scope);
 		}
 		if (!draft) {
-			return this.getOrCreateActiveDraft(businessId, sessionId);
+			const activeList = await this.draftRepo.findActiveListByBusiness(businessId, sessionId);
+			draft =
+				activeList.find((candidate) => candidate.payload.entries.length > 0) ??
+				(await this.draftRepo.findActiveByBusiness(businessId, sessionId));
+		}
+		if (!draft) {
+			return createEmptyDraftSummary(businessId, sessionId, scope ?? 'general');
 		}
 
 		const updated = await this.draftRepo.update(draft.id, businessId, {
@@ -808,14 +855,32 @@ export class DraftService {
 	async commitDraft(
 		businessId: string,
 		draftId?: string | null,
-		sessionId?: string | null
+		sessionId?: string | null,
+		scope?: DraftScope
 	): Promise<CommitDraftResult> {
 		let draft: Draft | null = null;
 		if (draftId) {
 			draft = await this.draftRepo.findById(draftId, businessId);
 		}
-		if (!draft) {
-			draft = await this.draftRepo.findActiveByBusiness(businessId, sessionId);
+		if (!draft && scope) {
+			draft = await this.draftRepo.findActiveByBusiness(businessId, sessionId, scope);
+		}
+		if (!draft && !draftId && !scope) {
+			const activeNonEmpty = (
+				await this.draftRepo.findActiveListByBusiness(businessId, sessionId)
+			).filter((candidate) => candidate.payload.entries.length > 0);
+			if (activeNonEmpty.length === 1) {
+				draft = activeNonEmpty[0];
+			} else if (activeNonEmpty.length > 1) {
+				const labels = activeNonEmpty
+					.map((d) => `${DRAFT_SCOPE_LABELS[d.scope]} [scope="${d.scope}"] (${d.payload.entries.length})`)
+					.join(', ');
+				throw new Error(
+					`Tenés varios borradores activos pendientes (${labels}). Indicá cuál querés confirmar con el parámetro scope.`
+				);
+			} else {
+				throw new Error('El borrador está vacío. Agrega al menos una entidad antes de confirmar.');
+			}
 		}
 		if (!draft) {
 			throw new Error('No se encontró un borrador activo para confirmar.');

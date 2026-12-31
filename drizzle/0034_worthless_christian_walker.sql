@@ -1,0 +1,2 @@
+ALTER TABLE "drafts" ADD COLUMN IF NOT EXISTS "scope" text DEFAULT 'general' NOT NULL;--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "drafts_business_session_scope_status_idx" ON "drafts" USING btree ("business_id","session_id","scope","status");

@@ -5,14 +5,21 @@
 	import { Input } from '#lib/components/ui/input';
 	import VoiceHoldButton from '#lib/components/ui/voice-hold-button.svelte';
 	import { toast } from '#lib/components/ui/toast';
-	import type { DraftSummaryStatus } from '#lib/features/drafts/domain/draft.entity';
+	import {
+		createEmptyDraftSummary,
+		type DraftScope,
+		type DraftSummaryStatus
+	} from '#lib/features/drafts/domain/draft.entity';
 	import type { McpKeyStatus } from '#lib/features/mcp/application/mcp-tenant-auth';
 	import AssistantChatMessages, {
 		type AssistantChatMessage
 	} from '#lib/features/mcp/ui/assistant-chat-messages.svelte';
+	import AssistantDraftBar from '#lib/features/mcp/ui/assistant-draft-bar.svelte';
+	import AssistantDraftScopeTabs from '#lib/features/mcp/ui/assistant-draft-scope-tabs.svelte';
 	import AssistantMcpModal from '#lib/features/mcp/ui/assistant-mcp-modal.svelte';
 	import {
-		fetchAssistantDraft,
+		fetchAssistantDrafts,
+		formatDraftCommitSummaryToast,
 		postAssistantChat,
 		postAssistantDraftAction
 	} from '#lib/features/mcp/ui/assistant-api';
@@ -20,11 +27,8 @@
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Send from '@lucide/svelte/icons/send';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
-	import AlertCircle from '@lucide/svelte/icons/alert-circle';
 	import Layers from '@lucide/svelte/icons/layers';
 	import Terminal from '@lucide/svelte/icons/terminal';
-	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import MessageSquare from '@lucide/svelte/icons/message-square';
 
 	const QUICK_PROMPTS = [
@@ -48,11 +52,20 @@
 
 	let { data }: PageProps = $props();
 
-	let localDraftOverride = $state<DraftSummaryStatus | null>(null);
+	let localActiveDraftsOverride = $state<DraftSummaryStatus[] | null>(null);
+	let selectedScope = $state<DraftScope | null>(null);
 	let localMcpStatusOverride = $state<McpKeyStatus | null>(null);
 	let newlyGeneratedRawKey = $state<string | null>(null);
 	let selectedDurationDays = $state<number>(7);
-	const draftSummary = $derived<DraftSummaryStatus>(localDraftOverride ?? data.initialDraftSummary);
+	const activeDrafts = $derived<DraftSummaryStatus[]>(
+		localActiveDraftsOverride ?? data.initialActiveDrafts ?? []
+	);
+	const draftSummary = $derived<DraftSummaryStatus>(
+		(selectedScope ? activeDrafts.find((d) => d.draft.scope === selectedScope) : undefined) ??
+			activeDrafts[0] ??
+			createEmptyDraftSummary(data.activeBusiness.id, null, selectedScope ?? 'general')
+	);
+	const totalDraftEntries = $derived(activeDrafts.reduce((acc, d) => acc + d.totalEntries, 0));
 	const mcpKeyStatus = $derived<McpKeyStatus>(localMcpStatusOverride ?? data.mcpKeyStatus);
 	let messages = $state<AssistantChatMessage[]>([]);
 
@@ -77,6 +90,17 @@
 		localAiProviderOverride ?? data.defaultAiProvider
 	);
 
+	function applyActiveDrafts(nextDrafts: DraftSummaryStatus[], preferredScope?: DraftScope | null) {
+		localActiveDraftsOverride = nextDrafts;
+		if (preferredScope && nextDrafts.some((d) => d.draft.scope === preferredScope)) {
+			selectedScope = preferredScope;
+		} else if (selectedScope && nextDrafts.some((d) => d.draft.scope === selectedScope)) {
+			// Mantener ámbito seleccionado si sigue activo
+		} else {
+			selectedScope = nextDrafts[0]?.draft.scope ?? null;
+		}
+	}
+
 	function setLocalAiProvider(provider: 'ollama' | 'gemini') {
 		localAiProviderOverride = provider;
 		if (typeof window !== 'undefined') {
@@ -86,7 +110,8 @@
 
 	$effect(() => {
 		if (data.initialDraftSummary) {
-			localDraftOverride = null;
+			localActiveDraftsOverride = null;
+			selectedScope = null;
 			localMcpStatusOverride = null;
 			newlyGeneratedRawKey = null;
 		}
@@ -164,9 +189,13 @@
 	async function refreshDraft() {
 		isMutatingDraft = true;
 		try {
-			const summary = await fetchAssistantDraft(data.activeBusiness.id);
-			if (summary) {
-				localDraftOverride = summary;
+			const res = await fetchAssistantDrafts(data.activeBusiness.id, null, selectedScope);
+			if (res.activeDrafts.length > 0) {
+				applyActiveDrafts(res.activeDrafts, selectedScope);
+			} else if (res.summary && res.summary.totalEntries > 0) {
+				applyActiveDrafts([res.summary], res.summary.draft.scope);
+			} else {
+				applyActiveDrafts([]);
 			}
 		} catch (e: any) {
 			toast.error(e.message || 'Error al sincronizar el borrador');
@@ -203,11 +232,14 @@
 				businessId: data.activeBusiness.id,
 				messageText: text,
 				chatHistory: historyForApi,
+				activeDraftScope: selectedScope ?? (draftSummary.totalEntries > 0 ? draftSummary.draft.scope : null),
 				...(data.isDev ? { aiProvider: selectedAiProvider } : {})
 			});
 
-			if (result.output?.draftSummary) {
-				localDraftOverride = result.output.draftSummary;
+			if (Array.isArray(result.output?.activeDrafts)) {
+				applyActiveDrafts(result.output.activeDrafts, result.output.focusedScope ?? null);
+			} else if (result.output?.draftSummary && result.output.draftSummary.totalEntries > 0) {
+				applyActiveDrafts([result.output.draftSummary], result.output.draftSummary.draft.scope);
 			}
 
 			if (result.output?.tokenUsage) {
@@ -249,13 +281,22 @@
 
 	async function handleRemoveEntry(entryId: string) {
 		isMutatingDraft = true;
+		const targetScope = draftSummary.draft.scope;
 		try {
 			const json = await postAssistantDraftAction({
 				businessId: data.activeBusiness.id,
+				draftId: draftSummary.draft.id || undefined,
+				scope: targetScope,
 				action: 'remove_entry',
 				entryId
 			});
-			if (json.summary) localDraftOverride = json.summary;
+			if (Array.isArray(json.activeDrafts)) {
+				applyActiveDrafts(json.activeDrafts, targetScope);
+			} else if (json.summary && json.summary.totalEntries > 0) {
+				applyActiveDrafts([json.summary], json.summary.draft.scope);
+			} else {
+				applyActiveDrafts([]);
+			}
 			toast.success(`Entrada "${entryId}" eliminada del borrador`);
 		} catch (e: any) {
 			toast.error(e.message || 'Error al eliminar la entrada');
@@ -266,12 +307,19 @@
 
 	async function handleClearDraft() {
 		isMutatingDraft = true;
+		const targetScope = draftSummary.draft.scope;
 		try {
 			const json = await postAssistantDraftAction({
 				businessId: data.activeBusiness.id,
+				draftId: draftSummary.draft.id || undefined,
+				scope: targetScope,
 				action: 'clear'
 			});
-			if (json.summary) localDraftOverride = json.summary;
+			if (Array.isArray(json.activeDrafts)) {
+				applyActiveDrafts(json.activeDrafts, null);
+			} else {
+				applyActiveDrafts([]);
+			}
 			toast.success('Borrador vaciado');
 		} catch (e: any) {
 			toast.error(e.message || 'Error al vaciar el borrador');
@@ -282,18 +330,20 @@
 
 	async function handleCommitDraft() {
 		isMutatingDraft = true;
+		const targetScope = draftSummary.draft.scope;
 		try {
 			const json = await postAssistantDraftAction({
 				businessId: data.activeBusiness.id,
+				draftId: draftSummary.draft.id || undefined,
+				scope: targetScope,
 				action: 'commit'
 			});
-			if (json.summary) localDraftOverride = json.summary;
-			const c = json.commitResult;
-			toast.success(
-				c
-					? `¡Borrador confirmado! Creados: ${c.createdItems.length} ítems, ${c.createdRecipeLinesCount} líneas de receta, ${c.createdSalesProducts.length} productos, ${c.createdOrders.length} pedidos.`
-					: '¡Borrador confirmado!'
-			);
+			if (Array.isArray(json.activeDrafts)) {
+				applyActiveDrafts(json.activeDrafts, null);
+			} else {
+				applyActiveDrafts([]);
+			}
+			toast.success(formatDraftCommitSummaryToast(targetScope, json.commitResult));
 		} catch (e: any) {
 			toast.error(e.message || 'No se pudo confirmar el borrador');
 		} finally {
@@ -389,15 +439,15 @@
 				>
 					<Layers class="size-3.5 shrink-0" />
 					<span>Borrador</span>
-					{#if draftSummary.totalEntries > 0}
+					{#if totalDraftEntries > 0}
 						<span
-							class="rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold {mobileTab === 'draft'
+							class="rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold tabular-nums {mobileTab === 'draft'
 								? 'bg-primary-foreground/20 text-primary-foreground'
 								: draftSummary.readyToCommit
 									? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
 									: 'bg-amber-500/15 text-amber-700 dark:text-amber-300'}"
 						>
-							{draftSummary.totalEntries}
+							{totalDraftEntries}
 						</span>
 					{/if}
 				</button>
@@ -414,77 +464,59 @@
 			>
 				<!-- Header del Chat (Desktop lg+) -->
 				<div class="hidden lg:flex shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-3">
-					<div class="flex items-center gap-2.5">
-						<div class="flex size-8 items-center justify-center rounded-xl bg-secondary text-secondary-foreground">
+					<div class="flex items-center gap-2.5 min-w-0">
+						<div class="flex size-8 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground">
 							<Sparkles class="size-4" />
 						</div>
-						<div>
+						<div class="min-w-0">
 							<h2 class="text-sm font-semibold text-foreground">Chat Copiloto GiveOS</h2>
-							<p class="text-xs text-muted-foreground">
+							<p class="text-xs text-muted-foreground truncate">
 								Carga insumos, recetas, productos y pedidos conversando
 							</p>
 						</div>
 					</div>
 
-					{#if data.isDev && sessionTokens.totalTokens > 0}
-						<div
-							class="flex items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] text-muted-foreground"
-							title="Tokens acumulados en esta sesión (solo entorno local)"
-						>
-							<span>In: <strong class="text-foreground">{sessionTokens.inputTokens.toLocaleString('es-AR')}</strong></span>
-							<span>Out: <strong class="text-foreground">{sessionTokens.outputTokens.toLocaleString('es-AR')}</strong></span>
-							{#if sessionTokens.cachedTokens > 0}
-								<span>Cache: <strong class="text-emerald-600 dark:text-emerald-400">{sessionTokens.cachedTokens.toLocaleString('es-AR')}</strong></span>
-							{/if}
-							<span class="border-l border-border pl-2">
-								Total: <strong class="text-foreground">{sessionTokens.totalTokens.toLocaleString('es-AR')}</strong>
-							</span>
-							<button
-								type="button"
-								onclick={() =>
-									(sessionTokens = {
-										inputTokens: 0,
-										outputTokens: 0,
-										cachedTokens: 0,
-										totalTokens: 0
-									})}
-								class="ml-0.5 rounded p-0.5 text-muted-foreground transition hover:bg-muted hover:text-foreground cursor-pointer"
-								title="Reiniciar contador de tokens"
+					<div class="flex items-center gap-2 shrink-0">
+						{#if activeDrafts.length > 1}
+							<AssistantDraftScopeTabs
+								{activeDrafts}
+								selectedScope={selectedScope ?? draftSummary.draft.scope}
+								onSelectScope={(s) => (selectedScope = s)}
+								compact={true}
+							/>
+						{/if}
+						{#if data.isDev && sessionTokens.totalTokens > 0}
+							<div
+								class="flex items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] text-muted-foreground"
+								title="Tokens acumulados en esta sesión (solo entorno local)"
 							>
-								<RefreshCw class="size-3" />
-							</button>
-						</div>
-					{/if}
+								<span>In: <strong class="text-foreground">{sessionTokens.inputTokens.toLocaleString('es-AR')}</strong></span>
+								<span>Out: <strong class="text-foreground">{sessionTokens.outputTokens.toLocaleString('es-AR')}</strong></span>
+								{#if sessionTokens.cachedTokens > 0}
+									<span>Cache: <strong class="text-emerald-600 dark:text-emerald-400">{sessionTokens.cachedTokens.toLocaleString('es-AR')}</strong></span>
+								{/if}
+								<span class="border-l border-border pl-2">
+									Total: <strong class="text-foreground">{sessionTokens.totalTokens.toLocaleString('es-AR')}</strong>
+								</span>
+								<button
+									type="button"
+									onclick={() =>
+										(sessionTokens = {
+											inputTokens: 0,
+											outputTokens: 0,
+											cachedTokens: 0,
+											totalTokens: 0
+										})}
+									class="ml-0.5 rounded p-0.5 text-muted-foreground transition hover:bg-muted hover:text-foreground cursor-pointer"
+									title="Reiniciar contador de tokens"
+									aria-label="Reiniciar contador de tokens"
+								>
+									<RefreshCw class="size-3" />
+								</button>
+							</div>
+						{/if}
+					</div>
 				</div>
-
-				<!-- Franja rápida en mobile cuando hay entradas en el borrador -->
-				{#if draftSummary.totalEntries > 0}
-					<button
-						type="button"
-						onclick={() => (mobileTab = 'draft')}
-						class="lg:hidden shrink-0 flex items-center justify-between gap-2 border-b px-3.5 py-2 text-left text-xs transition-colors cursor-pointer {draftSummary.readyToCommit
-							? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
-							: 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'}"
-					>
-						<div class="flex items-center gap-2 min-w-0">
-							{#if draftSummary.readyToCommit}
-								<CheckCircle2 class="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-								<span class="truncate font-semibold">
-									Borrador listo ({draftSummary.totalEntries}) · Toca para confirmar
-								</span>
-							{:else}
-								<AlertCircle class="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-								<span class="truncate font-semibold">
-									Borrador ({draftSummary.totalEntries}) · {draftSummary.invalidEntriesCount} pendiente{draftSummary.invalidEntriesCount === 1 ? '' : 's'}
-								</span>
-							{/if}
-						</div>
-						<span class="inline-flex items-center gap-1 font-bold shrink-0">
-							<span>Ver</span>
-							<ArrowRight class="size-3.5" />
-						</span>
-					</button>
-				{/if}
 
 				<AssistantChatMessages
 					variant="page"
@@ -501,6 +533,19 @@
 
 				<!-- Sugerencias rápidas (1 fila compacta en conversación activa) y barra de envío -->
 				<div class="shrink-0 border-t border-border bg-background p-3 space-y-2">
+					{#if activeDrafts.length > 0}
+						<div class="lg:hidden">
+							<AssistantDraftBar
+								{activeDrafts}
+								focusedDraft={draftSummary.totalEntries > 0 ? draftSummary : activeDrafts[0]}
+								{selectedScope}
+								committingDraft={isMutatingDraft}
+								onSelectScope={(s) => (selectedScope = s)}
+								onReview={() => (mobileTab = 'draft')}
+								onCommit={handleCommitDraft}
+							/>
+						</div>
+					{/if}
 					{#if messages.length > 0}
 						<div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
 							{#each QUICK_PROMPTS as item (item.label)}
@@ -545,10 +590,12 @@
 
 			<AssistantPageDraftColumn
 				{draftSummary}
+				{activeDrafts}
 				mobileActive={mobileTab === 'draft'}
 				isDev={data.isDev}
 				{isMutatingDraft}
 				currencySymbol={data.activeBusiness.settings?.currencySymbol || '$'}
+				onSelectScope={(s) => (selectedScope = s)}
 				onClearDraft={handleClearDraft}
 				onRemoveEntry={handleRemoveEntry}
 				onCommitDraft={handleCommitDraft}

@@ -194,4 +194,16 @@ describe('McpRegistryService MRP & Production tools', () => {
 		expect(display.optionsSummary).toBe('Porciones: 10 porciones · Dedicatoria: Feliz cumple Ana');
 		expect(display.pendingOptionalOptions).toEqual(['Extras']);
 	});
+
+	it('exposes get_draft_status in internal AI tools and scope enum in draft tools', () => {
+		const registry = new McpRegistryService();
+		const aiTools = registry.getAiTools({ excludeInternalRedundant: true });
+
+		for (const toolName of ['get_draft_status', 'remove_draft_entry', 'commit_draft']) {
+			const tool = aiTools.find((t) => t.name === toolName);
+			expect(tool, `Missing AI tool ${toolName}`).toBeDefined();
+			const scopeProp = tool!.parameters.properties?.scope as { enum?: string[] } | undefined;
+			expect(scopeProp?.enum).toEqual(['catalog', 'orders', 'flows', 'general']);
+		}
+	});
 });

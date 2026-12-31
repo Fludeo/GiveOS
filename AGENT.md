@@ -29,3 +29,4 @@
   3. **`domain/` 100% puro**: mantener entidades, validaciones y puertos libres de dependencias de Drizzle, DB, contenedor o `$app/env` para que sean testeables sin DB.
   4. **Eventos y Transacciones**: usar `DomainEventBus` (`#lib/shared/kernel`) para efectos secundarios entre features (notificaciones, auditoría) y `TransactionRunner` para operaciones atómicas.
   5. **Cohesión sobre God Services**: evitar que los servicios crezcan sin límite; extraer casos de uso cohesivos cuando superen ~400–500 líneas.
+  6. **Zod como fuente única de verdad**: definir contratos de dominio, enums, payloads de borrador, entradas de herramientas MCP y validación de requests HTTP (`+server.ts`) primero con **Zod** en `domain/` (derivando tipos con `z.infer<typeof ...>`, listas con `.options` y JSON Schemas con `z.toJSONSchema(...)`). No duplicar tipos manuales ni validaciones ad-hoc paralelas que puedan divergir del schema Zod.

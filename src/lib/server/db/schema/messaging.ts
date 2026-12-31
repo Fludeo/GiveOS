@@ -10,7 +10,7 @@ import {
 	uniqueIndex
 } from 'drizzle-orm/pg-core';
 import type { ChatAgentFlowState } from '#lib/features/ai/domain/agent-flow.entity';
-import type { DraftPayload, DraftStatus } from '#lib/features/drafts/domain/draft.entity';
+import type { DraftPayload, DraftScope, DraftStatus } from '#lib/features/drafts/domain/draft.entity';
 import type {
 	ChatEventActorType,
 	ChatEventMode,
@@ -157,6 +157,7 @@ export const drafts = pgTable(
 		chatSessionId: text('chat_session_id').references(() => chatSessions.id, {
 			onDelete: 'set null'
 		}),
+		scope: text('scope').$type<DraftScope>().notNull().default('general'),
 		title: text('title').notNull().default('Borrador activo'),
 		status: text('status').$type<DraftStatus>().notNull().default('active'),
 		payload: jsonb('payload')
@@ -173,7 +174,13 @@ export const drafts = pgTable(
 	(table) => [
 		index('drafts_business_idx').on(table.businessId),
 		index('drafts_business_status_idx').on(table.businessId, table.status),
-		index('drafts_chat_session_idx').on(table.chatSessionId)
+		index('drafts_chat_session_idx').on(table.chatSessionId),
+		index('drafts_business_session_scope_status_idx').on(
+			table.businessId,
+			table.sessionId,
+			table.scope,
+			table.status
+		)
 	]
 );
 

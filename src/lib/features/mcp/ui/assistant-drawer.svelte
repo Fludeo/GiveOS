@@ -9,7 +9,8 @@
 		loadVoiceSettings,
 		matchesVoiceShortcut
 	} from '#lib/components/ui/voice-hold-helpers';
-	import type { DraftSummaryStatus } from '#lib/features/drafts/domain/draft.entity';
+	import type { DraftScope, DraftSummaryStatus } from '#lib/features/drafts/domain/draft.entity';
+	import AssistantDraftBar from './assistant-draft-bar.svelte';
 	import AssistantDraftPanel from './assistant-draft-panel.svelte';
 	import AssistantDrawerHeader from './assistant-drawer-header.svelte';
 	import AssistantChatMessages, {
@@ -20,9 +21,10 @@
 	} from './assistant-session-history.svelte';
 	import {
 		deleteAssistantSession,
-		fetchAssistantDraft,
+		fetchAssistantDrafts,
 		fetchAssistantSessionDetail,
 		fetchAssistantSessions,
+		formatDraftCommitSummaryToast,
 		postAssistantChat,
 		postAssistantDraftAction
 	} from './assistant-api';
@@ -30,7 +32,6 @@
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Send from '@lucide/svelte/icons/send';
 	import History from '@lucide/svelte/icons/history';
-	import Layers from '@lucide/svelte/icons/layers';
 	import SquarePen from '@lucide/svelte/icons/square-pen';
 
 	let {
@@ -50,7 +51,7 @@
 	let showHistory = $state(false);
 	let showVoiceSettings = $state(false);
 	let isFullscreen = $state(true);
-	let showDraftPanel = $state(true);
+	let showDraftPanel = $state(false);
 
 	let messages = $state<AssistantChatMessage[]>([]);
 	let inputText = $state('');
@@ -111,16 +112,35 @@
 	}
 
 	let loadingSessions = $state(false);
-	let draftSummary = $state<DraftSummaryStatus | null>(null);
+	let activeDrafts = $state<DraftSummaryStatus[]>([]);
+	let selectedScope = $state<DraftScope | null>(null);
 	let loadingDraft = $state(false);
 	let committingDraft = $state(false);
 	let selectedAiProvider = $state<'gemini' | 'ollama'>('gemini');
 
 	const currentRoute = $derived(page.url.pathname);
 	const currentSection = $derived(resolveAssistantSection(currentRoute));
-	const draftEntries = $derived(draftSummary?.draft?.payload?.entries ?? []);
-	const draftCount = $derived(draftSummary?.totalEntries ?? 0);
-	const hasDraft = $derived(draftCount > 0 && draftEntries.length > 0);
+	const focusedDraft = $derived<DraftSummaryStatus | null>(
+		(selectedScope ? activeDrafts.find((d) => d.draft.scope === selectedScope) : undefined) ??
+			activeDrafts[0] ??
+			null
+	);
+	const draftCount = $derived(activeDrafts.reduce((acc, d) => acc + d.totalEntries, 0));
+	const hasDraft = $derived(draftCount > 0 && focusedDraft !== null);
+
+	function applyActiveDrafts(nextDrafts: DraftSummaryStatus[], preferredScope?: DraftScope | null) {
+		activeDrafts = nextDrafts;
+		if (preferredScope && nextDrafts.some((d) => d.draft.scope === preferredScope)) {
+			selectedScope = preferredScope;
+		} else if (selectedScope && nextDrafts.some((d) => d.draft.scope === selectedScope)) {
+			// Mantener selección actual si sigue existiendo
+		} else {
+			selectedScope = nextDrafts[0]?.draft.scope ?? null;
+		}
+		if (nextDrafts.length === 0) {
+			showDraftPanel = false;
+		}
+	}
 
 	async function openDrawer(focusInput = false) {
 		isOpen = true;
@@ -165,7 +185,9 @@
 			messages = [];
 			activeSessionId = null;
 			sessions = [];
-			draftSummary = null;
+			activeDrafts = [];
+			selectedScope = null;
+			showDraftPanel = false;
 		});
 	});
 
@@ -192,14 +214,18 @@
 	async function refreshDraft() {
 		if (!businessId) return;
 		if (!draftSessionId) {
-			draftSummary = null;
+			applyActiveDrafts([]);
 			return;
 		}
 		loadingDraft = true;
 		try {
-			const summary = await fetchAssistantDraft(businessId, draftSessionId);
-			if (summary) {
-				draftSummary = summary;
+			const res = await fetchAssistantDrafts(businessId, draftSessionId, selectedScope);
+			if (res.activeDrafts.length > 0) {
+				applyActiveDrafts(res.activeDrafts, selectedScope);
+			} else if (res.summary && res.summary.totalEntries > 0) {
+				applyActiveDrafts([res.summary], res.summary.draft.scope);
+			} else {
+				applyActiveDrafts([]);
 			}
 		} catch {
 			// silencioso
@@ -227,6 +253,7 @@
 			activeSessionId = session.id;
 			messages = session.messages;
 			showHistory = false;
+			selectedScope = null;
 			await refreshDraft();
 			await scrollToBottom();
 		} catch {
@@ -242,7 +269,7 @@
 				if (activeSessionId === id) {
 					activeSessionId = null;
 					messages = [];
-					draftSummary = null;
+					applyActiveDrafts([]);
 				}
 			}
 		} catch {
@@ -253,7 +280,7 @@
 	function startNewChat() {
 		activeSessionId = null;
 		messages = [];
-		draftSummary = null;
+		applyActiveDrafts([]);
 		showHistory = false;
 		requestAnimationFrame(() => drawerInputEl?.focus());
 	}
@@ -284,19 +311,17 @@
 				currentRoute,
 				assistantSessionId: activeSessionId,
 				persistSession: true,
+				activeDraftScope: selectedScope ?? focusedDraft?.draft.scope ?? null,
 				...(dev ? { aiProvider: selectedAiProvider } : {})
 			});
 
 			if (data.assistantSessionId) {
 				activeSessionId = data.assistantSessionId;
 			}
-			if (data.output?.draftSummary) {
-				draftSummary = data.output.draftSummary;
-				const isWideDesktopFullscreen =
-					isFullscreen && typeof window !== 'undefined' && window.innerWidth >= 1024;
-				if ((data.output.draftSummary?.totalEntries ?? 0) > 0 && isWideDesktopFullscreen) {
-					showDraftPanel = true;
-				}
+			if (Array.isArray(data.output?.activeDrafts)) {
+				applyActiveDrafts(data.output.activeDrafts, data.output.focusedScope ?? null);
+			} else if (data.output?.draftSummary && data.output.draftSummary.totalEntries > 0) {
+				applyActiveDrafts([data.output.draftSummary], data.output.draftSummary.draft.scope);
 			}
 			messages = [
 				...messages,
@@ -319,16 +344,29 @@
 	}
 
 	async function handleDraftAction(action: 'commit' | 'clear' | 'remove_entry', entryId?: string) {
+		const targetDraft = focusedDraft;
+		if (!targetDraft) return;
+		const targetScope = targetDraft.draft.scope;
 		if (action === 'commit') committingDraft = true;
 		try {
 			const data = await postAssistantDraftAction({
 				businessId,
 				sessionId: draftSessionId,
+				draftId: targetDraft.draft.id || undefined,
+				scope: targetScope,
 				action,
 				...(entryId ? { entryId } : {})
 			});
-			if (data.summary) draftSummary = data.summary;
-			if (action === 'commit') toast.success('Borrador confirmado y guardado');
+			if (Array.isArray(data.activeDrafts)) {
+				applyActiveDrafts(data.activeDrafts, action === 'remove_entry' ? targetScope : null);
+			} else if (data.summary && data.summary.totalEntries > 0) {
+				applyActiveDrafts([data.summary], data.summary.draft.scope);
+			} else {
+				applyActiveDrafts([]);
+			}
+			if (action === 'commit') {
+				toast.success(formatDraftCommitSummaryToast(targetScope, data.commitResult));
+			}
 			if (action === 'clear') toast.success('Borrador vaciado');
 		} catch (err: any) {
 			toast.error(err?.message || 'Error al actualizar el borrador');
@@ -466,19 +504,15 @@
 				<div class="shrink-0 px-4 sm:px-6 pt-2 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
 					<div class="mx-auto w-full max-w-2xl space-y-2">
 						{#if hasDraft && !showDraftPanel}
-							<button
-								type="button"
-								onclick={() => (showDraftPanel = true)}
-								class="flex w-full items-center justify-between gap-2 rounded-2xl border border-primary/35 bg-primary/10 px-3.5 py-2.5 text-xs font-semibold text-primary shadow-2xs transition hover:bg-primary/15 cursor-pointer"
-							>
-								<span class="flex items-center gap-2 truncate">
-									<Layers class="size-4 shrink-0" />
-									<span class="truncate">
-										Borrador listo ({draftCount} {draftCount === 1 ? 'cambio' : 'cambios'})
-									</span>
-								</span>
-								<span class="shrink-0 font-bold">Revisar →</span>
-							</button>
+							<AssistantDraftBar
+								{activeDrafts}
+								{focusedDraft}
+								{selectedScope}
+								{committingDraft}
+								onSelectScope={(s) => (selectedScope = s)}
+								onReview={() => (showDraftPanel = true)}
+								onCommit={() => handleDraftAction('commit')}
+							/>
 						{/if}
 						<form
 							class="flex items-center gap-2 rounded-full border border-border/90 bg-card px-4 py-1.5 shadow-md transition-all focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/10"
@@ -524,7 +558,7 @@
 			</div>
 
 			<!-- Panel derecho: Borrador con los cambios (en fullscreen desktop va lado a lado; en mobile o compacto cubre con botón volver) -->
-			{#if hasDraft && draftSummary && showDraftPanel}
+			{#if hasDraft && focusedDraft && showDraftPanel}
 				<aside
 					class={isFullscreen
 						? 'absolute inset-0 z-30 bg-background lg:static lg:inset-auto lg:w-[380px] xl:w-[420px] lg:shrink-0 lg:border-l lg:border-border'
@@ -532,10 +566,12 @@
 					aria-label="Panel de borrador"
 				>
 					<AssistantDraftPanel
-						{draftSummary}
+						draftSummary={focusedDraft}
+						{activeDrafts}
 						{loadingDraft}
 						{committingDraft}
 						{currencySymbol}
+						onSelectScope={(s) => (selectedScope = s)}
 						onRefresh={refreshDraft}
 						onAction={handleDraftAction}
 						onClose={() => (showDraftPanel = false)}

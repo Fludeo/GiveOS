@@ -6,10 +6,15 @@ import { businesses } from '#lib/server/db/schema';
 import { getPhoneLastDigits } from '#lib/features/customers/domain/customer.entity';
 import { getAllDraftEntityJsonSchemas } from '#lib/features/drafts/domain/draft-schema-registry';
 import {
-	DRAFT_ACTIONS,
-	DRAFT_ENTITY_TYPES,
+	createEmptyDraftSummary,
+	DRAFT_SCOPE_LABELS,
+	draftActionSchema,
+	draftEntityTypeSchema,
+	draftScopeSchema,
+	resolveDraftScopeForEntityType,
 	type DraftAction,
-	type DraftEntityType
+	type DraftEntityType,
+	type DraftScope
 } from '#lib/features/drafts/domain/draft.entity';
 import type { AiTool } from '#lib/features/ai/domain/ai-provider.interface';
 import {
@@ -270,13 +275,10 @@ const singleEntryInputSchema = z.object({
 		.describe(
 			'Identificador o alias simbólico en el borrador (ej: "item:harina", "item:bizcochuelo"). Si ya existe ese entryId en el borrador, se actualizan/fusionan sus campos.'
 		),
-	entityType: z
-		.enum(DRAFT_ENTITY_TYPES)
-		.describe(
-			'Tipo de entidad a modificar en el borrador: "item" (insumo o elaboración), "recipe_line" (ingrediente de receta), "sales_product" (producto de venta en catálogo) u "order" (pedido por encargo o venta directa en mostrador)'
-		),
-	action: z
-		.enum(DRAFT_ACTIONS)
+	entityType: draftEntityTypeSchema.describe(
+		'Tipo de entidad a modificar en el borrador: "item" (insumo o elaboración), "recipe_line" (ingrediente de receta), "sales_product" (producto de venta en catálogo), "order" (pedido por encargo o venta directa en mostrador), "customer" (cliente) o "agent_flow" (flujo del bot)'
+	),
+	action: draftActionSchema
 		.default('create')
 		.describe('Acción a realizar al confirmar el borrador: "create", "update" o "delete"'),
 	targetId: z
@@ -323,8 +325,7 @@ export class McpRegistryService {
 			description:
 				'Devuelve los JSON Schemas (inferidos automáticamente desde Zod con sus descripciones .describe()) de las entidades soportadas por el borrador ("item", "recipe_line", "sales_product", "order"). Úsalo para conocer exactamente qué campos requiere cada entidad.',
 			schema: z.object({
-				entityType: z
-					.enum(DRAFT_ENTITY_TYPES)
+				entityType: draftEntityTypeSchema
 					.optional()
 					.describe('Si se especifica, devuelve únicamente el schema de ese tipo de entidad')
 			}),
@@ -597,29 +598,55 @@ export class McpRegistryService {
 		{
 			name: 'get_draft_status',
 			description:
-				'Obtiene el estado actual del Borrador (JSONB) activo del negocio, incluyendo todas las entradas cargadas hasta el momento, cuáles están listas y qué campos faltan completar según los schemas de Zod.',
-			schema: z.object({}),
-			execute: async (ctx) => {
+				'Obtiene el estado de un borrador activo por ámbito ("catalog", "orders", "flows" o "general") junto con la lista resumida de otros borradores en pausa. Úsala cuando el usuario pregunte por un borrador en pausa o antes de confirmarlo.',
+			schema: z.object({
+				scope: draftScopeSchema
+					.optional()
+					.describe(
+						'Ámbito del borrador a consultar ("catalog", "orders", "flows" o "general"). Si se omite, devuelve el borrador enfocado y el resumen de borradores activos.'
+					)
+			}),
+			execute: async (ctx, args) => {
 				const { draftService } = getServices();
-				const summary = await draftService.getOrCreateActiveDraft(
-					ctx.businessId,
-					ctx.sessionId
-				);
+				const activeDrafts = await draftService.listActiveDrafts(ctx.businessId, ctx.sessionId, {
+					onlyNonEmpty: true
+				});
+				const requestedScope = args?.scope as DraftScope | undefined;
+				const targetScope = requestedScope ?? ctx.activeDraftScope ?? undefined;
+				const summary =
+					(targetScope
+						? activeDrafts.find((d) => d.draft.scope === targetScope)
+						: activeDrafts[0]) ??
+					(!requestedScope && activeDrafts.length > 0 ? activeDrafts[0] : undefined) ??
+					createEmptyDraftSummary(ctx.businessId, ctx.sessionId, targetScope ?? 'general');
+				const otherActiveDrafts = activeDrafts
+					.filter((d) => d.draft.id !== summary.draft.id)
+					.map((d) => ({
+						draftId: d.draft.id,
+						scope: d.draft.scope,
+						scopeLabel: DRAFT_SCOPE_LABELS[d.draft.scope],
+						totalEntries: d.totalEntries,
+						invalidEntriesCount: d.invalidEntriesCount,
+						readyToCommit: d.readyToCommit
+					}));
 				return {
 					draftId: summary.draft.id,
+					scope: summary.draft.scope,
+					scopeLabel: DRAFT_SCOPE_LABELS[summary.draft.scope],
 					readyToCommit: summary.readyToCommit,
 					totalEntries: summary.totalEntries,
 					validEntriesCount: summary.validEntriesCount,
 					invalidEntriesCount: summary.invalidEntriesCount,
 					entries: summary.draft.payload.entries,
-					pendingQuestionsForUser: summary.pendingQuestionsSummary
+					pendingQuestionsForUser: summary.pendingQuestionsSummary,
+					otherActiveDrafts
 				};
 			}
 		},
 		{
 			name: 'upsert_draft_entry',
 			description:
-				'Agrega o actualiza una o varias entradas en el Borrador (JSONB) sin impactar todavía la base de datos final. Permite guardar datos parciales (ej: primero el nombre del insumo o pedido, y luego sus costos o cantidades) y devuelve automáticamente qué campos faltan preguntar al usuario según el schema de Zod.',
+				'Agrega o actualiza una o varias entradas en el borrador correspondiente a su actividad ("catalog" para item/recipe_line/sales_product, "orders" para order/customer, "flows" para agent_flow) sin impactar todavía la base de datos final. Permite guardar datos parciales y devuelve qué campos faltan preguntar al usuario según Zod.',
 			schema: z.object({
 				entryId: singleEntryInputSchema.shape.entryId,
 				entityType: singleEntryInputSchema.shape.entityType.optional(),
@@ -653,11 +680,13 @@ export class McpRegistryService {
 					);
 				}
 
-				let latestSummary = await draftService.getOrCreateActiveDraft(
+				let latestSummary = createEmptyDraftSummary(
 					ctx.businessId,
-					ctx.sessionId
+					ctx.sessionId,
+					resolveDraftScopeForEntityType(batch[0].entityType)
 				);
 				const updatedEntries = [];
+				const touchedScopes = new Set<DraftScope>();
 
 				for (const item of batch) {
 					const res = await draftService.upsertEntry({
@@ -671,11 +700,16 @@ export class McpRegistryService {
 						merge: true
 					});
 					latestSummary = res.summary;
+					touchedScopes.add(res.summary.draft.scope);
 					updatedEntries.push(res.entry);
 				}
 
 				return {
 					savedInDraft: true,
+					draftId: latestSummary.draft.id,
+					scope: latestSummary.draft.scope,
+					scopeLabel: DRAFT_SCOPE_LABELS[latestSummary.draft.scope],
+					...(touchedScopes.size > 1 ? { touchedScopes: Array.from(touchedScopes) } : {}),
 					updatedEntriesCount: updatedEntries.length,
 					readyToCommit: latestSummary.readyToCommit,
 					totalEntries: latestSummary.totalEntries,
@@ -692,27 +726,35 @@ export class McpRegistryService {
 		{
 			name: 'remove_draft_entry',
 			description:
-				'Elimina una entrada específica del borrador activo por su entryId, o vacía por completo el borrador si clearAll es true.',
+				'Elimina una entrada específica de un borrador activo por su entryId, o vacía el borrador de un ámbito si clearAll es true.',
 			schema: z.object({
 				entryId: z
 					.string()
 					.optional()
 					.describe('Identificador de la entrada a quitar del borrador (ej: "item:harina")'),
+				scope: draftScopeSchema
+					.optional()
+					.describe('Ámbito del borrador ("catalog", "orders", "flows" o "general")'),
 				clearAll: z
 					.boolean()
 					.default(false)
-					.describe('Si es true, vacía todas las entradas del borrador activo')
+					.describe('Si es true, vacía todas las entradas del borrador seleccionado')
 			}),
 			execute: async (ctx, args) => {
 				const { draftService } = getServices();
+				const requestedScope = args?.scope as DraftScope | undefined;
 				if (args?.clearAll) {
 					const summary = await draftService.clearDraft(
 						ctx.businessId,
 						undefined,
-						ctx.sessionId
+						ctx.sessionId,
+						requestedScope ?? ctx.activeDraftScope ?? undefined
 					);
 					return {
 						cleared: true,
+						draftId: summary.draft.id,
+						scope: summary.draft.scope,
+						scopeLabel: DRAFT_SCOPE_LABELS[summary.draft.scope],
 						totalEntries: summary.totalEntries
 					};
 				}
@@ -723,10 +765,14 @@ export class McpRegistryService {
 					ctx.businessId,
 					args.entryId,
 					undefined,
-					ctx.sessionId
+					ctx.sessionId,
+					requestedScope
 				);
 				return {
 					removedEntryId: args.entryId,
+					draftId: summary.draft.id,
+					scope: summary.draft.scope,
+					scopeLabel: DRAFT_SCOPE_LABELS[summary.draft.scope],
 					readyToCommit: summary.readyToCommit,
 					totalEntries: summary.totalEntries,
 					entries: summary.draft.payload.entries
@@ -736,14 +782,40 @@ export class McpRegistryService {
 		{
 			name: 'commit_draft',
 			description:
-				'Confirma el borrador activo e impacta todas sus creaciones, actualizaciones y eliminaciones en las tablas reales de la base de datos (insumos, recetas, productos de venta y pedidos). Solo funciona si todas las entradas del borrador cumplen con los schemas de Zod (readyToCommit = true).',
-			schema: z.object({}),
-			execute: async (ctx) => {
+				'Confirma un borrador activo e impacta todas sus creaciones, actualizaciones y eliminaciones en las tablas reales de la base de datos. Solo funciona si todas sus entradas cumplen con los schemas de Zod (readyToCommit = true). Si hay más de un borrador activo, indicá scope o draftId.',
+			schema: z.object({
+				scope: draftScopeSchema
+					.optional()
+					.describe(
+						'Ámbito del borrador a confirmar ("catalog", "orders", "flows" o "general"). Necesario si hay más de un borrador activo.'
+					),
+				draftId: z
+					.string()
+					.min(1)
+					.optional()
+					.describe('ID específico del borrador a confirmar (opcional)')
+			}),
+			execute: async (ctx, args) => {
 				const { draftService } = getServices();
+				const explicitScope = args?.scope as DraftScope | undefined;
+				const explicitDraftId =
+					typeof args?.draftId === 'string' && args.draftId.trim()
+						? args.draftId.trim()
+						: undefined;
+				let targetScope: DraftScope | undefined = explicitScope;
+				if (!targetScope && !explicitDraftId && ctx.activeDraftScope) {
+					const activeDrafts = await draftService.listActiveDrafts(ctx.businessId, ctx.sessionId, {
+						onlyNonEmpty: true
+					});
+					if (activeDrafts.some((d) => d.draft.scope === ctx.activeDraftScope)) {
+						targetScope = ctx.activeDraftScope;
+					}
+				}
 				const commitResult = await draftService.commitDraft(
 					ctx.businessId,
-					undefined,
-					ctx.sessionId
+					explicitDraftId,
+					ctx.sessionId,
+					targetScope
 				);
 				return {
 					committed: true,
@@ -989,6 +1061,9 @@ export class McpRegistryService {
 				const transitionsCount = states.reduce((acc, s) => acc + s.transitions.length, 0);
 				return {
 					savedInDraft: true,
+					draftId: summary.draft.id,
+					scope: summary.draft.scope,
+					scopeLabel: DRAFT_SCOPE_LABELS[summary.draft.scope],
 					entryId: entry.entryId,
 					flowPreview: {
 						name: input.name,
@@ -999,14 +1074,14 @@ export class McpRegistryService {
 					readyToCommit: summary.readyToCommit,
 					warnings,
 					nextStep:
-						'El flujo quedó en el borrador activo mostrando sus estados y transiciones. Pedile confirmación al usuario para ejecutar commit_draft (o que toque "Confirmar todo").'
+						'El flujo quedó en el borrador de flujos mostrando sus estados y transiciones. Pedile confirmación al usuario para ejecutar commit_draft con scope="flows" (o que toque "Confirmar").'
 				};
 			}
 		},
 		{
 			name: 'update_flow',
 			description:
-				'Valida y guarda en el BORRADOR ACTIVO la actualización de un flujo existente para que el usuario revise los estados y transiciones antes de confirmar con commit_draft. Para ahorrar tokens, preferí enviar solo el delta con upsertStates y/o removeStateIds (se fusiona sobre el borrador o flujo actual). Si enviás states reemplaza todos los estados.',
+				'Valida y guarda en el BORRADOR DE FLUJOS (scope: "flows") la actualización de un flujo existente para que el usuario revise los estados y transiciones antes de confirmar con commit_draft. Para ahorrar tokens, preferí enviar solo el delta con upsertStates y/o removeStateIds (se fusiona sobre el borrador o flujo actual). Si enviás states reemplaza todos los estados.',
 			schema: z.object({
 				flowId: z.string().min(1),
 				name: z.string().min(1).optional(),
@@ -1045,8 +1120,13 @@ export class McpRegistryService {
 				const existing = await agentFlowService.getFlowById(ctx.businessId, input.flowId);
 				if (!existing) throw new Error('Flujo no encontrado.');
 
-				// Si ya existe un borrador activo para este flujo, aplicamos el delta sobre ese borrador
-				const activeDraft = await draftService.getOrCreateActiveDraft(ctx.businessId, ctx.sessionId);
+				// Si ya existe un borrador activo de flujos para este flujo, aplicamos el delta sobre ese borrador
+				const activeDraft = await draftService.getOrCreateActiveDraft(
+					ctx.businessId,
+					ctx.sessionId,
+					undefined,
+					'flows'
+				);
 				const draftEntryId = `agent_flow:${existing.id}`;
 				const existingDraftEntry = activeDraft.draft.payload.entries.find(
 					(e) => e.entryId === draftEntryId && e.entityType === 'agent_flow'
@@ -1099,6 +1179,9 @@ export class McpRegistryService {
 				const transitionsCount = states.reduce((acc, s) => acc + s.transitions.length, 0);
 				return {
 					savedInDraft: true,
+					draftId: summary.draft.id,
+					scope: summary.draft.scope,
+					scopeLabel: DRAFT_SCOPE_LABELS[summary.draft.scope],
 					entryId: entry.entryId,
 					flowPreview: {
 						id: existing.id,
@@ -1110,7 +1193,7 @@ export class McpRegistryService {
 					readyToCommit: summary.readyToCommit,
 					warnings,
 					nextStep:
-						'Los cambios del flujo quedaron en el borrador activo. Pedile confirmación al usuario para ejecutar commit_draft y luego publish_flow si quiere activarlo.'
+						'Los cambios del flujo quedaron en el borrador de flujos. Pedile confirmación al usuario para ejecutar commit_draft con scope="flows" y luego publish_flow si quiere activarlo.'
 				};
 			}
 		},
@@ -1550,8 +1633,7 @@ export class McpRegistryService {
 
 	private static readonly INTERNAL_REDUNDANT_TOOLS = new Set([
 		'get_tenant_info',
-		'get_entity_schemas',
-		'get_draft_status'
+		'get_entity_schemas'
 	]);
 
 	getToolDefinitions(): McpToolDefinition<any>[] {

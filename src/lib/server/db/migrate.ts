@@ -155,6 +155,8 @@ export async function runMigrations() {
 						ALTER TABLE "push_subscriptions" ADD COLUMN IF NOT EXISTS "topic_preferences" jsonb DEFAULT '{}'::jsonb NOT NULL;
 						ALTER TABLE "drafts" ADD COLUMN IF NOT EXISTS "chat_session_id" text REFERENCES "chat_sessions"("id") ON DELETE SET NULL;
 						CREATE INDEX IF NOT EXISTS "drafts_chat_session_idx" ON "drafts" ("chat_session_id");
+						ALTER TABLE "drafts" ADD COLUMN IF NOT EXISTS "scope" text DEFAULT 'general' NOT NULL;
+						CREATE INDEX IF NOT EXISTS "drafts_business_session_scope_status_idx" ON "drafts" ("business_id", "session_id", "scope", "status");
 						ALTER TABLE "sales_products" ADD COLUMN IF NOT EXISTS "direct_stock" double precision;
 						ALTER TABLE "sales_products" ADD COLUMN IF NOT EXISTS "direct_cost" double precision;
 						ALTER TABLE "sales_products" ADD COLUMN IF NOT EXISTS "default_fulfillment_mode" text NOT NULL DEFAULT 'stock';
@@ -537,6 +539,12 @@ export async function runMigrations() {
 				`.catch(() => {});
 				await migrationClient`
 					CREATE INDEX IF NOT EXISTS "drafts_chat_session_idx" ON "drafts" ("chat_session_id");
+				`.catch(() => {});
+				await migrationClient`
+					ALTER TABLE IF EXISTS "drafts" ADD COLUMN IF NOT EXISTS "scope" text DEFAULT 'general' NOT NULL;
+				`.catch(() => {});
+				await migrationClient`
+					CREATE INDEX IF NOT EXISTS "drafts_business_session_scope_status_idx" ON "drafts" ("business_id", "session_id", "scope", "status");
 				`.catch(() => {});
 				await migrationClient`
 					ALTER TABLE IF EXISTS "sales_products" ADD COLUMN IF NOT EXISTS "direct_stock" double precision;
