@@ -248,6 +248,12 @@ export const agentFlowTransitionInputSchema = z.object({
 		.boolean()
 		.optional()
 		.describe('Solo si mode es "manual": si true (default), el bot responde automáticamente al avanzar.'),
+	requireConfirmation: z
+		.boolean()
+		.optional()
+		.describe(
+			'Solo si mode es "manual": si true (default), pide confirmación en un modal antes de ejecutar cuando el botón no tiene inputFields.'
+		),
 	inputFields: z
 		.array(agentFlowManualInputFieldSchema)
 		.optional()

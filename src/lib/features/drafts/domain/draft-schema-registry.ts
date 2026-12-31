@@ -644,6 +644,7 @@ export const draftAgentFlowTransitionSchema = z.object({
 	buttonLabel: z.string().optional(),
 	replyMessage: z.string().optional(),
 	autoRespond: z.boolean().optional(),
+	requireConfirmation: z.boolean().optional(),
 	inputFields: z.array(draftAgentFlowManualInputFieldSchema).optional(),
 	actions: z.array(draftStateLifecycleActionSchema).optional(),
 	groupId: z.string().optional(),

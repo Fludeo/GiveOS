@@ -156,7 +156,8 @@
 							matchType: undefined,
 							patterns: undefined,
 							buttonLabel: undefined,
-							autoRespond: undefined
+							autoRespond: undefined,
+							requireConfirmation: undefined
 						}))}
 					class="flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {block.mode !== 'deterministic' && block.mode !== 'manual'
 						? 'bg-primary text-primary-foreground'
@@ -173,7 +174,8 @@
 							matchType: b.matchType ?? 'exact',
 							patterns: b.patterns ?? [],
 							buttonLabel: undefined,
-							autoRespond: undefined
+							autoRespond: undefined,
+							requireConfirmation: undefined
 						}))}
 					class="flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {block.mode === 'deterministic'
 						? 'bg-emerald-600 text-white'
@@ -190,7 +192,8 @@
 							matchType: undefined,
 							patterns: undefined,
 							buttonLabel: b.buttonLabel ?? '',
-							autoRespond: b.autoRespond !== false
+							autoRespond: b.autoRespond !== false,
+							requireConfirmation: b.requireConfirmation !== false
 						}))}
 					class="flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors cursor-pointer {block.mode === 'manual'
 						? 'bg-violet-600 text-white'

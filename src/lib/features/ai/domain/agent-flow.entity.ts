@@ -35,6 +35,8 @@ export interface AgentFlowTransition {
 	patterns?: string[];
 	buttonLabel?: string;
 	autoRespond?: boolean;
+	/** Si true (default), pide confirmación en un modal antes de ejecutar cuando no hay inputFields. */
+	requireConfirmation?: boolean;
 	/** Mensaje fijo opcional (0 tokens, soporta {{variables}}) que se envía al cliente al presionar el botón manual. */
 	replyMessage?: string;
 	inputFields?: AgentFlowManualInputField[];
@@ -296,6 +298,7 @@ function normalizeTransitionForDiff(tr: AgentFlowTransition) {
 				: [],
 		buttonLabel: mode === 'manual' ? tr.buttonLabel?.trim() || '' : '',
 		autoRespond: mode === 'manual' ? tr.autoRespond !== false : true,
+		requireConfirmation: mode === 'manual' ? tr.requireConfirmation !== false : true,
 		replyMessage: mode === 'manual' ? tr.replyMessage?.trim() || '' : '',
 		inputFields:
 			mode === 'manual'
@@ -617,6 +620,8 @@ export interface ResolvedManualTransition {
 	targetId: string;
 	targetName: string;
 	autoRespond: boolean;
+	requireConfirmation: boolean;
+	hasReplyMessage?: boolean;
 	inputFields?: AgentFlowManualInputField[];
 	actions?: StateLifecycleAction[];
 }
@@ -647,6 +652,8 @@ export function resolveManualTransitionsForState(
 			targetId: tr.targetId,
 			targetName,
 			autoRespond: tr.autoRespond !== false,
+			requireConfirmation: tr.requireConfirmation !== false,
+			...(tr.replyMessage?.trim() ? { hasReplyMessage: true } : {}),
 			...(tr.inputFields && tr.inputFields.length > 0 ? { inputFields: tr.inputFields } : {}),
 			...(enabledActions.length > 0 ? { actions: enabledActions } : {})
 		});

@@ -207,7 +207,9 @@ export function buildUnconnectedTransitionBlock(params: {
 		when: mode === 'manual' ? 'Acción manual del operador' : '',
 		enabled: false,
 		mode,
-		...(mode === 'manual' ? { buttonLabel: 'Continuar', autoRespond: false } : {}),
+		...(mode === 'manual'
+			? { buttonLabel: 'Continuar', autoRespond: false, requireConfirmation: true }
+			: {}),
 		...(mode === 'deterministic' ? { matchType: 'contains' as const, patterns: [] } : {}),
 		sourceStateIds: preferredSourceId ? [preferredSourceId] : [],
 		targetType: null,

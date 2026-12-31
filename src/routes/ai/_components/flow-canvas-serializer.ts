@@ -59,7 +59,8 @@ export function hydrateBlocksFromStates(
 							? {
 									mode: tr.mode,
 									buttonLabel: rest.buttonLabel ?? '',
-									autoRespond: rest.autoRespond !== false
+									autoRespond: rest.autoRespond !== false,
+									requireConfirmation: rest.requireConfirmation !== false
 								}
 							: {}),
 					position: { x: pos.x, y: pos.y }
@@ -126,6 +127,9 @@ export function serializeBlocksToStates(
 									? { replyMessage: extraFields.replyMessage.trim() }
 									: {}),
 								...(extraFields.autoRespond === false ? { autoRespond: false } : {}),
+								...(extraFields.requireConfirmation === false
+									? { requireConfirmation: false }
+									: {}),
 								...(extraFields.inputFields && extraFields.inputFields.length > 0
 									? { inputFields: extraFields.inputFields }
 									: {})

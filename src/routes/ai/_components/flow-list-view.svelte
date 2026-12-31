@@ -158,7 +158,14 @@
 			id,
 			when: mode === 'manual' ? 'Acción manual del operador' : '',
 			enabled: false,
-			...(mode === 'manual' ? { mode: 'manual', buttonLabel: 'Continuar', autoRespond: false } : {}),
+			...(mode === 'manual'
+				? {
+						mode: 'manual',
+						buttonLabel: 'Continuar',
+						autoRespond: false,
+						requireConfirmation: true
+					}
+				: {}),
 			sourceStateIds: [sourceId],
 			targetType: null,
 			targetId: '',

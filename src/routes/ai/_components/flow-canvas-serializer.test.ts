@@ -190,4 +190,52 @@ describe('flow-canvas-serializer & layout', () => {
 			})
 		).toBe(true);
 	});
+
+	it('round-trips requireConfirmation sparsely without triggering unpublished changes for default true', () => {
+		const statesWithManual = structuredClone(baseStates);
+		statesWithManual[0].transitions.push({
+			id: 't_man_no_confirm',
+			groupId: 'blk_man_no_confirm',
+			when: 'Saltear modal',
+			targetType: 'state',
+			targetId: 'end',
+			mode: 'manual',
+			buttonLabel: 'Directo',
+			requireConfirmation: false,
+			position: { x: 800, y: 310 }
+		});
+		const published = structuredClone(statesWithManual);
+		const blocks = hydrateBlocksFromStates(statesWithManual, 'start', 'TB');
+
+		const defaultManualBlock = blocks.find((b) => b.id === 'blk_man')!;
+		const disabledConfirmBlock = blocks.find((b) => b.id === 'blk_man_no_confirm')!;
+		expect(defaultManualBlock.requireConfirmation).toBe(true);
+		expect(disabledConfirmBlock.requireConfirmation).toBe(false);
+
+		const roundTrip = serializeBlocksToStates(statesWithManual, blocks);
+		const start = roundTrip.find((s) => s.id === 'start')!;
+		const serializedDefault = start.transitions.find((t) => t.groupId === 'blk_man')!;
+		const serializedDisabled = start.transitions.find((t) => t.groupId === 'blk_man_no_confirm')!;
+
+		expect('requireConfirmation' in serializedDefault).toBe(false);
+		expect(serializedDisabled.requireConfirmation).toBe(false);
+
+		expect(
+			hasUnpublishedFlowChanges({
+				id: 'flow-1',
+				businessId: 'biz-1',
+				name: 'Flujo prueba',
+				description: null,
+				isDefault: true,
+				isActive: true,
+				initialStateId: 'start',
+				states: roundTrip,
+				publishedInitialStateId: 'start',
+				publishedStates: published,
+				publishedAt: new Date(),
+				createdAt: new Date(),
+				updatedAt: new Date()
+			})
+		).toBe(false);
+	});
 });

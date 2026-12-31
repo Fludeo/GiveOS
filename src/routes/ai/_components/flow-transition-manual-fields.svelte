@@ -15,6 +15,7 @@
 	} = $props();
 
 	const hasReplyMsg = $derived(Boolean(block.replyMessage?.trim()));
+	const hasInputFields = $derived((block.inputFields ?? []).length > 0);
 	const hasResetAction = $derived(
 		(block.actions ?? []).some((a) => a.enabled !== false && a.type === 'reset_flow')
 	);
@@ -110,6 +111,37 @@
 		{:else if hasResetAction}
 			<p class="pl-5 text-[10px] text-muted-foreground leading-snug">
 				Desactivado porque el botón reinicia el flujo al inicio (podés usar el mensaje fijo de arriba si querés avisar al cliente).
+			</p>
+		{/if}
+	</div>
+
+	<div class="space-y-1">
+		<label
+			class="flex items-start gap-2 text-[11px] {hasInputFields
+				? 'opacity-55 cursor-not-allowed'
+				: 'cursor-pointer'}"
+		>
+			<input
+				type="checkbox"
+				disabled={hasInputFields}
+				checked={hasInputFields || block.requireConfirmation !== false}
+				onchange={(e) => {
+					const checked = e.currentTarget.checked;
+					onUpdate((b) => ({ ...b, requireConfirmation: checked }));
+				}}
+				class="mt-0.5 size-3.5 rounded border-input accent-primary"
+			/>
+			<span class="text-foreground">
+				Pedir confirmación en un modal antes de ejecutar
+			</span>
+		</label>
+		{#if hasInputFields}
+			<p class="pl-5 text-[10px] text-muted-foreground leading-snug">
+				Ya se abre un modal porque este botón pide campos al operador (no se pide una segunda confirmación).
+			</p>
+		{:else if block.requireConfirmation === false}
+			<p class="pl-5 text-[10px] text-muted-foreground leading-snug">
+				Se ejecutará inmediatamente al primer clic sin pedir confirmación.
 			</p>
 		{/if}
 	</div>

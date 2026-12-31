@@ -879,12 +879,14 @@
 	}
 
 	function openOrAdvanceManualTransition(tr: ChatFlowManualTransition) {
-		if (!tr.inputFields || tr.inputFields.length === 0) {
+		const hasInputFields = Boolean(tr.inputFields && tr.inputFields.length > 0);
+		const needsConfirmation = tr.requireConfirmation !== false;
+		if (!hasInputFields && !needsConfirmation) {
 			void handleAdvanceManualFlow(tr.id);
 			return;
 		}
 		const initialValues: Record<string, string> = {};
-		for (const f of tr.inputFields) {
+		for (const f of tr.inputFields ?? []) {
 			initialValues[f.key] = '';
 		}
 		manualTransitionValues = initialValues;

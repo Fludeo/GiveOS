@@ -584,4 +584,69 @@ describe('autoLayoutStates', () => {
 			'reset_flow'
 		]);
 	});
+
+	it('normaliza requireConfirmation de forma dispersa solo en transiciones manuales', () => {
+		const normalized = normalizeStates([
+			{
+				id: 'review',
+				name: 'Revisión',
+				objective: 'Esperar operador',
+				transitions: [
+					{
+						id: 'tr_man_default',
+						mode: 'manual',
+						buttonLabel: 'Por defecto',
+						targetType: 'state',
+						targetId: 'done'
+					},
+					{
+						id: 'tr_man_true',
+						mode: 'manual',
+						buttonLabel: 'Explícito true',
+						requireConfirmation: true,
+						targetType: 'state',
+						targetId: 'done'
+					},
+					{
+						id: 'tr_man_false',
+						mode: 'manual',
+						buttonLabel: 'Sin confirmar',
+						requireConfirmation: false,
+						targetType: 'state',
+						targetId: 'done'
+					},
+					{
+						id: 'tr_ai',
+						mode: 'ai',
+						when: 'Cuando confirma',
+						requireConfirmation: false,
+						targetType: 'state',
+						targetId: 'done'
+					},
+					{
+						id: 'tr_det',
+						mode: 'deterministic',
+						when: 'Al enviar foto',
+						matchType: 'media_image',
+						requireConfirmation: false,
+						targetType: 'state',
+						targetId: 'done'
+					}
+				]
+			},
+			{
+				id: 'done',
+				name: 'Listo',
+				objective: 'Cerrar',
+				transitions: []
+			}
+		]);
+
+		const [manDefault, manTrue, manFalse, trAi, trDet] = normalized[0].transitions;
+		expect('requireConfirmation' in manDefault).toBe(false);
+		expect('requireConfirmation' in manTrue).toBe(false);
+		expect(manFalse.requireConfirmation).toBe(false);
+		expect('requireConfirmation' in trAi).toBe(false);
+		expect('requireConfirmation' in trDet).toBe(false);
+	});
 });

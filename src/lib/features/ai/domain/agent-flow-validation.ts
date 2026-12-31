@@ -262,6 +262,8 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 									? t.replyMessage.trim()
 									: undefined;
 							const autoRespond = t.autoRespond === false ? false : undefined;
+							const requireConfirmation =
+								t.requireConfirmation === false ? false : undefined;
 							let inputFields: AgentFlowManualInputField[] | undefined = undefined;
 							if (trMode === 'manual' && Array.isArray(t.inputFields)) {
 								const seenKeys = new Set<string>();
@@ -303,6 +305,7 @@ export function normalizeStates(rawStates: unknown): AgentFlowState[] {
 												...(buttonLabel ? { buttonLabel } : {}),
 												...(replyMessage ? { replyMessage } : {}),
 												...(autoRespond === false ? { autoRespond: false } : {}),
+												...(requireConfirmation === false ? { requireConfirmation: false } : {}),
 												...(inputFields ? { inputFields } : {})
 											}
 										: {}),

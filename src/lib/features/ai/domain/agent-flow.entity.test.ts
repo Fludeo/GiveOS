@@ -626,6 +626,7 @@ describe('agent-flow.entity', () => {
 				targetId: 'payment_confirmation',
 				targetName: '3. Seña y Confirmación',
 				autoRespond: false,
+				requireConfirmation: true,
 				inputFields: [
 					{
 						key: 'precio_cotizado',
@@ -636,6 +637,92 @@ describe('agent-flow.entity', () => {
 				]
 			}
 		]);
+	});
+
+	it('resolves requireConfirmation defaults, preserves false, and exposes hasReplyMessage', () => {
+		const flow = buildFlow();
+		flow.states[0].transitions.push(
+			{
+				id: 'tr_manual_default',
+				when: '',
+				buttonLabel: 'Continuar',
+				mode: 'manual',
+				targetType: 'state',
+				targetId: 'payment_confirmation'
+			},
+			{
+				id: 'tr_manual_no_confirm',
+				when: '',
+				buttonLabel: 'Directo',
+				mode: 'manual',
+				requireConfirmation: false,
+				replyMessage: '  Listo, seguimos.  ',
+				targetType: 'state',
+				targetId: 'payment_confirmation'
+			}
+		);
+
+		const manualButtons = resolveManualTransitionsForState(flow, flow.states[0], [flow]);
+		expect(manualButtons).toEqual([
+			{
+				id: 'tr_manual_default',
+				label: 'Continuar',
+				targetType: 'state',
+				targetId: 'payment_confirmation',
+				targetName: '3. Seña y Confirmación',
+				autoRespond: true,
+				requireConfirmation: true
+			},
+			{
+				id: 'tr_manual_no_confirm',
+				label: 'Directo',
+				targetType: 'state',
+				targetId: 'payment_confirmation',
+				targetName: '3. Seña y Confirmación',
+				autoRespond: true,
+				requireConfirmation: false,
+				hasReplyMessage: true
+			}
+		]);
+	});
+
+	it('treats requireConfirmation undefined and true as identical in hasUnpublishedFlowChanges and detects false', () => {
+		const baseFlow = buildFlow();
+		baseFlow.states[0].transitions.push({
+			id: 'tr_manual_confirm',
+			when: '',
+			buttonLabel: 'Aprobar',
+			mode: 'manual',
+			targetType: 'state',
+			targetId: 'payment_confirmation'
+		});
+		const publishedStates = structuredClone(baseFlow.states);
+
+		const withExplicitTrue = structuredClone(baseFlow.states);
+		withExplicitTrue[0].transitions[withExplicitTrue[0].transitions.length - 1].requireConfirmation =
+			true;
+
+		const withExplicitFalse = structuredClone(baseFlow.states);
+		withExplicitFalse[0].transitions[withExplicitFalse[0].transitions.length - 1].requireConfirmation =
+			false;
+
+		expect(
+			hasUnpublishedFlowChanges({
+				...baseFlow,
+				states: withExplicitTrue,
+				publishedStates,
+				publishedInitialStateId: baseFlow.initialStateId
+			})
+		).toBe(false);
+
+		expect(
+			hasUnpublishedFlowChanges({
+				...baseFlow,
+				states: withExplicitFalse,
+				publishedStates,
+				publishedInitialStateId: baseFlow.initialStateId
+			})
+		).toBe(true);
 	});
 
 	it('blocks deterministic transitions from AI validation unless allowDeterministic is true', () => {

@@ -97,6 +97,8 @@ export interface ChatFlowManualTransition {
 	targetId: string;
 	targetName: string;
 	autoRespond: boolean;
+	requireConfirmation?: boolean;
+	hasReplyMessage?: boolean;
 	inputFields?: ChatFlowManualInputField[];
 	actions?: Array<{ id: string; type: string; enabled?: boolean }>;
 }

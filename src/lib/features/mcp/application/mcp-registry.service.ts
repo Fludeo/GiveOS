@@ -789,7 +789,7 @@ export class McpRegistryService {
 						deterministic:
 							'Evaluada sin IA (0 tokens) antes del LLM: por texto (exact, contains, regex) o por adjunto (media_image, media_any, media_audio, media_video).',
 						manual:
-							'Botón en el chat para que el operador avance manualmente (admite buttonLabel, autoRespond e inputFields con applyToDraftUnitPrice).'
+							'Botón en el chat para que el operador avance manualmente (admite buttonLabel, autoRespond, requireConfirmation con default true cuando no hay inputFields, e inputFields con applyToDraftUnitPrice).'
 					},
 					deterministicMatchTypes: ['exact', 'contains', 'regex', 'media_image', 'media_any', 'media_audio', 'media_video'],
 					stateOnEnterActionTypes: {
